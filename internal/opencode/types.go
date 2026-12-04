@@ -1,0 +1,412 @@
+package opencode
+
+import (
+	"encoding/json"
+	"sort"
+	"strings"
+)
+
+// The shapes below are what the desktop UI needs, not OpenCode's full schema.
+// Parsing is forgiving on purpose: the sandbox's OpenCode is a build we do not
+// control, so an unknown field or part type is skipped rather than an error.
+
+// Session is one conversation.
+type Session struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	ParentID string `json:"parentId,omitempty"`
+	Created  int64  `json:"created"`
+	Updated  int64  `json:"updated"`
+}
+
+// Message is one user or assistant turn with its visible parts.
+type Message struct {
+	ID        string  `json:"id"`
+	SessionID string  `json:"sessionId"`
+	Role      string  `json:"role"`
+	Created   int64   `json:"created"`
+	Completed int64   `json:"completed"`
+	Model     string  `json:"model,omitempty"`
+	Error     string  `json:"error,omitempty"`
+	Cost      float64 `json:"cost,omitempty"`
+	Tokens    int64   `json:"tokens,omitempty"`
+	Parts     []Part  `json:"parts"`
+}
+
+// Part is a piece of a message: text, reasoning, a tool call or a file.
+type Part struct {
+	ID      string `json:"id"`
+	Type    string `json:"type"`
+	Text    string `json:"text,omitempty"`
+	Tool    string `json:"tool,omitempty"`
+	Status  string `json:"status,omitempty"`  // pending, running, completed, error
+	Title   string `json:"title,omitempty"`   // tool's own one-line title, when it gives one
+	Summary string `json:"summary,omitempty"` // the command, path or query, on one line
+	Input   string `json:"input,omitempty"`
+	Output  string `json:"output,omitempty"`
+	CallID  string `json:"callId,omitempty"`
+}
+
+// Permission is a pending request to run something the policy marks "ask".
+type Permission struct {
+	ID        string   `json:"id"`
+	SessionID string   `json:"sessionId"`
+	Tool      string   `json:"tool"`
+	Title     string   `json:"title"`
+	Patterns  []string `json:"patterns"`
+	Detail    string   `json:"detail,omitempty"`
+	CallID    string   `json:"callId,omitempty"`
+}
+
+// Model is one selectable model, id in provider/model form.
+type Model struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Provider     string `json:"provider"`
+	ProviderName string `json:"providerName"`
+}
+
+// Models is the model menu.
+type Models struct {
+	Default string  `json:"default"`
+	Items   []Model `json:"items"`
+}
+
+// Command is a slash command; every EFP skill becomes one.
+type Command struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// McpServer is the state of one MCP server as OpenCode reports it.
+type McpServer struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+}
+
+// Event is one server-sent event.
+type Event struct {
+	Type       string          `json:"type"`
+	Properties json.RawMessage `json:"properties"`
+}
+
+const (
+	maxInput  = 8 << 10
+	maxOutput = 24 << 10
+)
+
+type obj = map[string]any
+
+func asObj(v any) obj {
+	m, _ := v.(obj)
+	return m
+}
+
+func str(m obj, keys ...string) string {
+	for _, k := range keys {
+		if s, ok := m[k].(string); ok && s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func num(m obj, key string) float64 {
+	f, _ := m[key].(float64)
+	return f
+}
+
+func truncate(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	cut := max
+	for cut > 0 && cut < len(s) && (s[cut]&0xC0) == 0x80 { // do not split a UTF-8 sequence
+		cut--
+	}
+	return s[:cut] + "\n… (truncated)"
+}
+
+// ParseSession reads a session object.
+func ParseSession(m obj) Session {
+	t := asObj(m["time"])
+	return Session{
+		ID:       str(m, "id"),
+		Title:    str(m, "title"),
+		ParentID: str(m, "parentID", "parentId"),
+		Created:  int64(num(t, "created")),
+		Updated:  int64(num(t, "updated")),
+	}
+}
+
+// ParseSessions reads GET /session and keeps top-level sessions, newest first.
+func ParseSessions(raw any) []Session {
+	items, _ := raw.([]any)
+	if items == nil {
+		if m := asObj(raw); m != nil {
+			items, _ = m["sessions"].([]any)
+		}
+	}
+	list := []Session{}
+	for _, item := range items {
+		s := ParseSession(asObj(item))
+		if s.ID == "" || s.ParentID != "" {
+			continue // a child session belongs to a subagent of another session
+		}
+		list = append(list, s)
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].Updated > list[j].Updated })
+	return list
+}
+
+// ApplyInfo copies a message's header (OpenCode calls it "info") onto msg.
+func ApplyInfo(msg *Message, info obj) {
+	if v := str(info, "id"); v != "" {
+		msg.ID = v
+	}
+	if v := str(info, "sessionID", "sessionId"); v != "" {
+		msg.SessionID = v
+	}
+	if v := str(info, "role"); v != "" {
+		msg.Role = v
+	}
+	t := asObj(info["time"])
+	if v := int64(num(t, "created")); v > 0 {
+		msg.Created = v
+	}
+	if v := int64(num(t, "completed")); v > 0 {
+		msg.Completed = v
+	}
+	model := str(info, "modelID")
+	provider := str(info, "providerID")
+	if m := asObj(info["model"]); m != nil { // user messages carry {providerID, modelID}
+		model, provider = str(m, "modelID"), str(m, "providerID")
+	}
+	if model != "" {
+		msg.Model = strings.TrimPrefix(provider+"/"+model, "/")
+	}
+	if e := asObj(info["error"]); e != nil {
+		msg.Error = errorText(e)
+	}
+	if v := num(info, "cost"); v > 0 {
+		msg.Cost = v
+	}
+	if tk := asObj(info["tokens"]); tk != nil {
+		msg.Tokens = int64(num(tk, "input") + num(tk, "output") + num(tk, "reasoning"))
+	}
+}
+
+// ParsePart turns an OpenCode part into a visible Part. ok is false for parts
+// the UI does not show (step markers, snapshots, synthetic text).
+func ParsePart(p obj) (part Part, ok bool) {
+	part.ID = str(p, "id")
+	kind := str(p, "type")
+	switch kind {
+	case "text", "reasoning":
+		if b, _ := p["synthetic"].(bool); b {
+			return part, false
+		}
+		if b, _ := p["ignored"].(bool); b {
+			return part, false
+		}
+		part.Type = kind
+		part.Text = str(p, "text")
+		return part, true
+	case "tool":
+		part.Type = "tool"
+		part.Tool = str(p, "tool")
+		part.CallID = str(p, "callID", "callId")
+		state := asObj(p["state"])
+		part.Status = str(state, "status")
+		part.Title = str(state, "title")
+		input := asObj(state["input"])
+		part.Summary = summarize(input)
+		if len(input) > 0 {
+			if b, err := json.MarshalIndent(input, "", "  "); err == nil {
+				part.Input = truncate(string(b), maxInput)
+			}
+		}
+		output := str(state, "output")
+		if output == "" {
+			output = str(state, "error")
+		}
+		part.Output = truncate(output, maxOutput)
+		return part, true
+	case "file":
+		part.Type = "file"
+		part.Text = str(p, "filename", "url")
+		return part, part.Text != ""
+	}
+	return part, false
+}
+
+// summarize picks the one field of a tool's input that says what it is doing.
+func summarize(input obj) string {
+	for _, key := range []string{"command", "filePath", "path", "pattern", "query", "url", "description", "name", "prompt"} {
+		if s := str(input, key); s != "" {
+			line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+			return truncate(line, 300)
+		}
+	}
+	return ""
+}
+
+// ParseMessage reads one entry of GET /session/{id}/message: {info, parts}.
+func ParseMessage(entry obj) Message {
+	msg := Message{Parts: []Part{}}
+	ApplyInfo(&msg, asObj(entry["info"]))
+	parts, _ := entry["parts"].([]any)
+	for _, raw := range parts {
+		if part, ok := ParsePart(asObj(raw)); ok {
+			msg.Parts = append(msg.Parts, part)
+		}
+	}
+	return msg
+}
+
+// ParseMessages reads GET /session/{id}/message.
+func ParseMessages(raw any) []Message {
+	items, _ := raw.([]any)
+	list := []Message{}
+	for _, item := range items {
+		if msg := ParseMessage(asObj(item)); msg.ID != "" {
+			list = append(list, msg)
+		}
+	}
+	return list
+}
+
+// ParsePermission reads a permission request in either of OpenCode's shapes:
+// the newer {id, sessionID, permission, patterns, metadata, tool} and the
+// older {id, sessionID, type, pattern, title, metadata, callID}.
+func ParsePermission(p obj) Permission {
+	perm := Permission{
+		ID:        str(p, "id", "requestID", "permissionID"),
+		SessionID: str(p, "sessionID", "sessionId"),
+		Tool:      str(p, "permission", "type"),
+		Title:     str(p, "title"),
+		CallID:    str(p, "callID", "callId"),
+		Patterns:  []string{},
+	}
+	switch v := p["patterns"].(type) {
+	case []any:
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				perm.Patterns = append(perm.Patterns, s)
+			}
+		}
+	}
+	switch v := p["pattern"].(type) {
+	case string:
+		if v != "" {
+			perm.Patterns = append(perm.Patterns, v)
+		}
+	case []any:
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				perm.Patterns = append(perm.Patterns, s)
+			}
+		}
+	}
+	if tool := asObj(p["tool"]); tool != nil && perm.CallID == "" {
+		perm.CallID = str(tool, "callID", "callId")
+	}
+	if meta := asObj(p["metadata"]); len(meta) > 0 {
+		if cmd := str(meta, "command"); cmd != "" {
+			perm.Detail = truncate(cmd, maxInput)
+		} else if b, err := json.MarshalIndent(meta, "", "  "); err == nil {
+			perm.Detail = truncate(string(b), maxInput)
+		}
+	}
+	if perm.Title == "" {
+		perm.Title = perm.Tool
+	}
+	return perm
+}
+
+// ParseModels reads GET /provider. Only providers OpenCode says are connected
+// are offered; fallback is the configured default model, "" when unknown.
+func ParseModels(raw any, fallback string) Models {
+	models := Models{Default: fallback, Items: []Model{}}
+	m := asObj(raw)
+	all, _ := m["all"].([]any)
+	if all == nil {
+		all, _ = m["providers"].([]any)
+	}
+	connected := map[string]bool{}
+	if list, ok := m["connected"].([]any); ok {
+		for _, id := range list {
+			if s, ok := id.(string); ok {
+				connected[s] = true
+			}
+		}
+	}
+	for _, item := range all {
+		provider := asObj(item)
+		pid := str(provider, "id")
+		if pid == "" || (len(connected) > 0 && !connected[pid]) {
+			continue
+		}
+		pname := str(provider, "name")
+		if pname == "" {
+			pname = pid
+		}
+		for mid, mv := range asObj(provider["models"]) {
+			name := str(asObj(mv), "name")
+			if name == "" {
+				name = mid
+			}
+			models.Items = append(models.Items, Model{ID: pid + "/" + mid, Name: name, Provider: pid, ProviderName: pname})
+		}
+	}
+	sort.Slice(models.Items, func(i, j int) bool {
+		a, b := models.Items[i], models.Items[j]
+		if a.Provider != b.Provider {
+			return a.Provider < b.Provider
+		}
+		return a.Name < b.Name
+	})
+	return models
+}
+
+// ParseCommands reads GET /command.
+func ParseCommands(raw any) []Command {
+	items, _ := raw.([]any)
+	list := []Command{}
+	for _, item := range items {
+		c := asObj(item)
+		if name := str(c, "name"); name != "" {
+			list = append(list, Command{Name: name, Description: str(c, "description")})
+		}
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
+	return list
+}
+
+// ParseMcp reads GET /mcp: a map of server name to {status, error}.
+func ParseMcp(raw any) []McpServer {
+	list := []McpServer{}
+	for name, v := range asObj(raw) {
+		s := asObj(v)
+		status := str(s, "status")
+		if status == "" {
+			status = "unknown"
+		}
+		list = append(list, McpServer{Name: name, Status: status, Error: str(s, "error")})
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
+	return list
+}
+
+// ParseBusy reads GET /session/status: sessions that are not idle. A session
+// missing from the map is idle.
+func ParseBusy(raw any) map[string]bool {
+	busy := map[string]bool{}
+	for id, v := range asObj(raw) {
+		if t := str(asObj(v), "type"); t != "" && t != "idle" {
+			busy[id] = true
+		}
+	}
+	return busy
+}

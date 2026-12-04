@@ -1,0 +1,419 @@
+package chat
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"engineering-flow-platform-desktop/internal/lorica"
+	"engineering-flow-platform-desktop/internal/mocklor"
+	"engineering-flow-platform-desktop/internal/opencode"
+	"engineering-flow-platform-desktop/internal/store"
+)
+
+// The test binary doubles as the lor executable: started with this variable
+// set, it behaves as the mock and never reaches the tests.
+func TestMain(m *testing.M) {
+	if os.Getenv("EFP_TEST_MOCKLOR") == "1" {
+		os.Exit(mocklor.Main(os.Args[1:], os.Stdout, os.Stderr))
+	}
+	os.Exit(m.Run())
+}
+
+type recorder struct {
+	mu     sync.Mutex
+	events []recorded
+	wake   chan struct{}
+}
+
+type recorded struct {
+	name    string
+	payload any
+}
+
+func (r *recorder) emit(name string, payload any) {
+	r.mu.Lock()
+	r.events = append(r.events, recorded{name, payload})
+	r.mu.Unlock()
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
+}
+
+// wait returns the first event from index `from` on that match accepts, and
+// the index after it.
+func (r *recorder) wait(t *testing.T, from int, what string, accept func(name string, payload any) bool) (any, int) {
+	t.Helper()
+	deadline := time.After(30 * time.Second)
+	for {
+		r.mu.Lock()
+		for i := from; i < len(r.events); i++ {
+			if accept(r.events[i].name, r.events[i].payload) {
+				payload := r.events[i].payload
+				r.mu.Unlock()
+				return payload, i + 1
+			}
+		}
+		r.mu.Unlock()
+		select {
+		case <-r.wake:
+		case <-time.After(50 * time.Millisecond):
+		case <-deadline:
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
+
+func (r *recorder) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.events)
+}
+
+func idle(sessionID string) func(string, any) bool {
+	return func(name string, payload any) bool {
+		s, ok := payload.(SessionStatus)
+		return name == EvStatus && ok && s.SessionID == sessionID && !s.Busy
+	}
+}
+
+type fixture struct {
+	hub *Hub
+	rec *recorder
+	lor *lorica.Client
+	st  *store.Store
+}
+
+func setup(t *testing.T, env ...string) *fixture {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	workspace := filepath.Join(dir, "project")
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lor := &lorica.Client{Path: self, Env: []string{
+		"EFP_TEST_MOCKLOR=1", "MOCKLOR_HOME=" + filepath.Join(dir, "lor"), "MOCKLOR_PACE_MS=1"}}
+	lor.Env = append(lor.Env, env...)
+	if _, err := lor.Create(context.Background(), lorica.CreateOptions{Name: "demo", Workspace: workspace}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(dir, "store"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &recorder{wake: make(chan struct{}, 1)}
+	hub := New("demo", workspace, lor, st, rec.emit)
+	hub.FlushEvery = 10 * time.Millisecond
+	if len(env) > 0 {
+		hub.ReconcileEvery, hub.QuietAfter = 100*time.Millisecond, 200*time.Millisecond
+	}
+	t.Cleanup(func() {
+		hub.Disconnect()
+		time.Sleep(150 * time.Millisecond) // let the killed children release the temp folder
+	})
+	if err := hub.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	if got := hub.Status().State; got != StateReady {
+		t.Fatalf("state after Connect: %s", got)
+	}
+	return &fixture{hub: hub, rec: rec, lor: lor, st: st}
+}
+
+func text(m opencode.Message) string {
+	var b strings.Builder
+	for _, p := range m.Parts {
+		if p.Type == "text" {
+			b.WriteString(p.Text)
+		}
+	}
+	return b.String()
+}
+
+func TestConversation(t *testing.T) {
+	f := setup(t)
+
+	if _, err := os.Stat(filepath.Join(f.hub.workspace, FolderName, ".gitignore")); err != nil {
+		t.Errorf("the app's folder should ignore itself in git: %v", err)
+	}
+	s, err := f.hub.CreateSession()
+	if err != nil || s.ID == "" {
+		t.Fatalf("CreateSession: %+v, %v", s, err)
+	}
+	if err := f.hub.Send(s.ID, "hello there", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.wait(t, 0, "the turn to end", idle(s.ID))
+
+	// The reply arrives piece by piece: remember the last streamed state of each part.
+	built := map[string]opencode.Part{}
+	updates := 0
+	f.rec.mu.Lock()
+	for _, e := range f.rec.events {
+		if p, ok := e.payload.(MessageUpdate); ok {
+			updates++
+			for _, part := range p.Message.Parts {
+				if before, seen := built[part.ID]; seen && !strings.HasPrefix(part.Text, before.Text) {
+					t.Errorf("part %s went backwards: %q then %q", part.ID, before.Text, part.Text)
+				}
+				built[part.ID] = part
+			}
+		}
+	}
+	f.rec.mu.Unlock()
+	if updates < 5 {
+		t.Errorf("expected the reply to arrive in several updates, got %d", updates)
+	}
+
+	tr, err := f.hub.Transcript(s.ID)
+	if err != nil || !tr.Live || tr.Busy {
+		t.Fatalf("Transcript: live=%v busy=%v err=%v", tr.Live, tr.Busy, err)
+	}
+	if len(tr.Messages) != 2 {
+		t.Fatalf("got %d messages", len(tr.Messages))
+	}
+	user, reply := tr.Messages[0], tr.Messages[1]
+	if user.Role != "user" || text(user) != "hello there" {
+		t.Errorf("user message: %+v", user)
+	}
+	if reply.Role != "assistant" || reply.Completed == 0 || reply.Error != "" || reply.Model != "google-vertex/gemini-3.7-flash" {
+		t.Errorf("reply header: %+v", reply)
+	}
+	if !strings.Contains(text(reply), "hello there") || !strings.Contains(text(reply), "```go") {
+		t.Errorf("reply text: %q", text(reply))
+	}
+	kinds := ""
+	for _, p := range reply.Parts {
+		kinds += p.Type + " "
+		if p.Type == "tool" && p.Status != "completed" {
+			t.Errorf("tool not completed: %+v", p)
+		}
+		// The whole transcript follows the stream, so the stream may stop a little short of the end.
+		if streamed, ok := built[p.ID]; !ok || streamed.Type != p.Type || !strings.HasPrefix(p.Text, streamed.Text) || (p.Text != "" && streamed.Text == "") {
+			t.Errorf("part %s: streamed %+v, final %+v", p.ID, streamed, p)
+		}
+	}
+	if kinds != "reasoning tool tool text " {
+		t.Errorf("parts: %s", kinds)
+	}
+
+	// The first message names the conversation.
+	list, live := f.hub.Sessions()
+	if !live || len(list) != 1 || list[0].Title != "hello there" {
+		t.Errorf("sessions: %+v live=%v", list, live)
+	}
+
+	// A second turn with a chosen model.
+	from := f.rec.count()
+	if err := f.hub.Send(s.ID, "再来一次", "github-copilot/auto"); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.wait(t, from, "the second turn to end", idle(s.ID))
+	tr, _ = f.hub.Transcript(s.ID)
+	if len(tr.Messages) != 4 || tr.Messages[3].Model != "github-copilot/auto" || !strings.Contains(text(tr.Messages[3]), "演示模式") {
+		t.Errorf("second turn: %d messages, last %+v", len(tr.Messages), tr.Messages[len(tr.Messages)-1])
+	}
+
+	// No request body is left in the project folder.
+	if left, _ := filepath.Glob(filepath.Join(f.hub.workspace, FolderName, "req-*.json")); len(left) != 0 {
+		t.Errorf("request files left behind: %v", left)
+	}
+}
+
+func TestPermission(t *testing.T) {
+	f := setup(t)
+	s, _ := f.hub.CreateSession()
+
+	for _, c := range []struct{ answer, status, says string }{
+		{"once", "completed", "Pushed"},
+		{"reject", "error", "nothing was pushed"},
+	} {
+		from := f.rec.count()
+		if err := f.hub.Send(s.ID, "please push this", ""); err != nil {
+			t.Fatal(err)
+		}
+		payload, _ := f.rec.wait(t, from, "a permission request", func(name string, _ any) bool { return name == EvPermission })
+		req := payload.(PermissionRequest)
+		if req.SessionID != s.ID || req.Permission.Tool != "bash" || req.Permission.Detail != "git push origin HEAD" {
+			t.Fatalf("request: %+v", req)
+		}
+		if tr, _ := f.hub.Transcript(s.ID); len(tr.Permissions) != 1 || !tr.Busy {
+			t.Errorf("while waiting: %d requests, busy=%v", len(tr.Permissions), tr.Busy)
+		}
+		if err := f.hub.ReplyPermission(req.Permission.ID, "sometimes"); err == nil {
+			t.Error("an unknown answer should be refused")
+		}
+		if err := f.hub.ReplyPermission(req.Permission.ID, c.answer); err != nil {
+			t.Fatal(err)
+		}
+		f.rec.wait(t, from, "the request to resolve", func(name string, p any) bool {
+			r, ok := p.(PermissionResolved)
+			return name == EvPermissionResolved && ok && r.ID == req.Permission.ID
+		})
+		f.rec.wait(t, from, "the turn to end", idle(s.ID))
+		tr, _ := f.hub.Transcript(s.ID)
+		last := tr.Messages[len(tr.Messages)-1]
+		var push opencode.Part
+		for _, p := range last.Parts {
+			if p.Type == "tool" && p.Summary == "git push origin HEAD" {
+				push = p
+			}
+		}
+		if push.Status != c.status || !strings.Contains(text(last), c.says) || len(tr.Permissions) != 0 {
+			t.Errorf("answer %s: tool %+v, text %q, waiting %d", c.answer, push, text(last), len(tr.Permissions))
+		}
+		if err := f.hub.ReplyPermission(req.Permission.ID, "once"); err == nil {
+			t.Error("answering twice should fail")
+		}
+	}
+}
+
+func TestSlashCommandAndAbort(t *testing.T) {
+	f := setup(t)
+	s, _ := f.hub.CreateSession()
+
+	commands, err := f.hub.Commands()
+	if err != nil || len(commands) == 0 {
+		t.Fatalf("Commands: %v, %v", commands, err)
+	}
+	if err := f.hub.Send(s.ID, "/explain-code main.go", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.wait(t, 0, "the command to end", idle(s.ID))
+	tr, _ := f.hub.Transcript(s.ID)
+	if len(tr.Messages) != 2 || !strings.Contains(text(tr.Messages[1]), "explain-code") {
+		t.Fatalf("command turn: %+v", tr.Messages)
+	}
+
+	// An unknown /word is ordinary text.
+	from := f.rec.count()
+	if err := f.hub.Send(s.ID, "/etc/hosts 是什么", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.wait(t, from, "the turn to end", idle(s.ID))
+
+	// Stop a turn half way.
+	from = f.rec.count()
+	if err := f.hub.Send(s.ID, "write something long", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.wait(t, from, "the reply to start", func(name string, p any) bool {
+		u, ok := p.(MessageUpdate)
+		return name == EvMessage && ok && u.Message.Role == "assistant"
+	})
+	if err := f.hub.Abort(s.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.wait(t, from, "the stopped turn to end", idle(s.ID))
+	tr, _ = f.hub.Transcript(s.ID)
+	if last := tr.Messages[len(tr.Messages)-1]; last.Error != opencode.Aborted {
+		t.Errorf("stopped turn: %+v", last)
+	}
+	for _, e := range f.rec.events[from:] {
+		if e.name == EvError {
+			t.Errorf("stopping is not an error: %+v", e.payload)
+		}
+	}
+
+	// A failing turn is reported.
+	from = f.rec.count()
+	if err := f.hub.Send(s.ID, "simulate error", ""); err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := f.rec.wait(t, from, "the error", func(name string, _ any) bool { return name == EvError })
+	if e := payload.(ChatError); e.SessionID != s.ID || !strings.Contains(e.Message, "503") {
+		t.Errorf("error: %+v", e)
+	}
+	f.rec.wait(t, from, "the failed turn to end", idle(s.ID))
+}
+
+func TestHistorySurvivesDisconnect(t *testing.T) {
+	f := setup(t)
+	s, _ := f.hub.CreateSession()
+	if err := f.hub.Send(s.ID, "remember this", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.wait(t, 0, "the turn to end", idle(s.ID))
+	if _, err := f.hub.Transcript(s.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.hub.Sessions()
+
+	f.hub.Disconnect()
+	if got := f.hub.Status().State; got != StateStopped {
+		t.Fatalf("state after Disconnect: %s", got)
+	}
+	if err := f.hub.Send(s.ID, "x", ""); err != ErrNotConnected {
+		t.Errorf("Send while disconnected: %v", err)
+	}
+	// History is readable from the copy on this machine.
+	list, live := f.hub.Sessions()
+	if live || len(list) != 1 || list[0].ID != s.ID {
+		t.Errorf("offline sessions: %+v live=%v", list, live)
+	}
+	tr, _ := f.hub.Transcript(s.ID)
+	if tr.Live || len(tr.Messages) != 2 || text(tr.Messages[0]) != "remember this" {
+		t.Errorf("offline transcript: live=%v %+v", tr.Live, tr.Messages)
+	}
+
+	// Connecting again starts the server again and finds the conversation.
+	time.Sleep(200 * time.Millisecond)
+	if err := f.hub.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	list, live = f.hub.Sessions()
+	if !live || len(list) != 1 {
+		t.Errorf("sessions after reconnect: %+v live=%v", list, live)
+	}
+	tr, _ = f.hub.Transcript(s.ID)
+	if !tr.Live || len(tr.Messages) != 2 {
+		t.Errorf("transcript after reconnect: live=%v, %d messages", tr.Live, len(tr.Messages))
+	}
+
+	if err := f.hub.DeleteSession(s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := f.hub.Sessions(); len(list) != 0 {
+		t.Errorf("after delete: %+v", list)
+	}
+}
+
+func TestConnectFailsForUnknownSandbox(t *testing.T) {
+	f := setup(t)
+	rec := &recorder{wake: make(chan struct{}, 1)}
+	hub := New("nobody", f.hub.workspace, f.lor, f.st, rec.emit)
+	if err := hub.Connect(); err == nil {
+		t.Fatal("expected an error")
+	}
+	if st := hub.Status(); st.State != StateError || !strings.Contains(st.Detail, "nobody") {
+		t.Errorf("status: %+v", st)
+	}
+}
+
+// If lor holds the event stream back, asking the server directly still gets
+// the reply and the permission request to the UI.
+func TestWorksWithoutLiveEvents(t *testing.T) {
+	f := setup(t, "MOCKLOR_HOLD_STREAM=1")
+	s, _ := f.hub.CreateSession()
+	if err := f.hub.Send(s.ID, "please push this", ""); err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := f.rec.wait(t, 0, "a permission request", func(name string, _ any) bool { return name == EvPermission })
+	if err := f.hub.ReplyPermission(payload.(PermissionRequest).Permission.ID, "once"); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.wait(t, 0, "the turn to end", idle(s.ID))
+	tr, _ := f.hub.Transcript(s.ID)
+	if len(tr.Messages) != 2 || !strings.Contains(text(tr.Messages[1]), "Pushed") || tr.Busy {
+		t.Fatalf("transcript: busy=%v %+v", tr.Busy, tr.Messages)
+	}
+}

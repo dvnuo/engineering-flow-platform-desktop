@@ -1,0 +1,544 @@
+// The page's state and everything that changes it. Components read slices
+// with useStore and call the exported functions; nothing else mutates state.
+
+import { useSyncExternalStore } from 'react';
+import {
+  api, on, errorText,
+  type AgentStatus, type AgentView, type Attachment, type ChatError, type Command, type Environment,
+  type McpServer, type Message, type MessageUpdate, type Models, type Part, type Permission,
+  type PermissionRequest, type PermissionResolved, type Session, type SessionStatus, type SessionUpdate,
+  type Settings, type Transcript,
+} from './api';
+import { systemLang, translate, type Key, type Lang } from './i18n';
+
+/** A message the user sent that the server has not echoed back yet. */
+export interface Pending {
+  id: string;
+  text: string;
+  afterId: string; // the newest message at the time of sending
+  error: string;
+}
+
+export interface Chat {
+  messages: Message[];
+  pending: Pending[];
+  permissions: Permission[];
+  busy: boolean;
+  retry: string;
+  error: string;
+  loaded: boolean;
+  live: boolean;
+}
+
+export interface SessionsOf {
+  list: Session[];
+  live: boolean;
+  loaded: boolean;
+}
+
+export type Dialog =
+  | { kind: 'new-agent' }
+  | { kind: 'adopt'; name: string; fields: Record<string, string> }
+  | { kind: 'remove-agent'; name: string; sandbox: string }
+  | { kind: 'delete-session'; agent: string; session: Session }
+  | { kind: 'settings' }
+  | { kind: 'connectors' };
+
+export interface Toast {
+  id: number;
+  text: string;
+  kind: 'info' | 'error';
+}
+
+export interface State {
+  booted: boolean;
+  env: Environment | null;
+  lang: Lang;
+  dark: boolean;
+  agents: AgentView[];
+  agentsError: string;
+  agent: string; // the selected agent
+  session: string; // the open conversation; '' is a new one not created yet
+  sessions: Record<string, SessionsOf>;
+  chats: Record<string, Chat>;
+  models: Record<string, Models>;
+  commands: Record<string, Command[]>;
+  dialog: Dialog | null;
+  toasts: Toast[];
+  sidebar: boolean;
+}
+
+const emptyChat: Chat = {
+  messages: [], pending: [], permissions: [], busy: false, retry: '', error: '', loaded: false, live: false,
+};
+
+let state: State = {
+  booted: false, env: null, lang: systemLang(), dark: false,
+  agents: [], agentsError: '', agent: '', session: '',
+  sessions: {}, chats: {}, models: {}, commands: {},
+  dialog: null, toasts: [], sidebar: true,
+};
+
+const listeners = new Set<() => void>();
+
+function set(patch: Partial<State>) {
+  state = { ...state, ...patch };
+  listeners.forEach((l) => l());
+}
+
+export function getState(): State {
+  return state;
+}
+
+/** Subscribes a component to one slice; the selector must return a stored value, not build one. */
+export function useStore<T>(selector: (s: State) => T): T {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => selector(state),
+  );
+}
+
+export function useT() {
+  const lang = useStore((s) => s.lang);
+  return (key: Key, vars?: Record<string, string>) => translate(lang, key, vars);
+}
+
+function t(key: Key, vars?: Record<string, string>) {
+  return translate(state.lang, key, vars);
+}
+
+export const chatKey = (agent: string, session: string) => `${agent}\n${session}`;
+
+export function chatOf(s: State, agent: string, session: string): Chat {
+  return s.chats[chatKey(agent, session)] ?? emptyChat;
+}
+
+function updateChat(agent: string, session: string, change: (c: Chat) => Chat) {
+  const key = chatKey(agent, session);
+  set({ chats: { ...state.chats, [key]: change(state.chats[key] ?? emptyChat) } });
+}
+
+export function agentOf(s: State, name: string): AgentView | undefined {
+  return s.agents.find((a) => a.name === name);
+}
+
+// --- toasts and dialogs ---
+
+let toastId = 0;
+
+export function toast(text: string, kind: Toast['kind'] = 'info') {
+  const id = ++toastId;
+  set({ toasts: [...state.toasts, { id, text, kind }] });
+  setTimeout(() => set({ toasts: state.toasts.filter((x) => x.id !== id) }), kind === 'error' ? 9000 : 3500);
+}
+
+export function dismissToast(id: number) {
+  set({ toasts: state.toasts.filter((x) => x.id !== id) });
+}
+
+export function fail(e: unknown) {
+  toast(errorText(e), 'error');
+}
+
+export function openDialog(dialog: Dialog | null) {
+  set({ dialog });
+}
+
+export function toggleSidebar() {
+  set({ sidebar: !state.sidebar });
+}
+
+// --- appearance ---
+
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
+function applyAppearance(settings: Settings) {
+  const lang: Lang = settings.language === 'zh' || settings.language === 'en' ? settings.language : systemLang();
+  const dark = settings.theme === 'dark' || (settings.theme !== 'light' && darkQuery.matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+  set({ lang, dark });
+}
+
+darkQuery.addEventListener('change', () => {
+  if (state.env) applyAppearance(state.env.settings);
+});
+
+// --- start-up ---
+
+export async function boot() {
+  wire();
+  const env = await api.Environment();
+  set({ env });
+  applyAppearance(env.settings);
+  await refreshAgents();
+  const managed = state.agents.filter((a) => a.managed);
+  const last = localStorage.getItem('efp.agent');
+  const pick = managed.find((a) => a.name === last) ?? managed[0];
+  set({ booted: true });
+  if (pick) selectAgent(pick.name);
+}
+
+export async function saveSettings(settings: Settings): Promise<boolean> {
+  try {
+    const before = state.env?.settings;
+    const env = await api.SaveSettings(settings);
+    set({ env });
+    applyAppearance(env.settings);
+    if (!before || before.demo !== env.settings.demo || before.lorPath !== env.settings.lorPath) {
+      // Another lor: everything that came from the old one is stale.
+      set({ agent: '', session: '', sessions: {}, chats: {}, models: {}, commands: {} });
+      await refreshAgents();
+      const first = state.agents.find((a) => a.managed);
+      if (first) selectAgent(first.name);
+    }
+    return true;
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+}
+
+// --- agents ---
+
+export async function refreshAgents() {
+  try {
+    const list = await api.ListAgents();
+    set({ agents: list.agents, agentsError: list.error });
+  } catch (e) {
+    set({ agentsError: errorText(e) });
+  }
+}
+
+export function selectAgent(name: string, session = '') {
+  set({ agent: name, session });
+  localStorage.setItem('efp.agent', name);
+  const agent = agentOf(state, name);
+  if (!agent?.managed) return;
+  void loadSessions(name);
+  if (session) void loadTranscript(name, session);
+  // Connecting to a running sandbox is cheap; a stopped one waits for the user.
+  if (agent.state === 'stopped' && agent.sandbox === 'running') void connect(name);
+  if (agent.state === 'ready') void loadMenus(name);
+}
+
+export function newChat() {
+  if (state.agent) set({ session: '' });
+}
+
+export function openSession(agent: string, id: string) {
+  selectAgent(agent, id);
+}
+
+export async function connect(name: string) {
+  try {
+    patchAgent(name, { state: 'starting', detail: 'sandbox' });
+    await api.StartAgent(name);
+  } catch (e) {
+    patchAgent(name, { state: 'error', detail: errorText(e) });
+  }
+}
+
+export async function stopAgent(name: string) {
+  try {
+    await api.StopAgent(name);
+    patchAgent(name, { state: 'stopped', detail: '', sandbox: 'stopped' });
+  } catch (e) {
+    fail(e);
+  }
+  void refreshAgents();
+}
+
+export async function removeAgent(name: string, deleteSandbox: boolean): Promise<boolean> {
+  try {
+    await api.RemoveAgent(name, deleteSandbox);
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+  if (state.agent === name) set({ agent: '', session: '' });
+  await refreshAgents();
+  if (!state.agent) {
+    const first = state.agents.find((a) => a.managed);
+    if (first) selectAgent(first.name);
+  }
+  return true;
+}
+
+export async function addAgent(view: AgentView) {
+  await refreshAgents();
+  patchAgent(view.name, { state: 'starting', detail: 'sandbox' });
+  selectAgent(view.name);
+}
+
+function patchAgent(name: string, patch: Partial<AgentView>) {
+  set({ agents: state.agents.map((a) => (a.name === name ? { ...a, ...patch } : a)) });
+}
+
+const waiters = new Map<string, Array<{ resolve: () => void; reject: (e: Error) => void }>>();
+
+/** Resolves when the agent is connected, starting it when it is not. */
+function ensureReady(name: string): Promise<void> {
+  const agent = agentOf(state, name);
+  if (agent?.state === 'ready') return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    const list = waiters.get(name) ?? [];
+    list.push({ resolve, reject });
+    waiters.set(name, list);
+    if (agent?.state !== 'starting') void connect(name);
+  });
+}
+
+function onAgentStatus(status: AgentStatus) {
+  const patch: Partial<AgentView> = { state: status.state, detail: status.detail };
+  if (status.state === 'ready') patch.sandbox = 'running';
+  patchAgent(status.name, patch);
+  if (status.state === 'starting') return;
+  const list = waiters.get(status.name) ?? [];
+  waiters.delete(status.name);
+  if (status.state === 'ready') {
+    list.forEach((w) => w.resolve());
+    void loadSessions(status.name);
+    void loadMenus(status.name);
+    if (state.agent === status.name && state.session) void loadTranscript(status.name, state.session);
+  } else {
+    const reason = status.detail || t('stateStopped');
+    list.forEach((w) => w.reject(new Error(reason)));
+    // Nothing is running any more as far as this app can tell.
+    const chats = { ...state.chats };
+    for (const key of Object.keys(chats)) {
+      if (key.startsWith(status.name + '\n') && (chats[key].busy || chats[key].permissions.length)) {
+        chats[key] = { ...chats[key], busy: false, retry: '', permissions: [], live: false };
+      }
+    }
+    set({ chats });
+    void refreshAgents();
+  }
+}
+
+async function loadMenus(agent: string) {
+  try {
+    const [models, commands] = await Promise.all([api.ListModels(agent), api.ListCommands(agent)]);
+    set({ models: { ...state.models, [agent]: models }, commands: { ...state.commands, [agent]: commands } });
+  } catch {
+    // The menus are optional; the chat works without them.
+  }
+}
+
+export async function setModel(agent: string, model: string) {
+  patchAgent(agent, { model });
+  try {
+    await api.SetAgentModel(agent, model);
+  } catch (e) {
+    fail(e);
+  }
+}
+
+// --- conversations ---
+
+export async function loadSessions(agent: string) {
+  try {
+    const r = await api.ListSessions(agent);
+    set({ sessions: { ...state.sessions, [agent]: { list: r.sessions, live: r.live, loaded: true } } });
+  } catch {
+    set({ sessions: { ...state.sessions, [agent]: { list: state.sessions[agent]?.list ?? [], live: false, loaded: true } } });
+  }
+}
+
+function putSession(agent: string, session: Session, removed = false) {
+  const current = state.sessions[agent] ?? { list: [], live: true, loaded: true };
+  let list = current.list.filter((s) => s.id !== session.id);
+  if (!removed) list = [session, ...list].sort((a, b) => b.updated - a.updated || (a.id < b.id ? 1 : -1));
+  set({ sessions: { ...state.sessions, [agent]: { ...current, list } } });
+}
+
+export async function loadTranscript(agent: string, session: string) {
+  try {
+    applyTranscript(await api.GetTranscript(agent, session));
+  } catch (e) {
+    updateChat(agent, session, (c) => ({ ...c, loaded: true, error: errorText(e) }));
+  }
+}
+
+function applyTranscript(tr: Transcript) {
+  updateChat(tr.agent, tr.sessionId, (c) => ({
+    ...c,
+    messages: tr.messages,
+    pending: settle(c.pending, tr.messages),
+    permissions: tr.live ? tr.permissions : [],
+    busy: tr.live ? tr.busy || c.pending.some((p) => !p.error && !echoed(p, tr.messages)) : false,
+    loaded: true,
+    live: tr.live,
+  }));
+}
+
+const echoed = (p: Pending, messages: Message[]) => messages.some((m) => m.role === 'user' && m.id > p.afterId);
+
+/** Drops the placeholders the server has echoed back as real messages. */
+function settle(pending: Pending[], messages: Message[]): Pending[] {
+  if (pending.length === 0) return pending;
+  const left = pending.filter((p) => p.error || !echoed(p, messages));
+  return left.length === pending.length ? pending : left;
+}
+
+function onMessage(u: MessageUpdate) {
+  updateChat(u.agent, u.sessionId, (c) => {
+    const index = c.messages.findIndex((m) => m.id === u.message.id);
+    const before = index >= 0 ? c.messages[index] : undefined;
+    const known = new Map<string, Part>((before?.parts ?? []).map((p) => [p.id, p]));
+    for (const p of u.message.parts) known.set(p.id, p);
+    const merged: Message = { ...u.message, parts: u.order.map((id) => known.get(id)).filter((p): p is Part => !!p) };
+    let messages: Message[];
+    if (index >= 0) {
+      messages = c.messages.slice();
+      messages[index] = merged;
+    } else {
+      messages = [...c.messages, merged].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    }
+    return { ...c, messages, pending: settle(c.pending, messages) };
+  });
+}
+
+function onStatus(s: SessionStatus) {
+  updateChat(s.agent, s.sessionId, (c) => ({ ...c, busy: s.busy, retry: s.retry ?? '' }));
+}
+
+function onSession(u: SessionUpdate) {
+  putSession(u.agent, u.session, u.removed);
+  if (u.removed && state.agent === u.agent && state.session === u.session.id) set({ session: '' });
+}
+
+function onChatError(e: ChatError) {
+  updateChat(e.agent, e.sessionId, (c) => ({ ...c, error: e.message }));
+}
+
+function onPermission(r: PermissionRequest) {
+  updateChat(r.agent, r.sessionId, (c) =>
+    c.permissions.some((p) => p.id === r.permission.id) ? c : { ...c, permissions: [...c.permissions, r.permission] },
+  );
+}
+
+function onPermissionResolved(r: PermissionResolved) {
+  updateChat(r.agent, r.sessionId, (c) => ({ ...c, permissions: c.permissions.filter((p) => p.id !== r.id) }));
+}
+
+let wired = false;
+
+function wire() {
+  if (wired) return;
+  wired = true;
+  on<AgentStatus>('agent:status', onAgentStatus);
+  on<MessageUpdate>('chat:message', onMessage);
+  on<Transcript>('chat:snapshot', applyTranscript);
+  on<SessionStatus>('chat:status', onStatus);
+  on<SessionUpdate>('chat:session', onSession);
+  on<ChatError>('chat:error', onChatError);
+  on<PermissionRequest>('chat:permission', onPermission);
+  on<PermissionResolved>('chat:permission-resolved', onPermissionResolved);
+}
+
+let localId = 0;
+
+/** Sends the user's message in the open conversation, creating the conversation when it is new. */
+export async function send(text: string, attachments: Attachment[] = []) {
+  const agent = state.agent;
+  let session = state.session;
+  if (!agent || !text.trim()) return;
+  let full = text.trim();
+  if (attachments.length) {
+    full += `\n\n${t('attachedFiles')}\n` + attachments.map((a) => `- ${a.path}`).join('\n');
+  }
+  const draft = session;
+  const chat = chatOf(state, agent, session);
+  const pending: Pending = {
+    id: `local-${++localId}`, text: full, error: '',
+    afterId: chat.messages.length ? chat.messages[chat.messages.length - 1].id : '',
+  };
+  updateChat(agent, session, (c) => ({ ...c, pending: [...c.pending, pending], busy: true, error: '', loaded: true }));
+
+  try {
+    await ensureReady(agent);
+    if (!session) {
+      const created = await api.CreateSession(agent);
+      session = created.id;
+      putSession(agent, created);
+      // Move what the user sees from the unnamed draft to the real conversation.
+      const chats = { ...state.chats };
+      chats[chatKey(agent, session)] = { ...(chats[chatKey(agent, draft)] ?? emptyChat), live: true };
+      delete chats[chatKey(agent, draft)];
+      set({ chats, ...(state.agent === agent && state.session === draft ? { session } : {}) });
+    }
+    await api.SendMessage(agent, session, full, agentOf(state, agent)?.model ?? '');
+  } catch (e) {
+    updateChat(agent, session, (c) => ({
+      ...c,
+      busy: false,
+      pending: c.pending.map((p) => (p.id === pending.id ? { ...p, error: errorText(e) } : p)),
+    }));
+  }
+}
+
+export function dropPending(id: string) {
+  updateChat(state.agent, state.session, (c) => ({ ...c, pending: c.pending.filter((p) => p.id !== id) }));
+}
+
+export async function resend(p: Pending) {
+  dropPending(p.id);
+  await send(p.text);
+}
+
+export async function abort() {
+  if (!state.session) return; // nothing was sent yet: the agent is still starting
+  try {
+    await api.Abort(state.agent, state.session);
+  } catch (e) {
+    fail(e);
+  }
+}
+
+export async function replyPermission(id: string, response: 'once' | 'always' | 'reject') {
+  const { agent, session } = state;
+  try {
+    await api.ReplyPermission(agent, id, response);
+    updateChat(agent, session, (c) => ({ ...c, permissions: c.permissions.filter((p) => p.id !== id) }));
+  } catch (e) {
+    fail(e);
+    void loadTranscript(agent, session);
+  }
+}
+
+export async function renameSession(agent: string, session: Session, title: string) {
+  title = title.trim();
+  if (!title || title === session.title) return;
+  try {
+    await api.RenameSession(agent, session.id, title);
+    putSession(agent, { ...session, title });
+  } catch (e) {
+    fail(e);
+  }
+}
+
+export async function deleteSession(agent: string, id: string): Promise<boolean> {
+  try {
+    await api.DeleteSession(agent, id);
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+  const current = state.sessions[agent];
+  if (current) set({ sessions: { ...state.sessions, [agent]: { ...current, list: current.list.filter((s) => s.id !== id) } } });
+  if (state.agent === agent && state.session === id) set({ session: '' });
+  return true;
+}
+
+export async function mcpStatus(agent: string): Promise<McpServer[]> {
+  return api.McpStatus(agent);
+}
+
+/** OpenCode names a conversation "New session - <time>" until the first reply. */
+export function sessionTitle(s: Session, untitled: string): string {
+  return !s.title || /^New session - /.test(s.title) ? untitled : s.title;
+}

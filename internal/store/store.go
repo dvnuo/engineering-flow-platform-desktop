@@ -1,0 +1,180 @@
+// Package store keeps the app's own data on this machine: settings, the list
+// of agents it manages, and a copy of each conversation so history can be read
+// while a sandbox is stopped and survives the sandbox being deleted.
+package store
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sync"
+)
+
+// Settings are the few things the user can change.
+type Settings struct {
+	LorPath       string `json:"lorPath"`       // absolute path of lor.exe
+	WorkspaceRoot string `json:"workspaceRoot"` // host folder Lorica allows projects under
+	KitDir        string `json:"kitDir"`        // EFP kit folder mounted at /mnt/efp; empty for none
+	Demo          bool   `json:"demo"`          // run against the built-in stand-in instead of Lorica
+	Language      string `json:"language"`      // zh or en; empty follows the system
+	Theme         string `json:"theme"`         // light or dark; empty follows the system
+}
+
+// Agent is a sandbox this app manages.
+type Agent struct {
+	Name      string `json:"name"`      // the sandbox name
+	Workspace string `json:"workspace"` // host folder the sandbox sees as /workspace
+	Model     string `json:"model"`     // provider/model the user picked; empty for the platform default
+}
+
+// Store reads and writes JSON files under one folder.
+type Store struct {
+	dir string
+	mu  sync.Mutex
+}
+
+// Open uses dir, creating it when missing.
+func Open(dir string) (*Store, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	return &Store{dir: dir}, nil
+}
+
+// Dir is the folder the store keeps its files in.
+func (s *Store) Dir() string { return s.dir }
+
+// DefaultDir is the app's folder under the user's roaming profile.
+func DefaultDir() string {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		base = os.TempDir()
+	}
+	return filepath.Join(base, "EFP Desktop")
+}
+
+func (s *Store) read(name string, into any) error {
+	data, err := os.ReadFile(filepath.Join(s.dir, name))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, into)
+}
+
+// write replaces a file in one step so a crash cannot leave half a file.
+func (s *Store) write(name string, value any) error {
+	data, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(s.dir, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// Settings returns the saved settings with defaults filled in.
+func (s *Store) Settings() Settings {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	settings := Settings{}
+	_ = s.read("settings.json", &settings)
+	if settings.WorkspaceRoot == "" {
+		settings.WorkspaceRoot = `C:\workspace`
+	}
+	return settings
+}
+
+// SaveSettings stores the settings.
+func (s *Store) SaveSettings(settings Settings) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.write("settings.json", settings)
+}
+
+// Agents returns the managed agents in the order they were added.
+func (s *Store) Agents() []Agent {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	agents := []Agent{}
+	_ = s.read("agents.json", &agents)
+	return agents
+}
+
+// Agent finds one managed agent.
+func (s *Store) Agent(name string) (Agent, bool) {
+	for _, a := range s.Agents() {
+		if a.Name == name {
+			return a, true
+		}
+	}
+	return Agent{}, false
+}
+
+// PutAgent adds an agent or replaces the one with the same name.
+func (s *Store) PutAgent(agent Agent) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	agents := []Agent{}
+	_ = s.read("agents.json", &agents)
+	for i := range agents {
+		if agents[i].Name == agent.Name {
+			agents[i] = agent
+			return s.write("agents.json", agents)
+		}
+	}
+	return s.write("agents.json", append(agents, agent))
+}
+
+// RemoveAgent forgets an agent. Its cached conversations stay on disk.
+func (s *Store) RemoveAgent(name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	agents := []Agent{}
+	_ = s.read("agents.json", &agents)
+	kept := agents[:0]
+	for _, a := range agents {
+		if a.Name != name {
+			kept = append(kept, a)
+		}
+	}
+	return s.write("agents.json", kept)
+}
+
+var unsafeName = regexp.MustCompile(`[^A-Za-z0-9_-]`)
+
+func cachePath(agent, name string) string {
+	return filepath.Join("cache", unsafeName.ReplaceAllString(agent, "_"), unsafeName.ReplaceAllString(name, "_")+".json")
+}
+
+// SaveCache keeps a copy of an agent's session list ("sessions") or of one
+// session's messages (the session id).
+func (s *Store) SaveCache(agent, name string, value any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_ = s.write(cachePath(agent, name), value)
+}
+
+// LoadCache reads a copy saved by SaveCache; into is left alone when there is none.
+func (s *Store) LoadCache(agent, name string, into any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_ = s.read(cachePath(agent, name), into)
+}
+
+// DropCache removes one cached session.
+func (s *Store) DropCache(agent, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_ = os.Remove(filepath.Join(s.dir, cachePath(agent, name)))
+}

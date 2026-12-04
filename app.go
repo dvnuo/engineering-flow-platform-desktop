@@ -1,0 +1,708 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"engineering-flow-platform-desktop/internal/chat"
+	"engineering-flow-platform-desktop/internal/lorica"
+	"engineering-flow-platform-desktop/internal/opencode"
+	"engineering-flow-platform-desktop/internal/store"
+)
+
+// Version of the app.
+const Version = "0.1.0"
+
+// mockEnv makes this executable behave as the lor command line; the demo mode
+// uses it in place of Lorica.
+const mockEnv = "EFP_DESKTOP_MOCKLOR"
+
+// App is what the UI calls. Every exported method is bound into the page.
+type App struct {
+	ctx  context.Context
+	main *store.Store // settings and the real agents
+
+	mu   sync.Mutex
+	demo *store.Store // the demo mode's agents and history, kept apart
+	hubs map[string]*chat.Hub
+}
+
+// NewApp opens the app's data folder.
+func NewApp() (*App, error) {
+	st, err := store.Open(store.DefaultDir())
+	if err != nil {
+		return nil, err
+	}
+	return &App{main: st, hubs: map[string]*chat.Hub{}}, nil
+}
+
+func (a *App) startup(ctx context.Context) { a.ctx = ctx }
+
+func (a *App) shutdown(context.Context) {
+	a.mu.Lock()
+	hubs := a.hubs
+	a.hubs = map[string]*chat.Hub{}
+	a.mu.Unlock()
+	for _, h := range hubs {
+		h.Disconnect()
+	}
+}
+
+func (a *App) emit(event string, payload any) {
+	if a.ctx != nil {
+		runtime.EventsEmit(a.ctx, event, payload)
+	}
+}
+
+// --- settings and environment ---
+
+// Environment is what the UI needs to know before it shows anything.
+type Environment struct {
+	Version       string         `json:"version"`
+	Settings      store.Settings `json:"settings"`
+	LorPath       string         `json:"lorPath"` // the lor in use; empty when none was found
+	LorVersion    string         `json:"lorVersion"`
+	LorError      string         `json:"lorError"`
+	WorkspaceRoot string         `json:"workspaceRoot"` // where new project folders go
+}
+
+func (a *App) demoDir() string { return filepath.Join(a.main.Dir(), "demo") }
+
+// data is the store for agents and history: the demo mode has its own.
+func (a *App) data() *store.Store {
+	if !a.main.Settings().Demo {
+		return a.main
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.demo == nil {
+		st, err := store.Open(a.demoDir())
+		if err != nil {
+			return a.main
+		}
+		a.demo = st
+	}
+	return a.demo
+}
+
+// lorPath finds lor: the configured path, or lor on PATH.
+func lorPath(s store.Settings) string {
+	if s.LorPath != "" {
+		return s.LorPath
+	}
+	if found, err := exec.LookPath("lor"); err == nil {
+		if abs, err := filepath.Abs(found); err == nil {
+			return abs
+		}
+	}
+	return ""
+}
+
+func (a *App) lor() *lorica.Client {
+	s := a.main.Settings()
+	if s.Demo {
+		self, _ := os.Executable()
+		return &lorica.Client{Path: self, Env: []string{mockEnv + "=1", "MOCKLOR_HOME=" + filepath.Join(a.demoDir(), "lor")}}
+	}
+	return &lorica.Client{Path: lorPath(s)}
+}
+
+func (a *App) workspaceRoot() string {
+	s := a.main.Settings()
+	if s.Demo {
+		return filepath.Join(a.demoDir(), "workspace")
+	}
+	return s.WorkspaceRoot
+}
+
+// Environment reports the settings and whether lor works.
+func (a *App) Environment() Environment {
+	s := a.main.Settings()
+	env := Environment{Version: Version, Settings: s, WorkspaceRoot: a.workspaceRoot()}
+	lor := a.lor()
+	if lor.Path == "" {
+		env.LorError = "lor was not found"
+		return env
+	}
+	env.LorPath = lor.Path
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	version, err := lor.Version(ctx)
+	if err != nil {
+		env.LorError = err.Error()
+	}
+	env.LorVersion = version
+	return env
+}
+
+// SaveSettings stores the settings. A change of lor or of the demo switch
+// drops every connection, since they belong to the old lor.
+func (a *App) SaveSettings(s store.Settings) (Environment, error) {
+	s.LorPath = strings.TrimSpace(s.LorPath)
+	s.WorkspaceRoot = strings.TrimSpace(s.WorkspaceRoot)
+	s.KitDir = strings.TrimSpace(s.KitDir)
+	if s.LorPath != "" {
+		if info, err := os.Stat(s.LorPath); err != nil || info.IsDir() || !filepath.IsAbs(s.LorPath) {
+			return a.Environment(), fmt.Errorf("%s is not a file", s.LorPath)
+		}
+	}
+	if s.KitDir != "" {
+		if info, err := os.Stat(s.KitDir); err != nil || !info.IsDir() {
+			return a.Environment(), fmt.Errorf("%s is not a folder", s.KitDir)
+		}
+	}
+	before := a.main.Settings()
+	if err := a.main.SaveSettings(s); err != nil {
+		return a.Environment(), err
+	}
+	if before.Demo != s.Demo || before.LorPath != s.LorPath {
+		a.shutdown(context.Background())
+	}
+	if s.Demo {
+		a.seedDemo()
+	}
+	return a.Environment(), nil
+}
+
+// seedDemo gives the demo mode one agent to start with.
+func (a *App) seedDemo() {
+	st := a.data()
+	if len(st.Agents()) > 0 {
+		return
+	}
+	workspace := filepath.Join(a.workspaceRoot(), "demo-project")
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		return
+	}
+	readme := filepath.Join(workspace, "README.md")
+	if _, err := os.Stat(readme); err != nil {
+		_ = os.WriteFile(readme, []byte("# Demo project\n\nA folder for trying EFP Desktop without Lorica.\n"), 0o644)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	lor := a.lor()
+	if list, err := lor.List(ctx); err == nil {
+		for _, sb := range list {
+			if sb.Name == "demo-project" {
+				_ = st.PutAgent(store.Agent{Name: sb.Name, Workspace: workspace})
+				return
+			}
+		}
+	}
+	if _, err := lor.Create(ctx, lorica.CreateOptions{Name: "demo-project", Workspace: workspace}); err == nil {
+		_ = st.PutAgent(store.Agent{Name: "demo-project", Workspace: workspace})
+	}
+}
+
+// PickLor asks the user for lor.exe.
+func (a *App) PickLor() (string, error) {
+	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title:   "lor.exe",
+		Filters: []runtime.FileFilter{{DisplayName: "lor (*.exe)", Pattern: "*.exe"}},
+	})
+}
+
+// PickFolder asks the user for a folder, starting at start when it exists.
+func (a *App) PickFolder(title, start string) (string, error) {
+	opts := runtime.OpenDialogOptions{Title: title, CanCreateDirectories: true}
+	if info, err := os.Stat(start); err == nil && info.IsDir() {
+		opts.DefaultDirectory = start
+	}
+	return runtime.OpenDirectoryDialog(a.ctx, opts)
+}
+
+// --- agents ---
+
+// AgentView is one row of the agent list.
+type AgentView struct {
+	Name      string            `json:"name"`
+	Workspace string            `json:"workspace"`
+	Model     string            `json:"model"`
+	Managed   bool              `json:"managed"` // in this app's list; false for a sandbox lor has that the app does not know
+	Sandbox   string            `json:"sandbox"` // running, stopped, unknown or missing
+	State     string            `json:"state"`   // the connection: stopped, starting, ready or error
+	Detail    string            `json:"detail"`
+	Fields    map[string]string `json:"fields"` // the row lor printed, for sandboxes not managed yet
+}
+
+// AgentList is the agents plus the reason the sandbox states are unknown, if they are.
+type AgentList struct {
+	Agents []AgentView `json:"agents"`
+	Error  string      `json:"error"`
+}
+
+func (a *App) hub(name string) (*chat.Hub, error) {
+	st := a.data()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if h := a.hubs[name]; h != nil {
+		return h, nil
+	}
+	agent, ok := st.Agent(name)
+	if !ok {
+		return nil, fmt.Errorf("no agent named %q", name)
+	}
+	lor := a.lor()
+	if lor.Path == "" {
+		return nil, errors.New("lor was not found; set its path in Settings")
+	}
+	h := chat.New(agent.Name, agent.Workspace, lor, st, a.emit)
+	a.hubs[name] = h
+	return h, nil
+}
+
+// ListAgents merges the app's own list with what lor reports.
+func (a *App) ListAgents() AgentList {
+	st := a.data()
+	out := AgentList{Agents: []AgentView{}}
+	var sandboxes []lorica.Sandbox
+	known := false
+	if lor := a.lor(); lor.Path == "" {
+		out.Error = "lor was not found"
+	} else {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		list, err := lor.List(ctx)
+		cancel()
+		if err != nil {
+			out.Error = err.Error()
+		} else {
+			sandboxes, known = list, true
+		}
+	}
+	state := map[string]lorica.Sandbox{}
+	for _, sb := range sandboxes {
+		state[sb.Name] = sb
+	}
+	managed := map[string]bool{}
+	for _, agent := range st.Agents() {
+		managed[agent.Name] = true
+		view := AgentView{Name: agent.Name, Workspace: agent.Workspace, Model: agent.Model, Managed: true,
+			Sandbox: "unknown", State: chat.StateStopped, Fields: map[string]string{}}
+		if sb, ok := state[agent.Name]; ok {
+			view.Sandbox = sb.State
+		} else if known {
+			view.Sandbox = "missing"
+		}
+		a.mu.Lock()
+		h := a.hubs[agent.Name]
+		a.mu.Unlock()
+		if h != nil {
+			status := h.Status()
+			view.State, view.Detail = status.State, status.Detail
+		}
+		out.Agents = append(out.Agents, view)
+	}
+	for _, sb := range sandboxes {
+		if !managed[sb.Name] {
+			out.Agents = append(out.Agents, AgentView{Name: sb.Name, Sandbox: sb.State, State: chat.StateStopped, Fields: sb.Fields})
+		}
+	}
+	return out
+}
+
+// within reports whether path is root or inside it.
+func within(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+func (a *App) checkWorkspace(workspace string) (string, error) {
+	workspace = filepath.Clean(strings.TrimSpace(workspace))
+	if !filepath.IsAbs(workspace) {
+		return "", errors.New("the project folder must be a full path")
+	}
+	root := a.workspaceRoot()
+	if root != "" && (!within(root, workspace) || strings.EqualFold(filepath.Clean(root), workspace)) {
+		return "", fmt.Errorf("the project folder must be inside %s", root)
+	}
+	return workspace, nil
+}
+
+// CreateCommand is the command line that creates the sandbox, for the user to
+// run in a terminal when lor will not create it for the app.
+func (a *App) CreateCommand(name, workspace string) string {
+	args := lorica.CreateArgs(lorica.CreateOptions{Name: name, Workspace: filepath.Clean(workspace), KitDir: a.kitDir()})
+	args = args[:len(args)-2] // without `-- --version`: in a terminal the agent may open
+	parts := []string{"lor"}
+	for _, arg := range args {
+		if strings.ContainsAny(arg, " \t") {
+			arg = `"` + arg + `"`
+		}
+		parts = append(parts, arg)
+	}
+	return strings.Join(parts, " ")
+}
+
+func (a *App) kitDir() string {
+	s := a.main.Settings()
+	if s.Demo {
+		return ""
+	}
+	return s.KitDir
+}
+
+// CreateAgent makes a new sandbox for a project folder and starts it.
+func (a *App) CreateAgent(name, workspace string) (AgentView, error) {
+	name = strings.TrimSpace(name)
+	if !lorica.ValidName(name) {
+		return AgentView{}, errors.New("the name may use letters, digits, - and _, at most 64 characters")
+	}
+	workspace, err := a.checkWorkspace(workspace)
+	if err != nil {
+		return AgentView{}, err
+	}
+	st := a.data()
+	if _, exists := st.Agent(name); exists {
+		return AgentView{}, fmt.Errorf("an agent named %q already exists", name)
+	}
+	lor := a.lor()
+	if lor.Path == "" {
+		return AgentView{}, errors.New("lor was not found; set its path in Settings")
+	}
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		return AgentView{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	if _, err := lor.Create(ctx, lorica.CreateOptions{Name: name, Workspace: workspace, KitDir: a.kitDir()}); err != nil {
+		return AgentView{}, err
+	}
+	agent := store.Agent{Name: name, Workspace: workspace}
+	if err := st.PutAgent(agent); err != nil {
+		return AgentView{}, err
+	}
+	_ = a.StartAgent(name)
+	return AgentView{Name: name, Workspace: workspace, Managed: true, Sandbox: "running", State: chat.StateStarting, Fields: map[string]string{}}, nil
+}
+
+// AdoptAgent takes over a sandbox that exists already. The folder the user
+// names is checked against the sandbox: a file written there on this machine
+// has to be readable at /workspace inside it.
+func (a *App) AdoptAgent(name, workspace string) (AgentView, error) {
+	name = strings.TrimSpace(name)
+	if !lorica.ValidName(name) {
+		return AgentView{}, errors.New("that is not a sandbox name")
+	}
+	workspace = filepath.Clean(strings.TrimSpace(workspace))
+	if info, err := os.Stat(workspace); err != nil || !info.IsDir() || !filepath.IsAbs(workspace) {
+		return AgentView{}, fmt.Errorf("%s is not a folder", workspace)
+	}
+	lor := a.lor()
+	if lor.Path == "" {
+		return AgentView{}, errors.New("lor was not found; set its path in Settings")
+	}
+	dir := filepath.Join(workspace, chat.FolderName)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return AgentView{}, err
+	}
+	_ = os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*\n"), 0o644)
+	raw := make([]byte, 12)
+	_, _ = rand.Read(raw)
+	token := hex.EncodeToString(raw)
+	marker := "marker-" + token[:8]
+	if err := os.WriteFile(filepath.Join(dir, marker), []byte(token), 0o600); err != nil {
+		return AgentView{}, err
+	}
+	defer os.Remove(filepath.Join(dir, marker))
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	seen, err := lor.ExecOutput(ctx, name, "cat", "/workspace/"+chat.FolderName+"/"+marker)
+	if err != nil {
+		var le *lorica.Error
+		if errors.As(err, &le) && strings.Contains(le.Output, "No such file") {
+			return AgentView{}, fmt.Errorf("%s is not the project folder of sandbox %s", workspace, name)
+		}
+		return AgentView{}, err
+	}
+	if strings.TrimSpace(seen) != token {
+		return AgentView{}, fmt.Errorf("%s is not the project folder of sandbox %s", workspace, name)
+	}
+	if err := a.data().PutAgent(store.Agent{Name: name, Workspace: workspace}); err != nil {
+		return AgentView{}, err
+	}
+	_ = a.StartAgent(name)
+	return AgentView{Name: name, Workspace: workspace, Managed: true, Sandbox: "running", State: chat.StateStarting, Fields: map[string]string{}}, nil
+}
+
+// StartAgent connects to an agent, starting its sandbox and the server in it.
+// It returns at once; progress and failure arrive as agent:status events.
+func (a *App) StartAgent(name string) error {
+	h, err := a.hub(name)
+	if err != nil {
+		return err
+	}
+	go func() { _ = h.Connect() }()
+	return nil
+}
+
+// StopAgent disconnects and stops the sandbox. Its disk is kept.
+func (a *App) StopAgent(name string) error {
+	a.mu.Lock()
+	h := a.hubs[name]
+	a.mu.Unlock()
+	if h != nil {
+		h.Disconnect()
+	}
+	lor := a.lor()
+	if lor.Path == "" {
+		return errors.New("lor was not found; set its path in Settings")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	return lor.Stop(ctx, name)
+}
+
+// RemoveAgent takes an agent off the list. With deleteSandbox it also deletes
+// the sandbox and everything in its home folder; the project folder is never
+// touched. The UI has asked the user before calling this.
+func (a *App) RemoveAgent(name string, deleteSandbox bool) error {
+	st := a.data()
+	a.mu.Lock()
+	h := a.hubs[name]
+	delete(a.hubs, name)
+	a.mu.Unlock()
+	if h != nil {
+		h.Disconnect()
+	}
+	if deleteSandbox {
+		lor := a.lor()
+		if lor.Path == "" {
+			return errors.New("lor was not found; set its path in Settings")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if err := lor.Remove(ctx, name); err != nil {
+			return err
+		}
+	}
+	return st.RemoveAgent(name)
+}
+
+// SetAgentModel remembers the model the user picked for an agent.
+func (a *App) SetAgentModel(name, model string) error {
+	st := a.data()
+	agent, ok := st.Agent(name)
+	if !ok {
+		return fmt.Errorf("no agent named %q", name)
+	}
+	agent.Model = model
+	return st.PutAgent(agent)
+}
+
+// --- conversations ---
+
+// SessionList is an agent's conversations; Live is false when they come from
+// the copy on this machine.
+type SessionList struct {
+	Sessions []opencode.Session `json:"sessions"`
+	Live     bool               `json:"live"`
+}
+
+// ListSessions returns an agent's conversations.
+func (a *App) ListSessions(agent string) (SessionList, error) {
+	h, err := a.hub(agent)
+	if err != nil {
+		return SessionList{Sessions: []opencode.Session{}}, err
+	}
+	list, live := h.Sessions()
+	return SessionList{Sessions: list, Live: live}, nil
+}
+
+// CreateSession starts a conversation.
+func (a *App) CreateSession(agent string) (opencode.Session, error) {
+	h, err := a.hub(agent)
+	if err != nil {
+		return opencode.Session{}, err
+	}
+	return h.CreateSession()
+}
+
+// RenameSession changes a conversation's title.
+func (a *App) RenameSession(agent, id, title string) error {
+	h, err := a.hub(agent)
+	if err != nil {
+		return err
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return errors.New("the title is empty")
+	}
+	return h.RenameSession(id, title)
+}
+
+// DeleteSession removes a conversation.
+func (a *App) DeleteSession(agent, id string) error {
+	h, err := a.hub(agent)
+	if err != nil {
+		return err
+	}
+	return h.DeleteSession(id)
+}
+
+// GetTranscript returns a conversation.
+func (a *App) GetTranscript(agent, id string) (chat.Transcript, error) {
+	h, err := a.hub(agent)
+	if err != nil {
+		return chat.Transcript{Messages: []opencode.Message{}, Permissions: []opencode.Permission{}}, err
+	}
+	return h.Transcript(id)
+}
+
+// SendMessage posts the user's message; the reply arrives as events.
+func (a *App) SendMessage(agent, sessionID, text, model string) error {
+	if strings.TrimSpace(text) == "" {
+		return errors.New("the message is empty")
+	}
+	h, err := a.hub(agent)
+	if err != nil {
+		return err
+	}
+	return h.Send(sessionID, text, model)
+}
+
+// Abort stops the running turn.
+func (a *App) Abort(agent, sessionID string) error {
+	h, err := a.hub(agent)
+	if err != nil {
+		return err
+	}
+	return h.Abort(sessionID)
+}
+
+// ReplyPermission answers a permission request: once, always or reject.
+func (a *App) ReplyPermission(agent, permissionID, response string) error {
+	h, err := a.hub(agent)
+	if err != nil {
+		return err
+	}
+	return h.ReplyPermission(permissionID, response)
+}
+
+// ListModels returns the models the sandbox offers.
+func (a *App) ListModels(agent string) (opencode.Models, error) {
+	h, err := a.hub(agent)
+	if err != nil {
+		return opencode.Models{Items: []opencode.Model{}}, err
+	}
+	return h.Models()
+}
+
+// ListCommands returns the slash commands, which is where EFP skills appear.
+func (a *App) ListCommands(agent string) ([]opencode.Command, error) {
+	h, err := a.hub(agent)
+	if err != nil {
+		return []opencode.Command{}, err
+	}
+	return h.Commands()
+}
+
+// McpStatus returns the MCP servers of an agent and whether they are connected.
+func (a *App) McpStatus(agent string) ([]opencode.McpServer, error) {
+	h, err := a.hub(agent)
+	if err != nil {
+		return []opencode.McpServer{}, err
+	}
+	return h.Mcp()
+}
+
+// --- files ---
+
+// Attachment is a file the agent can read, by its path inside the sandbox.
+type Attachment struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+// AttachFiles lets the user pick files and puts them where the agent can read
+// them: a file outside the project folder is copied into its uploads folder.
+func (a *App) AttachFiles(agent string) ([]Attachment, error) {
+	info, ok := a.data().Agent(agent)
+	if !ok {
+		return nil, fmt.Errorf("no agent named %q", agent)
+	}
+	picked, err := runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{})
+	if err != nil {
+		return nil, err
+	}
+	out := []Attachment{}
+	for _, path := range picked {
+		if within(info.Workspace, path) {
+			rel, _ := filepath.Rel(info.Workspace, path)
+			out = append(out, Attachment{Name: filepath.Base(path), Path: "/workspace/" + filepath.ToSlash(rel)})
+			continue
+		}
+		name, err := copyInto(filepath.Join(info.Workspace, "uploads"), path)
+		if err != nil {
+			return out, err
+		}
+		out = append(out, Attachment{Name: name, Path: "/workspace/uploads/" + name})
+	}
+	return out, nil
+}
+
+// copyInto copies a file into dir under a name that is not taken yet.
+func copyInto(dir, source string) (string, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	in, err := os.Open(source)
+	if err != nil {
+		return "", err
+	}
+	defer in.Close()
+	base := filepath.Base(source)
+	ext := filepath.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	for n := 1; n < 1000; n++ {
+		name := base
+		if n > 1 {
+			name = fmt.Sprintf("%s-%d%s", stem, n, ext)
+		}
+		out, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		_, err = io.Copy(out, in)
+		if closeErr := out.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			_ = os.Remove(filepath.Join(dir, name))
+			return "", err
+		}
+		return name, nil
+	}
+	return "", fmt.Errorf("too many files named %s", base)
+}
+
+// OpenWorkspace shows an agent's project folder in the file manager.
+func (a *App) OpenWorkspace(agent string) error {
+	info, ok := a.data().Agent(agent)
+	if !ok {
+		return fmt.Errorf("no agent named %q", agent)
+	}
+	return exec.Command("explorer.exe", info.Workspace).Start()
+}
+
+// OpenExternal opens a web link in the user's browser.
+func (a *App) OpenExternal(url string) {
+	if strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://") {
+		runtime.BrowserOpenURL(a.ctx, url)
+	}
+}

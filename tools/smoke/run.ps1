@@ -1,0 +1,37 @@
+param(
+  [string]$Exe = "$PSScriptRoot\..\..\build\bin\efp-desktop-smoke.exe",
+  [string]$Run = "$env:TEMP\efp-desktop-smoke"
+)
+# Runs the smoke build of the app (wails build -tags smoke -o efp-desktop-smoke.exe)
+# in demo mode with its own data folder, lets drive.js use the window as a
+# person would, saves a picture of the window each time the script asks for
+# one, and prints the report. A run that ends in a FAILED line has failed.
+New-Item -ItemType Directory -Force "$Run\appdata", "$Run\shots" | Out-Null
+$report = "$Run\report.txt"
+if (Test-Path $report) { Remove-Item $report -Confirm:$false }
+$env:APPDATA = "$Run\appdata"
+$env:EFP_DESKTOP_SMOKE_SCRIPT = "$PSScriptRoot\drive.js"
+$env:EFP_DESKTOP_SMOKE_REPORT = $report
+$proc = Start-Process -FilePath $Exe -PassThru
+$name = [IO.Path]::GetFileNameWithoutExtension($Exe)
+$seen = 0
+$deadline = (Get-Date).AddMinutes(6)
+$done = $false
+while (-not $done -and (Get-Date) -lt $deadline) {
+  Start-Sleep -Milliseconds 400
+  if (-not (Test-Path $report)) { continue }
+  $lines = @(Get-Content $report -Encoding UTF8)
+  for ($i = $seen; $i -lt $lines.Count; $i++) {
+    $line = $lines[$i]
+    if ($line -like 'SHOT *') {
+      Start-Sleep -Milliseconds 700
+      & "$PSScriptRoot\shot.ps1" -Name $name -Out "$Run\shots\$($line.Substring(5)).png"
+    }
+    if ($line -eq 'DONE') { $done = $true }
+  }
+  $seen = $lines.Count
+}
+Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+Get-Process -Name $name -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+if (Test-Path $report) { Get-Content $report -Encoding UTF8 } else { 'no report was written' }
+"pictures: $Run\shots"

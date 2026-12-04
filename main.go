@@ -1,0 +1,68 @@
+// EFP Desktop: a window on OpenCode agents that run in Lorica sandboxes.
+package main
+
+import (
+	"embed"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/windows"
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"engineering-flow-platform-desktop/internal/mocklor"
+)
+
+//go:embed all:frontend/dist
+var assets embed.FS
+
+func main() {
+	// The demo mode runs this same executable in place of lor.
+	if os.Getenv(mockEnv) == "1" {
+		os.Exit(mocklor.Main(os.Args[1:], os.Stdout, os.Stderr))
+	}
+
+	app, err := NewApp()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "EFP Desktop:", err)
+		os.Exit(1)
+	}
+	// What shows before the page has drawn: the page's own background.
+	background := &options.RGBA{R: 255, G: 255, B: 255, A: 255}
+	if app.main.Settings().Theme == "dark" {
+		background = &options.RGBA{R: 0, G: 21, B: 54, A: 255}
+	}
+	opts := &options.App{
+		Title:            "EFP Desktop",
+		Width:            1280,
+		Height:           840,
+		MinWidth:         880,
+		MinHeight:        560,
+		BackgroundColour: background,
+		AssetServer:      &assetserver.Options{Assets: assets},
+		OnStartup:        app.startup,
+		OnShutdown:       app.shutdown,
+		Bind:             []interface{}{app},
+		SingleInstanceLock: &options.SingleInstanceLock{
+			UniqueId: "engineering-flow-platform-desktop-7c1f5a0e",
+			OnSecondInstanceLaunch: func(options.SecondInstanceData) {
+				if app.ctx != nil {
+					runtime.WindowUnminimise(app.ctx)
+					runtime.WindowShow(app.ctx)
+				}
+			},
+		},
+		Windows: &windows.Options{
+			WebviewUserDataPath: filepath.Join(app.main.Dir(), "webview"),
+			Theme:               windows.SystemDefault,
+		},
+	}
+	hooks(opts)
+	if err := wails.Run(opts); err != nil {
+		fmt.Fprintln(os.Stderr, "EFP Desktop:", err)
+		os.Exit(1)
+	}
+}
