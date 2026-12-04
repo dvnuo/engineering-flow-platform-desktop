@@ -1,5 +1,7 @@
 # EFP Desktop 1.0 · 桌面主题
 
+> 本仓库只保留应用实际用到的文件：`Logo/mark-light.svg`、`Motion/*-light.svg`、`Theme/theme.css`、`Windows/EFP-light.ico` 和 `Windows/EFP-light-1024.png`。下文提到的其余素材（Preview.html、Guide.pdf、macOS、Tray、Web、Reference、深色版本等）属于完整素材包，不在仓库中。
+
 打开 Preview.html 可离线切换系统、浅色、深色和四种状态。窗口内的聊天与任务为视觉示例。Guide.pdf 是五页设计规范。图标和动画均无文字。所有颜色均为中性灰阶。
 
 ## 资源如何选
