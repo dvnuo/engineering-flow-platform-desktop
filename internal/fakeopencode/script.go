@@ -11,20 +11,22 @@ const traditionalOnly = "這個們來時說國會學對發經點麼還沒進種�
 
 func traditional(text string) bool { return strings.ContainsAny(text, traditionalOnly) }
 
+// say picks the reply in the user's language: Simplified Chinese, Traditional
+// Chinese (Hong Kong vocabulary, as in the app's own interface) or English.
+func (r *run) say(hans, hant, en string) string {
+	switch {
+	case r.hant:
+		return hant
+	case r.zh:
+		return hans
+	}
+	return en
+}
+
 // play picks a script from what the user wrote. It returns an error text for
 // the turn that is scripted to fail.
 func (r *run) play(text string) string {
-	// The reply in the user's language: Simplified Chinese, Traditional Chinese
-	// (Hong Kong vocabulary, as in the app's own interface) or English.
-	say := func(hans, hant, en string) string {
-		switch {
-		case r.hant:
-			return hant
-		case r.zh:
-			return hans
-		}
-		return en
-	}
+	say := r.say
 	switch {
 	case mentions(text, "模拟错误", "模擬錯誤", "simulate error"):
 		if r.stream("reasoning", say("用户想看出错时的样子。", "用戶想看看出錯時的樣子。", "The user wants to see what a failure looks like.")) {
@@ -63,6 +65,29 @@ func (r *run) play(text string) string {
 			r.stream("text", say("好的，没有推送。改动还留在本地，需要时再告诉我。",
 				"好的，沒有推送。改動仍留在本機，需要時再告訴我。",
 				"Understood, nothing was pushed. The changes are still local; tell me when you want them pushed."))
+		}
+
+	case mentions(text, "本机", "本機", "this pc", "my pc", "efp jira"):
+		if !r.stream("reasoning", say("Jira 在成员的网络里，沙盒连不上；用 EFP Desktop 在成员电脑上运行的 jira 工具。",
+			"Jira 在成員的網絡裏，沙盒連不上；使用 EFP Desktop 在成員電腦上執行的 jira 工具。",
+			"Jira sits on the member's network, which the sandbox cannot reach: use the jira tool that EFP Desktop runs on the member's PC.")) {
+			break
+		}
+		output, succeeded, going := r.hostTool("List open issues with the jira tool on the member's PC",
+			"jira", "issue", "list", "--project", "DEMO", "--json")
+		switch {
+		case !going:
+		case succeeded:
+			r.stream("text", say(
+				"这是在你的电脑上、用你自己的网络查到的 3 个未完成工单：\n\n| 工单 | 标题 | 状态 |\n|---|---|---|\n| DEMO-128 | 登录页在代理后超时 | 进行中 |\n| DEMO-131 | 夜间导出漏掉最后一小时 | 待办 |\n| DEMO-140 | 升级构建镜像 | 评审中 |\n",
+				"這是在你的電腦上、用你自己的網絡查到的 3 張未完成工單：\n\n| 工單 | 標題 | 狀態 |\n|---|---|---|\n| DEMO-128 | 登入頁在代理之後逾時 | 進行中 |\n| DEMO-131 | 夜間匯出漏掉最後一小時 | 待辦 |\n| DEMO-140 | 升級建置映像 | 審閱中 |\n",
+				"Three open tickets, looked up on your PC over your own network:\n\n| Ticket | Summary | Status |\n|---|---|---|\n| DEMO-128 | Login page times out behind the proxy | In Progress |\n| DEMO-131 | Nightly export misses the last hour | To Do |\n| DEMO-140 | Upgrade the build image | In Review |\n"))
+		default:
+			reason := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(output), "efp:"))
+			r.stream("text", say(
+				"jira 工具没有运行：\n\n> "+reason+"\n\n请在 EFP Desktop 左侧的“连接器”里登录 Portal 并打开 Jira，然后再让我试一次。\n",
+				"jira 工具沒有執行：\n\n> "+reason+"\n\n請在 EFP Desktop 左側的「連接器」登入 Portal 並開啟 Jira，然後再讓我試一次。\n",
+				"The jira tool did not run:\n\n> "+reason+"\n\nSign in to the Portal and switch Jira on under Connectors in EFP Desktop, then ask me again.\n"))
 		}
 
 	case mentions(text, "jira", "confluence", "工单", "工單", "ticket"):

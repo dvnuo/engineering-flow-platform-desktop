@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -235,6 +236,37 @@ func (c *Client) Command(ctx context.Context, sessionID, name, arguments, model 
 	return c.Do(ctx, "POST", "/session/"+sessionID+"/command", body, nil)
 }
 
+// Summarize compacts a session: the model writes a summary that stands in for
+// the conversation so far. The call returns when the summary is written.
+func (c *Client) Summarize(ctx context.Context, sessionID, model string) error {
+	ref := modelRef(model)
+	if ref == nil {
+		return fmt.Errorf("compacting needs a model, got %q", model)
+	}
+	return c.Do(ctx, "POST", "/session/"+sessionID+"/summarize", ref, nil)
+}
+
+// Revert rolls a session back to just before a message: that message and what
+// followed are hidden, and the files they changed are restored. Nothing is
+// lost until the next message is sent.
+func (c *Client) Revert(ctx context.Context, sessionID, messageID string) error {
+	return c.Do(ctx, "POST", "/session/"+sessionID+"/revert", obj{"messageID": messageID}, nil)
+}
+
+// Unrevert brings back everything a revert has hidden.
+func (c *Client) Unrevert(ctx context.Context, sessionID string) error {
+	return c.Do(ctx, "POST", "/session/"+sessionID+"/unrevert", nil, nil)
+}
+
+// Fork copies a session into a new one.
+func (c *Client) Fork(ctx context.Context, sessionID string) (Session, error) {
+	var out obj
+	if err := c.Do(ctx, "POST", "/session/"+sessionID+"/fork", obj{}, &out); err != nil {
+		return Session{}, err
+	}
+	return ParseSession(out), nil
+}
+
 // Abort stops the running turn of a session.
 func (c *Client) Abort(ctx context.Context, sessionID string) error {
 	return c.Do(ctx, "POST", "/session/"+sessionID+"/abort", nil, nil)
@@ -306,6 +338,16 @@ func (c *Client) Mcp(ctx context.Context) ([]McpServer, error) {
 		return []McpServer{}, err
 	}
 	return ParseMcp(out), nil
+}
+
+// SetMcp connects or disconnects one MCP server. A disconnected server shows
+// as "disabled" and its tools are not offered to the model.
+func (c *Client) SetMcp(ctx context.Context, name string, on bool) error {
+	action := "disconnect"
+	if on {
+		action = "connect"
+	}
+	return c.Do(ctx, "POST", "/mcp/"+url.PathEscape(name)+"/"+action, nil, nil)
 }
 
 // Events reads the server's event stream and calls handle for each event until

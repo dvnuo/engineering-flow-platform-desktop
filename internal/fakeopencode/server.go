@@ -35,11 +35,16 @@ type Server struct {
 	Pace time.Duration
 	// StatePath, when set, is where conversations are kept between runs.
 	StatePath string
+	// HostFolder, when set, is the app's folder in the project: the scripted
+	// agent asks there for the tools the app runs on the member's PC, as the
+	// commands of a real sandbox do.
+	HostFolder string
 
 	mu       sync.Mutex
 	sessions map[string]*fsession
 	subs     map[chan []byte]bool
 	waiting  map[string]*ask // permission id -> the turn waiting on it
+	mcpOff   map[string]bool // MCP servers that were disconnected
 	seq      int
 	mux      *http.ServeMux
 }
@@ -56,6 +61,7 @@ func New() *Server {
 		sessions: map[string]*fsession{},
 		subs:     map[chan []byte]bool{},
 		waiting:  map[string]*ask{},
+		mcpOff:   map[string]bool{},
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /global/health", func(w http.ResponseWriter, r *http.Request) {
@@ -79,9 +85,12 @@ func New() *Server {
 		writeJSON(w, 200, obj{"model": "google-vertex/gemini-3.7-flash"})
 	})
 	mux.HandleFunc("GET /command", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, commands) })
-	mux.HandleFunc("GET /mcp", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, obj{"mcp-jira": obj{"status": "connected"}, "mcp-confluence": obj{"status": "connected"}})
-	})
+	mux.HandleFunc("POST /session/{id}/summarize", s.summarize)
+	mux.HandleFunc("POST /session/{id}/revert", s.revert)
+	mux.HandleFunc("POST /session/{id}/unrevert", s.revert)
+	mux.HandleFunc("POST /session/{id}/fork", s.fork)
+	mux.HandleFunc("GET /mcp", s.mcp)
+	mux.HandleFunc("POST /mcp/{name}/{action}", s.switchMcp)
 	s.mux = mux
 	return s
 }
@@ -105,10 +114,146 @@ var providers = obj{
 }
 
 var commands = []obj{
-	{"name": "explain-code", "description": "Explain what a file or a function does, step by step"},
-	{"name": "write-tests", "description": "Write unit tests for the code you point at"},
-	{"name": "review", "description": "Review the uncommitted changes in this project"},
-	{"name": "summarize-ticket", "description": "Summarize a Jira ticket and its linked Confluence pages"},
+	{"name": "explain-code", "description": "Explain what a file or a function does, step by step", "source": "skill"},
+	{"name": "write-tests", "description": "Write unit tests for the code you point at", "source": "skill"},
+	{"name": "summarize-ticket", "description": "Summarize a Jira ticket and its linked Confluence pages", "source": "skill"},
+	{"name": "init", "description": "Guided AGENTS.md setup", "source": "command"},
+	{"name": "review", "description": "Review the uncommitted changes in this project", "source": "command"},
+}
+
+var mcpServers = []string{"mcp-confluence", "mcp-jira"}
+
+func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	out := obj{}
+	for _, name := range mcpServers {
+		status := "connected"
+		if s.mcpOff[name] {
+			status = "disabled"
+		}
+		out[name] = obj{"status": status}
+	}
+	s.mu.Unlock()
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) switchMcp(w http.ResponseWriter, r *http.Request) {
+	name, action := r.PathValue("name"), r.PathValue("action")
+	known := false
+	for _, n := range mcpServers {
+		known = known || n == name
+	}
+	if !known || (action != "connect" && action != "disconnect") {
+		writeJSON(w, 404, obj{"name": "NotFoundError", "data": obj{"message": "MCP server not found: " + name}})
+		return
+	}
+	s.mu.Lock()
+	s.mcpOff[name] = action == "disconnect"
+	s.mu.Unlock()
+	writeJSON(w, 200, true)
+}
+
+// revert serves both /revert and /unrevert. A rolled-back conversation keeps
+// its messages until the next one is sent; Info["revert"] says where the
+// hidden part starts.
+func (s *Server) revert(w http.ResponseWriter, r *http.Request) {
+	var body obj
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.find(w, r)
+	if sess == nil {
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, "/unrevert") {
+		delete(sess.Info, "revert")
+	} else {
+		id, _ := body["messageID"].(string)
+		found := false
+		for _, m := range sess.Messages {
+			found = found || m.Info["id"] == id
+		}
+		if !found {
+			writeJSON(w, 400, obj{"name": "BadRequest", "data": obj{"message": "messageID: no such message"}})
+			return
+		}
+		sess.Info["revert"] = obj{"messageID": id}
+	}
+	s.publish("session.updated", obj{"info": clone(sess.Info)})
+	s.save()
+	writeJSON(w, 200, sess.Info)
+}
+
+// dropReverted removes what a rollback has hidden, as the real server does
+// when the next message arrives. The caller holds the lock.
+func (s *Server) dropReverted(sess *fsession) {
+	from, _ := sess.Info["revert"].(obj)
+	if from == nil {
+		return
+	}
+	delete(sess.Info, "revert")
+	for i, m := range sess.Messages {
+		if m.Info["id"] != from["messageID"] {
+			continue
+		}
+		for _, gone := range sess.Messages[i:] {
+			s.publish("message.removed", obj{"sessionID": sess.Info["id"], "messageID": gone.Info["id"]})
+		}
+		sess.Messages = sess.Messages[:i]
+		break
+	}
+	s.publish("session.updated", obj{"info": clone(sess.Info)})
+}
+
+func (s *Server) fork(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.find(w, r)
+	if sess == nil {
+		return
+	}
+	id := s.id("ses")
+	title, _ := sess.Info["title"].(string)
+	info := obj{"id": id, "title": title + " (fork)", "version": "1.19.3-demo", "projectID": "demo", "directory": "/workspace",
+		"time": obj{"created": now(), "updated": now()}}
+	copied := &fsession{Info: info}
+	from, _ := sess.Info["revert"].(obj)
+	for _, m := range sess.Messages {
+		if from != nil && m.Info["id"] == from["messageID"] {
+			break
+		}
+		// The copy goes through JSON so that the two conversations share nothing.
+		var twin fmessage
+		data, _ := json.Marshal(m)
+		_ = json.Unmarshal(data, &twin)
+		twin.Info["sessionID"] = id
+		for _, p := range twin.Parts {
+			p["sessionID"] = id
+		}
+		copied.Messages = append(copied.Messages, &twin)
+	}
+	s.sessions[id] = copied
+	s.publish("session.created", obj{"info": info})
+	s.save()
+	writeJSON(w, 200, info)
+}
+
+// summarize answers when the summary is written, as the real server does.
+func (s *Server) summarize(w http.ResponseWriter, r *http.Request) {
+	var body obj
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	s.mu.Lock()
+	sess := s.find(w, r)
+	s.mu.Unlock()
+	if sess == nil {
+		return
+	}
+	if p, _ := body["providerID"].(string); p == "" {
+		writeJSON(w, 400, obj{"name": "BadRequest", "data": obj{"message": "providerID: required"}})
+		return
+	}
+	s.compact(r.PathValue("id"), body)
+	writeJSON(w, 200, true)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

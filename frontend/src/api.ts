@@ -9,6 +9,8 @@ export interface Settings {
   demo: boolean;
   language: string;
   theme: string;
+  /** The EFP Portal to take connector settings from; empty for the one this build was made for. */
+  portalUrl: string;
 }
 
 export interface Environment {
@@ -18,6 +20,8 @@ export interface Environment {
   lorVersion: string;
   lorError: string;
   workspaceRoot: string;
+  /** The Portal this build uses when the settings name none; may be empty. */
+  portalDefault: string;
 }
 
 export type ConnState = 'stopped' | 'starting' | 'ready' | 'error';
@@ -49,6 +53,8 @@ export interface Session {
   title: string;
   created: number;
   updated: number;
+  /** Set while the conversation is rolled back: the first message that is undone. */
+  revert?: string;
 }
 
 export interface SessionList {
@@ -154,12 +160,53 @@ export interface Models {
 export interface Command {
   name: string;
   description: string;
+  /** Where the server has it from: skill, mcp (a prompt of an MCP server) or command. */
+  source?: string;
 }
 
 export interface McpServer {
   name: string;
+  /** connected, disabled, failed, needs_auth or needs_client_registration. */
   status: string;
   error?: string;
+}
+
+/** One tool of a connector: a program the app runs on this PC for an agent. */
+export interface HostTool {
+  name: string;
+  /** What the agent types; empty for a helper of another tool. */
+  command: string;
+  about: string;
+  size: number;
+  installed: boolean;
+}
+
+/** A connector whose tools run on this PC with settings from the EFP Portal. */
+export interface ToolConnector {
+  id: string;
+  title: string;
+  about: string;
+  /** Whose settings they are: member, group or platform. */
+  source: string;
+  on: boolean;
+  /** unavailable, not_set_up, off, downloading, failed or ready. */
+  state: string;
+  progress: number;
+  error: string;
+  /** What switching it on still has to download, in bytes. */
+  size: number;
+  tools: HostTool[];
+}
+
+export interface ToolsStatus {
+  portal: string;
+  signedIn: boolean;
+  signingIn: boolean;
+  user: string;
+  error: string;
+  checked: number;
+  settingsUrl: string;
+  connectors: ToolConnector[];
 }
 
 export interface Attachment {
@@ -191,6 +238,23 @@ export interface Api {
   ListModels(agent: string): Promise<Models>;
   ListCommands(agent: string): Promise<Command[]>;
   McpStatus(agent: string): Promise<McpServer[]>;
+  SetMcpEnabled(agent: string, name: string, on: boolean): Promise<McpServer[]>;
+  ToolsStatus(): Promise<ToolsStatus>;
+  RefreshTools(): Promise<ToolsStatus>;
+  /** Opens the Portal's approval page in the browser; settles when the member answered there. */
+  PortalSignIn(): Promise<ToolsStatus>;
+  PortalCancelSignIn(): Promise<ToolsStatus>;
+  PortalSignOut(): Promise<ToolsStatus>;
+  /** Switching on downloads the connector's tools in the background. */
+  SetToolConnector(id: string, on: boolean): Promise<ToolsStatus>;
+  CompactSession(agent: string, id: string, model: string): Promise<void>;
+  /** The text of the message that was taken back; empty when there was none. */
+  UndoSession(agent: string, id: string): Promise<string>;
+  /** False when nothing was rolled back. */
+  RedoSession(agent: string, id: string): Promise<boolean>;
+  ForkSession(agent: string, id: string): Promise<Session>;
+  /** The path the text was saved to; empty when the user cancelled. */
+  SaveText(name: string, text: string): Promise<string>;
   AttachFiles(agent: string): Promise<Attachment[]>;
   OpenWorkspace(agent: string): Promise<void>;
   OpenExternal(url: string): Promise<void>;

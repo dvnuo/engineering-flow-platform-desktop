@@ -2,9 +2,12 @@ package fakeopencode
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
+
+	"engineering-flow-platform-desktop/internal/hosttools"
 )
 
 // run is one scripted turn: the assistant message being written.
@@ -122,6 +125,42 @@ func (r *run) tool(name string, input obj, title, output string, ask func(callID
 	return true
 }
 
+// hostTool runs one of the tools EFP Desktop carries out on the member's PC,
+// the way the sandbox's commands ask for it, and shows it as a shell call.
+// It returns what the tool printed and whether it succeeded.
+func (r *run) hostTool(description string, argv ...string) (output string, succeeded, going bool) {
+	command := strings.Join(argv, " ")
+	input := obj{"command": command, "description": description}
+	callID := "call_" + strings.TrimPrefix(r.s.idLocked("c"), "c_")
+	part := r.addPart(obj{"type": "tool", "tool": "bash", "callID": callID,
+		"state": obj{"status": "pending", "input": obj{}, "raw": ""}})
+	if !r.pause(6) {
+		return "", false, false
+	}
+	start := now()
+	r.update(part, func() {
+		part["state"] = obj{"status": "running", "input": input, "title": command, "time": obj{"start": start}}
+	})
+	exit := 127
+	output = "efp: EFP Desktop is not answering."
+	if r.s.HostFolder != "" {
+		ctx, cancel := context.WithTimeout(r.ctx, time.Minute)
+		answer, err := hosttools.Call(ctx, r.s.HostFolder, argv, "/workspace", nil)
+		cancel()
+		if err == nil {
+			exit, output = answer.Exit, answer.Out+answer.Err
+		}
+	}
+	if r.ctx.Err() != nil {
+		return "", false, false
+	}
+	r.update(part, func() {
+		part["state"] = obj{"status": "completed", "input": input, "title": command, "output": output,
+			"metadata": obj{"exit": exit}, "time": obj{"start": start, "end": now()}}
+	})
+	return output, exit == 0, true
+}
+
 func (s *Server) idLocked(prefix string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -190,6 +229,7 @@ func (s *Server) turn(sessionID, text string, model obj) {
 		return
 	}
 	sess.busy, sess.cancel = true, cancel
+	s.dropReverted(sess)
 	first := len(sess.Messages) == 0
 	if model == nil {
 		model = obj{"providerID": "google-vertex", "modelID": "gemini-3.7-flash"}
@@ -231,6 +271,60 @@ func (s *Server) turn(sessionID, text string, model obj) {
 	if first {
 		sess.Info["title"] = short(text, 36)
 	}
+	sess.Info["time"].(obj)["updated"] = now()
+	s.publish("session.updated", obj{"info": clone(sess.Info)})
+	sess.busy, sess.cancel = false, nil
+	s.publish("session.status", obj{"sessionID": sessionID, "status": obj{"type": "idle"}})
+	s.publish("session.idle", obj{"sessionID": sessionID})
+	s.save()
+	s.mu.Unlock()
+}
+
+// compact writes the summary that stands in for a conversation so far.
+func (s *Server) compact(sessionID string, model obj) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	s.mu.Lock()
+	sess := s.sessions[sessionID]
+	if sess == nil || sess.busy {
+		s.mu.Unlock()
+		return
+	}
+	sess.busy, sess.cancel = true, cancel
+	s.dropReverted(sess)
+	turns, zh, hant := 0, false, false
+	for _, m := range sess.Messages {
+		if m.Info["role"] != "user" {
+			continue
+		}
+		turns++
+		for _, p := range m.Parts {
+			text, _ := p["text"].(string)
+			zh, hant = zh || hasCJK(text), hant || traditional(text)
+		}
+	}
+	s.publish("session.status", obj{"sessionID": sessionID, "status": obj{"type": "busy"}})
+	msg := &fmessage{Info: obj{"id": s.id("msg"), "sessionID": sessionID, "role": "assistant", "summary": true,
+		"providerID": model["providerID"], "modelID": model["modelID"], "mode": "compaction", "agent": "compaction",
+		"cost": 0, "tokens": obj{"input": 0, "output": 0, "reasoning": 0}, "time": obj{"created": now()}}, Parts: []obj{}}
+	sess.Messages = append(sess.Messages, msg)
+	s.publish("message.updated", obj{"info": clone(msg.Info)})
+	s.mu.Unlock()
+
+	r := &run{s: s, ctx: ctx, sessionID: sessionID, msg: msg, zh: zh, hant: hant}
+	r.stream("text", r.say(
+		"## 到目前为止\n\n这段对话共有 "+strconv.Itoa(turns)+" 轮提问。这是演示模式下的摘要：真实的 Agent 会在这里写下目标、已完成的工作和下一步。",
+		"## 到目前為止\n\n這段對話共有 "+strconv.Itoa(turns)+" 輪提問。這是示範模式下的摘要：真實的 Agent 會在這裏寫下目標、已完成的工作和下一步。",
+		"## So far\n\nThis conversation has "+strconv.Itoa(turns)+" requests. This is the demo's summary: a real agent writes the goal, the work done and the next steps here.",
+	))
+
+	s.mu.Lock()
+	msg.Info["time"].(obj)["completed"] = now()
+	if ctx.Err() != nil {
+		msg.Info["error"] = obj{"name": "MessageAbortedError", "data": obj{"message": "The operation was aborted."}}
+	}
+	s.publish("message.updated", obj{"info": clone(msg.Info)})
 	sess.Info["time"].(obj)["updated"] = now()
 	s.publish("session.updated", obj{"info": clone(sess.Info)})
 	sess.busy, sess.cancel = false, nil

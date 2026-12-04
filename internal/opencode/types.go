@@ -17,6 +17,9 @@ type Session struct {
 	ParentID string `json:"parentId,omitempty"`
 	Created  int64  `json:"created"`
 	Updated  int64  `json:"updated"`
+	// Revert is set while the conversation is rolled back: the first message
+	// that is undone. That message and everything after it are hidden.
+	Revert string `json:"revert,omitempty"`
 }
 
 // Message is one user or assistant turn with its visible parts.
@@ -72,10 +75,13 @@ type Models struct {
 	Items   []Model `json:"items"`
 }
 
-// Command is a slash command; every EFP skill becomes one.
+// Command is a slash command the server runs. Source says where it comes
+// from: "skill" for a skill, "mcp" for a prompt of an MCP server, "command"
+// for OpenCode's own and the project's.
 type Command struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	Source      string `json:"source,omitempty"`
 }
 
 // McpServer is the state of one MCP server as OpenCode reports it.
@@ -137,6 +143,7 @@ func ParseSession(m obj) Session {
 		ParentID: str(m, "parentID", "parentId"),
 		Created:  int64(num(t, "created")),
 		Updated:  int64(num(t, "updated")),
+		Revert:   str(asObj(m["revert"]), "messageID"),
 	}
 }
 
@@ -377,7 +384,7 @@ func ParseCommands(raw any) []Command {
 	for _, item := range items {
 		c := asObj(item)
 		if name := str(c, "name"); name != "" {
-			list = append(list, Command{Name: name, Description: str(c, "description")})
+			list = append(list, Command{Name: name, Description: str(c, "description"), Source: str(c, "source")})
 		}
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })

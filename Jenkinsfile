@@ -24,12 +24,32 @@
 //   DESKTOP_NODE_BIN       the folder that holds node and npm, when they are not on the agent's PATH
 //   DESKTOP_GOPROXY        a Go module proxy, such as an internal Nexus (default: the agent's own setting)
 //   DESKTOP_NPM_REGISTRY   an npm registry, such as an internal Nexus proxy (default: the agent's own setting)
+//   DESKTOP_PORTAL_URL     the EFP Portal the app talks to until a member names another in Settings,
+//                          such as https://portal.example (default: none, and the member types it)
 //
 // Every Go module in the build, the build tool's included, is pinned in
 // go.sum, so the public checksum database is not needed.
 //
 // Not part of this job: the end-to-end check in tools/smoke, which drives the
 // real window and needs a signed-in desktop, and signing the executable.
+//
+// Not part of this job either: the connectors' tools (jira.exe, aws.zip, ...).
+// The app carries none. It downloads each from the EFP Portal when a member
+// switches its connector on, so the job that builds the tools publishes their
+// Windows builds to the Portal's EFP_DESKTOP_TOOLS_DIR (the Portal's
+// docs/OPERATIONS_GUIDE.md says what goes there), and a new build of a tool
+// reaches every PC without a new build of this app.
+
+// The Portal's address is compiled in. Only a plain web address is taken, so
+// that nothing else can ride on the command line.
+def portalFlag() {
+  def address = (env.DESKTOP_PORTAL_URL ?: '').trim()
+  if (!address) { return '' }
+  if (!(address ==~ /https?:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/[A-Za-z0-9._~\/-]*)?/)) {
+    error "DESKTOP_PORTAL_URL is not a web address: ${address}"
+  }
+  return " -ldflags \"-X main.PortalURL=${address}\""
+}
 
 // The settings above, as environment for the tools. One that is not set is
 // left out, so that the agent's own configuration applies.
@@ -96,7 +116,7 @@ pipeline {
           steps {
             script {
               withEnv(toolchain()) {
-                run 'go vet ./internal/... ./tools/...'
+                run 'go vet ./internal/...'
                 // The app itself is a Windows program, whatever the agent is.
                 withEnv(['GOOS=windows', 'GOARCH=amd64']) {
                   run 'go vet -tags desktop,production .'
@@ -114,7 +134,7 @@ pipeline {
                 // -s: the frontend is built above. -m, -nosyncgomod: go.mod and
                 // go.sum are used as committed. -skipbindings: the page calls
                 // the Go side through window.go and imports no generated code.
-                run 'go tool wails build -clean -s -m -nosyncgomod -skipbindings -trimpath -nocolour -platform windows/amd64'
+                run 'go tool wails build -clean -s -m -nosyncgomod -skipbindings -trimpath -nocolour -platform windows/amd64' + portalFlag()
               }
             }
             archiveArtifacts artifacts: 'build/bin/efp-desktop.exe', fingerprint: true

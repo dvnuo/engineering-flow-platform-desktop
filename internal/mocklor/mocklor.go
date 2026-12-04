@@ -294,7 +294,19 @@ func execIn(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "bash":
 		if len(argv) > 0 && strings.HasSuffix(argv[len(argv)-1], "/serve.sh") {
-			return serve(name, stderr)
+			return serve(name, sb.Workspace, stderr)
+		}
+		// The script that stops the running server.
+		if len(argv) == 3 && argv[1] == "-c" && strings.Contains(argv[2], "efp-desktop-serve.pid") {
+			if data, err := os.ReadFile(filepath.Join(home(), name+".pid")); err == nil {
+				if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
+					if process, err := os.FindProcess(pid); err == nil {
+						_ = process.Kill()
+					}
+				}
+				_ = os.Remove(filepath.Join(home(), name+".pid"))
+			}
+			return 0
 		}
 	case "curl":
 		return curl(sb, argv[1:], stdout, stderr)
@@ -304,7 +316,7 @@ func execIn(args []string, stdout, stderr io.Writer) int {
 }
 
 // serve is the fake `opencode serve`: it runs until this process is killed.
-func serve(name string, stderr io.Writer) int {
+func serve(name, workspace string, stderr io.Writer) int {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		fmt.Fprintln(stderr, "opencode serve:", err)
@@ -320,8 +332,10 @@ func serve(name string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "opencode serve:", err)
 		return 1
 	}
+	_ = os.WriteFile(filepath.Join(home(), name+".pid"), []byte(strconv.Itoa(os.Getpid())), 0o600)
 	server := fakeopencode.New()
 	server.StatePath = filepath.Join(home(), name+".conversations.json")
+	server.HostFolder = filepath.Join(workspace, ".efp-desktop")
 	if ms, _ := strconv.Atoi(os.Getenv("MOCKLOR_PACE_MS")); ms > 0 {
 		server.Pace = time.Duration(ms) * time.Millisecond
 	}

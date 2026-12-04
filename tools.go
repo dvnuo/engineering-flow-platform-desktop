@@ -1,0 +1,190 @@
+package main
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"engineering-flow-platform-desktop/internal/fakeportal"
+	"engineering-flow-platform-desktop/internal/hosttools"
+)
+
+// PortalURL is the EFP Portal this build talks to until the member names
+// another in Settings. The pipeline sets it:
+//
+//	-ldflags "-X main.PortalURL=https://portal.example"
+var PortalURL = ""
+
+// mockToolEnv makes this executable answer as the tool it names; the demo
+// mode has no real tools to run.
+const mockToolEnv = "EFP_DESKTOP_MOCKTOOL"
+
+// evTools carries a hosttools.Status to the UI.
+const evTools = "tools:status"
+
+// portalAddress is the Portal in use: the member's own choice, else the build's.
+func (a *App) portalAddress() string {
+	if set := a.main.Settings().PortalURL; set != "" {
+		return set
+	}
+	address, _ := hosttools.NormalizePortal(PortalURL)
+	return address
+}
+
+// toolbox is the member's connectors and tools. The demo mode has its own,
+// kept apart from the real one and fed by a stand-in Portal inside the app.
+func (a *App) toolbox() *hosttools.Manager {
+	a.mu.Lock()
+	if a.tools != nil {
+		defer a.mu.Unlock()
+		return a.tools
+	}
+	s := a.main.Settings()
+	m := &hosttools.Manager{
+		Lang: func() string { return a.main.Settings().Language },
+		Emit: func(st hosttools.Status) { a.emit(evTools, st) },
+		Changed: func() {
+			a.mu.Lock()
+			hubs := make([]interface{ RefreshTools() }, 0, len(a.hubs))
+			for _, h := range a.hubs {
+				hubs = append(hubs, h)
+			}
+			a.mu.Unlock()
+			for _, h := range hubs {
+				h.RefreshTools()
+			}
+		},
+		// Downloads can be long, so the client itself sets no time limit; each
+		// request to the Portal carries its own.
+		HTTP: &http.Client{Transport: &http.Transport{
+			Proxy:                 hosttools.ClientProxy,
+			DialContext:           (&net.Dialer{Timeout: 20 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+			TLSHandshakeTimeout:   20 * time.Second,
+			ResponseHeaderTimeout: 60 * time.Second,
+			IdleConnTimeout:       90 * time.Second,
+		}},
+	}
+	if s.Demo {
+		self, _ := os.Executable()
+		m.DataDir, m.BinDir = a.demoDir(), filepath.Join(a.demoDir(), "tools-bin")
+		m.Stand = self
+		m.StandEnv = func(tool string) []string { return []string{mockToolEnv + "=" + tool} }
+		// Nobody has to press Allow in the demo: the stand-in Portal answers
+		// the approval page itself, so the app fetches it in place of a browser.
+		m.OpenBrowser = func(address string) error {
+			go func() {
+				if resp, err := http.Get(address); err == nil {
+					_ = resp.Body.Close()
+				}
+			}()
+			return nil
+		}
+		m.Open(a.demoPortal())
+	} else {
+		local, err := os.UserCacheDir() // %LocalAppData%: programs do not belong in the roaming profile
+		if err != nil {
+			local = a.main.Dir()
+		}
+		m.DataDir, m.BinDir = a.main.Dir(), filepath.Join(local, "EFP Desktop", "tools")
+		m.OpenBrowser = func(address string) error {
+			runtime.BrowserOpenURL(a.ctx, address)
+			return nil
+		}
+		m.Open(a.portalAddress())
+	}
+	a.tools = m
+	a.mu.Unlock()
+	go func() { _ = m.Refresh(context.Background()) }()
+	return m
+}
+
+// demoPortal starts the stand-in Portal and returns its address.
+func (a *App) demoPortal() string {
+	if a.demoPortalURL != "" {
+		return a.demoPortalURL
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return ""
+	}
+	portal := fakeportal.New()
+	portal.Keep = true // a sign-in from an earlier run of the demo still counts
+	portal.Pace = 70 * time.Millisecond
+	go func() { _ = http.Serve(listener, portal) }()
+	a.demoPortalURL = "http://" + listener.Addr().String()
+	return a.demoPortalURL
+}
+
+// resetTools drops the toolbox, so that the next use builds it for the
+// settings as they are now.
+func (a *App) resetTools() {
+	a.mu.Lock()
+	m := a.tools
+	a.tools = nil
+	a.mu.Unlock()
+	if m != nil {
+		m.Close()
+	}
+}
+
+// watchTools looks at the Portal now and then, so that a change made there
+// (new credentials, a rebuilt tool, a sign-in that was ended) arrives without
+// the member doing anything.
+func (a *App) watchTools(ctx context.Context) {
+	tick := time.NewTicker(15 * time.Minute)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			_ = a.toolbox().Refresh(ctx)
+		}
+	}
+}
+
+// ToolsStatus reports the Portal sign-in and the connectors.
+func (a *App) ToolsStatus() hosttools.Status { return a.toolbox().Status() }
+
+// RefreshTools asks the Portal again.
+func (a *App) RefreshTools() (hosttools.Status, error) {
+	m := a.toolbox()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	err := m.Refresh(ctx)
+	return m.Status(), err
+}
+
+// PortalSignIn opens the Portal's approval page in the browser and waits for
+// the member to answer there.
+func (a *App) PortalSignIn() (hosttools.Status, error) {
+	m := a.toolbox()
+	err := m.SignIn()
+	return m.Status(), err
+}
+
+// PortalCancelSignIn stops waiting for the browser.
+func (a *App) PortalCancelSignIn() hosttools.Status {
+	m := a.toolbox()
+	m.CancelSignIn()
+	return m.Status()
+}
+
+// PortalSignOut ends the sign-in on this PC and on the Portal.
+func (a *App) PortalSignOut() hosttools.Status {
+	m := a.toolbox()
+	m.SignOut()
+	return m.Status()
+}
+
+// SetToolConnector is a connector's switch. Switching on fetches its tools.
+func (a *App) SetToolConnector(id string, on bool) (hosttools.Status, error) {
+	m := a.toolbox()
+	err := m.SetEnabled(id, on)
+	return m.Status(), err
+}

@@ -21,10 +21,13 @@
   };
   const enter = () => one('.composer textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   const idle = () => !one('.send.stop') && !one('.working');
+  const nav = (id) => one('.rail [data-nav="' + id + '"]').click();
+  const box = () => one('.composer textarea').value;
   try {
     await until('the page', () => one('.app'));
     await report('bound methods: ' + Object.keys(window.go.main.App).length);
     await report('first screen: ' + one('.main').innerText.slice(0, 80).replace(/\n/g, ' / '));
+    await report('columns: ' + getComputedStyle(one('.app')).gridTemplateColumns + ' | rail: ' + all('.rail-btn').map((b) => b.dataset.nav).join(','));
     await shot('1-first-run');
 
     click(/演示|示範|demo/i);
@@ -57,8 +60,9 @@
     await report('after allow: ' + /Pushed the current branch/.test(all('.msg.assistant').pop().innerText));
 
     type('/');
-    await until('the skill menu', () => all('.slash-item').length > 0);
-    await report('skills: ' + all('.slash-name').map((e) => e.textContent).join(' '));
+    await until('the slash menu', () => all('.slash-item').length > 0);
+    await report('slash groups: ' + all('.slash-title').map((e) => e.textContent).join(' | '));
+    await report('slash menu: ' + all('.slash-name').map((e) => e.textContent).join(' '));
     type('/summarize-ticket DEMO-128');
     enter();
     await until('the skill turn to start', () => one('.send.stop'));
@@ -72,6 +76,92 @@
     one('.send.stop').click();
     await until('the stopped turn to end', idle);
     await report('stopped marker: ' + !!one('.stopped'));
+    await report('mark at the end of the thread: ' + !!one('.presence .mark'));
+
+    // The commands the app carries out itself. Enter on the menu's first match runs one.
+    const shownBefore = all('.msg').length;
+    type('/undo');
+    enter();
+    await until('the undone message to leave', () => all('.msg').length < shownBefore && box() === 'write a long answer');
+    await report('undo: ' + shownBefore + ' -> ' + all('.msg').length + ' messages, text back in the box, redo offered: ' + !!one('.notice .link-btn'));
+    await shot('5a-undone');
+    type('/redo');
+    enter();
+    await until('the message to come back', () => all('.msg').length === shownBefore && !one('.notice .link-btn'));
+    await report('redo: ' + all('.msg').length + ' messages');
+
+    type('/compact');
+    enter();
+    await until('the summary', () => idle() && /So far|到目前为止|到目前為止/.test(all('.msg.assistant').pop().innerText));
+    await report('compact: summary written');
+
+    const chatsBefore = all('.session').length;
+    type('/fork');
+    enter();
+    await until('the copy', () => all('.session').length === chatsBefore + 1 && one('.session.open') && all('.msg').length > 0);
+    await report('fork: ' + chatsBefore + ' -> ' + all('.session').length + ' conversations, ' + all('.msg').length + ' messages in the copy');
+
+    type('/rename Smoke check');
+    enter();
+    await until('the new title', () => /Smoke check/.test(one('.session.open').innerText));
+    await report('rename: ' + one('.session.open').innerText.trim());
+
+    // Tools that run on this PC. Before anything is switched on, the agent's
+    // call is refused in words it can pass on.
+    const lastAnswer = () => all('.msg.assistant').pop().innerText;
+    type('用本机的工具查一下 Jira');
+    enter();
+    await until('the refusal', () => idle() && /jira 工具没有运行/.test(lastAnswer()));
+    const refusal = all('.msg.assistant').pop().querySelector('blockquote');
+    await report('host tool while signed out: ' + (refusal ? refusal.innerText.trim().replace(/\s+/g, ' ').slice(0, 110) : '?'));
+
+    // Connectors: sign in to the Portal (the demo's stand-in), switch Jira on,
+    // which downloads its tool, and ask the agent again.
+    nav('connectors');
+    await until('the Portal panel', () => one('[data-panel="portal"]'));
+    await report('portal: ' + one('.panel-sub').innerText.trim() + ' | rows: ' + all('.nav-row').map((e) => e.innerText.trim()).join(','));
+    one('[data-action="portal-sign-in"]').click();
+    await until('the member\'s connectors', () => one('[data-connector="tool:jira"]') && one('[data-action="portal-sign-out"]'));
+    await report('signed in: ' + one('.panel-sub').innerText.trim() + ' | rows: ' + all('.nav-row').map((e) => e.innerText.trim()).join(','));
+    one('[data-connector="tool:nexus"]').click();
+    await until('the Nexus panel', () => one('[data-panel="tool:nexus"]'));
+    await report('nexus: ' + one('[data-panel="tool:nexus"]').dataset.state + ', switch disabled=' + one('.panel .toggle').disabled);
+    one('[data-connector="tool:jira"]').click();
+    const jira = () => one('[data-panel="tool:jira"]');
+    await until('the Jira panel', jira);
+    await report('jira before: ' + jira().dataset.state + ' | ' + all('.facts dd').map((e) => e.innerText.trim()).join(' / '));
+    one('.panel .toggle').click();
+    let bar = false;
+    await until('the download', () => { bar = bar || !!one('.progress'); return jira().dataset.state === 'ready'; });
+    await report('jira switched on: ' + jira().dataset.state + ', progress bar seen=' + bar + ', source: ' + one('.panel-sub .tag').innerText);
+    await shot('5c-tools');
+    const status = await window.go.main.App.ToolsStatus();
+    await report('tools status: ' + status.connectors.map((c) => c.id + '=' + c.state).join(' '));
+
+    // The MCP servers of the agent, each with a switch.
+    one('[data-connector^="mcp:"]').click();
+    await until('the MCP panel', () => one('[data-panel^="mcp:"] .toggle'));
+    await report('connectors: ' + all('.nav-row').map((e) => e.innerText.trim()).join(',') + ' | open: ' + one('.panel h1').innerText + ' ' + one('.panel-sub').innerText.replace(/\n/g, ' '));
+    one('.panel .toggle').click();
+    await until('the switch to go off', () => one('.panel .toggle').getAttribute('aria-checked') === 'false' && !one('.panel .toggle').disabled);
+    await report('switched off: ' + (await window.go.main.App.McpStatus('demo-project')).map((m) => m.name + '=' + m.status).join(' '));
+    await shot('5b-connectors');
+    one('.panel .toggle').click();
+    await until('the switch to go on', () => one('.panel .toggle').getAttribute('aria-checked') === 'true' && !one('.panel .toggle').disabled);
+    nav('help');
+    await until('the help dialog', () => one('.modal .help'));
+    await report('help lists: ' + all('.modal .help:not(.keys) dt code:first-child').map((e) => e.textContent).join(' '));
+    click(/关闭|關閉|Close/);
+    nav('agents');
+    await until('the conversation again', () => one('.thread') && !one('.modal'));
+
+    // Now the tool runs: on this PC, started by the app, with the answer shown in the conversation.
+    type('再用本机的工具查一下 Jira');
+    enter();
+    await until('the tool\'s answer', () => idle() && /DEMO-131/.test(lastAnswer()) && /你的电脑/.test(lastAnswer()));
+    await report('host tool after switching on: answered from this PC = ' + /DEMO-128/.test(lastAnswer())
+      + ' | tools shown: ' + all('.msg.assistant').pop().querySelectorAll('.tool-name').length);
+    await shot('5d-host-tool');
 
     const env = await window.go.main.App.Environment();
     await report('environment: demo=' + env.settings.demo + ' lor=' + env.lorVersion + ' root ok=' + /demo.workspace/.test(env.workspaceRoot));
@@ -93,13 +183,13 @@
     await report('restored: ' + !(await window.runtime.WindowIsMaximised()));
 
     // Traditional Chinese, chosen in Settings; the demo answers in it too.
-    click(/设置|設定|Settings/);
+    nav('settings');
     const language = await until('the settings dialog', () => one('.modal select'));
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(language, 'zh-Hant-HK');
     language.dispatchEvent(new Event('change', { bubbles: true }));
     click(/保存|儲存|Save/);
     await until('the Traditional interface', () => document.documentElement.lang === 'zh-Hant-HK' && !one('.modal'));
-    await report('traditional: ' + one('.side-new').innerText.trim() + ' / ' + one('.side-foot').innerText.replace(/\n/g, ' '));
+    await report('traditional: ' + one('.side-new').innerText.trim() + ' / ' + all('.rail-btn').map((b) => b.title).join(' '));
     click(/新對話/);
     await until('the home screen', () => one('.home h1'));
     await report('greeting: ' + one('.home h1').innerText);

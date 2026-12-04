@@ -1,0 +1,216 @@
+// Package hosttools runs command-line tools on the member's PC for an agent
+// that lives in a sandbox.
+//
+// The sandbox cannot reach the systems the tools talk to, and the PC cannot
+// reach into the sandbox; the two share only the project folder. So the
+// sandbox gets small commands (`efp <tool> ...` and, for most tools, the tool's
+// own name) that write a request into the app's folder in the project and wait
+// for the answer there. The app picks requests up, runs the real tool on this
+// machine, on the member's own network, and writes the output and the exit
+// code back.
+//
+// A request is a folder <project>/.efp-desktop/host/<id>:
+//
+//	argv    the tool and its arguments, each ended by a NUL byte   (sandbox)
+//	cwd     the directory the command was run in                   (sandbox)
+//	stdin   what was piped in, when something was                  (sandbox)
+//	ack     the app has seen the request                           (app)
+//	out     standard output, growing while the tool runs           (app)
+//	err     standard error, growing while the tool runs            (app)
+//	exit    the exit code; written last, the answer is complete    (app)
+//	cancel  the command was interrupted in the sandbox             (sandbox)
+//	alive   a counter the waiting command keeps raising            (sandbox)
+//
+// The sandbox writes the folder under a name that starts with a dot and
+// renames it when it is whole, so the app never reads half a request.
+package hosttools
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// Names inside the app's folder in the project, <project>/.efp-desktop.
+const (
+	RequestsDir = "host"     // requests and answers
+	BinDir      = "bin"      // the commands the sandbox runs
+	ToolsFile   = "TOOLS.md" // what the agent is told about them
+	Entry       = "efp"      // the command every tool can be reached through
+)
+
+// guestFolder is the app's folder as the sandbox sees it.
+const guestFolder = "/workspace/.efp-desktop"
+
+// InstructionsPath is the file, as the sandbox sees it, that tells the agent
+// which tools it can run.
+const InstructionsPath = guestFolder + "/" + ToolsFile
+
+// GuestBin is the folder, as the sandbox sees it, that goes on the agent's PATH.
+const GuestBin = guestFolder + "/" + BinDir
+
+// entryScript is the `efp` command. It is plain POSIX sh: the sandbox image
+// decides which shell there is.
+const entryScript = `#!/bin/sh
+# efp: runs a tool on the member's PC through EFP Desktop.
+# Written by EFP Desktop and rewritten on every connect; do not edit.
+home=${EFP_DESKTOP_HOME:-` + guestFolder + `}
+dir=$home/` + RequestsDir + `
+self=$(basename "$0")
+if [ "$self" != ` + Entry + ` ]; then
+  set -- "$self" "$@"
+elif [ $# -eq 0 ] || [ "$1" = list ] || [ "$1" = help ] || [ "$1" = --help ] || [ "$1" = -h ]; then
+  if [ -s "$home/` + ToolsFile + `" ]; then cat "$home/` + ToolsFile + `"; else echo "No tools are switched on in EFP Desktop."; fi
+  exit 0
+fi
+
+id=$(date +%s)-$$-$(od -An -N4 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
+tmp=$dir/.$id
+req=$dir/$id
+mkdir -p "$tmp" 2>/dev/null || { echo "efp: cannot write to $dir" >&2; exit 126; }
+for arg in "$@"; do printf '%s\0' "$arg"; done > "$tmp/argv"
+pwd > "$tmp/cwd"
+# Only what is piped or redirected in is passed on; a terminal is not read.
+if [ -p /dev/stdin ] || [ -f /dev/stdin ]; then cat > "$tmp/stdin"; fi
+mv "$tmp" "$req" || { echo "efp: cannot write to $dir" >&2; exit 126; }
+
+trap ': > "$req/cancel" 2>/dev/null' INT TERM HUP
+
+# copy <file> <bytes already shown>: prints what is new, sets $shown.
+copy() {
+  shown=$2
+  [ -f "$1" ] || return 0
+  size=$(wc -c < "$1" 2>/dev/null | tr -d ' ')
+  [ -n "$size" ] && [ "$size" -gt "$2" ] || return 0
+  tail -c +$(($2 + 1)) "$1" | head -c $((size - $2))
+  shown=$size
+}
+
+out=0
+err=0
+waited=0
+beat=0
+while :; do
+  # Tell the app that somebody still waits; it stops a tool nobody waits for.
+  [ $((beat % 10)) -eq 0 ] && echo "$beat" > "$req/alive" 2>/dev/null
+  beat=$((beat + 1))
+  # Look for the end first: the output is whole once "exit" is there.
+  code=
+  [ -f "$req/exit" ] && code=$(cat "$req/exit" 2>/dev/null)
+  copy "$req/out" "$out"; out=$shown
+  copy "$req/err" "$err" >&2; err=$shown
+  if [ -n "$code" ]; then
+    rm -rf "$req"
+    exit "$code"
+  fi
+  if [ ! -f "$req/ack" ]; then
+    waited=$((waited + 1))
+    if [ "$waited" -gt 75 ]; then
+      rm -rf "$req"
+      echo "efp: EFP Desktop is not answering. It runs the tools on the member's PC: the app has to be open and this agent connected." >&2
+      exit 127
+    fi
+  fi
+  sleep 0.2
+done
+`
+
+// Command is one command the sandbox gets.
+type Command struct {
+	Name string // what the agent types
+	// ViaEntry is set for a tool that can only be run as `efp <name>`: the
+	// sandbox's own rules stop a command of that name.
+	ViaEntry bool
+	About    string // one line for the agent
+}
+
+// WriteCommands puts the entry command and the given tools' commands into the
+// app's folder in the project, and the note that tells the agent about them.
+// Commands that are no longer listed are removed, so switching a tool off
+// takes it away from the agent at once.
+func WriteCommands(folder string, commands []Command) error {
+	bin := filepath.Join(folder, BinDir)
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(folder, RequestsDir), 0o755); err != nil {
+		return err
+	}
+	if err := writeScript(filepath.Join(bin, Entry), entryScript); err != nil {
+		return err
+	}
+	keep := map[string]bool{Entry: true}
+	for _, c := range commands {
+		if c.ViaEntry || !safeName(c.Name) || c.Name == Entry {
+			continue
+		}
+		keep[c.Name] = true
+		// The same script under the tool's name: it looks at what it was called as.
+		if err := writeScript(filepath.Join(bin, c.Name), entryScript); err != nil {
+			return err
+		}
+	}
+	old, err := os.ReadDir(bin)
+	if err != nil {
+		return err
+	}
+	for _, e := range old {
+		if !keep[e.Name()] {
+			_ = os.Remove(filepath.Join(bin, e.Name()))
+		}
+	}
+	return os.WriteFile(filepath.Join(folder, ToolsFile), []byte(instructions(commands)), 0o644)
+}
+
+func writeScript(path, text string) error {
+	if old, err := os.ReadFile(path); err == nil && string(old) == text {
+		return nil
+	}
+	return os.WriteFile(path, []byte(text), 0o755)
+}
+
+// instructions is what the agent reads: which tools there are and how they
+// differ from a command of the sandbox.
+func instructions(commands []Command) string {
+	if len(commands) == 0 {
+		return ""
+	}
+	list := append([]Command(nil), commands...)
+	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
+	var b strings.Builder
+	b.WriteString("# Tools that run on the member's PC\n\n")
+	b.WriteString("These commands are carried out by EFP Desktop on the member's own computer and network, not in this sandbox. ")
+	b.WriteString("They are already signed in: never ask for, print or pass credentials. Run them with the shell tool like any other command.\n\n")
+	for _, c := range list {
+		call := c.Name
+		if c.ViaEntry {
+			call = Entry + " " + c.Name
+		}
+		fmt.Fprintf(&b, "- `%s`", call)
+		if c.About != "" {
+			fmt.Fprintf(&b, ": %s", c.About)
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("\nEvery one of them can also be run as `" + Entry + " <tool> <arguments>`; a tool shown with that prefix must be. ")
+	b.WriteString("`<tool> --help` shows its commands.\n\n")
+	b.WriteString("Files: the tools see the project folder, so give paths inside /workspace (relative paths work). ")
+	b.WriteString("They cannot read or write anywhere else in the sandbox, such as /tmp or the home folder. ")
+	b.WriteString("Input piped into a command is passed on.\n")
+	return b.String()
+}
+
+func safeName(name string) bool {
+	if name == "" || len(name) > 64 {
+		return false
+	}
+	for _, r := range name {
+		ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}

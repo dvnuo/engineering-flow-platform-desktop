@@ -6,7 +6,8 @@
 // no agents.
 
 import type {
-  AgentView, Api, Attachment, Environment, Message, Part, Permission, Session, Settings, Transcript,
+  AgentView, Api, Attachment, Environment, McpServer, Message, Part, Permission, Session, Settings, ToolConnector, ToolsStatus,
+  Transcript,
 } from './api';
 
 type Handler = (payload: unknown) => void;
@@ -22,10 +23,11 @@ const id = (prefix: string) => `${prefix}_${Date.now().toString(16).padStart(12,
 let settings: Settings = {
   lorPath: query.get('lor') === 'missing' ? '' : 'C:\\Program Files\\Lorica\\lor.exe',
   workspaceRoot: 'C:\\workspace', kitDir: '', demo: false, language: query.get('lang') ?? '', theme: query.get('theme') ?? '',
+  portalUrl: '',
 };
 
 const environment = (): Environment => ({
-  version: '0.2.0-dev', settings, lorPath: settings.demo ? 'demo' : settings.lorPath,
+  version: '0.4.0-dev', settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
   lorVersion: settings.lorPath || settings.demo ? 'lor 0.28.0 (mock)' : '', lorError: settings.lorPath || settings.demo ? '' : 'lor was not found',
   workspaceRoot: settings.demo ? 'C:\\Users\\me\\AppData\\Roaming\\EFP Desktop\\demo\\workspace' : settings.workspaceRoot,
 });
@@ -91,11 +93,27 @@ const models = {
 };
 
 const commands = [
-  { name: 'explain-code', description: '逐步解释一个文件或函数做了什么' },
-  { name: 'review', description: '评审这个项目里未提交的改动' },
-  { name: 'summarize-ticket', description: '总结一个 Jira 工单和它关联的 Confluence 页面' },
-  { name: 'write-tests', description: '给指定的代码写单元测试' },
+  { name: 'explain-code', description: '逐步解释一个文件或函数做了什么', source: 'skill' },
+  { name: 'init', description: 'Guided AGENTS.md setup', source: 'command' },
+  { name: 'review', description: '评审这个项目里未提交的改动', source: 'command' },
+  { name: 'summarize-ticket', description: '总结一个 Jira 工单和它关联的 Confluence 页面', source: 'skill' },
+  { name: 'write-tests', description: '给指定的代码写单元测试', source: 'skill' },
 ];
+
+let mcp: McpServer[] = [
+  { name: 'mcp-confluence', status: 'connected' },
+  { name: 'mcp-jira', status: 'connected' },
+  { name: 'mcp-sharepoint', status: 'failed', error: 'connect ECONNREFUSED 127.0.0.1:2048' },
+];
+
+/** Drops what a rollback has hidden, as the server does when the next message arrives. */
+function dropReverted(agent: string, c: Conversation) {
+  if (!c.session.revert) return;
+  const at = c.messages.findIndex((m) => m.id === c.session.revert);
+  if (at >= 0) c.messages.splice(at);
+  c.session = { ...c.session, revert: undefined };
+  emit('chat:session', { agent, session: c.session, removed: false });
+}
 
 function setAgent(name: string, patch: Partial<AgentView>) {
   agents = agents.map((a) => (a.name === name ? { ...a, ...patch } : a));
@@ -122,6 +140,7 @@ async function turn(agent: string, c: Conversation, text: string, model: string)
   const sessionId = c.session.id;
   c.busy = true;
   c.stop = false;
+  dropReverted(agent, c);
   const first = c.messages.length === 0;
   const user: Message = { id: id('msg'), sessionId, role: 'user', created: Date.now(), completed: 0, parts: [{ id: id('prt'), type: 'text', text }] };
   c.messages.push(user);
@@ -208,8 +227,76 @@ const find = (agent: string, sessionId: string) => {
   return c;
 };
 
+// --- tools on this PC: a Portal that is signed in to with ?portal=in ---
+
+const toolRow = (id: string, title: string, about: string, source: string, state: string, tools: string[], size: number): ToolConnector => ({
+  id, title, about, source, on: state === 'ready', state, progress: 0, error: '', size: state === 'ready' ? 0 : size,
+  tools: tools.map((name) => ({ name, command: name === 'aws' ? 'efp aws' : name, about: '', size: size / tools.length, installed: state === 'ready' })),
+});
+
+let toolRows: ToolConnector[] = [
+  toolRow('jira', 'Jira', 'Issues and projects', 'member', 'ready', ['jira'], 14.2 * (1 << 20)),
+  toolRow('confluence', 'Confluence', 'Pages and spaces', 'group', 'off', ['confluence'], 13.8 * (1 << 20)),
+  toolRow('jenkins', 'Jenkins', 'Jobs, builds and logs', 'platform', 'off', ['jenkins'], 13.1 * (1 << 20)),
+  toolRow('heet', 'HEET', 'HEET requests', 'member', 'off', ['heet'], 12.6 * (1 << 20)),
+  toolRow('nexus', 'Nexus', 'Components and artifacts', '', 'not_set_up', ['nexus'], 12.9 * (1 << 20)),
+  toolRow('splunk', 'Splunk', 'Log searches', '', 'not_set_up', ['splunk'], 14 * (1 << 20)),
+  toolRow('pgsql', 'PostgreSQL', 'Database queries', '', 'not_set_up', ['pgsql'], 15.3 * (1 << 20)),
+  toolRow('aws', 'AWS', 'Accounts and EKS clusters', '', 'not_set_up', ['aws-auth', 'aws', 'kubectl'], 96 * (1 << 20)),
+];
+let portalSignedIn = query.get('portal') === 'in';
+let portalSigningIn = false;
+
+const toolsStatus = (): ToolsStatus => ({
+  portal: settings.portalUrl || environment().portalDefault, signedIn: portalSignedIn, signingIn: portalSigningIn,
+  user: portalSignedIn ? 'Demo Member' : '', error: '', checked: portalSignedIn ? Math.floor(Date.now() / 1000) : 0,
+  settingsUrl: 'https://portal.demo.example/app/settings', connectors: portalSignedIn ? toolRows : [],
+});
+
+async function mockDownload(id: string) {
+  for (let step = 1; step <= 10; step++) {
+    await sleep(220);
+    toolRows = toolRows.map((c) => (c.id === id ? { ...c, progress: step / 10 } : c));
+    emit('tools:status', toolsStatus());
+  }
+  toolRows = toolRows.map((c) => (c.id === id
+    ? { ...c, state: 'ready', progress: 0, size: 0, tools: c.tools.map((x) => ({ ...x, installed: true })) } : c));
+  emit('tools:status', toolsStatus());
+}
+
 const mock: Api = {
   async Environment() { return environment(); },
+  async ToolsStatus() { return toolsStatus(); },
+  async RefreshTools() {
+    await sleep(400);
+    return toolsStatus();
+  },
+  async PortalSignIn() {
+    portalSigningIn = true;
+    emit('tools:status', toolsStatus());
+    await sleep(1600);
+    if (!portalSigningIn) throw 'context canceled';
+    portalSigningIn = false;
+    portalSignedIn = true;
+    return toolsStatus();
+  },
+  async PortalCancelSignIn() {
+    portalSigningIn = false;
+    return toolsStatus();
+  },
+  async PortalSignOut() {
+    portalSignedIn = false;
+    return toolsStatus();
+  },
+  async SetToolConnector(id, on) {
+    const row = toolRows.find((c) => c.id === id);
+    if (!row) throw `the EFP Portal lists no connector "${id}"`;
+    if (on && row.state === 'not_set_up') throw `${row.title} is not set up on the EFP Portal yet`;
+    const installed = row.tools.every((x) => x.installed);
+    toolRows = toolRows.map((c) => (c.id === id ? { ...c, on, state: !on ? 'off' : installed ? 'ready' : 'downloading' } : c));
+    if (on && !installed) void mockDownload(id);
+    return toolsStatus();
+  },
   async SaveSettings(s) {
     if (s.lorPath && !/\.exe$/i.test(s.lorPath)) throw `${s.lorPath} is not a file`;
     settings = { ...s };
@@ -280,7 +367,62 @@ const mock: Api = {
   async ListCommands() { return commands; },
   async McpStatus() {
     await sleep(300);
-    return [{ name: 'mcp-confluence', status: 'connected' }, { name: 'mcp-jira', status: 'connected' }];
+    return mcp;
+  },
+  async SetMcpEnabled(_agent, name, on) {
+    await sleep(350);
+    mcp = mcp.map((m) => (m.name === name ? { name, status: on ? 'connected' : 'disabled' } : m));
+    return mcp;
+  },
+  async CompactSession(agent, sessionId, model) {
+    const c = find(agent, sessionId);
+    c.busy = true;
+    emit('chat:status', { agent, sessionId, busy: true });
+    await sleep(1600);
+    c.messages.push({
+      id: id('msg'), sessionId, role: 'assistant', created: Date.now(), completed: Date.now(), model: model || models.default,
+      parts: [{ id: id('prt'), type: 'text', text: '## 到目前为止\n\n这是预览用的摘要：目标、已完成的工作和下一步会写在这里。' }],
+    });
+    c.busy = false;
+    emit('chat:snapshot', transcript(agent, c));
+    emit('chat:status', { agent, sessionId, busy: false });
+  },
+  async UndoSession(agent, sessionId) {
+    const c = find(agent, sessionId);
+    const end = c.session.revert ? c.messages.findIndex((m) => m.id === c.session.revert) : c.messages.length;
+    const last = c.messages.slice(0, end).reverse().find((m) => m.role === 'user');
+    if (!last) return '';
+    c.session = { ...c.session, revert: last.id };
+    emit('chat:session', { agent, session: c.session, removed: false });
+    return last.parts.filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n');
+  },
+  async RedoSession(agent, sessionId) {
+    const c = find(agent, sessionId);
+    if (!c.session.revert) return false;
+    const at = c.messages.findIndex((m) => m.id === c.session.revert);
+    const next = c.messages.slice(at + 1).find((m) => m.role === 'user');
+    c.session = { ...c.session, revert: next?.id };
+    emit('chat:session', { agent, session: c.session, removed: false });
+    return true;
+  },
+  async ForkSession(agent, sessionId) {
+    const c = find(agent, sessionId);
+    const session: Session = { id: id('ses'), title: `${c.session.title} (fork)`, created: Date.now(), updated: Date.now() };
+    const end = c.session.revert ? c.messages.findIndex((m) => m.id === c.session.revert) : c.messages.length;
+    conversations(agent).set(session.id, {
+      session, messages: structuredClone(c.messages.slice(0, end)).map((m) => ({ ...m, sessionId: session.id })),
+      busy: false, stop: false, waiting: new Map(), permissions: [],
+    });
+    emit('chat:session', { agent, session, removed: false });
+    return session;
+  },
+  async SaveText(name, text) {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
+    link.download = name;
+    link.click();
+    URL.revokeObjectURL(link.href);
+    return name;
   },
   async AttachFiles(): Promise<Attachment[]> { return [{ name: 'design-notes.pdf', path: '/workspace/uploads/design-notes.pdf' }]; },
   async OpenWorkspace() { /* nothing to open in a browser */ },
