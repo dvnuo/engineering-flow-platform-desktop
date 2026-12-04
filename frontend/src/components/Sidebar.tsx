@@ -1,0 +1,200 @@
+import { useEffect, useRef, useState } from 'react';
+import type { AgentView, Session } from '../api';
+import { api } from '../api';
+import {
+  connect, fail, newChat, openDialog, openSession, refreshAgents, renameSession, selectAgent, sessionTitle,
+  stopAgent, toggleSidebar, useStore, useT, type SessionsOf,
+} from '../store';
+import type { Key } from '../i18n';
+import {
+  IconEdit, IconFolder, IconMore, IconPlay, IconPlug, IconPlus, IconPower, IconRefresh, IconSettings,
+  IconSidebar, IconTrash,
+} from '../icons';
+import { Logo } from '../brand';
+import { Menu, type MenuItem } from './Common';
+
+export function stateLabel(agent: AgentView): Key {
+  if (agent.state === 'ready') return 'stateReady';
+  if (agent.state === 'starting') return agent.detail === 'server' ? 'startingServer' : 'startingSandbox';
+  if (agent.state === 'error') return 'stateError';
+  return agent.sandbox === 'missing' ? 'sandboxMissing' : 'stateStopped';
+}
+
+export function Sidebar() {
+  const t = useT();
+  const agents = useStore((s) => s.agents);
+  const agentsError = useStore((s) => s.agentsError);
+  const selected = useStore((s) => s.agent);
+  const env = useStore((s) => s.env);
+  const managed = agents.filter((a) => a.managed);
+  const others = agents.filter((a) => !a.managed);
+  const usable = !!env && (!!env.lorPath || env.settings.demo);
+
+  return (
+    <aside className="sidebar">
+      <div className="side-head">
+        <Logo size={26} />
+        <span className="brand">{t('appName')}</span>
+        {env?.settings.demo && <span className="badge">{t('demoBadge')}</span>}
+        <span className="grow" />
+        <button type="button" className="icon-btn" onClick={toggleSidebar} title={t('collapse')}><IconSidebar /></button>
+      </div>
+
+      <button type="button" className="side-new" onClick={newChat} disabled={!selected}>
+        <IconEdit size={17} />
+        <span>{t('newChat')}</span>
+      </button>
+
+      <div className="side-scroll">
+        <div className="side-label">
+          <span>{t('agents')}</span>
+          <span className="grow" />
+          <button type="button" className="icon-btn sm" onClick={() => void refreshAgents()} title={t('refresh')}><IconRefresh size={14} /></button>
+          <button type="button" className="icon-btn sm" onClick={() => openDialog({ kind: 'new-agent' })} title={t('newAgent')} disabled={!usable}>
+            <IconPlus size={15} />
+          </button>
+        </div>
+        {managed.map((agent) => (
+          <AgentItem key={agent.name} agent={agent} selected={agent.name === selected} />
+        ))}
+        {managed.length === 0 && usable && (
+          <button type="button" className="side-empty" onClick={() => openDialog({ kind: 'new-agent' })}>
+            <IconPlus size={15} /> {t('newAgent')}
+          </button>
+        )}
+
+        {others.length > 0 && (
+          <>
+            <div className="side-label"><span>{t('unmanaged')}</span></div>
+            {others.map((agent) => (
+              <div key={agent.name} className="agent-row other">
+                <span className={`dot ${agent.sandbox === 'running' ? 'idle-running' : 'stopped'}`} />
+                <span className="agent-name" title={agent.name}>{agent.name}</span>
+                <button type="button" className="link-btn" onClick={() => openDialog({ kind: 'adopt', name: agent.name, fields: agent.fields })}>
+                  {t('adopt')}
+                </button>
+              </div>
+            ))}
+          </>
+        )}
+        {agentsError && usable && (
+          <div className="side-error" title={agentsError}>{t('lsFailed')}: {agentsError}</div>
+        )}
+      </div>
+
+      <div className="side-foot">
+        <button type="button" onClick={() => openDialog({ kind: 'connectors' })}><IconPlug size={17} /><span>{t('connectors')}</span></button>
+        <button type="button" onClick={() => openDialog({ kind: 'settings' })}><IconSettings size={17} /><span>{t('settings')}</span></button>
+      </div>
+    </aside>
+  );
+}
+
+function AgentItem({ agent, selected }: { agent: AgentView; selected: boolean }) {
+  const t = useT();
+  const sessions = useStore((s) => s.sessions[agent.name]);
+  const active = agent.state === 'ready' || agent.state === 'starting';
+  const items: MenuItem[] = [
+    active
+      ? { label: t('stop'), icon: <IconPower size={16} />, onSelect: () => void stopAgent(agent.name) }
+      : { label: agent.state === 'error' ? t('reconnect') : t('start'), icon: <IconPlay size={16} />, onSelect: () => void connect(agent.name),
+          disabled: agent.sandbox === 'missing' },
+    { label: t('openFolder'), icon: <IconFolder size={16} />, onSelect: () => void api.OpenWorkspace(agent.name).catch(fail) },
+    { label: t('removeAgent'), icon: <IconTrash size={16} />, danger: true,
+      onSelect: () => openDialog({ kind: 'remove-agent', name: agent.name, sandbox: agent.sandbox }) },
+  ];
+  return (
+    <div className={`agent${selected ? ' selected' : ''}`}>
+      <div className="agent-row" onClick={() => selectAgent(agent.name)} title={`${agent.name}\n${agent.workspace}\n${t(stateLabel(agent))}`}>
+        <span className={`dot ${agent.state}${agent.state === 'stopped' && agent.sandbox === 'missing' ? ' error' : ''}`} />
+        <span className="agent-name">{agent.name}</span>
+        <Menu items={items} className="icon-btn sm row-more" align="left" title={agent.name}><IconMore size={16} /></Menu>
+      </div>
+      {selected && <SessionList agent={agent.name} sessions={sessions} />}
+    </div>
+  );
+}
+
+function groupOf(updated: number, now: number): Key {
+  const day = 24 * 3600 * 1000;
+  const startOfToday = new Date(now).setHours(0, 0, 0, 0);
+  if (updated >= startOfToday) return 'today';
+  if (updated >= startOfToday - day) return 'yesterday';
+  if (updated >= startOfToday - 7 * day) return 'last7';
+  return 'earlier';
+}
+
+function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf | undefined }) {
+  const t = useT();
+  const open = useStore((s) => s.session);
+  const [renaming, setRenaming] = useState('');
+  if (!sessions?.loaded) return null;
+  if (sessions.list.length === 0) return <div className="session-empty">{t('noSessions')}</div>;
+
+  const now = Date.now();
+  const groups: Array<{ key: Key; list: Session[] }> = [];
+  for (const s of sessions.list) {
+    const key = groupOf(s.updated, now);
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) last.list.push(s);
+    else groups.push({ key, list: [s] });
+  }
+  return (
+    <div className="sessions">
+      {groups.map((group) => (
+        <div key={group.key}>
+          <div className="session-group">{t(group.key)}</div>
+          {group.list.map((s) =>
+            renaming === s.id ? (
+              <RenameBox key={s.id} initial={sessionTitle(s, '')} onDone={(title) => {
+                setRenaming('');
+                if (title !== null) void renameSession(agent, s, title);
+              }} />
+            ) : (
+              <div key={s.id} className={`session${open === s.id ? ' open' : ''}`} onClick={() => openSession(agent, s.id)}>
+                <span className="session-title">{sessionTitle(s, t('untitled'))}</span>
+                <Menu
+                  className="icon-btn sm row-more" align="left" title={t('rename')}
+                  items={[
+                    { label: t('rename'), icon: <IconEdit size={16} />, onSelect: () => setRenaming(s.id), disabled: !sessions.live },
+                    { label: t('delete'), icon: <IconTrash size={16} />, danger: true, disabled: !sessions.live,
+                      onSelect: () => openDialog({ kind: 'delete-session', agent, session: s }) },
+                  ]}
+                >
+                  <IconMore size={16} />
+                </Menu>
+              </div>
+            ),
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function RenameBox({ initial, onDone }: { initial: string; onDone: (title: string | null) => void }) {
+  const [value, setValue] = useState(initial);
+  const input = useRef<HTMLInputElement>(null);
+  const finished = useRef(false);
+  useEffect(() => {
+    input.current?.focus();
+    input.current?.select();
+  }, []);
+  // Leaving the box in any way ends the edit once; Escape must not be followed by the blur's save.
+  const finish = (title: string | null) => {
+    if (finished.current) return;
+    finished.current = true;
+    onDone(title);
+  };
+  return (
+    <input
+      ref={input} className="session-rename" value={value} maxLength={120}
+      onChange={(e) => setValue(e.target.value)}
+      onBlur={() => finish(value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) finish(value);
+        if (e.key === 'Escape') finish(null);
+      }}
+    />
+  );
+}

@@ -1,0 +1,302 @@
+// A scripted stand-in for the Go side, used only by `npm run dev` in a plain
+// browser. It is not part of the built app: the app's own demo mode runs the
+// real Go code against a fake OpenCode server.
+//
+// URL switches: ?lor=missing shows the first-run screen, ?empty=1 starts with
+// no agents.
+
+import type {
+  AgentView, Api, Attachment, Environment, Message, Part, Permission, Session, Settings, Transcript,
+} from './api';
+
+type Handler = (payload: unknown) => void;
+
+const handlers = new Map<string, Set<Handler>>();
+const emit = (event: string, payload: unknown) => handlers.get(event)?.forEach((h) => h(structuredClone(payload)));
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const query = new URLSearchParams(location.search);
+let seq = 0;
+const id = (prefix: string) => `${prefix}_${Date.now().toString(16).padStart(12, '0')}${String(++seq).padStart(5, '0')}`;
+
+let settings: Settings = {
+  lorPath: query.get('lor') === 'missing' ? '' : 'C:\\Program Files\\Lorica\\lor.exe',
+  workspaceRoot: 'C:\\workspace', kitDir: '', demo: false, language: query.get('lang') ?? '', theme: query.get('theme') ?? '',
+};
+
+const environment = (): Environment => ({
+  version: '0.1.0-dev', settings, lorPath: settings.demo ? 'demo' : settings.lorPath,
+  lorVersion: settings.lorPath || settings.demo ? 'lor 0.28.0 (mock)' : '', lorError: settings.lorPath || settings.demo ? '' : 'lor was not found',
+  workspaceRoot: settings.demo ? 'C:\\Users\\me\\AppData\\Roaming\\EFP Desktop\\demo\\workspace' : settings.workspaceRoot,
+});
+
+let agents: AgentView[] = query.get('empty') ? [] : [
+  { name: 'opencode-lor-work', workspace: 'C:\\workspace\\lor-work', model: '', managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {} },
+  { name: 'opencode-billing-service', workspace: 'C:\\workspace\\billing-service', model: '', managed: true, sandbox: 'stopped', state: 'stopped', detail: '', fields: {} },
+  { name: 'scratch-sandbox', workspace: '', model: '', managed: false, sandbox: 'stopped', state: 'stopped', detail: '', fields: { workspace: 'C:\\workspace\\scratch' } },
+];
+
+interface Conversation {
+  session: Session;
+  messages: Message[];
+  busy: boolean;
+  stop: boolean;
+  waiting: Map<string, (answer: string) => void>;
+  permissions: Permission[];
+}
+
+const store = new Map<string, Map<string, Conversation>>();
+
+function conversations(agent: string) {
+  let map = store.get(agent);
+  if (!map) store.set(agent, (map = new Map()));
+  return map;
+}
+
+function seed() {
+  const day = 24 * 3600 * 1000;
+  const make = (agent: string, title: string, age: number, question: string, answer: string) => {
+    const at = Date.now() - age;
+    const sid = id('ses');
+    const user: Message = { id: id('msg'), sessionId: sid, role: 'user', created: at, completed: 0, parts: [{ id: id('prt'), type: 'text', text: question }] };
+    const reply: Message = {
+      id: id('msg'), sessionId: sid, role: 'assistant', created: at, completed: at + 4000, model: 'google-vertex/gemini-3.7-flash',
+      parts: [
+        { id: id('prt'), type: 'reasoning', text: '先看一下目录结构，再读入口文件。' },
+        { id: id('prt'), type: 'tool', tool: 'bash', status: 'completed', summary: 'ls -la', input: '{\n  "command": "ls -la"\n}', output: 'README.md\nsrc\ngo.mod\n' },
+        { id: id('prt'), type: 'text', text: answer },
+      ],
+    };
+    conversations(agent).set(sid, {
+      session: { id: sid, title, created: at, updated: at }, messages: [user, reply], busy: false, stop: false, waiting: new Map(), permissions: [],
+    });
+  };
+  make('opencode-lor-work', '登录页在代理后超时的原因', 2 * 3600 * 1000, '登录页在代理后面为什么会超时？',
+    '**结论：**代理把空闲连接在 30 秒后断开，而登录接口的重试间隔是 45 秒。\n\n## 证据\n\n- `src/server.go` 里 `IdleTimeout` 用的是默认值\n- 代理日志里每次超时前都有一次 `idle close`\n\n```go\nsrv := &http.Server{\n\tAddr:        addr,\n\tIdleTimeout: 120 * time.Second, // 比代理的 30 秒长\n}\n```\n\n| 位置 | 现在 | 建议 |\n|---|---|---|\n| 代理空闲超时 | 30 秒 | 不变 |\n| 客户端重试间隔 | 45 秒 | 20 秒 |\n');
+  make('opencode-lor-work', 'Explain the retry middleware', 26 * 3600 * 1000, 'What does the retry middleware do?',
+    'It wraps the handler and retries **idempotent** requests up to three times with exponential backoff.\n\n1. `GET`, `HEAD` and `PUT` are retried\n2. `POST` is passed through once\n\nSee [the RFC](https://www.rfc-editor.org/rfc/rfc9110) for which methods are idempotent.');
+  make('opencode-lor-work', '整理上周的构建失败', 5 * day, '上周构建失败了几次？', '一共 **4 次**，其中 3 次是同一个不稳定的测试。');
+  make('opencode-billing-service', '账单导出漏掉最后一小时', 9 * day, '夜间导出为什么漏掉最后一小时？', '导出任务用的是本地时间，查询条件却按 UTC 截断。');
+}
+seed();
+
+const models = {
+  default: 'google-vertex/gemini-3.7-flash',
+  items: [
+    { id: 'github-copilot/auto', name: 'Auto', provider: 'github-copilot', providerName: 'GitHub Copilot' },
+    { id: 'google-vertex/gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash Lite', provider: 'google-vertex', providerName: 'Google Vertex AI' },
+    { id: 'google-vertex/gemini-3.7-flash', name: 'Gemini 3.7 Flash', provider: 'google-vertex', providerName: 'Google Vertex AI' },
+    { id: 'google-vertex/gemini-3.7-pro', name: 'Gemini 3.7 Pro', provider: 'google-vertex', providerName: 'Google Vertex AI' },
+  ],
+};
+
+const commands = [
+  { name: 'explain-code', description: '逐步解释一个文件或函数做了什么' },
+  { name: 'review', description: '评审这个项目里未提交的改动' },
+  { name: 'summarize-ticket', description: '总结一个 Jira 工单和它关联的 Confluence 页面' },
+  { name: 'write-tests', description: '给指定的代码写单元测试' },
+];
+
+function setAgent(name: string, patch: Partial<AgentView>) {
+  agents = agents.map((a) => (a.name === name ? { ...a, ...patch } : a));
+  const a = agents.find((x) => x.name === name)!;
+  emit('agent:status', { name, state: a.state, detail: a.detail });
+}
+
+async function startAgent(name: string) {
+  const a = agents.find((x) => x.name === name);
+  if (!a || a.state === 'ready' || a.state === 'starting') return;
+  const cold = a.sandbox !== 'running';
+  setAgent(name, { state: 'starting', detail: 'sandbox' });
+  await sleep(cold ? 2200 : 500);
+  setAgent(name, { state: 'starting', detail: 'server', sandbox: 'running' });
+  await sleep(cold ? 1500 : 500);
+  setAgent(name, { state: 'ready', detail: '' });
+}
+
+function transcript(agent: string, c: Conversation): Transcript {
+  return { agent, sessionId: c.session.id, messages: c.messages, busy: c.busy, permissions: c.permissions, live: true };
+}
+
+async function turn(agent: string, c: Conversation, text: string, model: string) {
+  const sessionId = c.session.id;
+  c.busy = true;
+  c.stop = false;
+  const first = c.messages.length === 0;
+  const user: Message = { id: id('msg'), sessionId, role: 'user', created: Date.now(), completed: 0, parts: [{ id: id('prt'), type: 'text', text }] };
+  c.messages.push(user);
+  emit('chat:message', { agent, sessionId, message: user, order: user.parts.map((p) => p.id) });
+  emit('chat:status', { agent, sessionId, busy: true });
+
+  const reply: Message = { id: id('msg'), sessionId, role: 'assistant', created: Date.now(), completed: 0, model: model || models.default, parts: [] };
+  c.messages.push(reply);
+  const push = (changed: Part[]) =>
+    emit('chat:message', { agent, sessionId, message: { ...reply, parts: changed }, order: reply.parts.map((p) => p.id) });
+  push([]);
+
+  const stream = async (type: string, full: string) => {
+    const part: Part = { id: id('prt'), type, text: '' };
+    reply.parts.push(part);
+    for (let i = 0; i < full.length && !c.stop; i += 3) {
+      part.text = full.slice(0, i + 3);
+      push([part]);
+      await sleep(22);
+    }
+  };
+  const tool = async (name: string, summary: string, output: string, ask?: () => Promise<boolean>) => {
+    const part: Part = { id: id('prt'), type: 'tool', tool: name, status: 'pending', summary, input: JSON.stringify({ command: summary }, null, 2) };
+    reply.parts.push(part);
+    push([part]);
+    await sleep(350);
+    if (c.stop) return true;
+    part.status = 'running';
+    push([part]);
+    if (ask && !(await ask())) {
+      part.status = 'error';
+      part.output = 'The user rejected permission to use this specific tool call.';
+      push([part]);
+      return false;
+    }
+    await sleep(700);
+    part.status = 'completed';
+    part.output = output;
+    push([part]);
+    return true;
+  };
+
+  await sleep(500);
+  if (/模拟错误|simulate error/i.test(text)) {
+    await stream('reasoning', '用户想看出错时的样子。');
+    reply.error = '模型服务返回 503：上游暂时不可用（预设的错误）。';
+    emit('chat:error', { agent, sessionId, message: reply.error });
+  } else if (/push|commit|提交|推送/i.test(text)) {
+    await stream('reasoning', '推送会改动远端仓库，按策略要先问用户。');
+    await tool('bash', 'git status --short', ' M src/server.go\n M src/server_test.go\n');
+    const allowed = await tool('bash', 'git push origin HEAD', 'To github.example.com:demo/project.git\n   3f2a1c9..8d4e7b0  HEAD -> feature/demo\n', () =>
+      new Promise<boolean>((resolve) => {
+        const permission: Permission = {
+          id: id('per'), sessionId, tool: 'bash', title: 'bash', patterns: ['git push origin HEAD'], detail: 'git push origin HEAD',
+        };
+        c.permissions.push(permission);
+        c.waiting.set(permission.id, (answer) => resolve(answer !== 'reject'));
+        emit('chat:permission', { agent, sessionId, permission });
+      }));
+    if (!c.stop) await stream('text', allowed ? '已推送当前分支。\n\n- 改动文件：`src/server.go`、`src/server_test.go`\n- 远端分支：`feature/demo`\n' : '好的，没有推送。改动还留在本地。');
+  } else {
+    await stream('reasoning', '先看一下项目里有什么，再回答。');
+    if (!c.stop) await tool('bash', 'ls -la', 'total 24\n-rw-r--r-- 1 agent agent  812 Dec  3 09:10 README.md\ndrwxr-xr-x 3 agent agent 4096 Dec  3 09:10 src\n');
+    if (!c.stop) await tool('read', '/workspace/README.md', '# Demo project\n');
+    if (!c.stop) {
+      await stream('text', `你问的是：**${text.slice(0, 60)}**\n\n## 我做了什么\n\n- 列出了项目目录\n- 读了 \`README.md\`\n\n## 示例代码\n\n\`\`\`go\nfunc Health(w http.ResponseWriter, r *http.Request) {\n\tw.WriteHeader(http.StatusOK)\n\tfmt.Fprintln(w, "ok")\n}\n\`\`\`\n\n**注意：**加粗后面紧跟中文也能正常显示。\n\n| 文件 | 行数 | 说明 |\n|---|---|---|\n| \`src/server.go\` | 212 | HTTP 入口 |\n| \`src/store.go\` | 148 | 存储层 |\n\n> 这是浏览器预览用的模拟回答。\n`);
+    }
+  }
+  if (c.stop) reply.error = 'aborted';
+  reply.completed = Date.now();
+  c.busy = false;
+  c.permissions = [];
+  if (first) {
+    c.session = { ...c.session, title: text.slice(0, 36), updated: Date.now() };
+    emit('chat:session', { agent, session: c.session, removed: false });
+  }
+  emit('chat:snapshot', transcript(agent, c));
+  emit('chat:status', { agent, sessionId, busy: false });
+}
+
+const find = (agent: string, sessionId: string) => {
+  const c = conversations(agent).get(sessionId);
+  if (!c) throw 'OpenCode answered 404: Session not found';
+  return c;
+};
+
+const mock: Api = {
+  async Environment() { return environment(); },
+  async SaveSettings(s) {
+    if (s.lorPath && !/\.exe$/i.test(s.lorPath)) throw `${s.lorPath} is not a file`;
+    settings = { ...s };
+    return environment();
+  },
+  async PickLor() { return 'C:\\Program Files\\Lorica\\lor.exe'; },
+  async PickFolder(_title, start) { return `${start || 'C:\\workspace'}\\picked-project`; },
+  async ListAgents() { return { agents, error: '' }; },
+  async CreateCommand(name, workspace) { return `lor run opencode -w ${workspace} --name ${name}`; },
+  async CreateAgent(name, workspace) {
+    await sleep(1800);
+    if (/fail/.test(name)) throw 'lor run: exit status 1: this command needs an interactive terminal';
+    const view: AgentView = { name, workspace, model: '', managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {} };
+    agents = [...agents, view];
+    void startAgent(name);
+    return view;
+  },
+  async AdoptAgent(name, workspace) {
+    await sleep(900);
+    if (!/scratch/.test(workspace)) throw `${workspace} is not the project folder of sandbox ${name}`;
+    agents = agents.map((a) => (a.name === name ? { ...a, managed: true, workspace } : a));
+    void startAgent(name);
+    return agents.find((a) => a.name === name)!;
+  },
+  async StartAgent(name) { void startAgent(name); },
+  async StopAgent(name) { await sleep(400); setAgent(name, { state: 'stopped', detail: '', sandbox: 'stopped' }); },
+  async RemoveAgent(name) { agents = agents.filter((a) => a.name !== name); },
+  async SetAgentModel(name, model) { agents = agents.map((a) => (a.name === name ? { ...a, model } : a)); },
+  async ListSessions(agent) {
+    const list = [...conversations(agent).values()].map((c) => c.session).sort((a, b) => b.updated - a.updated);
+    return { sessions: list, live: agents.find((a) => a.name === agent)?.state === 'ready' };
+  },
+  async CreateSession(agent) {
+    const session: Session = { id: id('ses'), title: 'New session - ' + new Date().toISOString(), created: Date.now(), updated: Date.now() };
+    conversations(agent).set(session.id, { session, messages: [], busy: false, stop: false, waiting: new Map(), permissions: [] });
+    return session;
+  },
+  async RenameSession(agent, sessionId, title) { find(agent, sessionId).session.title = title; },
+  async DeleteSession(agent, sessionId) { conversations(agent).delete(sessionId); },
+  async GetTranscript(agent, sessionId) {
+    const c = find(agent, sessionId);
+    return { ...transcript(agent, c), live: agents.find((a) => a.name === agent)?.state === 'ready' };
+  },
+  async SendMessage(agent, sessionId, text, model) {
+    if (agents.find((a) => a.name === agent)?.state !== 'ready') throw 'the agent is not connected';
+    void turn(agent, find(agent, sessionId), text, model);
+  },
+  async Abort(agent, sessionId) {
+    const c = find(agent, sessionId);
+    c.stop = true;
+    c.waiting.forEach((answer) => answer('reject'));
+    c.waiting.clear();
+  },
+  async ReplyPermission(agent, permissionId, response) {
+    for (const c of conversations(agent).values()) {
+      const answer = c.waiting.get(permissionId);
+      if (answer) {
+        c.waiting.delete(permissionId);
+        c.permissions = c.permissions.filter((p) => p.id !== permissionId);
+        emit('chat:permission-resolved', { agent, sessionId: c.session.id, id: permissionId });
+        answer(response);
+        return;
+      }
+    }
+    throw 'this request is no longer waiting';
+  },
+  async ListModels() { return models; },
+  async ListCommands() { return commands; },
+  async McpStatus() {
+    await sleep(300);
+    return [{ name: 'mcp-confluence', status: 'connected' }, { name: 'mcp-jira', status: 'connected' }];
+  },
+  async AttachFiles(): Promise<Attachment[]> { return [{ name: 'design-notes.pdf', path: '/workspace/uploads/design-notes.pdf' }]; },
+  async OpenWorkspace() { /* nothing to open in a browser */ },
+  async OpenExternal(url) { window.open(url, '_blank', 'noreferrer'); },
+};
+
+export function installMock() {
+  Object.assign(window, {
+    go: { main: { App: mock } },
+    runtime: {
+      EventsOn(event: string, handler: Handler) {
+        let set = handlers.get(event);
+        if (!set) handlers.set(event, (set = new Set()));
+        set.add(handler);
+        return () => set.delete(handler);
+      },
+    },
+  });
+}

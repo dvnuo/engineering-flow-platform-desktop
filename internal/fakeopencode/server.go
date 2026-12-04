@@ -1,0 +1,424 @@
+// Package fakeopencode is a stand-in for `opencode serve` with scripted
+// replies. It speaks the same routes and events the app uses, so the tests and
+// the app's demo mode run without a sandbox or a model.
+package fakeopencode
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+type obj = map[string]any
+
+type fmessage struct {
+	Info  obj   `json:"info"`
+	Parts []obj `json:"parts"`
+}
+
+type fsession struct {
+	Info     obj         `json:"info"`
+	Messages []*fmessage `json:"messages"`
+	busy     bool
+	cancel   context.CancelFunc
+}
+
+// Server is the fake. Create it with New.
+type Server struct {
+	// Pace is the pause between streamed chunks.
+	Pace time.Duration
+	// StatePath, when set, is where conversations are kept between runs.
+	StatePath string
+
+	mu       sync.Mutex
+	sessions map[string]*fsession
+	subs     map[chan []byte]bool
+	waiting  map[string]*ask // permission id -> the turn waiting on it
+	seq      int
+	mux      *http.ServeMux
+}
+
+type ask struct {
+	info  obj
+	reply chan string
+}
+
+// New returns a server with no conversations.
+func New() *Server {
+	s := &Server{
+		Pace:     28 * time.Millisecond,
+		sessions: map[string]*fsession{},
+		subs:     map[chan []byte]bool{},
+		waiting:  map[string]*ask{},
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /global/health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, obj{"healthy": true, "version": "1.19.3-demo"})
+	})
+	mux.HandleFunc("GET /event", s.events)
+	mux.HandleFunc("GET /session", s.listSessions)
+	mux.HandleFunc("POST /session", s.createSession)
+	mux.HandleFunc("GET /session/status", s.status)
+	mux.HandleFunc("GET /session/{id}", s.getSession)
+	mux.HandleFunc("PATCH /session/{id}", s.patchSession)
+	mux.HandleFunc("DELETE /session/{id}", s.deleteSession)
+	mux.HandleFunc("GET /session/{id}/message", s.messages)
+	mux.HandleFunc("POST /session/{id}/prompt_async", s.prompt)
+	mux.HandleFunc("POST /session/{id}/command", s.command)
+	mux.HandleFunc("POST /session/{id}/abort", s.abort)
+	mux.HandleFunc("POST /session/{id}/permissions/{pid}", s.replyPermission)
+	mux.HandleFunc("GET /permission", s.pendingPermissions)
+	mux.HandleFunc("GET /provider", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, providers) })
+	mux.HandleFunc("GET /config", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, obj{"model": "google-vertex/gemini-3.7-flash"})
+	})
+	mux.HandleFunc("GET /command", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, commands) })
+	mux.HandleFunc("GET /mcp", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, obj{"mcp-jira": obj{"status": "connected"}, "mcp-confluence": obj{"status": "connected"}})
+	})
+	s.mux = mux
+	return s
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
+
+var providers = obj{
+	"all": []obj{
+		{"id": "google-vertex", "name": "Google Vertex AI", "models": obj{
+			"gemini-3.7-flash":      obj{"name": "Gemini 3.7 Flash"},
+			"gemini-3.7-pro":        obj{"name": "Gemini 3.7 Pro"},
+			"gemini-3.5-flash-lite": obj{"name": "Gemini 3.5 Flash Lite"},
+		}},
+		{"id": "github-copilot", "name": "GitHub Copilot", "models": obj{
+			"auto": obj{"name": "Auto"},
+		}},
+		{"id": "not-connected", "name": "Not connected", "models": obj{"x": obj{"name": "X"}}},
+	},
+	"default":   obj{"google-vertex": "gemini-3.7-flash"},
+	"connected": []string{"google-vertex", "github-copilot"},
+}
+
+var commands = []obj{
+	{"name": "explain-code", "description": "Explain what a file or a function does, step by step"},
+	{"name": "write-tests", "description": "Write unit tests for the code you point at"},
+	{"name": "review", "description": "Review the uncommitted changes in this project"},
+	{"name": "summarize-ticket", "description": "Summarize a Jira ticket and its linked Confluence pages"},
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// id returns an identifier that sorts in creation order, as OpenCode's do.
+func (s *Server) id(prefix string) string {
+	s.seq++
+	return fmt.Sprintf("%s_%012x%05d", prefix, time.Now().UnixMilli(), s.seq)
+}
+
+func now() int64 { return time.Now().UnixMilli() }
+
+// publish sends an event to every open stream. The caller may hold the lock.
+func (s *Server) publish(kind string, properties obj) {
+	data, _ := json.Marshal(obj{"type": kind, "properties": properties})
+	line := append(append([]byte("data: "), data...), '\n', '\n')
+	for ch := range s.subs {
+		select {
+		case ch <- line:
+		default: // a stream that does not keep up loses events, as a real one would on reconnect
+		}
+	}
+}
+
+func (s *Server) events(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", 500)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	ch := make(chan []byte, 4096)
+	s.mu.Lock()
+	s.subs[ch] = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.subs, ch)
+		s.mu.Unlock()
+	}()
+	fmt.Fprint(w, "data: {\"type\":\"server.connected\",\"properties\":{}}\n\n")
+	flusher.Flush()
+	beat := time.NewTicker(10 * time.Second)
+	defer beat.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case line := <-ch:
+			_, _ = w.Write(line)
+			flusher.Flush()
+		case <-beat.C:
+			fmt.Fprint(w, "data: {\"type\":\"server.heartbeat\",\"properties\":{}}\n\n")
+			flusher.Flush()
+		}
+	}
+}
+
+func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	list := []obj{}
+	for _, sess := range s.sessions {
+		list = append(list, sess.Info)
+	}
+	s.mu.Unlock()
+	sort.Slice(list, func(i, j int) bool { return list[i]["id"].(string) > list[j]["id"].(string) })
+	writeJSON(w, 200, list)
+}
+
+func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
+	var body obj
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	s.mu.Lock()
+	id := s.id("ses")
+	title, _ := body["title"].(string)
+	if title == "" {
+		title = "New session - " + time.Now().UTC().Format(time.RFC3339)
+	}
+	info := obj{"id": id, "title": title, "version": "1.19.3-demo", "projectID": "demo", "directory": "/workspace",
+		"time": obj{"created": now(), "updated": now()}}
+	if parent, _ := body["parentID"].(string); parent != "" {
+		info["parentID"] = parent
+	}
+	s.sessions[id] = &fsession{Info: info}
+	s.publish("session.created", obj{"info": info})
+	s.save()
+	s.mu.Unlock()
+	writeJSON(w, 200, info)
+}
+
+func (s *Server) find(w http.ResponseWriter, r *http.Request) *fsession {
+	sess := s.sessions[r.PathValue("id")]
+	if sess == nil {
+		writeJSON(w, 404, obj{"name": "NotFoundError", "data": obj{"message": "Session not found: " + r.PathValue("id")}})
+	}
+	return sess
+}
+
+func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sess := s.find(w, r); sess != nil {
+		writeJSON(w, 200, sess.Info)
+	}
+}
+
+func (s *Server) patchSession(w http.ResponseWriter, r *http.Request) {
+	var body obj
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.find(w, r)
+	if sess == nil {
+		return
+	}
+	if title, _ := body["title"].(string); title != "" {
+		sess.Info["title"] = title
+		sess.Info["time"].(obj)["updated"] = now()
+		s.publish("session.updated", obj{"info": sess.Info})
+		s.save()
+	}
+	writeJSON(w, 200, sess.Info)
+}
+
+func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.find(w, r)
+	if sess == nil {
+		return
+	}
+	if sess.cancel != nil {
+		sess.cancel()
+	}
+	delete(s.sessions, r.PathValue("id"))
+	s.publish("session.deleted", obj{"info": sess.Info})
+	s.save()
+	writeJSON(w, 200, true)
+}
+
+func (s *Server) status(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	out := obj{}
+	for id, sess := range s.sessions {
+		if sess.busy {
+			out[id] = obj{"type": "busy"}
+		}
+	}
+	s.mu.Unlock()
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) messages(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.find(w, r)
+	if sess == nil {
+		return
+	}
+	list := sess.Messages
+	if list == nil {
+		list = []*fmessage{}
+	}
+	writeJSON(w, 200, list)
+}
+
+func (s *Server) pendingPermissions(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	list := []obj{}
+	for _, a := range s.waiting {
+		list = append(list, a.info)
+	}
+	s.mu.Unlock()
+	writeJSON(w, 200, list)
+}
+
+func (s *Server) replyPermission(w http.ResponseWriter, r *http.Request) {
+	var body obj
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	response, _ := body["response"].(string)
+	s.mu.Lock()
+	a := s.waiting[r.PathValue("pid")]
+	delete(s.waiting, r.PathValue("pid"))
+	if a != nil {
+		s.publish("permission.replied", obj{"sessionID": r.PathValue("id"), "requestID": r.PathValue("pid"), "reply": response})
+	}
+	s.mu.Unlock()
+	if a == nil {
+		writeJSON(w, 404, obj{"name": "NotFoundError", "data": obj{"message": "Permission request not found"}})
+		return
+	}
+	a.reply <- response
+	writeJSON(w, 200, true)
+}
+
+func (s *Server) abort(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	sess := s.find(w, r)
+	if sess == nil {
+		s.mu.Unlock()
+		return
+	}
+	cancel := sess.cancel
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	writeJSON(w, 200, true)
+}
+
+func promptText(body obj) string {
+	parts, _ := body["parts"].([]any)
+	var texts []string
+	for _, p := range parts {
+		if m, ok := p.(obj); ok && m["type"] == "text" {
+			if t, _ := m["text"].(string); t != "" {
+				texts = append(texts, t)
+			}
+		}
+	}
+	return strings.Join(texts, "\n")
+}
+
+func (s *Server) prompt(w http.ResponseWriter, r *http.Request) {
+	var body obj
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	s.mu.Lock()
+	sess := s.find(w, r)
+	s.mu.Unlock()
+	if sess == nil {
+		return
+	}
+	text := promptText(body)
+	if text == "" {
+		writeJSON(w, 400, obj{"name": "BadRequest", "data": obj{"message": "parts: expected a text part"}})
+		return
+	}
+	model, _ := body["model"].(obj)
+	go s.turn(r.PathValue("id"), text, model)
+	w.WriteHeader(204)
+}
+
+func (s *Server) command(w http.ResponseWriter, r *http.Request) {
+	var body obj
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	s.mu.Lock()
+	sess := s.find(w, r)
+	s.mu.Unlock()
+	if sess == nil {
+		return
+	}
+	name, _ := body["command"].(string)
+	args, _ := body["arguments"].(string)
+	known := false
+	for _, c := range commands {
+		known = known || c["name"] == name
+	}
+	if !known {
+		writeJSON(w, 400, obj{"name": "BadRequest", "data": obj{"message": "Command not found: " + name}})
+		return
+	}
+	var model obj
+	if ref, _ := body["model"].(string); ref != "" {
+		if provider, id, ok := strings.Cut(ref, "/"); ok {
+			model = obj{"providerID": provider, "modelID": id}
+		}
+	}
+	// As the real server does, answer only when the whole turn is over.
+	s.turn(r.PathValue("id"), "/"+name+" "+args, model)
+	writeJSON(w, 200, obj{})
+}
+
+// save writes the conversations to StatePath. The caller holds the lock.
+func (s *Server) save() {
+	if s.StatePath == "" {
+		return
+	}
+	data, err := json.Marshal(s.sessions)
+	if err != nil {
+		return
+	}
+	tmp := s.StatePath + ".tmp"
+	if os.WriteFile(tmp, data, 0o600) == nil {
+		_ = os.Rename(tmp, s.StatePath)
+	}
+}
+
+// Load reads the conversations a previous run saved to StatePath.
+func (s *Server) Load() {
+	data, err := os.ReadFile(s.StatePath)
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	loaded := map[string]*fsession{}
+	if json.Unmarshal(data, &loaded) != nil {
+		return
+	}
+	for id, sess := range loaded {
+		if sess != nil && sess.Info != nil {
+			if t, ok := sess.Info["time"].(obj); !ok || t == nil {
+				sess.Info["time"] = obj{"created": now(), "updated": now()}
+			}
+			s.sessions[id] = sess
+		}
+	}
+}

@@ -1,0 +1,366 @@
+// Package opencode talks to an `opencode serve` running inside a Lorica sandbox.
+//
+// The host cannot open a connection to anything in the sandbox, so every HTTP
+// request is one `lor exec <sandbox> -- curl ...`, and the event stream is one
+// long-lived `curl -N`. A request body is written to the shared project folder
+// and read by curl from there, so user text never appears on a command line
+// and the client does not depend on lor forwarding standard input.
+package opencode
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Runner prepares a program to run inside the sandbox.
+type Runner func(ctx context.Context, argv ...string) *exec.Cmd
+
+// Client reaches one sandbox's OpenCode server.
+type Client struct {
+	Run      Runner
+	BaseURL  string // the server's address as seen inside the sandbox
+	HostDir  string // a folder on this machine ...
+	GuestDir string // ... and the same folder as the sandbox sees it
+}
+
+// HTTPError is a response with a status of 400 or above.
+type HTTPError struct {
+	Status int
+	Body   string
+}
+
+func (e *HTTPError) Error() string {
+	body := e.Body
+	if len(body) > 400 {
+		body = body[:400] + " ..."
+	}
+	return fmt.Sprintf("OpenCode answered %d: %s", e.Status, strings.TrimSpace(body))
+}
+
+// ErrUnreachable means curl could not connect: no server is listening.
+var ErrUnreachable = errors.New("the OpenCode server in the sandbox is not reachable")
+
+// IsStatus reports whether err is an HTTP error with one of the given statuses.
+func IsStatus(err error, statuses ...int) bool {
+	var he *HTTPError
+	if errors.As(err, &he) {
+		for _, s := range statuses {
+			if he.Status == s {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func randomName() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// Do sends one request. body is JSON-encoded when not nil; out receives the
+// decoded JSON response when not nil. The request is bounded by ctx's deadline,
+// 30 seconds when ctx has none.
+func (c *Client) Do(ctx context.Context, method, path string, body, out any) error {
+	seconds := 30
+	if deadline, ok := ctx.Deadline(); ok {
+		if left := int(time.Until(deadline).Seconds()); left > 0 {
+			seconds = left
+		} else {
+			return context.DeadlineExceeded
+		}
+	}
+	argv := []string{"curl", "-sS", "--noproxy", "127.0.0.1", "--max-time", strconv.Itoa(seconds),
+		"-X", method, "-H", "Accept: application/json"}
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		name := "req-" + randomName() + ".json"
+		hostPath := filepath.Join(c.HostDir, name)
+		if err := os.WriteFile(hostPath, data, 0o600); err != nil {
+			return fmt.Errorf("write request body: %w", err)
+		}
+		defer os.Remove(hostPath)
+		argv = append(argv, "-H", "Content-Type: application/json", "--data-binary", "@"+c.GuestDir+"/"+name)
+	} else if method != "GET" && method != "DELETE" {
+		argv = append(argv, "-H", "Content-Length: 0") // a POST with no body, said explicitly
+	}
+	// curl prints the body, then a newline and the status code.
+	argv = append(argv, "-w", `\n%{http_code}`, c.BaseURL+path)
+
+	cmd := c.Run(ctx, argv...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		msg := strings.TrimSpace(stderr.String())
+		// curl exits 7 when nothing listens on the port.
+		var exit *exec.ExitError
+		if (errors.As(err, &exit) && exit.ExitCode() == 7) || strings.Contains(msg, "(7)") {
+			return ErrUnreachable
+		}
+		if msg == "" {
+			msg = err.Error()
+		}
+		return fmt.Errorf("%s %s: %s", method, path, msg)
+	}
+
+	raw := stdout.Bytes()
+	cut := bytes.LastIndexByte(raw, '\n')
+	if cut < 0 {
+		return fmt.Errorf("%s %s: unexpected output from curl", method, path)
+	}
+	status, err := strconv.Atoi(strings.TrimSpace(string(raw[cut+1:])))
+	if err != nil {
+		return fmt.Errorf("%s %s: no status code in curl output", method, path)
+	}
+	payload := bytes.TrimSpace(raw[:cut])
+	if status >= 400 {
+		return &HTTPError{Status: status, Body: string(payload)}
+	}
+	if out != nil && len(payload) > 0 {
+		if err := json.Unmarshal(payload, out); err != nil {
+			return fmt.Errorf("%s %s: response is not JSON: %w", method, path, err)
+		}
+	}
+	return nil
+}
+
+func (c *Client) get(ctx context.Context, path string) (any, error) {
+	var out any
+	err := c.Do(ctx, "GET", path, nil, &out)
+	return out, err
+}
+
+// Healthy reports whether the server answers its health check.
+func (c *Client) Healthy(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	out, err := c.get(ctx, "/global/health")
+	if err != nil {
+		return false
+	}
+	healthy, _ := asObj(out)["healthy"].(bool)
+	return healthy
+}
+
+// Sessions lists the top-level sessions, newest first.
+func (c *Client) Sessions(ctx context.Context) ([]Session, error) {
+	out, err := c.get(ctx, "/session")
+	if err != nil {
+		return nil, err
+	}
+	return ParseSessions(out), nil
+}
+
+// Session returns one session, top-level or not.
+func (c *Client) Session(ctx context.Context, id string) (Session, error) {
+	var out obj
+	if err := c.Do(ctx, "GET", "/session/"+id, nil, &out); err != nil {
+		return Session{}, err
+	}
+	return ParseSession(out), nil
+}
+
+// CreateSession starts an empty session.
+func (c *Client) CreateSession(ctx context.Context) (Session, error) {
+	var out obj
+	if err := c.Do(ctx, "POST", "/session", obj{}, &out); err != nil {
+		return Session{}, err
+	}
+	return ParseSession(out), nil
+}
+
+// RenameSession sets a session's title.
+func (c *Client) RenameSession(ctx context.Context, id, title string) error {
+	return c.Do(ctx, "PATCH", "/session/"+id, obj{"title": title}, nil)
+}
+
+// DeleteSession removes a session.
+func (c *Client) DeleteSession(ctx context.Context, id string) error {
+	return c.Do(ctx, "DELETE", "/session/"+id, nil, nil)
+}
+
+// Messages returns a session's whole transcript.
+func (c *Client) Messages(ctx context.Context, sessionID string) ([]Message, error) {
+	out, err := c.get(ctx, "/session/"+sessionID+"/message")
+	if err != nil {
+		return nil, err
+	}
+	return ParseMessages(out), nil
+}
+
+func modelRef(model string) obj {
+	provider, id, ok := strings.Cut(model, "/")
+	if !ok || provider == "" || id == "" {
+		return nil
+	}
+	return obj{"providerID": provider, "modelID": id}
+}
+
+// Prompt sends a user message and returns at once; the reply arrives as events.
+func (c *Client) Prompt(ctx context.Context, sessionID, text, model string) error {
+	body := obj{"parts": []obj{{"type": "text", "text": text}}}
+	if ref := modelRef(model); ref != nil {
+		body["model"] = ref
+	}
+	return c.Do(ctx, "POST", "/session/"+sessionID+"/prompt_async", body, nil)
+}
+
+// Command runs a slash command (an EFP skill). The call returns when the whole
+// turn is over, so the caller runs it in the background with a long deadline.
+func (c *Client) Command(ctx context.Context, sessionID, name, arguments, model string) error {
+	body := obj{"command": name, "arguments": arguments}
+	if model != "" {
+		body["model"] = model
+	}
+	return c.Do(ctx, "POST", "/session/"+sessionID+"/command", body, nil)
+}
+
+// Abort stops the running turn of a session.
+func (c *Client) Abort(ctx context.Context, sessionID string) error {
+	return c.Do(ctx, "POST", "/session/"+sessionID+"/abort", nil, nil)
+}
+
+// ReplyPermission answers a permission request: once, always or reject. The
+// session-scoped route is the one EFP's adapter uses; newer builds also have a
+// request-scoped route, tried when the first one is missing.
+func (c *Client) ReplyPermission(ctx context.Context, sessionID, permissionID, response string) error {
+	err := c.Do(ctx, "POST", "/session/"+sessionID+"/permissions/"+permissionID, obj{"response": response}, nil)
+	if IsStatus(err, 404, 405) {
+		return c.Do(ctx, "POST", "/permission/"+permissionID+"/reply", obj{"reply": response}, nil)
+	}
+	return err
+}
+
+// PendingPermissions lists requests still waiting for an answer. Older builds
+// have no such route; they report none.
+func (c *Client) PendingPermissions(ctx context.Context) []Permission {
+	out, err := c.get(ctx, "/permission")
+	if err != nil {
+		return nil
+	}
+	items, _ := out.([]any)
+	var list []Permission
+	for _, item := range items {
+		if p := ParsePermission(asObj(item)); p.ID != "" && p.SessionID != "" {
+			list = append(list, p)
+		}
+	}
+	return list
+}
+
+// Busy returns the sessions that are in the middle of a turn.
+func (c *Client) Busy(ctx context.Context) (map[string]bool, error) {
+	out, err := c.get(ctx, "/session/status")
+	if err != nil {
+		return nil, err
+	}
+	return ParseBusy(out), nil
+}
+
+// Models returns the model menu.
+func (c *Client) Models(ctx context.Context) (Models, error) {
+	out, err := c.get(ctx, "/provider")
+	if err != nil {
+		return Models{Items: []Model{}}, err
+	}
+	fallback := ""
+	if cfg, err := c.get(ctx, "/config"); err == nil {
+		fallback = str(asObj(cfg), "model")
+	}
+	return ParseModels(out, fallback), nil
+}
+
+// Commands lists the slash commands.
+func (c *Client) Commands(ctx context.Context) ([]Command, error) {
+	out, err := c.get(ctx, "/command")
+	if err != nil {
+		return []Command{}, err
+	}
+	return ParseCommands(out), nil
+}
+
+// Mcp returns the MCP servers and their connection state.
+func (c *Client) Mcp(ctx context.Context) ([]McpServer, error) {
+	out, err := c.get(ctx, "/mcp")
+	if err != nil {
+		return []McpServer{}, err
+	}
+	return ParseMcp(out), nil
+}
+
+// Events reads the server's event stream and calls handle for each event until
+// the stream ends or ctx is cancelled. It returns nil only on cancellation.
+func (c *Client) Events(ctx context.Context, handle func(Event)) error {
+	cmd := c.Run(ctx, "curl", "-sS", "-N", "--noproxy", "127.0.0.1",
+		"-H", "Accept: text/event-stream", c.BaseURL+"/event")
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+
+	reader := bufio.NewReaderSize(stdout, 64<<10)
+	var data []string
+	dispatch := func() {
+		if len(data) == 0 {
+			return
+		}
+		var event Event
+		if err := json.Unmarshal([]byte(strings.Join(data, "\n")), &event); err == nil && event.Type != "" {
+			handle(event)
+		}
+		data = data[:0]
+	}
+	for {
+		line, readErr := reader.ReadString('\n')
+		line = strings.TrimRight(line, "\r\n")
+		switch {
+		case strings.HasPrefix(line, "data:"):
+			data = append(data, strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " "))
+		case line == "":
+			dispatch()
+		}
+		if readErr != nil {
+			dispatch()
+			if readErr != io.EOF && ctx.Err() == nil {
+				_ = cmd.Process.Kill()
+			}
+			break
+		}
+	}
+	waitErr := cmd.Wait()
+	if ctx.Err() != nil {
+		return nil
+	}
+	if msg := strings.TrimSpace(stderr.String()); msg != "" {
+		return fmt.Errorf("event stream ended: %s", msg)
+	}
+	if waitErr != nil {
+		return fmt.Errorf("event stream ended: %w", waitErr)
+	}
+	return errors.New("event stream ended")
+}
