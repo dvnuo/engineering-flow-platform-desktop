@@ -23,7 +23,7 @@ import (
 )
 
 // Version of the app.
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 // mockEnv makes this executable behave as the lor command line; the demo mode
 // uses it in place of Lorica.

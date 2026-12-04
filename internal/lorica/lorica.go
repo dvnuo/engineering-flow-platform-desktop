@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -130,13 +131,44 @@ func CreateArgs(o CreateOptions) []string {
 // terminal UI.
 func StartArgs(name string) []string { return []string{"run", name, "--", "--version"} }
 
-// Create makes a new sandbox. lor may insist on a real console for this; the
-// caller shows the error and the command so the user can run it in a terminal.
-func (c *Client) Create(ctx context.Context, o CreateOptions) (string, error) {
-	if !ValidName(o.Name) {
-		return "", fmt.Errorf("invalid sandbox name %q", o.Name)
+// How often a `lor run` in the hidden console is checked for being done, and
+// how long lor then gets to return by itself.
+var (
+	settlePoll  = 4 * time.Second
+	settleGrace = 30 * time.Second
+)
+
+// console runs a `lor run` for the named sandbox in a hidden console and
+// returns what lor printed there.
+func (c *Client) console(ctx context.Context, name string, args []string) (string, error) {
+	if c.Path == "" {
+		return "", fmt.Errorf("the path of lor.exe is not set")
 	}
-	return c.Output(ctx, CreateArgs(o)...)
+	if !ValidName(name) {
+		return "", fmt.Errorf("invalid sandbox name %q", name)
+	}
+	running := func(ctx context.Context) bool {
+		list, err := c.List(ctx)
+		for _, sb := range list {
+			if sb.Name == name {
+				return err == nil && sb.State == "running"
+			}
+		}
+		return false
+	}
+	return c.runConsole(ctx, args, running)
+}
+
+// Create makes a new sandbox. `lor run` wants a terminal, so it runs in a
+// console of the app's own that has no window.
+func (c *Client) Create(ctx context.Context, o CreateOptions) (string, error) {
+	return c.console(ctx, o.Name, CreateArgs(o))
+}
+
+// Start starts a stopped sandbox, the same way.
+func (c *Client) Start(ctx context.Context, name string) error {
+	_, err := c.console(ctx, name, StartArgs(name))
+	return err
 }
 
 // Stop stops the whole sandbox and keeps its disk.
@@ -312,6 +344,33 @@ func splitRow(header []headerCell, line string) []string {
 		cells[i] = strings.TrimSpace(string(runes[h.start:end]))
 	}
 	return cells
+}
+
+// What a console program sends besides text: window titles, colours and
+// cursor movement, character set choices, other two-character escapes.
+var escapes = regexp.MustCompile(`\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[()][0-9A-Za-z]|\x1b[@-_]`)
+
+// plain turns what a program drew in a console into text: no escape
+// sequences, no blank lines, and of a line redrawn in place only the last
+// drawing.
+func plain(drawn string) string {
+	drawn = escapes.ReplaceAllString(drawn, "")
+	var lines []string
+	for _, line := range strings.Split(strings.ReplaceAll(drawn, "\r\n", "\n"), "\n") {
+		if i := strings.LastIndex(line, "\r"); i >= 0 {
+			line = line[i+1:]
+		}
+		line = strings.TrimRight(strings.Map(func(r rune) rune {
+			if r < ' ' && r != '\t' {
+				return -1
+			}
+			return r
+		}, line), " \t")
+		if line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func normalizeState(s string) string {

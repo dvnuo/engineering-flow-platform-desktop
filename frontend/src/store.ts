@@ -9,7 +9,7 @@ import {
   type PermissionRequest, type PermissionResolved, type Session, type SessionStatus, type SessionUpdate,
   type Settings, type Transcript,
 } from './api';
-import { systemLang, translate, type Key, type Lang } from './i18n';
+import { langForTag, systemLang, translate, type Key, type Lang } from './i18n';
 
 /** A message the user sent that the server has not echoed back yet. */
 export interface Pending {
@@ -156,10 +156,12 @@ export function toggleSidebar() {
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 
 function applyAppearance(settings: Settings) {
-  const lang: Lang = settings.language === 'zh' || settings.language === 'en' ? settings.language : systemLang();
+  // A saved choice is one of the app's language codes ("zh" from the first
+  // version reads as Simplified); nothing saved follows the system.
+  const lang: Lang = langForTag(settings.language) ?? systemLang();
   const dark = settings.theme === 'dark' || (settings.theme !== 'light' && darkQuery.matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+  document.documentElement.lang = lang;
   set({ lang, dark });
 }
 

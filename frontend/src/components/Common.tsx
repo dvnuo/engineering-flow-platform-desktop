@@ -123,6 +123,7 @@ export function Modal(props: { title: string; onClose: () => void; busy?: boolea
 
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
+      <div className="overlay-drag" />
       <div ref={box} className={`modal${props.wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={props.title} tabIndex={-1}>
         <div className="modal-head">
           <h2>{props.title}</h2>

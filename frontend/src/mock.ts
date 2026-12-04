@@ -25,7 +25,7 @@ let settings: Settings = {
 };
 
 const environment = (): Environment => ({
-  version: '0.1.0-dev', settings, lorPath: settings.demo ? 'demo' : settings.lorPath,
+  version: '0.2.0-dev', settings, lorPath: settings.demo ? 'demo' : settings.lorPath,
   lorVersion: settings.lorPath || settings.demo ? 'lor 0.28.0 (mock)' : '', lorError: settings.lorPath || settings.demo ? '' : 'lor was not found',
   workspaceRoot: settings.demo ? 'C:\\Users\\me\\AppData\\Roaming\\EFP Desktop\\demo\\workspace' : settings.workspaceRoot,
 });

@@ -55,6 +55,17 @@ func TestCreateArgs(t *testing.T) {
 	}
 }
 
+func TestPlain(t *testing.T) {
+	drawn := "\x1b[?25l\x1b[2J\x1b[m\x1b[H\x1b]0;lor run\x07" +
+		"Pulling template  10%\rPulling template 100%\r\n" +
+		"\x1b[32mStarting sandbox\x1b[0m   \r\n\r\n" +
+		"\x1b(B1.19.3\x1b[K\r\n\x1b]0;done\x1b\\\x1b[?25h"
+	want := "Pulling template 100%\nStarting sandbox\n1.19.3"
+	if got := plain(drawn); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
 func TestValidName(t *testing.T) {
 	for name, want := range map[string]bool{"a": true, "opencode-lor_work2": true, "": false, "a b": false, "a;rm": false, "名字": false} {
 		if ValidName(name) != want {

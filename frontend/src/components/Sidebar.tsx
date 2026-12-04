@@ -10,7 +10,6 @@ import {
   IconEdit, IconFolder, IconMore, IconPlay, IconPlug, IconPlus, IconPower, IconRefresh, IconSettings,
   IconSidebar, IconTrash,
 } from '../icons';
-import { Logo } from '../brand';
 import { Menu, type MenuItem } from './Common';
 
 export function stateLabel(agent: AgentView): Key {
@@ -33,15 +32,13 @@ export function Sidebar() {
   return (
     <aside className="sidebar">
       <div className="side-head">
-        <Logo size={26} />
-        <span className="brand">{t('appName')}</span>
-        {env?.settings.demo && <span className="badge">{t('demoBadge')}</span>}
-        <span className="grow" />
         <button type="button" className="icon-btn" onClick={toggleSidebar} title={t('collapse')}><IconSidebar /></button>
+        <span className="grow" />
+        {env?.settings.demo && <span className="badge">{t('demoBadge')}</span>}
       </div>
 
       <button type="button" className="side-new" onClick={newChat} disabled={!selected}>
-        <IconEdit size={17} />
+        <IconEdit size={16} />
         <span>{t('newChat')}</span>
       </button>
 
@@ -83,8 +80,8 @@ export function Sidebar() {
       </div>
 
       <div className="side-foot">
-        <button type="button" onClick={() => openDialog({ kind: 'connectors' })}><IconPlug size={17} /><span>{t('connectors')}</span></button>
-        <button type="button" onClick={() => openDialog({ kind: 'settings' })}><IconSettings size={17} /><span>{t('settings')}</span></button>
+        <button type="button" onClick={() => openDialog({ kind: 'connectors' })}><IconPlug size={16} /><span>{t('connectors')}</span></button>
+        <button type="button" onClick={() => openDialog({ kind: 'settings' })}><IconSettings size={16} /><span>{t('settings')}</span></button>
       </div>
     </aside>
   );

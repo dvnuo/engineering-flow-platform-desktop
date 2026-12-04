@@ -27,7 +27,7 @@
     await report('first screen: ' + one('.main').innerText.slice(0, 80).replace(/\n/g, ' / '));
     await shot('1-first-run');
 
-    click(/演示|demo/i);
+    click(/演示|示範|demo/i);
     await until('the demo agent', () => all('.agent-name').some((e) => e.textContent === 'demo-project'));
     await until('the agent to connect', () => one('.pill.ready'));
     await report('agent pill: ' + one('.pill').innerText.replace(/\n/g, ' '));
@@ -43,7 +43,7 @@
     const reply = one('.msg.assistant').innerText;
     await report('reply has heading/code/list: ' + [/我做了什么/.test(reply), /func Health/.test(reply), /模拟错误/.test(reply)].join(' '));
     await report('tools: ' + all('.tool-name').map((e) => e.textContent).join(','));
-    await until('the title', () => one('.session.open') && !/新对话|New chat/.test(one('.session.open').innerText));
+    await until('the title', () => one('.session.open') && !/新对话|新對話|New chat/.test(one('.session.open').innerText));
     await report('session title: ' + one('.session.open').innerText.trim());
     await shot('3-reply');
 
@@ -52,7 +52,7 @@
     await until('the permission card', () => one('.permission'));
     await report('permission asks for: ' + one('.permission-detail').innerText);
     await shot('4-permission');
-    click(/允许这一次|Allow once/);
+    click(/允许这一次|允許這一次|Allow once/);
     await until('the push turn to end', () => idle() && !one('.permission'));
     await report('after allow: ' + /Pushed the current branch/.test(all('.msg.assistant').pop().innerText));
 
@@ -79,6 +79,35 @@
     await report('mcp: ' + mcp.map((m) => m.name + '=' + m.status).join(' '));
     await report('messages on screen: ' + all('.msg').length);
     await shot('5-final');
+
+    // The window has no title bar of its own: the page's buttons drive it.
+    const buttons = all('.window-controls button');
+    await report('window buttons: ' + buttons.length + ', top row is the handle: '
+      + (getComputedStyle(one('.topbar')).getPropertyValue('--wails-draggable').trim() === 'drag'));
+    buttons[1].click();
+    await until('the window to maximise', () => window.outerWidth >= screen.availWidth - 20, 8000);
+    await report('maximised: ' + (await window.runtime.WindowIsMaximised()));
+    await shot('6-maximised');
+    one('.window-controls button:nth-child(2)').click();
+    await until('the window to come back', () => window.outerWidth < screen.availWidth - 20, 8000);
+    await report('restored: ' + !(await window.runtime.WindowIsMaximised()));
+
+    // Traditional Chinese, chosen in Settings; the demo answers in it too.
+    click(/设置|設定|Settings/);
+    const language = await until('the settings dialog', () => one('.modal select'));
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(language, 'zh-Hant-HK');
+    language.dispatchEvent(new Event('change', { bubbles: true }));
+    click(/保存|儲存|Save/);
+    await until('the Traditional interface', () => document.documentElement.lang === 'zh-Hant-HK' && !one('.modal'));
+    await report('traditional: ' + one('.side-new').innerText.trim() + ' / ' + one('.side-foot').innerText.replace(/\n/g, ' '));
+    click(/新對話/);
+    await until('the home screen', () => one('.home h1'));
+    await report('greeting: ' + one('.home h1').innerText);
+    type('看看這個項目是做甚麼的');
+    enter();
+    await until('the Traditional reply', () => all('.msg.assistant .md').length > 0 && idle());
+    await report('reply in Traditional: ' + /我做了甚麼/.test(one('.msg.assistant').innerText));
+    await shot('7-traditional');
     await report('DONE');
   } catch (e) {
     await report('FAILED ' + (e && e.message ? e.message : e));

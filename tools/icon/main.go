@@ -1,7 +1,8 @@
 // Command icon draws build/appicon.png, the large app icon, from the same
-// geometry as the brand mark in brand/EFP.svg: a navy tile, and in mint one
-// node that flows into two. The Windows icon is not drawn here: it is the
-// brand's own file, brand/EFP.ico, copied to build/windows/icon.ico.
+// geometry and colours as the brand mark in brand/EFP-Mono.svg: a white tile
+// with a hairline edge, and in dark ink one node that flows into two. The
+// Windows icon is not drawn here: it is the brand's own file,
+// brand/EFP-Mono.ico, copied to build/windows/icon.ico.
 // Run it from the project root: go run ./tools/icon
 package main
 
@@ -94,18 +95,22 @@ func blend(a, b color.NRGBA, t float64) [3]float64 {
 }
 
 func main() {
-	navy := [2]color.NRGBA{{0x00, 0x1B, 0x42, 255}, {0x00, 0x0E, 0x29, 255}}
-	mint := [2]color.NRGBA{{0x4D, 0xFF, 0xD0, 255}, {0x21, 0xED, 0xAD, 255}}
+	paper := [2]color.NRGBA{{0xFF, 0xFF, 0xFF, 255}, {0xF0, 0xF0, 0xF0, 255}}
+	ink := [2]color.NRGBA{{0x26, 0x26, 0x26, 255}, {0x17, 0x17, 0x17, 255}}
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
 	for y := 0; y < size; y++ {
 		for x := 0; x < size; x++ {
 			p := point{(float64(x) + 0.5) / scale, (float64(y) + 0.5) / scale}
-			inside := cover(tile(p))
+			edge := tile(p)
+			inside := cover(edge)
 			if inside == 0 {
 				continue
 			}
 			t := along(p)
-			back, front := blend(navy[0], navy[1], t), blend(mint[0], mint[1], t)
+			back, front := blend(paper[0], paper[1], t), blend(ink[0], ink[1], t)
+			// The hairline: black at 11%, the outermost 1.2 of the tile.
+			rim := 1 - 0.11*(1-cover(edge+1.2))
+			back = [3]float64{back[0] * rim, back[1] * rim, back[2] * rim}
 			m := cover(mark(p))
 			img.SetNRGBA(x, y, color.NRGBA{
 				uint8(math.Round(back[0] + (front[0]-back[0])*m)),

@@ -5,9 +5,11 @@ sandboxes. Lorica has only a command line (`lor`); this app puts a chat window
 on top of it: pick or create an agent (a sandbox bound to a project folder),
 talk to it, watch its tools run, approve what policy says needs approval.
 
-Built with Wails v2 (Go) and React (TypeScript). Version 0.1.0 is a first
-version: it has been tested end to end against a stand-in for `lor`, not yet
-against a real Lorica installation (see "Not verified yet").
+Built with Wails v2 (Go) and React (TypeScript). Version 0.2.0 is an early
+version: its tests run end to end against a stand-in for `lor`. On a real
+Lorica installation version 0.1.0 worked once the sandbox had been started by
+hand in a terminal; 0.2.0 starts it itself, which has not been tried there yet
+(see "Not verified yet").
 
 ## Build and run
 
@@ -46,7 +48,7 @@ The interface alone, in a browser, with a scripted stand-in for the Go side:
 ```
 cd frontend
 npm install
-npm run dev          # http://localhost:5199  (?lang=zh|en, ?theme=light|dark, ?lor=missing, ?empty=1)
+npm run dev          # http://localhost:5199  (?lang=en|zh-Hans|zh-Hant-HK, ?theme=light|dark, ?lor=missing, ?empty=1)
 ```
 
 ## Trying it without Lorica
@@ -57,6 +59,26 @@ and a scripted OpenCode answers, so every screen can be seen: streaming
 replies, tool cards, a permission request ("please commit and push"), an MCP
 lookup ("look up my Jira tickets"), a failed turn ("simulate error"), skills
 (`/`). Demo data is kept apart from real data and nothing leaves the machine.
+
+## Creating and starting sandboxes
+
+`lor run`, which creates a sandbox and starts a stopped one, expects a person
+at a terminal and refuses to work through pipes. The app gives it a console of
+its own that has no window (a Windows pseudo console), so nobody has to run
+`lor` in a terminal first:
+
+- **New agent** runs `lor run opencode -w <folder> --name <name> -- --version`
+  there; the trailing `--version` makes the agent print its version and return
+  instead of opening its full screen;
+- connecting to an agent whose sandbox is stopped runs
+  `lor run <name> -- --version` the same way, then checks with `lor exec` that
+  the sandbox answers;
+- if lor opens the agent's screen all the same and never returns, the app
+  closes the console once `lor ls` shows the sandbox running;
+- what lor prints in that console is what the app shows when a step fails.
+
+If lor still refuses, the New agent dialog shows the command to run in a
+terminal, and **Add** takes the sandbox over afterwards.
 
 ## How it talks to OpenCode
 
@@ -98,14 +120,32 @@ delete its sandbox unless asked to.
 
 ## Look
 
-Colours, the mark and its motion come from `brand/`: navy `#001536`, teal
-`#007D65`, mint `#36F5BE`, pale mint `#E1FFF6`. The light theme is white with
-navy ink and teal accents; the dark theme is the navy with mint. The mark
-draws itself on the opening screens and carries light along its branches
-while an agent works. With animation effects turned off in Windows the mark
-stays still and work in progress shows as a slow glow instead.
+The look follows the monochrome brand files in `brand/` (`EFP-Mono.*`): ink
+`#212121`, greys `#686868` `#8C8C8C` `#DADADA`, white. The light theme is
+white with a pale grey sidebar; the dark theme is a soft dark grey with white
+marks. Colour is kept for the state of an agent, errors and code. The mark
+has no tile behind it; it draws itself on the opening screens and carries
+light along its branches while an agent works. With animation effects turned
+off in Windows the mark stays still and work in progress shows as a slow
+pulse instead. (`brand/EFP.*` is the earlier colour version of the brand.)
 
-The Windows icon is `brand/EFP.ico`, copied to `build/windows/icon.ico`.
+The window has no title bar from Windows. The top row of the page is the
+title bar: the window is moved by it, a double click on it maximises, and the
+minimise, maximise and close buttons in its right corner are drawn by the
+page (`frontend/src/components/Window.tsx`).
+
+The Windows icon is `brand/EFP-Mono.ico`, copied to `build/windows/icon.ico`;
+`go run ./tools/icon` draws `build/appicon.png` to match.
+
+## Languages
+
+English, Simplified Chinese and Traditional Chinese, under the EFP Portal's
+codes and rules: `en`, `zh-Hans`, `zh-Hant-HK`. Traditional Chinese uses Hong
+Kong vocabulary (設定, 預設, 檔案, 訊息, 伺服器, 網絡) and was written from the
+English, not converted from the Simplified table. With nothing chosen in
+Settings the app follows the system: Hong Kong, Macau, Taiwan, any `zh-Hant`
+and Cantonese get Traditional, other Chinese gets Simplified. The tables are
+in `frontend/src/i18n.ts`.
 
 ## Tests
 
@@ -136,11 +176,13 @@ These depend on a real Lorica installation and were built from its
 documentation:
 
 - the exact output of `lor ls` (parsed as a text table);
-- whether `lor run` can create a sandbox without a console (if it cannot, the
-  New agent dialog shows the command to run in a terminal, then **Add** takes
-  the sandbox over);
-- whether `lor exec` wakes a stopped sandbox, and how quickly it streams
-  output (this decides how live the reply feels);
+- whether `lor run` accepts the app's hidden console as a terminal, and
+  whether `-- --version` keeps the agent's screen from opening for an existing
+  sandbox (see "Creating and starting sandboxes" for what the app does either
+  way). The tests cover this against a stand-in that refuses pipes the way the
+  Lorica guide describes, not against lor itself;
+- how quickly `lor exec` streams output (this decides how live the reply
+  feels);
 - OpenCode 1.19.3's event and permission shapes, `/permission` and `/mcp`.
 
 Not in this version: the EFP kit (instructions, skills and tools mounted

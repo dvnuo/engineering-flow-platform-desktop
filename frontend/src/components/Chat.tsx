@@ -43,7 +43,7 @@ export function ChatView() {
       {fresh ? (
         <div className="home">
           <div className="home-inner">
-            <div className="home-mark"><Logo size={60} motion={agent.state === 'starting' ? 'flow' : 'launch'} /></div>
+            <div className="home-mark"><Logo size={34} motion={agent.state === 'starting' ? 'flow' : 'launch'} /></div>
             <h1>{t('greeting')}</h1>
             <p className="home-sub">{t('greetingSub', { agent: agent.name, folder: agent.workspace })}</p>
             <Composer key={`${agentName}\n`} agent={agent} chat={chat} seed={draft} />
@@ -71,7 +71,7 @@ export function ChatView() {
   );
 }
 
-function Header({ sidebar, title, agent }: { sidebar: boolean; title: string; agent?: AgentView }) {
+export function Header({ sidebar, title, agent }: { sidebar: boolean; title: string; agent?: AgentView }) {
   const t = useT();
   return (
     <header className="topbar">
@@ -108,7 +108,7 @@ function NoAgent() {
   return (
     <div className="home">
       <div className="home-inner narrow">
-        <div className="home-mark"><Logo size={60} motion="launch" /></div>
+        <div className="home-mark"><Logo size={34} motion="launch" /></div>
         <h1>{t('noAgentsTitle')}</h1>
         <p className="home-sub">{t('noAgentsBody')}</p>
         <button type="button" className="btn primary" disabled={!usable} onClick={() => openDialog({ kind: 'new-agent' })}>
@@ -210,7 +210,7 @@ function Working({ chat, lastPart, agent }: { chat: Chat; lastPart: Part | undef
   }
   return (
     <div className="working">
-      <Logo size={24} motion="flow" />
+      <Logo size={18} motion="flow" />
       <span>{label}</span>
     </div>
   );
@@ -359,7 +359,7 @@ function PermissionCard({ permission }: { permission: Permission }) {
   return (
     <div className="permission" role="alertdialog" aria-label={t('permTitle')}>
       <div className="permission-head">
-        <IconShield size={17} />
+        <IconShield size={16} />
         <b>{t('permTitle')}</b>
         <span className="permission-tool">{permission.tool}</span>
       </div>

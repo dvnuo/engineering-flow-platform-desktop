@@ -33,14 +33,17 @@ func main() {
 	// What shows before the page has drawn: the page's own background.
 	background := &options.RGBA{R: 255, G: 255, B: 255, A: 255}
 	if app.main.Settings().Theme == "dark" {
-		background = &options.RGBA{R: 0, G: 21, B: 54, A: 255}
+		background = &options.RGBA{R: 33, G: 33, B: 33, A: 255}
 	}
 	opts := &options.App{
-		Title:            "EFP Desktop",
-		Width:            1280,
-		Height:           840,
-		MinWidth:         880,
-		MinHeight:        560,
+		Title:     "EFP Desktop",
+		Width:     1280,
+		Height:    840,
+		MinWidth:  880,
+		MinHeight: 560,
+		// No title bar from Windows: the page's top row is the title bar, with
+		// its own minimise, maximise and close buttons (frontend, Window.tsx).
+		Frameless:        true,
 		BackgroundColour: background,
 		AssetServer:      &assetserver.Options{Assets: assets},
 		OnStartup:        app.startup,

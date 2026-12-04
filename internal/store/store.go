@@ -18,7 +18,7 @@ type Settings struct {
 	WorkspaceRoot string `json:"workspaceRoot"` // host folder Lorica allows projects under
 	KitDir        string `json:"kitDir"`        // EFP kit folder mounted at /mnt/efp; empty for none
 	Demo          bool   `json:"demo"`          // run against the built-in stand-in instead of Lorica
-	Language      string `json:"language"`      // zh or en; empty follows the system
+	Language      string `json:"language"`      // en, zh-Hans or zh-Hant-HK; empty follows the system
 	Theme         string `json:"theme"`         // light or dark; empty follows the system
 }
 
