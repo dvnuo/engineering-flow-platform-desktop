@@ -231,7 +231,7 @@ once, when no conversation is busy.
 | `tools.go` | what the page can call for them, and the demo's stand-in Portal |
 | `internal/mocklor`, `internal/fakeopencode`, `internal/fakeportal`, `internal/mocktool` | the stand-ins behind demo mode and the tests |
 | `frontend/src` | the interface: `store.ts` (state), `commands.ts` (the app's slash commands), `components/`, `brand.tsx`, `styles.css` |
-| `brand/EFP-Desktop` | the brand package the look is taken from |
+| `brand/EFP-Desktop` | the files of the brand package the app is made from |
 | `tools/smoke`, `smoke.go` | the end-to-end check of the built app |
 | `tools/e2e` | a script that serves the EFP Portal's own code for `TestAgainstARealPortal` |
 
@@ -246,8 +246,10 @@ contract as a stand-in.
 
 ## Look
 
-The look follows the brand package in `brand/EFP-Desktop` (its `README.md`
-says what each file is for). From `Theme/theme.css` come the colours of the
+The look follows the EFP Desktop 1.0 brand package. `brand/EFP-Desktop` holds
+the files of it the app is made from, and the package's `README.md`; the rest
+of the package (the icons of other systems, the tray icons, the dark tiles,
+the guide) is not in this repository. From `Theme/theme.css` come the colours of the
 light and the dark theme (black, white and greys), the corner radii (8 px
 buttons, 12 px cards, 16 px message box) and the 224 px list column. The type
 is one step smaller than the package's 14 px body, and rows are lower than
@@ -255,14 +257,14 @@ its 36 px controls: the app is a dense tool. Colour is kept for the state of
 an agent, errors and code.
 
 The mark is a prompt, `>_`, drawn without a tile inside the window
-(`frontend/src/brand.tsx`). Its four motions are the package's own files
-(`Motion/*.svg`, copied to `frontend/src/assets/motion`), used as the package
+(`frontend/src/brand.tsx`); the still mark is the drawing of
+`Logo/mark-light.svg`. Its four motions are the package's own files
+(`Motion/*-light.svg`, copied to `frontend/src/assets/motion`), used as the package
 says: idle while the app waits for input (the opening screens), a wink when a
 message goes out, thinking while the model or a tool works, a nod when the
 turn ends well, and the still mark after a failed or stopped turn. With
 animation effects turned off in Windows the mark is always still; the text
-beside it still says what is going on. (`brand/EFP-Mono.*` and `brand/EFP.*`
-are earlier versions of the brand.)
+beside it still says what is going on.
 
 The window has no title bar from Windows. The top row of the page is the
 title bar: the window is moved by it, a double click on it maximises, and the
@@ -271,7 +273,7 @@ page (`frontend/src/components/Window.tsx`).
 
 The Windows icon is the package's light tile: `Windows/EFP-light.ico` copied
 to `build/windows/icon.ico`, and `Windows/EFP-light-1024.png` to
-`build/appicon.png`. The dark tile is `Windows/EFP-dark.*`.
+`build/appicon.png`.
 
 ## Languages
 
