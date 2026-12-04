@@ -35,10 +35,10 @@
 //
 // Not part of this job either: the connectors' tools (jira.exe, aws.zip, ...).
 // The app carries none. It downloads each from the EFP Portal when a member
-// switches its connector on, so the job that builds the tools publishes their
-// Windows builds to the Portal's EFP_DESKTOP_TOOLS_DIR (the Portal's
-// docs/OPERATIONS_GUIDE.md says what goes there), and a new build of a tool
-// reaches every PC without a new build of this app.
+// switches its connector on. The Portal's image is built with them: its
+// scripts/prepare-desktop-tools.sh builds the Windows tools before the image
+// (the Portal's desktop-tools/README.md), so a new build of a tool reaches
+// every PC without a new build of this app.
 
 // The Portal's address is compiled in. Only a plain web address is taken, so
 // that nothing else can ride on the command line.
