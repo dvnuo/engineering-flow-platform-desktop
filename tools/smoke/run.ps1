@@ -6,6 +6,10 @@ param(
 # in demo mode with its own data folder, lets drive.js use the window as a
 # person would, saves a picture of the window each time the script asks for
 # one, and prints the report. A run that ends in a FAILED line has failed.
+# Every run starts as a first run: what the last one left in its data folder is dropped.
+foreach ($old in "$Run\appdata", "$Run\shots") {
+  if (Test-Path $old) { Remove-Item $old -Recurse -Force -Confirm:$false }
+}
 New-Item -ItemType Directory -Force "$Run\appdata", "$Run\shots" | Out-Null
 $report = "$Run\report.txt"
 if (Test-Path $report) { Remove-Item $report -Confirm:$false }

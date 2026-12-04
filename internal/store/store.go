@@ -20,6 +20,7 @@ type Settings struct {
 	Demo          bool   `json:"demo"`          // run against the built-in stand-in instead of Lorica
 	Language      string `json:"language"`      // en, zh-Hans or zh-Hant-HK; empty follows the system
 	Theme         string `json:"theme"`         // light or dark; empty follows the system
+	PortalURL     string `json:"portalUrl"`     // the EFP Portal to take connector settings from; empty for the build's own
 }
 
 // Agent is a sandbox this app manages.
@@ -27,6 +28,8 @@ type Agent struct {
 	Name      string `json:"name"`      // the sandbox name
 	Workspace string `json:"workspace"` // host folder the sandbox sees as /workspace
 	Model     string `json:"model"`     // provider/model the user picked; empty for the platform default
+	// McpOff names the MCP servers the user switched off for this agent.
+	McpOff []string `json:"mcpOff,omitempty"`
 }
 
 // Store reads and writes JSON files under one folder.

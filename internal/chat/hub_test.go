@@ -11,6 +11,7 @@ import (
 
 	"engineering-flow-platform-desktop/internal/lorica"
 	"engineering-flow-platform-desktop/internal/mocklor"
+	"engineering-flow-platform-desktop/internal/mocktool"
 	"engineering-flow-platform-desktop/internal/opencode"
 	"engineering-flow-platform-desktop/internal/store"
 )
@@ -20,6 +21,9 @@ import (
 func TestMain(m *testing.M) {
 	if os.Getenv("EFP_TEST_MOCKLOR") == "1" {
 		os.Exit(mocklor.Main(os.Args[1:], os.Stdout, os.Stderr))
+	}
+	if name := os.Getenv("EFP_TEST_MOCKTOOL"); name != "" { // and as a tool the app runs for an agent
+		os.Exit(mocktool.Main(name, os.Args[1:], os.Stdout, os.Stderr))
 	}
 	os.Exit(m.Run())
 }

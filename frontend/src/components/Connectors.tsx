@@ -1,0 +1,339 @@
+// The Connectors view: what an agent can reach besides its project folder.
+//
+// Two kinds are listed. Tools on this PC are command-line tools the app itself
+// runs, on the member's own network, with settings read from the EFP Portal;
+// their switches belong to this PC. MCP servers are the ones the agent's
+// OpenCode is configured with (on Lorica, those Vibe-Proxy provides); their
+// switches belong to one agent.
+
+import { useEffect } from 'react';
+import { api, type AgentView, type McpServer, type ToolConnector, type ToolsStatus } from '../api';
+import {
+  agentOf, connect, loadMcp, loadTools, openConnector, openDialog, portalCancelSignIn, portalSignIn, portalSignOut,
+  refreshTools, selectAgent, setMcp, setToolConnector, useStore, useT, type McpOf,
+} from '../store';
+import type { Key } from '../i18n';
+import { IconAlert, IconChevronDown, IconPlug, IconRefresh } from '../icons';
+import { Menu, Spinner } from './Common';
+import { Header } from './Chat';
+
+const PORTAL = 'portal';
+const mcpId = (name: string) => `mcp:${name}`;
+const toolId = (id: string) => `tool:${id}`;
+
+function statusKey(status: string): Key | null {
+  switch (status) {
+    case 'connected': return 'mcpConnected';
+    case 'disabled': return 'mcpDisabled';
+    case 'failed': return 'mcpFailed';
+    case 'needs_auth': return 'mcpNeedsAuth';
+    case 'needs_client_registration': return 'mcpNeedsRegistration';
+  }
+  return null;
+}
+
+function dotOf(status: string) {
+  if (status === 'connected') return 'ready';
+  if (status === 'disabled') return 'stopped';
+  return status === 'failed' ? 'error' : 'starting still';
+}
+
+function toolDot(c: ToolConnector) {
+  switch (c.state) {
+    case 'ready': return 'ready';
+    case 'downloading': return 'starting';
+    case 'failed': return 'error';
+  }
+  return 'stopped';
+}
+
+function megabytes(bytes: number) {
+  const mb = bytes / (1 << 20);
+  return `${mb >= 10 ? Math.round(mb) : Math.max(0.1, Math.round(mb * 10) / 10)} MB`;
+}
+
+/** OpenCode names a server's tools "<server>_<tool>", with anything but letters, digits, _ and - made _. */
+const toolPrefix = (server: string) => `${server.replace(/[^a-zA-Z0-9_-]/g, '_')}_`;
+
+function useMcp(): { agent: AgentView | undefined; ready: boolean; mcp: McpOf | undefined } {
+  const agent = useStore((s) => agentOf(s, s.agent));
+  const mcp = useStore((s) => s.mcp[s.agent]);
+  return { agent, ready: agent?.state === 'ready', mcp };
+}
+
+/** The list column of the Connectors view. */
+export function ConnectorsPane() {
+  const t = useT();
+  const { agent, ready, mcp } = useMcp();
+  const agents = useStore((s) => s.agents);
+  const tools = useStore((s) => s.tools);
+  const busy = useStore((s) => s.toolsBusy);
+  const open = useStore((s) => s.connector);
+  const managed = agents.filter((a) => a.managed);
+  const name = agent?.name ?? '';
+  const refresh = () => {
+    void refreshTools();
+    if (ready) void loadMcp(name);
+  };
+
+  return (
+    <aside className="pane">
+      <div className="pane-head">
+        <span className="pane-title">{t('connectors')}</span>
+        <span className="grow" />
+        <button type="button" className="icon-btn sm" title={t('refresh')} disabled={busy === 'refresh'} onClick={refresh}>
+          <IconRefresh size={14} />
+        </button>
+      </div>
+      <div className="side-scroll">
+        <div className="side-label"><span>{t('toolsOnThisPc')}</span></div>
+        <div className={`nav-row${open === PORTAL ? ' open' : ''}`} data-connector={PORTAL} onClick={() => openConnector(PORTAL)}>
+          <span className={`dot ${tools?.signedIn ? 'ready' : tools?.signingIn ? 'starting' : 'stopped'}`} />
+          <span className="agent-name">{t('portal')}</span>
+        </div>
+        {tools?.connectors.map((c) => (
+          <div
+            key={c.id} className={`nav-row${open === toolId(c.id) ? ' open' : ''}`} data-connector={toolId(c.id)}
+            onClick={() => openConnector(toolId(c.id))}
+          >
+            <span className={`dot ${toolDot(c)}`} />
+            <span className="agent-name" title={c.title}>{c.title}</span>
+          </div>
+        ))}
+
+        <div className="side-label"><span>{t('mcpServers')}</span></div>
+        {managed.length > 1 && agent && (
+          <Menu
+            className="agent-pick" title={t('agents')}
+            items={managed.map((a) => ({ label: a.name, checked: a.name === name, onSelect: () => selectAgent(a.name, '', 'connectors') }))}
+          >
+            <span className={`dot ${agent.state}`} />
+            <span className="agent-name">{name}</span>
+            <IconChevronDown size={14} />
+          </Menu>
+        )}
+        {ready && mcp?.list.map((s) => (
+          <div key={s.name} className={`nav-row${open === mcpId(s.name) ? ' open' : ''}`} data-connector={mcpId(s.name)} onClick={() => openConnector(mcpId(s.name))}>
+            <span className={`dot ${dotOf(s.status)}`} />
+            <span className="agent-name" title={s.name}>{s.name}</span>
+          </div>
+        ))}
+        {ready && mcp?.loaded && mcp.list.length === 0 && !mcp.error && <div className="session-empty">{t('connectorsNone')}</div>}
+        {!ready && <div className="session-empty">{t('connectorsNeedAgent')}</div>}
+      </div>
+    </aside>
+  );
+}
+
+/** The main column of the Connectors view: the connector that is open. */
+export function ConnectorsView() {
+  const t = useT();
+  const { agent, ready, mcp } = useMcp();
+  const tools = useStore((s) => s.tools);
+  const open = useStore((s) => s.connector);
+  const name = agent?.name ?? '';
+  const connector = tools?.connectors.find((c) => toolId(c.id) === open);
+  const server = mcp?.list.find((s) => mcpId(s.name) === open);
+  const isMcp = open.startsWith('mcp:');
+
+  useEffect(() => {
+    void loadTools();
+  }, []);
+  useEffect(() => {
+    if (ready) void loadMcp(name);
+  }, [ready, name]);
+
+  // Something is always open: the Portal's own page until something else is picked,
+  // and again when what was open is gone (signed out, or another agent's server).
+  const gone = (open.startsWith('tool:') && tools !== null && !connector) || (isMcp && ready && mcp?.loaded === true && !server);
+  useEffect(() => {
+    if (open === '' || gone) openConnector(PORTAL);
+  }, [open, gone]);
+
+  return (
+    <>
+      <Header title={t('connectors')} agent={isMcp && agent?.managed ? agent : undefined} />
+      <div className="page">
+        <div className="page-inner">
+          {!isMcp && !tools && <Spinner />}
+          {!isMcp && tools && !connector && <PortalPanel tools={tools} />}
+          {connector && <ToolPanel connector={connector} />}
+          {isMcp && !agent?.managed && <div className="notice">{t('connectorsNoAgent')}</div>}
+          {isMcp && agent?.managed && !ready && (
+            <div className="notice">
+              <span>{t('connectorsNeedAgent')}</span>
+              {agent.state === 'starting' ? <Spinner /> : agent.sandbox !== 'missing' && (
+                <button type="button" className="link-btn" onClick={() => void connect(name)}>{t('connect')}</button>
+              )}
+            </div>
+          )}
+          {isMcp && ready && mcp?.error && <div className="callout error"><IconAlert size={16} /><div>{mcp.error}</div></div>}
+          {isMcp && ready && !mcp?.loaded && <Spinner />}
+          {isMcp && ready && server && <McpPanel agent={name} server={server} switching={mcp?.switching === server.name} />}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function PortalPanel({ tools }: { tools: ToolsStatus }) {
+  const t = useT();
+  const busy = useStore((s) => s.toolsBusy);
+  const lang = useStore((s) => s.lang);
+  const status = tools.signedIn ? t('portalSignedInAs', { user: tools.user }) : tools.signingIn ? t('portalWaiting') : t('portalSignedOut');
+  return (
+    <section className="panel" data-panel="portal">
+      <div className="panel-head">
+        <span className="panel-icon"><IconPlug size={18} /></span>
+        <div className="panel-title">
+          <h1>{t('portal')}</h1>
+          <div className="panel-sub">
+            <span className={`dot ${tools.signedIn ? 'ready' : tools.signingIn ? 'starting' : 'stopped'}`} />
+            <span>{status}</span>
+          </div>
+        </div>
+        <span className="grow" />
+        {(busy === 'refresh' || busy === 'signout') && <Spinner />}
+      </div>
+      {tools.error && <div className="callout error selectable"><IconAlert size={16} /><div>{tools.error}</div></div>}
+      {!tools.portal && (
+        <div className="notice">
+          <span>{t('portalNoAddress')}</span>
+          <button type="button" className="link-btn" onClick={() => openDialog({ kind: 'settings' })}>{t('settings')}</button>
+        </div>
+      )}
+      <p className="panel-text">{t('portalIntro')}</p>
+      <div className="panel-actions">
+        {!tools.signedIn && !tools.signingIn && (
+          <button type="button" className="btn primary" data-action="portal-sign-in" disabled={!tools.portal || busy !== ''} onClick={() => void portalSignIn()}>
+            {t('portalSignIn')}
+          </button>
+        )}
+        {tools.signingIn && (
+          <>
+            <Spinner />
+            <button type="button" className="btn" onClick={() => void portalCancelSignIn()}>{t('cancel')}</button>
+          </>
+        )}
+        {tools.signedIn && (
+          <>
+            <button type="button" className="btn" data-action="portal-sign-out" disabled={busy !== ''} onClick={() => void portalSignOut()}>{t('portalSignOut')}</button>
+            {tools.settingsUrl && (
+              <button type="button" className="link-btn" onClick={() => void api.OpenExternal(tools.settingsUrl)}>{t('portalOpenSettings')}</button>
+            )}
+          </>
+        )}
+      </div>
+      <dl className="facts">
+        {tools.portal && (<><dt>{t('portalUrl')}</dt><dd>{tools.portal}</dd></>)}
+        <dt>{t('factRunsOn')}</dt><dd>{t('factRunsOnPc')}</dd>
+        {tools.checked > 0 && (
+          <><dt>{t('factSynced')}</dt><dd>{new Date(tools.checked * 1000).toLocaleString(lang)}</dd></>
+        )}
+      </dl>
+      <ul className="notes">
+        <li>{t('portalNoteReadOnly')}</li>
+        <li>{t('portalNoteSecrets')}</li>
+        <li>{t('portalNoteProxy')}</li>
+      </ul>
+      {tools.signedIn && tools.connectors.length === 0 && <div className="notice">{t('toolsNone')}</div>}
+    </section>
+  );
+}
+
+function ToolPanel({ connector: c }: { connector: ToolConnector }) {
+  const t = useT();
+  const busy = useStore((s) => s.toolsBusy) === c.id;
+  const settingsUrl = useStore((s) => s.tools?.settingsUrl ?? '');
+  const canSwitch = c.state !== 'unavailable' && c.state !== 'not_set_up';
+  const state = t(`toolState_${c.state}` as Key, { percent: String(Math.round(c.progress * 100)) });
+  const commands = c.tools.filter((x) => x.command);
+  return (
+    <section className="panel" data-panel={toolId(c.id)} data-state={c.state}>
+      <div className="panel-head">
+        <span className="panel-icon"><IconPlug size={18} /></span>
+        <div className="panel-title">
+          <h1>{c.title}</h1>
+          <div className="panel-sub">
+            <span className={`dot ${toolDot(c)}`} />
+            <span>{state}</span>
+            {c.source && <span className="tag">{t(`toolSource_${c.source}` as Key)}</span>}
+          </div>
+        </div>
+        <span className="grow" />
+        {(busy || c.state === 'downloading') && <Spinner />}
+        <button
+          type="button" role="switch" aria-checked={c.on} aria-label={t('enabled')} className="toggle" disabled={busy || !canSwitch}
+          onClick={() => void setToolConnector(c.id, !c.on)}
+        />
+      </div>
+      {c.state === 'downloading' && <div className="progress"><span style={{ width: `${Math.round(c.progress * 100)}%` }} /></div>}
+      {c.state === 'failed' && (
+        <div className="callout error selectable">
+          <IconAlert size={16} />
+          <div>
+            {c.error}
+            <div className="callout-note">
+              <button type="button" className="link-btn" onClick={() => void refreshTools()}>{t('retry')}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {c.state === 'not_set_up' && (
+        <div className="notice">
+          <span>{t('toolState_not_set_up')}</span>
+          {settingsUrl && <button type="button" className="link-btn" onClick={() => void api.OpenExternal(settingsUrl)}>{t('portalOpenSettings')}</button>}
+        </div>
+      )}
+      {c.about && <p className="panel-text">{c.about}</p>}
+      <dl className="facts">
+        {commands.length > 0 && (<><dt>{t('factCommands')}</dt><dd>{commands.map((x) => <code key={x.name} title={x.about}>{x.command}</code>)}</dd></>)}
+        <dt>{t('factRunsOn')}</dt><dd>{t('factRunsOnPc')}</dd>
+        {c.source && (<><dt>{t('factSettings')}</dt><dd>{t(`toolSource_${c.source}` as Key)}</dd></>)}
+        {c.size > 0 && c.state !== 'unavailable' && (<><dt>{t('factDownload')}</dt><dd>{megabytes(c.size)}</dd></>)}
+      </dl>
+      <ul className="notes">
+        <li>{t('toolNoteSwitch')}</li>
+        <li>{t('toolNoteAll')}</li>
+      </ul>
+    </section>
+  );
+}
+
+function McpPanel({ agent, server, switching }: { agent: string; server: McpServer; switching: boolean }) {
+  const t = useT();
+  const on = server.status !== 'disabled';
+  const label = statusKey(server.status);
+  return (
+    <section className="panel" data-panel={mcpId(server.name)}>
+      <div className="panel-head">
+        <span className="panel-icon"><IconPlug size={18} /></span>
+        <div className="panel-title">
+          <h1>{server.name}</h1>
+          <div className="panel-sub">
+            <span className={`dot ${dotOf(server.status)}`} />
+            <span>{label ? t(label) : server.status}</span>
+            <span className="tag">MCP</span>
+          </div>
+        </div>
+        <span className="grow" />
+        {switching && <Spinner />}
+        <button
+          type="button" role="switch" aria-checked={on} aria-label={t('enabled')} className="toggle" disabled={switching}
+          onClick={() => void setMcp(agent, server.name, !on)}
+        />
+      </div>
+      {server.error && <div className="callout error selectable"><IconAlert size={16} /><div>{server.error}</div></div>}
+      {(server.status === 'needs_auth' || server.status === 'needs_client_registration') && <div className="notice">{t('mcpAuthHint')}</div>}
+      <dl className="facts">
+        <dt>{t('factAgent')}</dt><dd>{agent}</dd>
+        <dt>{t('factTools')}</dt><dd><code>{toolPrefix(server.name)}…</code></dd>
+        <dt>{t('factSource')}</dt><dd>{t('factSourceMcp')}</dd>
+      </dl>
+      <ul className="notes">
+        <li>{t('mcpSwitchNote')}</li>
+        <li>{t('mcpAuthNote')}</li>
+      </ul>
+    </section>
+  );
+}

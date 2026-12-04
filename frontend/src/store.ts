@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react';
 import {
   api, on, errorText,
   type AgentStatus, type AgentView, type Attachment, type ChatError, type Command, type Environment,
-  type McpServer, type Message, type MessageUpdate, type Models, type Part, type Permission,
+  type McpServer, type Message, type MessageUpdate, type Models, type Part, type Permission, type ToolsStatus,
   type PermissionRequest, type PermissionResolved, type Session, type SessionStatus, type SessionUpdate,
   type Settings, type Transcript,
 } from './api';
@@ -42,7 +42,18 @@ export type Dialog =
   | { kind: 'remove-agent'; name: string; sandbox: string }
   | { kind: 'delete-session'; agent: string; session: Session }
   | { kind: 'settings' }
-  | { kind: 'connectors' };
+  | { kind: 'help' };
+
+/** What the rail switches between: the agents with their conversations, or the connectors. */
+export type View = 'agents' | 'connectors';
+
+/** The MCP servers of one agent, as last read. */
+export interface McpOf {
+  list: McpServer[];
+  loaded: boolean;
+  error: string;
+  switching: string; // the server whose switch was just used
+}
 
 export interface Toast {
   id: number;
@@ -63,9 +74,15 @@ export interface State {
   chats: Record<string, Chat>;
   models: Record<string, Models>;
   commands: Record<string, Command[]>;
+  mcp: Record<string, McpOf>;
+  tools: ToolsStatus | null; // the Portal sign-in and the tools that run on this PC
+  toolsBusy: string; // what was just asked for: 'signin', 'refresh', or a connector's id
+  view: View;
+  connector: string; // what is open in the Connectors view: "portal", "tool:<id>" or "mcp:<name>"
+  seed: { text: string; nonce: number }; // text handed to the composer to edit
   dialog: Dialog | null;
   toasts: Toast[];
-  sidebar: boolean;
+  pane: boolean; // the list column is shown
 }
 
 const emptyChat: Chat = {
@@ -75,8 +92,9 @@ const emptyChat: Chat = {
 let state: State = {
   booted: false, env: null, lang: systemLang(), dark: false,
   agents: [], agentsError: '', agent: '', session: '',
-  sessions: {}, chats: {}, models: {}, commands: {},
-  dialog: null, toasts: [], sidebar: true,
+  sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, tools: null, toolsBusy: '',
+  view: 'agents', connector: '', seed: { text: '', nonce: 0 },
+  dialog: null, toasts: [], pane: true,
 };
 
 const listeners = new Set<() => void>();
@@ -147,8 +165,23 @@ export function openDialog(dialog: Dialog | null) {
   set({ dialog });
 }
 
-export function toggleSidebar() {
-  set({ sidebar: !state.sidebar });
+export function togglePane() {
+  set({ pane: !state.pane });
+}
+
+export function setView(view: View) {
+  set({ view, pane: true });
+  if (view === 'connectors') void loadTools();
+  if (view === 'connectors' && agentOf(state, state.agent)?.state === 'ready') void loadMcp(state.agent);
+}
+
+export function openConnector(id: string) {
+  set({ connector: id });
+}
+
+/** Puts text into the composer for the user to edit and send. */
+export function fillComposer(text: string) {
+  set({ seed: { text, nonce: state.seed.nonce + 1 } });
 }
 
 // --- appearance ---
@@ -192,7 +225,7 @@ export async function saveSettings(settings: Settings): Promise<boolean> {
     applyAppearance(env.settings);
     if (!before || before.demo !== env.settings.demo || before.lorPath !== env.settings.lorPath) {
       // Another lor: everything that came from the old one is stale.
-      set({ agent: '', session: '', sessions: {}, chats: {}, models: {}, commands: {} });
+      set({ agent: '', session: '', sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, connector: '' });
       await refreshAgents();
       const first = state.agents.find((a) => a.managed);
       if (first) selectAgent(first.name);
@@ -215,8 +248,8 @@ export async function refreshAgents() {
   }
 }
 
-export function selectAgent(name: string, session = '') {
-  set({ agent: name, session });
+export function selectAgent(name: string, session = '', view: View = 'agents') {
+  set({ agent: name, session, view });
   localStorage.setItem('efp.agent', name);
   const agent = agentOf(state, name);
   if (!agent?.managed) return;
@@ -225,10 +258,11 @@ export function selectAgent(name: string, session = '') {
   // Connecting to a running sandbox is cheap; a stopped one waits for the user.
   if (agent.state === 'stopped' && agent.sandbox === 'running') void connect(name);
   if (agent.state === 'ready') void loadMenus(name);
+  if (agent.state === 'ready' && view === 'connectors') void loadMcp(name);
 }
 
 export function newChat() {
-  if (state.agent) set({ session: '' });
+  if (state.agent) set({ session: '', view: 'agents' });
 }
 
 export function openSession(agent: string, id: string) {
@@ -306,6 +340,7 @@ function onAgentStatus(status: AgentStatus) {
     void loadSessions(status.name);
     void loadMenus(status.name);
     if (state.agent === status.name && state.session) void loadTranscript(status.name, state.session);
+    if (state.agent === status.name && state.view === 'connectors') void loadMcp(status.name);
   } else {
     const reason = status.detail || t('stateStopped');
     list.forEach((w) => w.reject(new Error(reason)));
@@ -440,6 +475,7 @@ function wire() {
   on<ChatError>('chat:error', onChatError);
   on<PermissionRequest>('chat:permission', onPermission);
   on<PermissionResolved>('chat:permission-resolved', onPermissionResolved);
+  on<ToolsStatus>('tools:status', (tools) => set({ tools }));
 }
 
 let localId = 0;
@@ -536,8 +572,178 @@ export async function deleteSession(agent: string, id: string): Promise<boolean>
   return true;
 }
 
-export async function mcpStatus(agent: string): Promise<McpServer[]> {
-  return api.McpStatus(agent);
+// --- connectors ---
+
+const noMcp: McpOf = { list: [], loaded: false, error: '', switching: '' };
+
+function patchMcp(agent: string, patch: Partial<McpOf>) {
+  set({ mcp: { ...state.mcp, [agent]: { ...(state.mcp[agent] ?? noMcp), ...patch } } });
+}
+
+export async function loadMcp(agent: string) {
+  try {
+    patchMcp(agent, { list: await api.McpStatus(agent), loaded: true, error: '' });
+  } catch (e) {
+    patchMcp(agent, { loaded: true, error: errorText(e) });
+  }
+}
+
+/** Switches one MCP server of an agent on or off; the app remembers it for that agent. */
+export async function setMcp(agent: string, name: string, on: boolean) {
+  patchMcp(agent, { switching: name });
+  try {
+    patchMcp(agent, { list: await api.SetMcpEnabled(agent, name, on), loaded: true, error: '', switching: '' });
+  } catch (e) {
+    patchMcp(agent, { switching: '' });
+    fail(e);
+  }
+}
+
+// --- tools that run on this PC ---
+
+export async function loadTools() {
+  try {
+    set({ tools: await api.ToolsStatus() });
+  } catch (e) {
+    fail(e);
+  }
+}
+
+async function toolsCall(busy: string, call: () => Promise<ToolsStatus>) {
+  set({ toolsBusy: busy });
+  try {
+    set({ tools: await call() });
+  } catch (e) {
+    // The app has sent the state as it is now; what is left to say is why.
+    if (errorText(e) !== 'context canceled') fail(e);
+    void loadTools();
+  } finally {
+    set({ toolsBusy: '' });
+  }
+}
+
+export const refreshTools = () => toolsCall('refresh', () => api.RefreshTools());
+export const portalSignIn = () => toolsCall('signin', () => api.PortalSignIn());
+export const portalSignOut = () => toolsCall('signout', () => api.PortalSignOut());
+export const setToolConnector = (id: string, on: boolean) => toolsCall(id, () => api.SetToolConnector(id, on));
+
+export async function portalCancelSignIn() {
+  try {
+    set({ tools: await api.PortalCancelSignIn() });
+  } catch (e) {
+    fail(e);
+  }
+}
+
+// --- what the built-in slash commands do ---
+
+/** The messages a conversation shows: all of them, or those before the point it is rolled back to. */
+export function shownMessages(messages: Message[], revert: string | undefined): Message[] {
+  if (!revert) return messages;
+  const at = messages.findIndex((m) => m.id === revert);
+  return at < 0 ? messages : messages.slice(0, at);
+}
+
+function openConversation(): { agent: string; session: string } | null {
+  const { agent, session } = state;
+  if (agent && session) return { agent, session };
+  toast(t('noConversation'));
+  return null;
+}
+
+export async function compactChat() {
+  const open = openConversation();
+  if (!open) return;
+  updateChat(open.agent, open.session, (c) => ({ ...c, busy: true, error: '' }));
+  try {
+    await ensureReady(open.agent);
+    await api.CompactSession(open.agent, open.session, agentOf(state, open.agent)?.model ?? '');
+  } catch (e) {
+    updateChat(open.agent, open.session, (c) => ({ ...c, busy: false }));
+    fail(e);
+  }
+}
+
+/** Takes the last message back and hands its text to the composer. */
+export async function undoChat() {
+  const open = openConversation();
+  if (!open) return;
+  try {
+    await ensureReady(open.agent);
+    const before = state.sessions[open.agent]?.list.find((s) => s.id === open.session)?.revert;
+    const text = await api.UndoSession(open.agent, open.session);
+    const after = state.sessions[open.agent]?.list.find((s) => s.id === open.session)?.revert;
+    if (!text && before === after) toast(t('nothingToUndo'));
+    else if (text) fillComposer(text);
+  } catch (e) {
+    fail(e);
+  }
+}
+
+export async function redoChat() {
+  const open = openConversation();
+  if (!open) return;
+  try {
+    await ensureReady(open.agent);
+    if (!(await api.RedoSession(open.agent, open.session))) toast(t('nothingToRedo'));
+  } catch (e) {
+    fail(e);
+  }
+}
+
+export async function forkChat() {
+  const open = openConversation();
+  if (!open) return;
+  try {
+    await ensureReady(open.agent);
+    const copy = await api.ForkSession(open.agent, open.session);
+    putSession(open.agent, copy);
+    openSession(open.agent, copy.id);
+  } catch (e) {
+    fail(e);
+  }
+}
+
+export async function renameChat(title: string) {
+  const open = openConversation();
+  if (!open) return;
+  const session = state.sessions[open.agent]?.list.find((s) => s.id === open.session);
+  if (!title.trim()) toast(t('renameUsage'));
+  else if (session) await renameSession(open.agent, session, title);
+}
+
+/** The open conversation as Markdown: what was said, with tool calls as one line each. */
+function transcriptMarkdown(): { title: string; text: string } | null {
+  const open = openConversation();
+  if (!open) return null;
+  const session = state.sessions[open.agent]?.list.find((s) => s.id === open.session);
+  const title = session ? sessionTitle(session, t('untitled')) : t('untitled');
+  const lines = [`# ${title}`, ''];
+  for (const m of shownMessages(chatOf(state, open.agent, open.session).messages, session?.revert)) {
+    lines.push(m.role === 'user' ? `## ${t('you')}` : `## ${open.agent}${m.model ? ` (${m.model})` : ''}`, '');
+    for (const p of m.parts) {
+      if (p.type === 'text' && p.text) lines.push(p.text.trim(), '');
+      if (p.type === 'tool') lines.push(`- \`${p.tool ?? 'tool'}\` ${(p.summary || p.title || '').replace(/\s+/g, ' ')}`.trimEnd(), '');
+    }
+  }
+  return { title, text: lines.join('\n').replace(/\n{3,}/g, '\n\n') };
+}
+
+export async function exportChat() {
+  const doc = transcriptMarkdown();
+  if (!doc) return;
+  try {
+    const name = doc.title.replace(/[\\/:*?"<>|\s]+/g, ' ').trim().slice(0, 60) || 'conversation';
+    const path = await api.SaveText(`${name}.md`, doc.text);
+    if (path) toast(t('savedTo', { path }));
+  } catch (e) {
+    fail(e);
+  }
+}
+
+/** The open conversation as Markdown, for the caller to put on the clipboard. */
+export function chatMarkdown(): string | null {
+  return transcriptMarkdown()?.text ?? null;
 }
 
 /** OpenCode names a conversation "New session - <time>" until the first reply. */

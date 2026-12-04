@@ -1,0 +1,41 @@
+import type { ReactNode } from 'react';
+import { openDialog, setView, togglePane, useStore, useT, type View } from '../store';
+import { IconChat, IconHelp, IconPlug, IconSettings, IconSidebar } from '../icons';
+
+/**
+ * The first column: what the window shows. Picking the view that is already
+ * open folds the list column away, and picking it again brings it back.
+ */
+export function Rail() {
+  const t = useT();
+  const view = useStore((s) => s.view);
+  const pane = useStore((s) => s.pane);
+
+  const item = (id: View, icon: ReactNode, label: string) => (
+    <button
+      type="button" data-nav={id} className={`rail-btn${view === id ? ' on' : ''}`} title={label} aria-label={label}
+      aria-pressed={view === id} onClick={() => (view === id ? togglePane() : setView(id))}
+    >
+      {icon}
+    </button>
+  );
+
+  return (
+    <nav className="rail">
+      <div className="rail-top">
+        <button type="button" data-nav="pane" className="rail-btn" title={t(pane ? 'collapse' : 'expand')} aria-label={t(pane ? 'collapse' : 'expand')} onClick={togglePane}>
+          <IconSidebar size={18} />
+        </button>
+      </div>
+      {item('agents', <IconChat size={18} />, t('agents'))}
+      {item('connectors', <IconPlug size={18} />, t('connectors'))}
+      <span className="grow" />
+      <button type="button" data-nav="help" className="rail-btn" title={t('help')} aria-label={t('help')} onClick={() => openDialog({ kind: 'help' })}>
+        <IconHelp size={18} />
+      </button>
+      <button type="button" data-nav="settings" className="rail-btn" title={t('settings')} aria-label={t('settings')} onClick={() => openDialog({ kind: 'settings' })}>
+        <IconSettings size={18} />
+      </button>
+    </nav>
+  );
+}

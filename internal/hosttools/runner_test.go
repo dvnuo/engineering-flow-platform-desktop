@@ -1,0 +1,518 @@
+package hosttools
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// The test binary stands in for a tool: with helperEnv set it prints what it
+// was given and does what its first argument says.
+const helperEnv = "HOSTTOOLS_TEST_TOOL"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(helperEnv) == "1" {
+		os.Exit(helper(os.Args[1:]))
+	}
+	os.Exit(m.Run())
+}
+
+func helper(args []string) int {
+	dir, _ := os.Getwd()
+	fmt.Printf("dir=%s\n", dir)
+	fmt.Printf("secret=%s\n", os.Getenv("TOOL_SECRET"))
+	for i, a := range args {
+		fmt.Printf("arg%d=%s\n", i, a)
+	}
+	if len(args) == 0 {
+		return 0
+	}
+	switch args[0] {
+	case "stdin":
+		data, _ := io.ReadAll(os.Stdin)
+		fmt.Printf("stdin=%s\n", data)
+	case "fail":
+		fmt.Fprintln(os.Stderr, "it went wrong")
+		return 7
+	case "sleep":
+		time.Sleep(time.Minute)
+	case "flood":
+		line := strings.Repeat("x", 1023) + "\n"
+		for i := 0; i < 64<<10; i++ {
+			fmt.Print(line)
+		}
+	case "child": // start another process that outlives this one unless the whole job is stopped
+		cmd := exec.Command(os.Args[0], "sleep")
+		cmd.Env = os.Environ()
+		if err := cmd.Start(); err != nil {
+			return 1
+		}
+		fmt.Printf("child=%d\n", cmd.Process.Pid)
+		_ = os.Stdout.Sync()
+		time.Sleep(time.Minute)
+	}
+	return 0
+}
+
+type rig struct {
+	t         *testing.T
+	workspace string
+	folder    string
+	runner    *Runner
+	mu        sync.Mutex
+	log       []Record
+	stop      context.CancelFunc
+	done      chan struct{}
+}
+
+func newRig(t *testing.T) *rig {
+	t.Helper()
+	workspace := t.TempDir()
+	// A path the tests can compare against: no 8.3 names, no links.
+	if real, err := filepath.EvalSymlinks(workspace); err == nil {
+		workspace = real
+	}
+	g := &rig{t: t, workspace: workspace, folder: filepath.Join(workspace, ".efp-desktop"), done: make(chan struct{})}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.runner = &Runner{
+		Agent: "demo", Folder: g.folder, Workspace: workspace,
+		Poll: 20 * time.Millisecond, Linger: 3 * time.Second, // longer than the caller's own pauses between looks
+		Lookup: func(tool string) (Launch, error) {
+			if tool != "echo" {
+				return Launch{}, fmt.Errorf("%s is switched off. The member can switch it on in EFP Desktop, under Connectors", tool)
+			}
+			return Launch{Path: self, Env: append(os.Environ(), helperEnv+"=1", "TOOL_SECRET=s3cret")}, nil
+		},
+		Log: func(r Record) {
+			g.mu.Lock()
+			g.log = append(g.log, r)
+			g.mu.Unlock()
+		},
+	}
+	return g
+}
+
+func (g *rig) start() {
+	ctx, cancel := context.WithCancel(context.Background())
+	g.stop = cancel
+	go func() {
+		g.runner.Run(ctx)
+		close(g.done)
+	}()
+	g.t.Cleanup(func() {
+		cancel()
+		<-g.done
+	})
+	// Run empties the requests folder first; a call made before that is lost.
+	time.Sleep(60 * time.Millisecond)
+}
+
+func (g *rig) call(ctx context.Context, dir string, stdin []byte, argv ...string) Answer {
+	g.t.Helper()
+	answer, err := Call(ctx, g.folder, argv, dir, stdin)
+	if err != nil {
+		g.t.Fatalf("call %v: %v", argv, err)
+	}
+	return answer
+}
+
+func (g *rig) records() []Record {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]Record(nil), g.log...)
+}
+
+func lines(text string) map[string]string {
+	found := map[string]string{}
+	scan := bufio.NewScanner(strings.NewReader(text))
+	for scan.Scan() {
+		if key, value, ok := strings.Cut(scan.Text(), "="); ok {
+			found[key] = value
+		}
+	}
+	return found
+}
+
+func TestRunsToolWithArgumentsDirectoryAndInput(t *testing.T) {
+	g := newRig(t)
+	sub := filepath.Join(g.workspace, "docs", "notes")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	g.start()
+
+	got := g.call(context.Background(), "/workspace/docs/notes", []byte("piped in"),
+		"echo", "stdin", "--file=/workspace/a b.json", "/workspace/src/main.go", "@/workspace/body.json", "--jql", "summary ~ \"x y\"", "/etc/passwd", "/workspace/../outside")
+	if got.Exit != 0 {
+		t.Fatalf("exit %d, stderr %q", got.Exit, got.Err)
+	}
+	out := lines(got.Out)
+	want := map[string]string{
+		"dir":    sub,
+		"secret": "s3cret",
+		"arg0":   "stdin",
+		"arg1":   "--file=" + filepath.Join(g.workspace, "a b.json"),
+		"arg2":   filepath.Join(g.workspace, "src", "main.go"),
+		"arg3":   "@" + filepath.Join(g.workspace, "body.json"),
+		"arg4":   "--jql",
+		"arg5":   `summary ~ "x y"`,
+		"arg6":   "/etc/passwd",           // not in the shared folder: left alone
+		"arg7":   "/workspace/../outside", // climbs out of it: left alone
+		"stdin":  "piped in",
+	}
+	for key, value := range want {
+		if !strings.EqualFold(out[key], value) {
+			t.Errorf("%s = %q, want %q", key, out[key], value)
+		}
+	}
+
+	time.Sleep(100 * time.Millisecond)
+	log := g.records()
+	if len(log) != 1 || log[0].Tool != "echo" || log[0].Exit != 0 || log[0].Agent != "demo" {
+		t.Fatalf("log = %+v", log)
+	}
+	if strings.Contains(fmt.Sprint(log[0]), "s3cret") || strings.Contains(fmt.Sprint(log[0]), "piped in") {
+		t.Fatalf("the log holds a secret or the input: %+v", log[0])
+	}
+}
+
+func TestDirectoryOutsideTheProjectFallsBackToIt(t *testing.T) {
+	g := newRig(t)
+	g.start()
+	for _, dir := range []string{"/tmp", "/workspace/missing", "/workspace/../..", ""} {
+		got := g.call(context.Background(), dir, nil, "echo")
+		if out := lines(got.Out); !strings.EqualFold(out["dir"], g.workspace) {
+			t.Errorf("from %q the tool ran in %q, want %q", dir, out["dir"], g.workspace)
+		}
+	}
+}
+
+func TestPassesExitCodeAndStderr(t *testing.T) {
+	g := newRig(t)
+	g.start()
+	got := g.call(context.Background(), "/workspace", nil, "echo", "fail")
+	if got.Exit != 7 || !strings.Contains(got.Err, "it went wrong") {
+		t.Fatalf("exit %d, stderr %q", got.Exit, got.Err)
+	}
+}
+
+func TestRefusesToolThatIsNotOn(t *testing.T) {
+	g := newRig(t)
+	g.start()
+	for _, tool := range []string{"jira", "../echo", "echo.exe", "C:\\Windows\\System32\\cmd.exe", "cmd"} {
+		got := g.call(context.Background(), "/workspace", nil, tool, "x")
+		if got.Exit != ExitRefused || got.Out != "" || !strings.HasPrefix(got.Err, "efp: ") {
+			t.Errorf("%q: exit %d, out %q, stderr %q", tool, got.Exit, got.Out, got.Err)
+		}
+	}
+	if got := g.call(context.Background(), "/workspace", nil, "jira"); !strings.Contains(got.Err, "Connectors") {
+		t.Errorf("the refusal does not say what to do: %q", got.Err)
+	}
+}
+
+func TestInterruptStopsTheToolAndWhatItStarted(t *testing.T) {
+	g := newRig(t)
+	g.start()
+	ctx, cancel := context.WithCancel(context.Background())
+	type result struct {
+		answer Answer
+		err    error
+	}
+	done := make(chan result, 1)
+	go func() {
+		answer, err := Call(ctx, g.folder, []string{"echo", "child"}, "/workspace", nil)
+		done <- result{answer, err}
+	}()
+
+	// Wait for the tool to say which process it started.
+	child := 0
+	deadline := time.Now().Add(10 * time.Second)
+	for child == 0 && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+		entries, _ := os.ReadDir(filepath.Join(g.folder, RequestsDir))
+		for _, e := range entries {
+			data, _ := os.ReadFile(filepath.Join(g.folder, RequestsDir, e.Name(), "out"))
+			if pid := lines(string(data))["child"]; pid != "" {
+				child, _ = strconv.Atoi(pid)
+			}
+		}
+	}
+	if child == 0 {
+		t.Fatal("the tool never started its child")
+	}
+	began := time.Now()
+	cancel() // what the sandbox's command does on Ctrl-C: it writes "cancel"
+	if r := <-done; !errors.Is(r.err, context.Canceled) {
+		t.Fatalf("call returned %v", r.err)
+	}
+
+	deadline = time.Now().Add(5 * time.Second)
+	for len(g.records()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	log := g.records()
+	if len(log) != 1 || log[0].Exit != ExitCancelled {
+		t.Fatalf("log = %+v", log)
+	}
+	if took := time.Since(began); took > 3*time.Second {
+		t.Fatalf("stopping took %s", took)
+	}
+	if runtime.GOOS == "windows" {
+		deadline = time.Now().Add(3 * time.Second)
+		for alive(child) && time.Now().Before(deadline) {
+			time.Sleep(50 * time.Millisecond)
+		}
+		if alive(child) {
+			t.Fatalf("process %d, started by the tool, is still running", child)
+		}
+	}
+}
+
+func TestStopsToolThatRunsTooLong(t *testing.T) {
+	g := newRig(t)
+	g.runner.Timeout = 300 * time.Millisecond
+	g.start()
+	began := time.Now()
+	got := g.call(context.Background(), "/workspace", nil, "echo", "sleep")
+	if got.Exit != ExitTimedOut || !strings.Contains(got.Err, "ran longer than") {
+		t.Fatalf("exit %d, stderr %q", got.Exit, got.Err)
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Fatalf("took %s", took)
+	}
+}
+
+func TestStopsToolThatPrintsTooMuch(t *testing.T) {
+	g := newRig(t)
+	g.runner.MaxOutput = 1 << 20
+	g.start()
+	got := g.call(context.Background(), "/workspace", nil, "echo", "flood")
+	if got.Exit != 1 || !strings.Contains(got.Err, "printed more than") {
+		t.Fatalf("exit %d, stderr %q", got.Exit, got.Err)
+	}
+	if len(got.Out) > 48<<20 {
+		t.Fatalf("%d bytes came through", len(got.Out))
+	}
+}
+
+func TestRequestsLeftBehindAreNotRun(t *testing.T) {
+	g := newRig(t)
+	left := filepath.Join(g.folder, RequestsDir, "1700000000-1-deadbeef")
+	if err := os.MkdirAll(left, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(left, "argv"), []byte("echo\x00fail\x00"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g.start()
+	time.Sleep(200 * time.Millisecond)
+	if _, err := os.Stat(left); !os.IsNotExist(err) {
+		t.Fatalf("the old request is still there (%v)", err)
+	}
+	if log := g.records(); len(log) != 0 {
+		t.Fatalf("an old request was run: %+v", log)
+	}
+}
+
+func TestHalfWrittenAndOddFoldersAreIgnored(t *testing.T) {
+	g := newRig(t)
+	g.start()
+	for _, name := range []string{".1700000000-1-deadbeef", "a b", "x"} {
+		dir := filepath.Join(g.folder, RequestsDir, name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.WriteFile(filepath.Join(dir, "argv"), []byte("echo\x00"), 0o644)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if log := g.records(); len(log) != 0 {
+		t.Fatalf("ran %+v", log)
+	}
+}
+
+func TestDisconnectStopsRunningTools(t *testing.T) {
+	g := newRig(t)
+	g.start()
+	done := make(chan Answer, 1)
+	go func() {
+		answer, _ := Call(context.Background(), g.folder, []string{"echo", "sleep"}, "/workspace", nil)
+		done <- answer
+	}()
+	time.Sleep(400 * time.Millisecond)
+	g.stop()
+	select {
+	case <-g.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the runner did not stop")
+	}
+	log := g.records()
+	if len(log) != 1 || log[0].Exit != ExitCancelled {
+		t.Fatalf("log = %+v", log)
+	}
+}
+
+func TestStopsToolNobodyWaitsFor(t *testing.T) {
+	g := newRig(t)
+	g.runner.Silence = 400 * time.Millisecond
+	g.start()
+	// A request whose command wrote one sign of life and was then killed.
+	requests := filepath.Join(g.folder, RequestsDir)
+	tmp, req := filepath.Join(requests, ".1700000000-7-0a0b0c0d"), filepath.Join(requests, "1700000000-7-0a0b0c0d")
+	if err := os.MkdirAll(tmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(tmp, "argv"), []byte("echo\x00sleep\x00"), 0o644)
+	_ = os.WriteFile(filepath.Join(tmp, "cwd"), []byte("/workspace\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(tmp, "alive"), []byte("0\n"), 0o644)
+	if err := os.Rename(tmp, req); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for len(g.records()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	log := g.records()
+	if len(log) != 1 || log[0].Exit != ExitCancelled || !strings.Contains(log[0].Note, "is gone") {
+		t.Fatalf("log = %+v", log)
+	}
+}
+
+func TestWriteCommands(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), ".efp-desktop")
+	commands := []Command{
+		{Name: "jira", About: "Jira issues, searches and comments"},
+		{Name: "aws", ViaEntry: true, About: "the AWS command line"},
+		{Name: "../evil"},
+	}
+	if err := WriteCommands(folder, commands); err != nil {
+		t.Fatal(err)
+	}
+	names := func() string {
+		entries, _ := os.ReadDir(filepath.Join(folder, BinDir))
+		var list []string
+		for _, e := range entries {
+			list = append(list, e.Name())
+		}
+		return strings.Join(list, ",")
+	}
+	if got := names(); got != "efp,jira" {
+		t.Fatalf("commands = %s", got)
+	}
+	note, _ := os.ReadFile(filepath.Join(folder, ToolsFile))
+	for _, want := range []string{"- `jira`: Jira issues", "- `efp aws`: the AWS command line", "never ask for"} {
+		if !strings.Contains(string(note), want) {
+			t.Errorf("the note lacks %q:\n%s", want, note)
+		}
+	}
+	script, _ := os.ReadFile(filepath.Join(folder, BinDir, "jira"))
+	if strings.Contains(string(script), "\r") {
+		t.Fatal("the command has Windows line endings; sh would not run it")
+	}
+
+	// Switching everything off takes the commands and the note away.
+	if err := WriteCommands(folder, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(); got != "efp" {
+		t.Fatalf("commands = %s", got)
+	}
+	if note, _ := os.ReadFile(filepath.Join(folder, ToolsFile)); len(note) != 0 {
+		t.Fatalf("the note still says %q", note)
+	}
+}
+
+// The command the sandbox runs, carried out by a real sh against the runner.
+func TestSandboxCommandEndToEnd(t *testing.T) {
+	sh := findSh()
+	if sh == "" {
+		t.Skip("no sh on this machine")
+	}
+	g := newRig(t)
+	if err := WriteCommands(g.folder, []Command{{Name: "echo"}, {Name: "off"}}); err != nil {
+		t.Fatal(err)
+	}
+	g.start()
+	home := filepath.ToSlash(g.folder)
+	// The command line is given to sh in a file: a quote in an argument does
+	// not survive being handed to sh.exe by Windows.
+	run := func(stdin string, line string) (string, string, int) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		file := filepath.Join(t.TempDir(), "line.sh")
+		if err := os.WriteFile(file, []byte("exec sh \"$EFP_DESKTOP_HOME\"/bin/"+line+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.CommandContext(ctx, sh, filepath.ToSlash(file))
+		cmd.Env = append(os.Environ(), "EFP_DESKTOP_HOME="+home)
+		cmd.Dir = g.workspace
+		var out, errOut strings.Builder
+		cmd.Stdout, cmd.Stderr = &out, &errOut
+		if stdin != "" {
+			cmd.Stdin = strings.NewReader(stdin)
+		}
+		err := cmd.Run()
+		code := 0
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			code = exit.ExitCode()
+		} else if err != nil {
+			t.Fatalf("sh: %v", err)
+		}
+		return out.String(), errOut.String(), code
+	}
+
+	// Under its own name, with arguments that need quoting, and piped input.
+	out, errOut, code := run("from a pipe", `echo stdin 'two words' 'quote"s' '*'`)
+	got := lines(out)
+	if code != 0 || got["arg0"] != "stdin" || got["arg1"] != "two words" || got["arg2"] != `quote"s` || got["arg3"] != "*" || got["stdin"] != "from a pipe" {
+		t.Fatalf("exit %d\nout: %s\nerr: %s", code, out, errOut)
+	}
+	// Through the entry command, with a failing tool: exit code and stderr come back.
+	out, errOut, code = run("", "efp echo fail")
+	if code != 7 || !strings.Contains(errOut, "it went wrong") || lines(out)["arg0"] != "fail" {
+		t.Fatalf("exit %d\nout: %s\nerr: %s", code, out, errOut)
+	}
+	// A tool that is not on.
+	_, errOut, code = run("", "off x")
+	if code != ExitRefused || !strings.Contains(errOut, "switched off") {
+		t.Fatalf("exit %d, err: %s", code, errOut)
+	}
+	// The entry command alone lists what there is.
+	out, _, code = run("", "efp")
+	if code != 0 || !strings.Contains(out, "`echo`") {
+		t.Fatalf("exit %d, out: %s", code, out)
+	}
+	// Nothing is left behind.
+	time.Sleep(200 * time.Millisecond)
+	if left, _ := os.ReadDir(filepath.Join(g.folder, RequestsDir)); len(left) != 0 {
+		t.Fatalf("%d request folders left", len(left))
+	}
+}
+
+func findSh() string {
+	if runtime.GOOS != "windows" {
+		path, _ := exec.LookPath("sh")
+		return path
+	}
+	for _, path := range []string{`C:\Program Files\Git\usr\bin\sh.exe`, `C:\Program Files\Git\bin\sh.exe`} {
+		if _, err := os.Stat(path); err == nil {
+			return path
+		}
+	}
+	return ""
+}

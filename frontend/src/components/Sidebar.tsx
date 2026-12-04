@@ -3,13 +3,10 @@ import type { AgentView, Session } from '../api';
 import { api } from '../api';
 import {
   connect, fail, newChat, openDialog, openSession, refreshAgents, renameSession, selectAgent, sessionTitle,
-  stopAgent, toggleSidebar, useStore, useT, type SessionsOf,
+  stopAgent, useStore, useT, type SessionsOf,
 } from '../store';
 import type { Key } from '../i18n';
-import {
-  IconEdit, IconFolder, IconMore, IconPlay, IconPlug, IconPlus, IconPower, IconRefresh, IconSettings,
-  IconSidebar, IconTrash,
-} from '../icons';
+import { IconEdit, IconFolder, IconMore, IconPlay, IconPlus, IconPower, IconRefresh, IconTrash } from '../icons';
 import { Menu, type MenuItem } from './Common';
 
 export function stateLabel(agent: AgentView): Key {
@@ -19,7 +16,8 @@ export function stateLabel(agent: AgentView): Key {
   return agent.sandbox === 'missing' ? 'sandboxMissing' : 'stateStopped';
 }
 
-export function Sidebar() {
+/** The list column of the Agents view: the agents and, under the selected one, its conversations. */
+export function AgentsPane() {
   const t = useT();
   const agents = useStore((s) => s.agents);
   const agentsError = useStore((s) => s.agentsError);
@@ -30,11 +28,15 @@ export function Sidebar() {
   const usable = !!env && (!!env.lorPath || env.settings.demo);
 
   return (
-    <aside className="sidebar">
-      <div className="side-head">
-        <button type="button" className="icon-btn" onClick={toggleSidebar} title={t('collapse')}><IconSidebar /></button>
-        <span className="grow" />
+    <aside className="pane">
+      <div className="pane-head">
+        <span className="pane-title">{t('agents')}</span>
         {env?.settings.demo && <span className="badge">{t('demoBadge')}</span>}
+        <span className="grow" />
+        <button type="button" className="icon-btn sm" onClick={() => void refreshAgents()} title={t('refresh')}><IconRefresh size={14} /></button>
+        <button type="button" className="icon-btn sm" onClick={() => openDialog({ kind: 'new-agent' })} title={t('newAgent')} disabled={!usable}>
+          <IconPlus size={15} />
+        </button>
       </div>
 
       <button type="button" className="side-new" onClick={newChat} disabled={!selected}>
@@ -43,14 +45,6 @@ export function Sidebar() {
       </button>
 
       <div className="side-scroll">
-        <div className="side-label">
-          <span>{t('agents')}</span>
-          <span className="grow" />
-          <button type="button" className="icon-btn sm" onClick={() => void refreshAgents()} title={t('refresh')}><IconRefresh size={14} /></button>
-          <button type="button" className="icon-btn sm" onClick={() => openDialog({ kind: 'new-agent' })} title={t('newAgent')} disabled={!usable}>
-            <IconPlus size={15} />
-          </button>
-        </div>
         {managed.map((agent) => (
           <AgentItem key={agent.name} agent={agent} selected={agent.name === selected} />
         ))}
@@ -77,11 +71,6 @@ export function Sidebar() {
         {agentsError && usable && (
           <div className="side-error" title={agentsError}>{t('lsFailed')}: {agentsError}</div>
         )}
-      </div>
-
-      <div className="side-foot">
-        <button type="button" onClick={() => openDialog({ kind: 'connectors' })}><IconPlug size={16} /><span>{t('connectors')}</span></button>
-        <button type="button" onClick={() => openDialog({ kind: 'settings' })}><IconSettings size={16} /><span>{t('settings')}</span></button>
       </div>
     </aside>
   );

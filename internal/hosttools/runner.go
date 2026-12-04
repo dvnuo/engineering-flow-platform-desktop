@@ -1,0 +1,388 @@
+package hosttools
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Exit codes the app itself answers with, next to whatever a tool returns.
+const (
+	ExitTimedOut  = 124 // the tool ran longer than the app lets one run
+	ExitRefused   = 126 // the tool is not switched on, not installed, or could not be started
+	ExitCancelled = 130 // the command was interrupted in the sandbox, or the agent disconnected
+)
+
+// Launch is how to start a tool right now.
+type Launch struct {
+	Path string   // the executable
+	Env  []string // the whole environment of the process
+}
+
+// Record is one line of the log of what was run.
+type Record struct {
+	Time   time.Time `json:"time"`
+	Agent  string    `json:"agent"`
+	Tool   string    `json:"tool"`
+	Args   []string  `json:"args"`
+	Dir    string    `json:"dir"`
+	Exit   int       `json:"exit"`
+	Millis int64     `json:"ms"`
+	Note   string    `json:"note,omitempty"` // why it was refused or ended early
+}
+
+// Runner answers the requests of one agent.
+type Runner struct {
+	Agent     string
+	Folder    string // the app's folder in the project, <project>/.efp-desktop
+	Workspace string // the project folder, which the sandbox sees as /workspace
+
+	// Lookup says how to start a tool. Its error is what the agent is told,
+	// so it should say what the member can do about it.
+	Lookup func(tool string) (Launch, error)
+	// Log receives every request once it has ended; nil for none.
+	Log func(Record)
+
+	// Limits; zero means the default.
+	Poll      time.Duration // how often to look for requests (150 ms)
+	Timeout   time.Duration // how long one tool may run (30 minutes)
+	MaxOutput int64         // how much one tool may print (16 MiB)
+	Linger    time.Duration // how long an answer waits to be collected (1 minute)
+	Silence   time.Duration // how long the waiting command may show no sign of life (30 seconds)
+}
+
+var requestID = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z-]{5,79}$`)
+
+func (r *Runner) poll() time.Duration {
+	if r.Poll > 0 {
+		return r.Poll
+	}
+	return 150 * time.Millisecond
+}
+
+func (r *Runner) timeout() time.Duration {
+	if r.Timeout > 0 {
+		return r.Timeout
+	}
+	return 30 * time.Minute
+}
+
+func (r *Runner) maxOutput() int64 {
+	if r.MaxOutput > 0 {
+		return r.MaxOutput
+	}
+	return 16 << 20
+}
+
+func (r *Runner) linger() time.Duration {
+	if r.Linger > 0 {
+		return r.Linger
+	}
+	return time.Minute
+}
+
+func (r *Runner) silence() time.Duration {
+	if r.Silence > 0 {
+		return r.Silence
+	}
+	return 30 * time.Second
+}
+
+// Run answers requests until ctx ends. Requests that were left in the folder
+// before it started are dropped, never run: nobody is waiting for them, and a
+// folder that came with a copied project must not start anything.
+func (r *Runner) Run(ctx context.Context) {
+	dir := filepath.Join(r.Folder, RequestsDir)
+	_ = os.MkdirAll(dir, 0o755)
+	if old, err := os.ReadDir(dir); err == nil {
+		for _, e := range old {
+			_ = os.RemoveAll(filepath.Join(dir, e.Name()))
+		}
+	}
+
+	var running sync.WaitGroup
+	defer running.Wait()
+	seen := map[string]bool{}
+	tick := time.NewTicker(r.poll())
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		present := map[string]bool{}
+		for _, e := range entries {
+			id := e.Name()
+			if !e.IsDir() || !requestID.MatchString(id) {
+				continue // not a request, or one still being written
+			}
+			present[id] = true
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			running.Add(1)
+			go func() {
+				defer running.Done()
+				r.serve(ctx, filepath.Join(dir, id))
+			}()
+		}
+		for id := range seen {
+			if !present[id] {
+				delete(seen, id)
+			}
+		}
+	}
+}
+
+// serve carries out one request and writes its answer.
+func (r *Runner) serve(ctx context.Context, req string) {
+	started := time.Now()
+	_ = os.WriteFile(filepath.Join(req, "ack"), nil, 0o644)
+
+	rec := Record{Time: started, Agent: r.Agent}
+	code, note := r.run(ctx, req, &rec)
+	rec.Exit, rec.Note, rec.Millis = code, note, time.Since(started).Milliseconds()
+
+	// The exit code goes in under its final name in one step: the sandbox
+	// takes its presence to mean that the output is complete.
+	tmp := filepath.Join(req, "exit.tmp")
+	if err := os.WriteFile(tmp, []byte(strconv.Itoa(code)), 0o644); err == nil {
+		_ = os.Rename(tmp, filepath.Join(req, "exit"))
+	}
+	if r.Log != nil {
+		r.Log(rec)
+	}
+
+	// The sandbox removes the folder when it has read the answer. One that
+	// is still there later belongs to a command that is gone.
+	select {
+	case <-ctx.Done():
+	case <-time.After(r.linger()):
+	}
+	_ = os.RemoveAll(req)
+}
+
+// refuse answers a request that is not run, in words meant for the agent.
+func refuse(req, why string) (int, string) {
+	_ = os.WriteFile(filepath.Join(req, "err"), []byte("efp: "+why+"\n"), 0o644)
+	return ExitRefused, why
+}
+
+func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string) {
+	argv, err := readArgs(filepath.Join(req, "argv"))
+	if err != nil {
+		return refuse(req, "the request could not be read: "+err.Error())
+	}
+	tool, args := argv[0], argv[1:]
+	rec.Tool, rec.Args = tool, clip(args)
+	if !safeName(tool) {
+		return refuse(req, "not a tool name: "+strconv.Quote(tool))
+	}
+	launch, err := r.Lookup(tool)
+	if err != nil {
+		return refuse(req, err.Error())
+	}
+
+	guestDir, _ := os.ReadFile(filepath.Join(req, "cwd"))
+	dir := r.Workspace
+	if mapped, ok := r.hostPath(strings.TrimSpace(string(guestDir))); ok {
+		if info, err := os.Stat(mapped); err == nil && info.IsDir() {
+			dir = mapped
+		}
+	}
+	rec.Dir = dir
+	for i, a := range args {
+		args[i] = r.translate(a)
+	}
+
+	out, err := os.Create(filepath.Join(req, "out"))
+	if err != nil {
+		return refuse(req, "the answer could not be written: "+err.Error())
+	}
+	defer out.Close()
+	errOut, err := os.Create(filepath.Join(req, "err"))
+	if err != nil {
+		return refuse(req, "the answer could not be written: "+err.Error())
+	}
+	defer errOut.Close()
+
+	cmd := exec.Command(launch.Path, args...)
+	cmd.Dir, cmd.Env = dir, launch.Env
+	cmd.Stdout, cmd.Stderr = out, errOut
+	if in, err := os.Open(filepath.Join(req, "stdin")); err == nil {
+		defer in.Close()
+		cmd.Stdin = in
+	}
+	proc, err := start(cmd)
+	if err != nil {
+		fmt.Fprintf(errOut, "efp: %s could not be started: %v\n", tool, err)
+		return ExitRefused, "could not be started: " + err.Error()
+	}
+	defer proc.release()
+
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	deadline := time.NewTimer(r.timeout())
+	defer deadline.Stop()
+	look := time.NewTicker(r.poll())
+	defer look.Stop()
+	waiting := pulse{path: filepath.Join(req, "alive")}
+
+	stop := func(code int, why string) (int, string) {
+		proc.kill()
+		<-done
+		fmt.Fprintf(errOut, "efp: %s\n", why)
+		return code, why
+	}
+	for {
+		select {
+		case err := <-done:
+			var exit *exec.ExitError
+			switch {
+			case err == nil:
+				return 0, ""
+			case errors.As(err, &exit):
+				return exit.ExitCode(), ""
+			default:
+				fmt.Fprintf(errOut, "efp: %v\n", err)
+				return 1, err.Error()
+			}
+		case <-ctx.Done():
+			return stop(ExitCancelled, "stopped: the agent was disconnected from EFP Desktop")
+		case <-deadline.C:
+			return stop(ExitTimedOut, fmt.Sprintf("stopped: %s ran longer than %s", tool, r.timeout()))
+		case <-look.C:
+			if _, err := os.Stat(filepath.Join(req, "cancel")); err == nil {
+				return stop(ExitCancelled, "stopped: the command was interrupted")
+			}
+			if waiting.quietFor() > r.silence() {
+				return stop(ExitCancelled, "stopped: the command that asked for it is gone")
+			}
+			if size(out)+size(errOut) > r.maxOutput() {
+				return stop(1, fmt.Sprintf("stopped: %s printed more than %d MiB; narrow the request", tool, r.maxOutput()>>20))
+			}
+		}
+	}
+}
+
+// pulse follows the counter the waiting command keeps raising. The counter is
+// compared by what it says, not by when it was written: the sandbox's clock
+// and the way the shared folder keeps times are not this machine's.
+type pulse struct {
+	path string
+	last string
+	at   time.Time // when the counter last changed; zero until it was seen once
+}
+
+// quietFor is how long the counter has stood still. A command that never
+// wrote one is not judged.
+func (p *pulse) quietFor() time.Duration {
+	if data, err := os.ReadFile(p.path); err == nil && len(data) > 0 && string(data) != p.last {
+		p.last, p.at = string(data), time.Now()
+	}
+	if p.at.IsZero() {
+		return 0
+	}
+	return time.Since(p.at)
+}
+
+func size(f *os.File) int64 {
+	info, err := f.Stat()
+	if err != nil {
+		return 0
+	}
+	return info.Size()
+}
+
+// readArgs reads NUL-terminated arguments; the first is the tool.
+func readArgs(path string) ([]string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > 1<<20 {
+		return nil, errors.New("the arguments are longer than 1 MiB")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	data = bytes.TrimSuffix(data, []byte{0})
+	if len(data) == 0 {
+		return nil, errors.New("no tool was named")
+	}
+	parts := bytes.Split(data, []byte{0})
+	argv := make([]string, len(parts))
+	for i, p := range parts {
+		argv[i] = string(p)
+	}
+	return argv, nil
+}
+
+// clip keeps the log readable: long arguments and long lists are cut.
+func clip(args []string) []string {
+	const most, longest = 40, 300
+	out := make([]string, 0, min(len(args), most))
+	for i, a := range args {
+		if i == most {
+			out = append(out, fmt.Sprintf("… %d more", len(args)-most))
+			break
+		}
+		if len(a) > longest {
+			a = a[:longest] + "…"
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// hostPath turns a path of the sandbox into the same place on this machine.
+// Only the project folder is shared, so only paths in /workspace have one;
+// a path that climbs out of it has none.
+func (r *Runner) hostPath(guest string) (string, bool) {
+	const root = "/workspace"
+	if guest != root && !strings.HasPrefix(guest, root+"/") {
+		return "", false
+	}
+	rel := strings.TrimPrefix(strings.TrimPrefix(guest, root), "/")
+	path := filepath.Join(r.Workspace, filepath.FromSlash(rel))
+	inside, err := filepath.Rel(r.Workspace, path)
+	if err != nil || inside == ".." || strings.HasPrefix(inside, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return path, true
+}
+
+// translate rewrites an argument that names a file of the sandbox, alone or
+// as the value of an option (--file=/workspace/a.yaml, @/workspace/body.json).
+func (r *Runner) translate(arg string) string {
+	if path, ok := r.hostPath(arg); ok {
+		return path
+	}
+	if strings.HasPrefix(arg, "@") {
+		if path, ok := r.hostPath(arg[1:]); ok {
+			return "@" + path
+		}
+	}
+	if i := strings.IndexByte(arg, '='); i > 0 && strings.HasPrefix(arg, "-") {
+		if path, ok := r.hostPath(arg[i+1:]); ok {
+			return arg[:i+1] + path
+		}
+	}
+	return arg
+}

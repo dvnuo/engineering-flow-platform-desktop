@@ -1,23 +1,45 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { api, type AgentView, type Attachment } from '../api';
+import { api, type AgentView, type Attachment, type Command } from '../api';
 import { abort, fail, send, setModel, useStore, useT, type Chat } from '../store';
+import { builtInFor, builtIns, type BuiltIn } from '../commands';
+import type { Key } from '../i18n';
 import { IconArrowUp, IconChevronDown, IconClip, IconFile, IconStop, IconX } from '../icons';
 import { Menu, type MenuItem } from './Common';
 
-const noCommands: never[] = [];
+const noCommands: Command[] = [];
 
-export function Composer({ agent, chat, seed }: { agent: AgentView; chat: Chat; seed: { text: string; nonce: number } }) {
+/** One line of the slash menu: a command the app carries out, or one the server runs. */
+interface Entry {
+  name: string;
+  about: string;
+  takes: string;
+  group: Key;
+  also: string[]; // other names it answers to
+  own?: BuiltIn; // set for a command of the app
+}
+
+const groupOrder: Key[] = ['slashCommands', 'skills', 'slashMcp'];
+
+function groupOf(source: string | undefined): Key {
+  if (source === 'command') return 'slashCommands';
+  if (source === 'mcp') return 'slashMcp';
+  return 'skills';
+}
+
+export function Composer({ agent, chat }: { agent: AgentView; chat: Chat }) {
   const t = useT();
   const [text, setText] = useState('');
   const [files, setFiles] = useState<Attachment[]>([]);
   const [pick, setPick] = useState(0);
-  const [menuOff, setMenuOff] = useState(false); // the user closed the skill menu with Escape
+  const [menuOff, setMenuOff] = useState(false); // the user closed the slash menu with Escape
   const area = useRef<HTMLTextAreaElement>(null);
   const commands = useStore((s) => s.commands[agent.name]) ?? noCommands;
   const models = useStore((s) => s.models[agent.name]);
+  const seed = useStore((s) => s.seed);
+  const lang = useStore((s) => s.lang);
   const seeded = useRef(seed.nonce);
 
-  // A suggestion chip fills the box; the user still decides to send.
+  // A suggestion chip or an undone message fills the box; the user still decides to send.
   useEffect(() => {
     if (seed.nonce !== seeded.current) {
       seeded.current = seed.nonce;
@@ -37,17 +59,35 @@ export function Composer({ agent, chat, seed }: { agent: AgentView; chat: Chat; 
     el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
   }, [text]);
 
-  // The skill menu shows while the box holds only "/" and part of a name.
+  // Everything "/" can call: the app's own commands, then what the server lists.
+  const entries = useMemo(() => {
+    const own: Entry[] = builtIns.map((c) => ({
+      name: c.name, about: t(c.about), takes: c.takes ? t(c.takes) : '', group: 'slashCommands', also: c.aliases ?? [], own: c,
+    }));
+    const taken = new Set(builtIns.flatMap((c) => [c.name, ...(c.aliases ?? [])]));
+    const served: Entry[] = commands
+      .filter((c) => !taken.has(c.name.toLowerCase()))
+      .map((c) => ({ name: c.name, about: c.description, takes: '', group: groupOf(c.source), also: [] }));
+    return [...own, ...served];
+  }, [commands, lang]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The menu shows while the box holds only "/" and part of a name.
   const typed = /^\/([\w.:-]*)$/.exec(text);
   const matches = useMemo(() => {
-    if (!typed) return noCommands;
+    if (!typed) return [];
     const q = typed[1].toLowerCase();
-    return commands.filter((c) => c.name.toLowerCase().includes(q)).sort((a, b) => {
-      const pa = a.name.toLowerCase().startsWith(q) ? 0 : 1;
-      const pb = b.name.toLowerCase().startsWith(q) ? 0 : 1;
-      return pa - pb || a.name.localeCompare(b.name);
-    });
-  }, [typed?.[1], commands]); // eslint-disable-line react-hooks/exhaustive-deps
+    const rank = (e: Entry) => {
+      const names = [e.name.toLowerCase(), ...e.also];
+      if (names.some((n) => n.startsWith(q))) return 0;
+      return names.some((n) => n.includes(q)) ? 1 : -1;
+    };
+    return entries
+      .map((e, i) => ({ e, i, r: rank(e) }))
+      .filter((x) => x.r >= 0)
+      // Groups keep their order; inside one, names that start with what was typed come first.
+      .sort((a, b) => groupOrder.indexOf(a.e.group) - groupOrder.indexOf(b.e.group) || a.r - b.r || a.i - b.i)
+      .map((x) => x.e);
+  }, [typed?.[1], entries]); // eslint-disable-line react-hooks/exhaustive-deps
   const menuOpen = !!typed && !menuOff && matches.length > 0;
   const chosen = Math.min(pick, Math.max(0, matches.length - 1));
 
@@ -57,14 +97,28 @@ export function Composer({ agent, chat, seed }: { agent: AgentView; chat: Chat; 
     setMenuOff(false);
   };
 
-  const complete = (name: string) => {
-    change(`/${name} `);
+  // Picking a command of the app that takes no text runs it, as in OpenCode's
+  // own interface; anything else is completed for the user to add to and send.
+  const choose = (entry: Entry) => {
+    if (entry.own && !entry.own.takes) {
+      change('');
+      void entry.own.run('', t);
+    } else {
+      change(`/${entry.name} `);
+    }
     area.current?.focus();
   };
 
   const canSend = text.trim().length > 0 && !chat.busy && agent.sandbox !== 'missing';
 
   const submit = () => {
+    // The app's own commands do not wait for a turn to end: /undo stops one.
+    const own = builtInFor(text);
+    if (own && files.length === 0) {
+      setText('');
+      void own.command.run(own.args, t);
+      return;
+    }
     if (!canSend) return;
     const message = text;
     const attached = files;
@@ -84,7 +138,9 @@ export function Composer({ agent, chat, seed }: { agent: AgentView; chat: Chat; 
       }
       if (e.key === 'Enter' || e.key === 'Tab') {
         e.preventDefault();
-        complete(matches[chosen].name);
+        // Tab only completes the name.
+        if (e.key === 'Tab') change(`/${matches[chosen].name} `);
+        else choose(matches[chosen]);
         return;
       }
       if (e.key === 'Escape') {
@@ -132,21 +188,24 @@ export function Composer({ agent, chat, seed }: { agent: AgentView; chat: Chat; 
   return (
     <div className="composer-wrap">
       {menuOpen && (
-        <div className="slash" role="listbox" aria-label={t('skills')}>
-          <div className="slash-title">{t('skills')}</div>
+        <div className="slash" role="listbox" aria-label={t('slashCommands')}>
           {matches.map((c, i) => (
-            <button
-              key={c.name} type="button" role="option" aria-selected={i === chosen}
-              className={`slash-item${i === chosen ? ' active' : ''}`}
-              onMouseEnter={() => setPick(i)}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                complete(c.name);
-              }}
-            >
-              <span className="slash-name">/{c.name}</span>
-              <span className="slash-desc">{c.description}</span>
-            </button>
+            <div key={c.name}>
+              {(i === 0 || matches[i - 1].group !== c.group) && <div className="slash-title">{t(c.group)}</div>}
+              <button
+                type="button" role="option" aria-selected={i === chosen}
+                className={`slash-item${i === chosen ? ' active' : ''}`}
+                ref={i === chosen ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
+                onMouseMove={() => i !== chosen && setPick(i)}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  choose(c);
+                }}
+              >
+                <span className="slash-name">/{c.name}{c.takes && <i> {c.takes}</i>}</span>
+                <span className="slash-desc">{c.about}</span>
+              </button>
+            </div>
           ))}
         </div>
       )}

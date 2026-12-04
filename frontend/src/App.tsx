@@ -1,17 +1,24 @@
 import { useEffect, useState } from 'react';
 import { errorText } from './api';
 import { boot, useStore } from './store';
-import { Logo } from './brand';
-import { Sidebar } from './components/Sidebar';
+import { Mark } from './brand';
+import { Rail } from './components/Rail';
+import { AgentsPane } from './components/Sidebar';
+import { ConnectorsPane, ConnectorsView } from './components/Connectors';
 import { ChatView, Header } from './components/Chat';
 import { DialogHost, Welcome } from './components/Dialogs';
 import { Toasts } from './components/Common';
 import { WindowControls } from './components/Window';
 
+/**
+ * Three columns, as in the EFP Portal: a rail that picks the view, the list
+ * of that view, and the page the list opens.
+ */
 export default function App() {
   const booted = useStore((s) => s.booted);
   const env = useStore((s) => s.env);
-  const sidebar = useStore((s) => s.sidebar);
+  const pane = useStore((s) => s.pane);
+  const view = useStore((s) => s.view);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -22,23 +29,25 @@ export default function App() {
     return (
       <div className="splash">
         <div className="drag-top" />
-        <Logo size={44} />
+        <Mark size={44} state={error ? 'still' : 'idle'} />
         {error && <p className="splash-error">{error}</p>}
         <WindowControls />
       </div>
     );
   }
   const needsLor = !env.lorPath && !env.settings.demo;
+  const connectors = view === 'connectors';
   return (
-    <div className={`app${sidebar ? '' : ' no-sidebar'}`}>
-      <Sidebar />
+    <div className={`app${pane ? '' : ' no-pane'}`}>
+      <Rail />
+      {connectors ? <ConnectorsPane /> : <AgentsPane />}
       <main className="main">
         {needsLor ? (
           <>
-            <Header sidebar={sidebar} title="" />
+            <Header title="" />
             <Welcome />
           </>
-        ) : <ChatView />}
+        ) : connectors ? <ConnectorsView /> : <ChatView />}
       </main>
       <DialogHost />
       <Toasts />

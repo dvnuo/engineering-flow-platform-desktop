@@ -1,0 +1,97 @@
+// Package mocktool stands in for the command-line tools in the demo mode: it
+// answers the way they do, a JSON envelope on standard output, from made-up
+// data. It also says what it was handed (the configuration file, whether the
+// credentials in it resolve, the proxy), which is how the tests see that the
+// app gave a tool what it needs.
+package mocktool
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"strings"
+)
+
+type obj = map[string]any
+
+var reference = regexp.MustCompile(`"\$\{([A-Za-z_][A-Za-z0-9_]*)\}"`)
+
+// handed reports what the app passed in, without printing any credential.
+func handed() obj {
+	out := obj{"config": "none"}
+	path := os.Getenv("EFP_CONFIG")
+	if path == "" {
+		return out
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		out["config"] = "unreadable"
+		return out
+	}
+	out["config"] = "read"
+	resolved, missing := 0, []string{}
+	for _, ref := range reference.FindAllStringSubmatch(string(data), -1) {
+		if os.Getenv(ref[1]) == "" {
+			missing = append(missing, ref[1])
+		} else {
+			resolved++
+		}
+	}
+	out["credentials"] = resolved
+	if len(missing) > 0 {
+		out["credentials_missing"] = missing
+	}
+	if proxy := os.Getenv("HTTPS_PROXY"); proxy != "" {
+		out["proxy"] = "set"
+	}
+	return out
+}
+
+// Main answers one call of the tool called name and returns the exit code.
+func Main(name string, args []string, stdout, stderr io.Writer) int {
+	words := []string{}
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") {
+			words = append(words, a)
+		}
+	}
+	say := func(data any) int {
+		out, _ := json.MarshalIndent(obj{"ok": true, "data": data, "demo": handed()}, "", "  ")
+		fmt.Fprintln(stdout, string(out))
+		return 0
+	}
+	has := func(prefix ...string) bool {
+		if len(words) < len(prefix) {
+			return false
+		}
+		for i, p := range prefix {
+			if words[i] != p {
+				return false
+			}
+		}
+		return true
+	}
+	switch {
+	case has("version"):
+		return say(obj{"version": "0.1.0-demo", "commit": "demo", "date": "2026-12-04"})
+	case name == "jira" && has("issue", "get") && len(words) > 2:
+		return say(obj{"key": words[2], "summary": "Login page times out behind the proxy", "status": "In Progress",
+			"assignee": "Demo Member", "priority": "High", "updated": "2026-12-03T09:12:00+08:00"})
+	case name == "jira":
+		return say(obj{"total": 3, "issues": []obj{
+			{"key": "DEMO-128", "summary": "Login page times out behind the proxy", "status": "In Progress"},
+			{"key": "DEMO-131", "summary": "Nightly export misses the last hour", "status": "To Do"},
+			{"key": "DEMO-140", "summary": "Upgrade the build image", "status": "In Review"},
+		}})
+	case name == "confluence":
+		return say(obj{"results": []obj{
+			{"id": "880231", "title": "Release checklist", "space": "DEMO"},
+			{"id": "880544", "title": "Proxy settings for build agents", "space": "DEMO"},
+		}})
+	case name == "jenkins":
+		return say(obj{"job": "demo/main", "last_build": obj{"number": 412, "result": "SUCCESS", "duration_seconds": 318}})
+	}
+	return say(obj{"tool": name, "arguments": args, "note": "A made-up answer of the demo mode."})
+}

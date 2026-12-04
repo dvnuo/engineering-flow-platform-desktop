@@ -10,11 +10,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"engineering-flow-platform-desktop/internal/hosttools"
 	"engineering-flow-platform-desktop/internal/lorica"
 	"engineering-flow-platform-desktop/internal/opencode"
 	"engineering-flow-platform-desktop/internal/store"
@@ -52,11 +54,62 @@ const (
 const serveScript = `#!/bin/bash
 # Written by EFP Desktop; rewritten on every start.
 cd /workspace || exit 1
+home=/workspace/.efp-desktop
+echo $$ > /tmp/efp-desktop-serve.pid 2>/dev/null
+
+# The commands that reach the tools EFP Desktop runs on the member's PC. Where
+# the shared folder does not let a file be run, copies inside the sandbox are
+# used; a command switched on later then appears when the agent is restarted,
+# and "efp <tool>" works in the meantime.
+bin=$home/bin
+if [ -f "$bin/efp" ] && [ ! -x "$bin/efp" ]; then
+  mkdir -p /tmp/efp-desktop-bin && cp "$bin"/* /tmp/efp-desktop-bin/ 2>/dev/null &&
+    chmod +x /tmp/efp-desktop-bin/* && bin=/tmp/efp-desktop-bin
+fi
+export PATH="$bin:$PATH"
+
+# The note that tells the agent which of those tools there are. OpenCode reads
+# it again on every turn, so switching a connector takes effect at once.
+if [ -z "${OPENCODE_CONFIG_CONTENT:-}" ]; then
+  export OPENCODE_CONFIG_CONTENT='{"instructions":["/workspace/.efp-desktop/TOOLS.md"]}'
+elif [ -z "${OPENCODE_CONFIG:-}" ]; then
+  export OPENCODE_CONFIG=$home/opencode.json
+fi
+
 if [ -f /mnt/efp/launch.sh ]; then
   exec bash /mnt/efp/launch.sh serve --hostname 127.0.0.1 --port 4096
 fi
 exec opencode serve --hostname 127.0.0.1 --port 4096
 `
+
+// serverGen names the way serveScript starts the server. A server that an
+// earlier version of the app started lacks what this one adds (the tools on
+// its PATH, the note in its instructions), so it is replaced when it is idle.
+// Raise it whenever serveScript changes what the server is started with.
+const serverGen = "2"
+
+// retireScript stops the running server: the one serveScript started, by the
+// process id it wrote down; one from before that, by its command line. The
+// bracket keeps the pattern from matching this script's own command line.
+const retireScript = `pid=$(cat /tmp/efp-desktop-serve.pid 2>/dev/null)
+if [ -n "$pid" ] && kill "$pid" 2>/dev/null; then exit 0; fi
+pkill -f 'serve --hostname 127.0.0.1 --port 409[6]' 2>/dev/null
+exit 0
+`
+
+// instructionsConfig is an OpenCode configuration that adds the tools' note.
+const instructionsConfig = `{
+  "$schema": "https://opencode.ai/config.json",
+  "instructions": ["` + hosttools.InstructionsPath + `"]
+}
+`
+
+// Tools is what an agent may run on this machine, outside its sandbox.
+type Tools interface {
+	Commands() []hosttools.Command
+	Lookup(tool string) (hosttools.Launch, error)
+	Log(hosttools.Record)
+}
 
 // AgentStatus is an agent's connection state.
 type AgentStatus struct {
@@ -157,6 +210,10 @@ type Hub struct {
 	store     *store.Store
 	emit      Emitter
 
+	// Tools, when set before Connect, are the tools the agent can run on
+	// this machine.
+	Tools Tools
+
 	// Timings; tests shorten them.
 	FlushEvery     time.Duration
 	ReconcileEvery time.Duration
@@ -255,6 +312,11 @@ func (h *Hub) Connect() error {
 		return err
 	}
 	h.setState(ctx, StateReady, "")
+	if h.Tools != nil {
+		runner := &hosttools.Runner{Agent: h.name, Folder: filepath.Join(h.workspace, FolderName), Workspace: h.workspace,
+			Lookup: h.Tools.Lookup, Log: h.Tools.Log}
+		go runner.Run(ctx) // ends with the connection, and stops what it started
+	}
 	go h.eventLoop(ctx)
 	go h.flushLoop(ctx)
 	go h.reconcileLoop(ctx)
@@ -320,7 +382,57 @@ func (h *Hub) prepareFolder() error {
 			_ = os.Remove(path)
 		}
 	}
+	if err := os.WriteFile(filepath.Join(dir, "opencode.json"), []byte(instructionsConfig), 0o644); err != nil {
+		return err
+	}
+	if err := h.writeTools(); err != nil {
+		return err
+	}
 	return os.WriteFile(filepath.Join(dir, "serve.sh"), []byte(serveScript), 0o755)
+}
+
+// writeTools puts the commands of the tools that are switched on, and the
+// note about them, into the app's folder in the project.
+func (h *Hub) writeTools() error {
+	var commands []hosttools.Command
+	if h.Tools != nil {
+		commands = h.Tools.Commands()
+	}
+	return hosttools.WriteCommands(filepath.Join(h.workspace, FolderName), commands)
+}
+
+// RefreshTools brings a connected agent's commands in line with the switches.
+func (h *Hub) RefreshTools() {
+	h.mu.Lock()
+	live := h.state == StateReady || h.state == StateStarting
+	h.mu.Unlock()
+	if live {
+		_ = h.writeTools()
+	}
+}
+
+func (h *Hub) genFile() string { return filepath.Join(h.workspace, FolderName, "server.gen") }
+
+// retire stops a server that was started the way an earlier version of the
+// app did, so that launch can start it afresh. A server in the middle of a
+// turn is left alone: the turn matters more, and the next connect tries again.
+func (h *Hub) retire(ctx context.Context) {
+	if data, _ := os.ReadFile(h.genFile()); strings.TrimSpace(string(data)) == serverGen {
+		return
+	}
+	c, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if busy, err := h.oc.Busy(c); err != nil || len(busy) > 0 {
+		return
+	}
+	_, _ = h.lor.ExecOutput(c, h.name, "bash", "-c", retireScript)
+	for i := 0; i < 40 && h.oc.Healthy(c); i++ {
+		select {
+		case <-c.Done():
+			return
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
 }
 
 func (h *Hub) bringUp(ctx context.Context) error {
@@ -332,10 +444,23 @@ func (h *Hub) bringUp(ctx context.Context) error {
 		return fmt.Errorf("the sandbox does not answer: %w", err)
 	}
 
+	if h.oc.Healthy(ctx) {
+		h.retire(ctx)
+	}
 	if !h.oc.Healthy(ctx) {
 		h.setState(ctx, StateStarting, "server")
 		if err := h.launch(ctx); err != nil {
 			return err
+		}
+		_ = os.WriteFile(h.genFile(), []byte(serverGen+"\n"), 0o644)
+		// A server that has just started connects every MCP server its
+		// configuration names; the ones the user switched off go off again.
+		if a, ok := h.store.Agent(h.name); ok {
+			for _, name := range a.McpOff {
+				off, cancel := context.WithTimeout(ctx, 30*time.Second)
+				_ = h.oc.SetMcp(off, name, false)
+				cancel()
+			}
 		}
 	}
 
@@ -1051,11 +1176,9 @@ func (h *Hub) Send(sessionID, text, model string) error {
 	defer cancel()
 
 	if name, args, ok := h.asCommand(ctx, text); ok {
-		turn := h.begin(sessionID)
-		h.mu.Lock()
-		conn := h.ctx
-		h.mu.Unlock()
-		go h.runCommand(conn, sessionID, turn, name, args, model)
+		h.inBackground(sessionID, func(run context.Context) error {
+			return h.oc.Command(run, sessionID, name, args, model)
+		})
 		return nil
 	}
 	turn := h.begin(sessionID)
@@ -1103,11 +1226,21 @@ func (h *Hub) commandList(ctx context.Context) []opencode.Command {
 	return list
 }
 
-// runCommand waits for a slash command's whole turn; the reply itself arrives
-// through the event stream like any other.
-func (h *Hub) runCommand(ctx context.Context, sessionID string, turn int, name, args, model string) {
+// inBackground marks a session busy and runs a call that lasts a whole turn (a
+// slash command, a compaction) without holding up the caller.
+func (h *Hub) inBackground(sessionID string, call func(context.Context) error) {
+	turn := h.begin(sessionID)
+	h.mu.Lock()
+	conn := h.ctx
+	h.mu.Unlock()
+	go h.runTurn(conn, sessionID, turn, call)
+}
+
+// runTurn waits for such a call; the reply itself arrives through the event
+// stream like any other.
+func (h *Hub) runTurn(ctx context.Context, sessionID string, turn int, call func(context.Context) error) {
 	run, cancel := context.WithTimeout(ctx, 30*time.Minute)
-	err := h.oc.Command(run, sessionID, name, args, model)
+	err := call(run)
 	cancel()
 	if ctx.Err() != nil {
 		return
@@ -1122,6 +1255,156 @@ func (h *Hub) runCommand(ctx context.Context, sessionID string, turn int, name, 
 	if busyErr == nil && !busy[sessionID] {
 		h.settle(sessionID, turn)
 	}
+}
+
+// Compact has the model write a summary that stands in for the conversation
+// so far, which frees room in a long one.
+func (h *Hub) Compact(sessionID, model string) error {
+	ctx, cancel, err := h.request()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	if model == "" {
+		if models, err := h.oc.Models(ctx); err == nil {
+			model = models.Default
+		}
+	}
+	if model == "" {
+		return errors.New("no model to write the summary with")
+	}
+	h.inBackground(sessionID, func(run context.Context) error {
+		return h.oc.Summarize(run, sessionID, model)
+	})
+	return nil
+}
+
+// Errors of Undo and Redo the UI words itself.
+var (
+	ErrNothingToUndo = errors.New("nothing to undo")
+	ErrNothingToRedo = errors.New("nothing to redo")
+)
+
+// Undo takes back the user's last message and all that followed it, changes
+// to files included, and returns the message's text so that it can be edited
+// and sent again. Nothing is deleted until the next message is sent: until
+// then Redo brings it back.
+func (h *Hub) Undo(sessionID string) (string, error) {
+	ctx, cancel, err := h.request()
+	if err != nil {
+		return "", err
+	}
+	defer cancel()
+	info, list, err := h.rollback(ctx, sessionID)
+	if err != nil {
+		return "", err
+	}
+	// The newest message of the user that is still shown.
+	var last *opencode.Message
+	for i := range list {
+		if list[i].ID == info.Revert {
+			break
+		}
+		if list[i].Role == "user" {
+			last = &list[i]
+		}
+	}
+	if last == nil {
+		return "", ErrNothingToUndo
+	}
+	h.mu.Lock()
+	busy := h.sess(sessionID).busy
+	h.mu.Unlock()
+	if busy {
+		_ = h.oc.Abort(ctx, sessionID)
+	}
+	if err := h.oc.Revert(ctx, sessionID, last.ID); err != nil {
+		return "", err
+	}
+	h.sessionChanged(ctx, sessionID)
+	var text []string
+	for _, p := range last.Parts {
+		if p.Type == "text" && p.Text != "" {
+			text = append(text, p.Text)
+		}
+	}
+	return strings.Join(text, "\n"), nil
+}
+
+// Redo brings back one undone message of the user with its reply, or all of
+// them when it was the last.
+func (h *Hub) Redo(sessionID string) error {
+	ctx, cancel, err := h.request()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	info, list, err := h.rollback(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	if info.Revert == "" {
+		return ErrNothingToRedo
+	}
+	next, after := "", false
+	for _, m := range list {
+		if m.ID == info.Revert {
+			after = true
+		} else if after && m.Role == "user" {
+			next = m.ID
+			break
+		}
+	}
+	if next == "" {
+		err = h.oc.Unrevert(ctx, sessionID)
+	} else {
+		err = h.oc.Revert(ctx, sessionID, next)
+	}
+	if err != nil {
+		return err
+	}
+	h.sessionChanged(ctx, sessionID)
+	return nil
+}
+
+// rollback reads where a conversation is rolled back to, and its messages,
+// the hidden ones included.
+func (h *Hub) rollback(ctx context.Context, sessionID string) (opencode.Session, []opencode.Message, error) {
+	info, err := h.oc.Session(ctx, sessionID)
+	if err != nil {
+		return info, nil, err
+	}
+	list, err := h.oc.Messages(ctx, sessionID)
+	return info, list, err
+}
+
+// sessionChanged tells the UI about a conversation this app has just changed,
+// without waiting for the event stream to say so.
+func (h *Hub) sessionChanged(ctx context.Context, sessionID string) {
+	if info, err := h.oc.Session(ctx, sessionID); err == nil && info.ID != "" && info.ParentID == "" {
+		h.mu.Lock()
+		h.tops[info.ID] = info
+		h.mu.Unlock()
+		h.emit(EvSession, SessionUpdate{Agent: h.name, Session: info})
+	}
+	_ = h.refresh(ctx, sessionID)
+}
+
+// Fork copies a conversation into a new one that can go its own way.
+func (h *Hub) Fork(sessionID string) (opencode.Session, error) {
+	ctx, cancel, err := h.request()
+	if err != nil {
+		return opencode.Session{}, err
+	}
+	defer cancel()
+	s, err := h.oc.Fork(ctx, sessionID)
+	if err != nil {
+		return s, err
+	}
+	h.mu.Lock()
+	h.tops[s.ID] = s
+	h.mu.Unlock()
+	return s, nil
 }
 
 // Abort stops the running turn.
@@ -1198,6 +1481,27 @@ func (h *Hub) Mcp() ([]opencode.McpServer, error) {
 		return []opencode.McpServer{}, err
 	}
 	defer cancel()
+	return h.oc.Mcp(ctx)
+}
+
+// SetMcp switches one MCP server on or off and remembers the choice, so that
+// it still holds after the server in the sandbox has been started again.
+func (h *Hub) SetMcp(name string, on bool) ([]opencode.McpServer, error) {
+	ctx, cancel, err := h.request()
+	if err != nil {
+		return []opencode.McpServer{}, err
+	}
+	defer cancel()
+	if err := h.oc.SetMcp(ctx, name, on); err != nil {
+		return []opencode.McpServer{}, err
+	}
+	if a, ok := h.store.Agent(h.name); ok {
+		a.McpOff = slices.DeleteFunc(a.McpOff, func(n string) bool { return n == name })
+		if !on {
+			a.McpOff = append(a.McpOff, name)
+		}
+		_ = h.store.PutAgent(a)
+	}
 	return h.oc.Mcp(ctx)
 }
 

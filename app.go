@@ -17,13 +17,14 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"engineering-flow-platform-desktop/internal/chat"
+	"engineering-flow-platform-desktop/internal/hosttools"
 	"engineering-flow-platform-desktop/internal/lorica"
 	"engineering-flow-platform-desktop/internal/opencode"
 	"engineering-flow-platform-desktop/internal/store"
 )
 
 // Version of the app.
-const Version = "0.2.0"
+const Version = "0.4.0"
 
 // mockEnv makes this executable behave as the lor command line; the demo mode
 // uses it in place of Lorica.
@@ -37,6 +38,9 @@ type App struct {
 	mu   sync.Mutex
 	demo *store.Store // the demo mode's agents and history, kept apart
 	hubs map[string]*chat.Hub
+
+	tools         *hosttools.Manager // the member's connectors and tools; see tools.go
+	demoPortalURL string             // the stand-in Portal of the demo mode, once started
 }
 
 // NewApp opens the app's data folder.
@@ -48,7 +52,11 @@ func NewApp() (*App, error) {
 	return &App{main: st, hubs: map[string]*chat.Hub{}}, nil
 }
 
-func (a *App) startup(ctx context.Context) { a.ctx = ctx }
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	go a.toolbox() // asks the Portal what there is, so the page has it when opened
+	go a.watchTools(ctx)
+}
 
 func (a *App) shutdown(context.Context) {
 	a.mu.Lock()
@@ -58,6 +66,7 @@ func (a *App) shutdown(context.Context) {
 	for _, h := range hubs {
 		h.Disconnect()
 	}
+	a.resetTools()
 }
 
 func (a *App) emit(event string, payload any) {
@@ -76,6 +85,7 @@ type Environment struct {
 	LorVersion    string         `json:"lorVersion"`
 	LorError      string         `json:"lorError"`
 	WorkspaceRoot string         `json:"workspaceRoot"` // where new project folders go
+	PortalDefault string         `json:"portalDefault"` // the Portal this build uses when the settings name none
 }
 
 func (a *App) demoDir() string { return filepath.Join(a.main.Dir(), "demo") }
@@ -131,6 +141,7 @@ func (a *App) workspaceRoot() string {
 func (a *App) Environment() Environment {
 	s := a.main.Settings()
 	env := Environment{Version: Version, Settings: s, WorkspaceRoot: a.workspaceRoot()}
+	env.PortalDefault, _ = hosttools.NormalizePortal(PortalURL)
 	lor := a.lor()
 	if lor.Path == "" {
 		env.LorError = "lor was not found"
@@ -153,6 +164,11 @@ func (a *App) SaveSettings(s store.Settings) (Environment, error) {
 	s.LorPath = strings.TrimSpace(s.LorPath)
 	s.WorkspaceRoot = strings.TrimSpace(s.WorkspaceRoot)
 	s.KitDir = strings.TrimSpace(s.KitDir)
+	portal, err := hosttools.NormalizePortal(s.PortalURL)
+	if err != nil {
+		return a.Environment(), err
+	}
+	s.PortalURL = portal
 	if s.LorPath != "" {
 		if info, err := os.Stat(s.LorPath); err != nil || info.IsDir() || !filepath.IsAbs(s.LorPath) {
 			return a.Environment(), fmt.Errorf("%s is not a file", s.LorPath)
@@ -169,6 +185,8 @@ func (a *App) SaveSettings(s store.Settings) (Environment, error) {
 	}
 	if before.Demo != s.Demo || before.LorPath != s.LorPath {
 		a.shutdown(context.Background())
+	} else if before.PortalURL != s.PortalURL && !s.Demo {
+		a.toolbox().SetPortal(a.portalAddress()) // a sign-in belongs to one Portal: this ends it
 	}
 	if s.Demo {
 		a.seedDemo()
@@ -245,6 +263,7 @@ type AgentList struct {
 
 func (a *App) hub(name string) (*chat.Hub, error) {
 	st := a.data()
+	tools := a.toolbox()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if h := a.hubs[name]; h != nil {
@@ -259,6 +278,7 @@ func (a *App) hub(name string) (*chat.Hub, error) {
 		return nil, errors.New("lor was not found; set its path in Settings")
 	}
 	h := chat.New(agent.Name, agent.Workspace, lor, st, a.emit)
+	h.Tools = tools
 	a.hubs[name] = h
 	return h, nil
 }
@@ -616,6 +636,76 @@ func (a *App) McpStatus(agent string) ([]opencode.McpServer, error) {
 		return []opencode.McpServer{}, err
 	}
 	return h.Mcp()
+}
+
+// SetMcpEnabled switches one MCP server of an agent on or off and returns the
+// servers as they are afterwards.
+func (a *App) SetMcpEnabled(agent, name string, on bool) ([]opencode.McpServer, error) {
+	h, err := a.hub(agent)
+	if err != nil {
+		return []opencode.McpServer{}, err
+	}
+	return h.SetMcp(name, on)
+}
+
+// CompactSession has the model summarise a conversation to free room in it.
+func (a *App) CompactSession(agent, id, model string) error {
+	h, err := a.hub(agent)
+	if err != nil {
+		return err
+	}
+	return h.Compact(id, model)
+}
+
+// UndoSession takes back the user's last message and what followed; it
+// returns that message's text. An empty text with no error means there was
+// nothing to take back.
+func (a *App) UndoSession(agent, id string) (string, error) {
+	h, err := a.hub(agent)
+	if err != nil {
+		return "", err
+	}
+	text, err := h.Undo(id)
+	if errors.Is(err, chat.ErrNothingToUndo) {
+		return "", nil
+	}
+	return text, err
+}
+
+// RedoSession brings back what UndoSession took away; false means there was
+// nothing to bring back.
+func (a *App) RedoSession(agent, id string) (bool, error) {
+	h, err := a.hub(agent)
+	if err != nil {
+		return false, err
+	}
+	err = h.Redo(id)
+	if errors.Is(err, chat.ErrNothingToRedo) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// ForkSession copies a conversation into a new one.
+func (a *App) ForkSession(agent, id string) (opencode.Session, error) {
+	h, err := a.hub(agent)
+	if err != nil {
+		return opencode.Session{}, err
+	}
+	return h.Fork(id)
+}
+
+// SaveText asks where to save a text file, with name as the suggestion, and
+// writes it there. It returns the path, empty when the user cancelled.
+func (a *App) SaveText(name, text string) (string, error) {
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		DefaultFilename: name,
+		Filters:         []runtime.FileFilter{{DisplayName: "Markdown (*.md)", Pattern: "*.md"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	return path, os.WriteFile(path, []byte(text), 0o644)
 }
 
 // --- files ---

@@ -1,13 +1,11 @@
-import { useEffect, useState } from 'react';
-import { api, errorText, type McpServer, type Settings } from '../api';
-import {
-  addAgent, agentOf, deleteSession, mcpStatus, openDialog, removeAgent, saveSettings, sessionTitle, useStore, useT,
-  type Dialog,
-} from '../store';
+import { useState } from 'react';
+import { api, errorText, type Settings } from '../api';
+import { addAgent, deleteSession, openDialog, removeAgent, saveSettings, sessionTitle, useStore, useT, type Dialog } from '../store';
+import { builtIns } from '../commands';
 import { langForTag, languages } from '../i18n';
 import { IconAlert, IconCheck, IconCopy } from '../icons';
 import { copyText, Modal, Spinner } from './Common';
-import { Logo } from '../brand';
+import { Mark } from '../brand';
 
 export function DialogHost() {
   const dialog = useStore((s) => s.dialog);
@@ -18,7 +16,7 @@ export function DialogHost() {
     case 'remove-agent': return <RemoveAgent dialog={dialog} />;
     case 'delete-session': return <DeleteSession dialog={dialog} />;
     case 'settings': return <SettingsDialog />;
-    case 'connectors': return <Connectors />;
+    case 'help': return <Help />;
   }
 }
 
@@ -308,6 +306,14 @@ function SettingsDialog() {
 
       <fieldset disabled={form.demo} className="group">
         <label className="field">
+          <span>{t('portalUrl')}</span>
+          <input
+            value={form.portalUrl} onChange={(e) => put({ portalUrl: e.target.value })} spellCheck={false}
+            placeholder={env.portalDefault || 'https://'} data-field="portal"
+          />
+          <small>{t('portalUrlHint')}</small>
+        </label>
+        <label className="field">
           <span>{t('lorPath')}</span>
           <div className="row">
             <input value={form.lorPath} onChange={(e) => put({ lorPath: e.target.value })} spellCheck={false} placeholder="C:\…\lor.exe" />
@@ -348,64 +354,34 @@ function SettingsDialog() {
   );
 }
 
-function Connectors() {
+/** The commands the app carries out itself, and the keys of the message box. */
+function Help() {
   const t = useT();
-  const agent = useStore((s) => agentOf(s, s.agent));
-  const models = useStore((s) => s.models[s.agent]);
-  const [servers, setServers] = useState<McpServer[] | null>(null);
-  const [error, setError] = useState('');
-  const ready = agent?.state === 'ready';
-  const name = agent?.name ?? '';
-
-  useEffect(() => {
-    if (!ready) return;
-    let stale = false;
-    mcpStatus(name)
-      .then((list) => !stale && setServers(list))
-      .catch((e) => !stale && setError(errorText(e)));
-    return () => {
-      stale = true;
-    };
-  }, [ready, name]);
-
   return (
-    <Modal title={t('connectorsTitle')} onClose={close} wide footer={<><span className="grow" /><button type="button" className="btn primary" onClick={close}>{t('close')}</button></>}>
-      <p className="lead">{t('connectorsIntro')}</p>
-      {!ready && <div className="notice">{t('connectorsNeedAgent')}</div>}
-      {ready && (
-        <>
-          <h3>{t('connectorsAgent', { agent: name })}</h3>
-          {error && <div className="callout error"><IconAlert size={16} /><div>{error}</div></div>}
-          {!error && servers === null && <Spinner />}
-          {servers && servers.length === 0 && <div className="notice">{t('connectorsNone')}</div>}
-          {servers && servers.length > 0 && (
-            <div className="rows">
-              {servers.map((s) => {
-                const ok = s.status === 'connected';
-                return (
-                  <div key={s.name} className="rowline">
-                    <span className={`dot ${ok ? 'ready' : s.status === 'failed' ? 'error' : 'stopped'}`} />
-                    <b>{s.name}</b>
-                    <span className="grow" />
-                    <span className="muted" title={s.error}>{ok ? t('connected') : s.error || s.status || t('notConnected')}</span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          {models && models.items.length > 0 && (
-            <>
-              <h3>{t('models')}</h3>
-              <div className="tags">
-                {models.items.map((m) => <span key={m.id} className="tag" title={m.id}>{m.name}</span>)}
-              </div>
-            </>
-          )}
-        </>
-      )}
+    <Modal title={t('helpTitle')} onClose={close} wide footer={<><span className="grow" /><button type="button" className="btn primary" onClick={close} data-autofocus>{t('close')}</button></>}>
+      <p className="lead">{t('helpIntro')}</p>
+      <dl className="help">
+        {builtIns.map((c) => (
+          <div key={c.name}>
+            <dt>
+              <code>/{c.name}</code>
+              {c.takes && <i> {t(c.takes)}</i>}
+              {c.aliases?.map((a) => <code key={a} className="alias">/{a}</code>)}
+            </dt>
+            <dd>{t(c.about)}</dd>
+          </div>
+        ))}
+      </dl>
+      <h3>{t('helpKeys')}</h3>
+      <dl className="help keys">
+        <div><dt><kbd>Enter</kbd></dt><dd>{t('send')}</dd></div>
+        <div><dt><kbd>Shift</kbd> <kbd>Enter</kbd></dt><dd>{t('keyNewLine')}</dd></div>
+        <div><dt><kbd>/</kbd></dt><dd>{t('keySlash')}</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>{t('keyEscape')}</dd></div>
+      </dl>
       <ul className="notes">
-        <li>{t('jiraNote')}</li>
-        <li>{t('laterNote')}</li>
+        <li>{t('helpUndoNote')}</li>
+        <li>{t('helpLeftOut')}</li>
       </ul>
     </Modal>
   );
@@ -434,7 +410,7 @@ export function Welcome() {
   return (
     <div className="home">
       <div className="home-inner narrow">
-        <div className="home-mark"><Logo size={40} motion="launch" /></div>
+        <div className="home-mark"><Mark size={40} state="idle" /></div>
         <h1>{t('welcomeTitle')}</h1>
         <p className="home-sub">{t('welcomeBody')}</p>
         <div className="row center">

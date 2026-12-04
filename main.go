@@ -14,13 +14,17 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"engineering-flow-platform-desktop/internal/mocklor"
+	"engineering-flow-platform-desktop/internal/mocktool"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
 
 func main() {
-	// The demo mode runs this same executable in place of lor.
+	// The demo mode runs this same executable in place of the tools and of lor.
+	if name := os.Getenv(mockToolEnv); name != "" {
+		os.Exit(mocktool.Main(name, os.Args[1:], os.Stdout, os.Stderr))
+	}
 	if os.Getenv(mockEnv) == "1" {
 		os.Exit(mocklor.Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
@@ -33,7 +37,7 @@ func main() {
 	// What shows before the page has drawn: the page's own background.
 	background := &options.RGBA{R: 255, G: 255, B: 255, A: 255}
 	if app.main.Settings().Theme == "dark" {
-		background = &options.RGBA{R: 33, G: 33, B: 33, A: 255}
+		background = &options.RGBA{R: 25, G: 25, B: 25, A: 255}
 	}
 	opts := &options.App{
 		Title:     "EFP Desktop",

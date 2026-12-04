@@ -1,15 +1,15 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { api, type AgentView, type Message, type Part, type Permission } from '../api';
 import {
-  agentOf, chatOf, connect, dropPending, fail, openDialog, replyPermission, resend, sessionTitle, toggleSidebar,
-  useStore, useT, type Chat, type Pending,
+  agentOf, chatOf, connect, dropPending, fail, fillComposer, openDialog, redoChat, replyPermission, resend, sessionTitle,
+  shownMessages, useStore, useT, type Chat, type Pending,
 } from '../store';
 import { renderMarkdown } from '../markdown';
 import {
   IconAlert, IconArrowDown, IconBox, IconBrain, IconCheck, IconChevron, IconCopy, IconFile, IconFolder, IconGlobe,
-  IconPlug, IconPlus, IconSearch, IconShield, IconSidebar, IconTerminal, IconTool, IconX,
+  IconPlug, IconPlus, IconSearch, IconShield, IconTerminal, IconTool, IconX,
 } from '../icons';
-import { Logo } from '../brand';
+import { Mark, type MarkState } from '../brand';
 import { copyText, Spinner } from './Common';
 import { Composer } from './Composer';
 import { stateLabel } from './Sidebar';
@@ -21,13 +21,11 @@ export function ChatView() {
   const agent = useStore((s) => agentOf(s, s.agent));
   const chat = useStore((s) => chatOf(s, s.agent, s.session));
   const sessions = useStore((s) => s.sessions[s.agent]);
-  const sidebar = useStore((s) => s.sidebar);
-  const [draft, setDraft] = useState<{ text: string; nonce: number }>({ text: '', nonce: 0 });
 
   if (!agent || !agent.managed) {
     return (
       <>
-        <Header sidebar={sidebar} title="" />
+        <Header title="" />
         <NoAgent />
       </>
     );
@@ -39,17 +37,17 @@ export function ChatView() {
 
   return (
     <>
-      <Header sidebar={sidebar} title={title} agent={agent} />
+      <Header title={title} agent={agent} />
       {fresh ? (
         <div className="home">
           <div className="home-inner">
-            <div className="home-mark"><Logo size={34} motion={agent.state === 'starting' ? 'flow' : 'launch'} /></div>
+            <div className="home-mark"><Mark size={40} state={agent.state === 'starting' ? 'thinking' : 'idle'} /></div>
             <h1>{t('greeting')}</h1>
             <p className="home-sub">{t('greetingSub', { agent: agent.name, folder: agent.workspace })}</p>
-            <Composer key={`${agentName}\n`} agent={agent} chat={chat} seed={draft} />
+            <Composer key={`${agentName}\n`} agent={agent} chat={chat} />
             <div className="chips">
               {(['suggest1', 'suggest2', 'suggest3'] as const).map((key) => (
-                <button key={key} type="button" className="chip" onClick={() => setDraft({ text: t(key), nonce: Date.now() })}>
+                <button key={key} type="button" className="chip" onClick={() => fillComposer(t(key))}>
                   {t(key)}
                 </button>
               ))}
@@ -58,11 +56,11 @@ export function ChatView() {
         </div>
       ) : (
         <>
-          <Thread key={`${agentName}\n${session}`} chat={chat} agent={agent} />
+          <Thread key={`${agentName}\n${session}`} chat={chat} agent={agent} revert={current?.revert} />
           <div className="dock">
             <div className="column">
               {chat.permissions.map((p) => <PermissionCard key={p.id} permission={p} />)}
-              <Composer key={`${agentName}\n${session}`} agent={agent} chat={chat} seed={draft} />
+              <Composer key={`${agentName}\n${session}`} agent={agent} chat={chat} />
             </div>
           </div>
         </>
@@ -71,13 +69,10 @@ export function ChatView() {
   );
 }
 
-export function Header({ sidebar, title, agent }: { sidebar: boolean; title: string; agent?: AgentView }) {
+export function Header({ title, agent }: { title: string; agent?: AgentView }) {
   const t = useT();
   return (
     <header className="topbar">
-      {!sidebar && (
-        <button type="button" className="icon-btn" onClick={toggleSidebar} title={t('expand')}><IconSidebar /></button>
-      )}
       <div className="topbar-title" title={title}>{title}</div>
       <span className="grow" />
       {agent && (
@@ -108,7 +103,7 @@ function NoAgent() {
   return (
     <div className="home">
       <div className="home-inner narrow">
-        <div className="home-mark"><Logo size={34} motion="launch" /></div>
+        <div className="home-mark"><Mark size={40} state="idle" /></div>
         <h1>{t('noAgentsTitle')}</h1>
         <p className="home-sub">{t('noAgentsBody')}</p>
         <button type="button" className="btn primary" disabled={!usable} onClick={() => openDialog({ kind: 'new-agent' })}>
@@ -119,7 +114,7 @@ function NoAgent() {
   );
 }
 
-function Thread({ chat, agent }: { chat: Chat; agent: AgentView }) {
+function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert: string | undefined }) {
   const t = useT();
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -158,10 +153,15 @@ function Thread({ chat, agent }: { chat: Chat; agent: AgentView }) {
     }
   };
 
-  const last = chat.messages[chat.messages.length - 1];
+  // After /undo the messages from the rolled-back one on are kept by the
+  // server until the next message is sent; they are not shown.
+  const shown = shownMessages(chat.messages, revert);
+  const undone = chat.messages.slice(shown.length).filter((m) => m.role === 'user').length;
+  const last = shown[shown.length - 1];
   const lastPart = last && last.role !== 'user' ? last.parts[last.parts.length - 1] : undefined;
   const writing = chat.busy && lastPart?.type === 'text' && !!lastPart.text && !last.completed;
   const failed = chat.error && !(last && last.role !== 'user' && last.error);
+  const wentWrong = !!chat.error || !!(last && last.role !== 'user' && last.error);
 
   return (
     <div className="thread" ref={scroller} onScroll={onScroll} onClick={onClick}>
@@ -175,13 +175,21 @@ function Thread({ chat, agent }: { chat: Chat; agent: AgentView }) {
             {agent.state === 'starting' && <Spinner />}
           </div>
         )}
-        {chat.messages.map((m, i) => (
-          <MessageView key={m.id} message={m} live={chat.busy && i === chat.messages.length - 1} />
+        {shown.map((m, i) => (
+          <MessageView key={m.id} message={m} live={chat.busy && i === shown.length - 1} />
         ))}
+        {undone > 0 && !chat.busy && (
+          <div className="notice">
+            <span>{t('undone', { count: String(undone) })}</span>
+            <button type="button" className="link-btn" onClick={() => void redoChat()}>{t('redo')}</button>
+          </div>
+        )}
         {chat.pending.map((p) => <PendingView key={p.id} pending={p} />)}
-        {chat.busy && !writing && <Working chat={chat} lastPart={lastPart} agent={agent} />}
         {failed && (
           <div className="callout error"><IconAlert size={16} /><div><b>{t('turnFailed')}</b><div>{chat.error}</div></div></div>
+        )}
+        {(chat.busy || shown.length > 0) && (
+          <Presence chat={chat} lastPart={lastPart} agent={agent} quiet={writing} wentWrong={wentWrong} sent={chat.pending.length > 0} />
         )}
       </div>
       {away && (
@@ -199,8 +207,41 @@ function Thread({ chat, agent }: { chat: Chat; agent: AgentView }) {
   );
 }
 
-function Working({ chat, lastPart, agent }: { chat: Chat; lastPart: Part | undefined; agent: AgentView }) {
+/**
+ * When the latest turn was seen to begin. A new conversation gets its id just
+ * after its first message goes out, which rebuilds the thread; the wink is
+ * carried over that.
+ */
+let turnBegan = 0;
+const WINK = 520;
+
+/**
+ * The mark at the end of a conversation. It winks when a request goes out,
+ * thinks while the model or a tool works, nods once when the turn ends well,
+ * and otherwise rests. A turn that failed or was stopped leaves it still; the
+ * reason is in the thread above it.
+ */
+function Presence(props: { chat: Chat; lastPart: Part | undefined; agent: AgentView; quiet: boolean; wentWrong: boolean; sent: boolean }) {
   const t = useT();
+  const { chat, lastPart, agent } = props;
+  // Opened on a turn that is already running, it goes straight to thinking.
+  const [motion, setMotion] = useState<MarkState>(() => {
+    if (!chat.busy) return 'still';
+    return props.sent || Date.now() - turnBegan < WINK ? 'wink' : 'thinking';
+  });
+  const was = useRef(chat.busy);
+
+  useEffect(() => {
+    if (chat.busy && props.sent) turnBegan = Date.now();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (was.current === chat.busy) return;
+    was.current = chat.busy;
+    if (chat.busy) turnBegan = Date.now();
+    setMotion(chat.busy ? 'wink' : props.wentWrong ? 'still' : 'success');
+  }, [chat.busy]); // eslint-disable-line react-hooks/exhaustive-deps
+
   let label = t('thinking');
   if (agent.state === 'starting') label = t(stateLabel(agent));
   else if (chat.retry) label = t('retrying', { reason: chat.retry });
@@ -209,10 +250,12 @@ function Working({ chat, lastPart, agent }: { chat: Chat; lastPart: Part | undef
     label = t('running', { tool: lastPart.tool ?? '' });
   }
   return (
-    <div className="working">
-      <Logo size={18} motion="flow" />
-      <span>{label}</span>
-    </div>
+    // Not a div: the last message keeps its own row of actions in view (:last-of-type).
+    <footer className={`presence${chat.busy ? ' working' : ''}`}>
+      <Mark size={20} state={motion} onDone={() => setMotion(was.current ? 'thinking' : 'still')} />
+      {/* While the reply is being written the text itself shows the work. */}
+      {chat.busy && !props.quiet && <span>{label}</span>}
+    </footer>
   );
 }
 
