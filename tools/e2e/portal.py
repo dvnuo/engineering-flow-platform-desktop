@@ -6,8 +6,16 @@
   <work dir>, a member "alice" whose Jira connector points at a stand-in Jira
   on 127.0.0.1:<jira port>, and EFP_DESKTOP_TOOLS_DIR=<tools dir>.
 - The company sign-in cannot run here, so a browser counts as signed in as
-  alice when it sends the cookie "e2e_session=alice". Everything after that
-  is the Portal's own code.
+  alice when it sends the cookie "e2e_session=alice", and as root, a system
+  administrator, with "e2e_session=root". Everything after that is the
+  Portal's own code.
+- The Portal's other settings are taken from the environment as they are.
+  To try a release from publishing to the update, run the stand-in GitHub
+  (go run ./tools/e2e/github <api port> <files port> <token>) and start
+  this with APPS_GITHUB_API_URL=http://127.0.0.1:<api port>,
+  EFP_DESKTOP_GITHUB_TOKEN=<token>, GITHUB_PROXY_URL=direct,
+  EFP_DESKTOP_APP_REPO, EFP_DESKTOP_TOOLS_REPO and EFP_DESKTOP_RELEASES_DIR;
+  root then pulls on /desktop/releases.
 - The stand-in Jira answers /rest/api/2/myself and writes the Authorization
   header it was sent to <work dir>/jira-seen.txt.
 """
@@ -73,6 +81,11 @@ db.add(alice)
 db.add(UserAllowlistEntry(username="alice", role="user", is_active=True, group_id=group.id))
 db.commit()
 db.refresh(alice)
+root = User(username="root", nickname="Root", password_hash="x", role="admin", is_active=True, group_id=group.id)
+db.add(root)
+db.add(UserAllowlistEntry(username="root", role="admin", is_active=True, group_id=group.id))
+db.commit()
+db.refresh(root)
 service = RuntimeProfileService(db)
 row = service.get_or_create_for_user(alice)
 config = json.loads(row.config_json)
@@ -81,7 +94,7 @@ config["jira"] = {
     "instances": [{"name": "standin", "url": f"http://127.0.0.1:{jira_port}", "username": "alice", "token": JIRA_TOKEN}],
 }
 service.save_config(row, config)
-alice_id = alice.id
+members = {"alice": alice.id, "root": root.id}
 db.close()
 
 import app.web as web  # noqa: E402
@@ -90,11 +103,12 @@ from app.repositories.user_repo import UserRepository  # noqa: E402
 
 
 def signed_in(request):
-    if request.cookies.get("e2e_session") != "alice":
+    member = members.get(request.cookies.get("e2e_session") or "")
+    if member is None:
         return None, "missing_session"
     session = SessionLocal()
     try:
-        return UserRepository(session).get_by_id(alice_id), None
+        return UserRepository(session).get_by_id(member), None
     finally:
         session.close()
 

@@ -8,13 +8,14 @@ talk to it, watch its tools run, approve what policy says needs approval.
 The connectors' command-line tools (jira, confluence, jenkins, ...) do not run
 in the sandbox, whose network cannot reach most of those systems: they run on
 this PC, on its own network, and the agent in the sandbox calls them through
-the app (see "Tools on this PC").
+the app (see "Tools on this PC"). The app keeps itself current from the EFP
+Portal (see "Releases and updates").
 
-Built with Wails v2 (Go) and React (TypeScript). Version 0.4.0 is an early
+Built with Wails v2 (Go) and React (TypeScript). Version 0.5.0 is an early
 version: its tests run end to end against a stand-in for `lor`. Version 0.2.0
 was used on a real Lorica installation, where it creates and starts sandboxes
-itself; what 0.3.0 and 0.4.0 add has not been tried there yet (see "Not
-verified yet").
+itself; what 0.3.0, 0.4.0 and 0.5.0 add has not been tried there yet (see
+"Not verified yet").
 
 ## Build and run
 
@@ -36,31 +37,33 @@ cd frontend
 npm ci
 npm run build            # type check and bundle -> frontend\dist
 cd ..
-go vet ./internal/...
+go vet ./internal/... ./tools/...
 go vet -tags desktop,production .
-go test ./internal/...
+go test ./internal/... ./tools/...
 go tool wails build -clean -s -m -nosyncgomod -skipbindings -trimpath -platform windows/amd64
+go run ./tools/release sign          # with the release key; see "Releases and updates"
+go run ./tools/release publish       # with a GitHub token: the release the Portal pulls
 ```
 
 The EFP Portal a build talks to is set when it is built, and a member can
-name another in Settings:
+name another in Settings. So is the key it takes its own updates from:
 
 ```
-go tool wails build -ldflags "-X main.PortalURL=https://portal.example"
+go tool wails build -ldflags "-X main.PortalURL=https://portal.example -X main.UpdateKey=<public half>"
 ```
 
 The frontend comes first because the app embeds `frontend\dist`. Behind a
 company proxy, point `GOPROXY` and npm's `registry` at it; every Go module,
 the build tool's included, is pinned in `go.sum`. What the Jenkins job needs
 from an agent, and its settings, are described at the top of `Jenkinsfile`.
-The executable is not signed.
+The executable carries no code-signing certificate.
 
 The interface alone, in a browser, with a scripted stand-in for the Go side:
 
 ```
 cd frontend
 npm install
-npm run dev          # http://localhost:5199  (?lang=en|zh-Hans|zh-Hant-HK, ?theme=light|dark, ?lor=missing, ?empty=1, ?portal=in|none)
+npm run dev          # http://localhost:5199  (?lang=en|zh-Hans|zh-Hant-HK, ?theme=light|dark, ?lor=missing, ?empty=1, ?portal=in|none, ?update=1|manual|must)
 ```
 
 ## Trying it without Lorica
@@ -151,6 +154,77 @@ script included), turned into `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` for
 each tool; when the app itself was started with those variables, they win.
 So does the app when it talks to the Portal.
 
+## Releases and updates
+
+**For the member.** The app asks the EFP Portal which build of it is on
+offer: a few seconds after it starts, every hour, and from Settings ("Check
+for updates"). No sign-in is needed for that. When a newer build is there, a
+mark appears at the bottom of the rail; its dialog has one button, "Update
+and restart". The app downloads the build, checks it, puts it in its own
+place and starts it. An agent that is working at that moment is interrupted,
+and the dialog says so.
+
+**What is checked** before a download takes the app's place: that the release
+was signed with the key this app was built for, that its version is greater
+than the app's own (an app is never taken back to an older build), that the
+download has the signed size and SHA-256, and that the new program runs on
+this PC and says it is that version (`efp-desktop.exe --self-check` prints
+the version and ends). The Portal only hands the files on. Whoever can change
+them there can offer an old build again, which is refused, and nothing more.
+
+**The swap.** Windows lets a running program be renamed, not overwritten. The
+running build becomes `efp-desktop.old.exe`, the download
+(`efp-desktop.new.exe`) takes its name, the new build is started, waits for
+the old one to end and removes it. Nothing is installed and no administrator
+rights are needed, as long as the app's own folder can be written to. Where
+it cannot (Program Files, a read-only share), and in a build made without a
+key, the dialog opens the Portal's download instead, and the member puts the
+new program in place by hand.
+
+**Too old for the Portal.** A Portal can name the oldest version it still
+answers (`EFP_DESKTOP_MINIMUM_VERSION` there; the app says its version in
+`User-Agent: EFP-Desktop/<version>`). An older app is refused when it signs
+in or asks for its connectors. It then shows the update without being asked,
+keeps a red mark on the rail, and its tools on this PC are paused until it
+is updated. The sign-in and the switches are kept.
+
+**Making a release.**
+
+1. Once: `go run ./tools/release keygen update.key` makes the key pair. The
+   private half goes into the pipeline's credentials and the file is removed;
+   the public half is printed and goes into every build
+   (`-X main.UpdateKey=...`). The Jenkins job takes them from
+   `DESKTOP_UPDATE_KEY_CREDENTIAL` and `DESKTOP_UPDATE_PUBLIC_KEY`. Whoever
+   holds the private half can make every installed app run a program. If it
+   is lost, the apps already installed take no release from a new key: their
+   members have to fetch a build by hand once (a minimum version on the
+   Portal sends them to the download).
+2. Raise the version in `internal/version/version.go` and in `wails.json`; a
+   test keeps the two equal. Apps take a release only when its version is
+   greater than theirs.
+3. Build. `go run ./tools/release sign` writes `efp-desktop.release.json`
+   next to the executable: the version, the size, the SHA-256 and the
+   signature. It reads the key from `EFP_DESKTOP_UPDATE_KEY`, and fails when
+   the public half the app was built with is not that key's.
+4. Publish. `go run ./tools/release publish` attaches both files to the
+   GitHub release `v<version>` of this repository, which it makes when it
+   is not there. It reads a token from `GITHUB_TOKEN` (one that may write
+   the repository's releases), refuses a build that is not signed or whose
+   statement is for another version, and leaves a version alone that is
+   published already. The Jenkins job does this for builds of `master`
+   once `DESKTOP_GITHUB_CREDENTIAL` names the token's credential.
+5. On the Portal, an administrator opens Administration > EFP Desktop
+   releases (`/desktop/releases`) and pulls the release. The Portal
+   downloads the two files with its own token and offers them from then
+   on: its EFP Desktop computers page has the download, and installed apps
+   update. No member needs access to GitHub, and the Portal needs no new
+   image. The page also goes back to the release before, which changes
+   what a new download gets; an installed app never goes back.
+
+A Portal can still be built with the two files in its image instead (its
+`scripts/prepare-desktop-tools.sh` takes them from `DESKTOP_APP_SOURCE`); a
+pulled release is offered before the image's.
+
 ## Slash commands
 
 `/` in the message box lists three groups: commands, skills and MCP prompts.
@@ -229,11 +303,15 @@ once, when no conversation is busy.
 | `internal/store` | settings, the agent list and cached transcripts |
 | `internal/hosttools` | tools on this PC: the Portal sign-in, downloads, the sandbox's `efp` script, the runner, the proxy, the call log |
 | `tools.go` | what the page can call for them, and the demo's stand-in Portal |
+| `internal/selfupdate`, `update.go` | the app's own updates: the check, the signature, the download, the swap and the restart |
+| `internal/version` | the version, in one place |
+| `tools/release` | makes the release key, signs a build and publishes it as a GitHub release |
+| `internal/ghrelease` | the calls to GitHub's API that publishing needs, with the standard library alone |
 | `internal/mocklor`, `internal/fakeopencode`, `internal/fakeportal`, `internal/mocktool` | the stand-ins behind demo mode and the tests |
 | `frontend/src` | the interface: `store.ts` (state), `commands.ts` (the app's slash commands), `components/`, `brand.tsx`, `styles.css` |
 | `brand/EFP-Desktop` | the files of the brand package the app is made from |
 | `tools/smoke`, `smoke.go` | the end-to-end check of the built app |
-| `tools/e2e` | a script that serves the EFP Portal's own code for `TestAgainstARealPortal` |
+| `tools/e2e` | a script that serves the EFP Portal's own code for `TestAgainstARealPortal`, and a stand-in GitHub (`internal/fakegithub`) on two local ports, to try a release from publishing to the update |
 
 Settings, the agent list and cached history are in `%APPDATA%\EFP Desktop`
 (demo data in its `demo` folder); the downloaded tools are in
@@ -288,8 +366,8 @@ in `frontend/src/i18n.ts`.
 ## Tests
 
 ```
-go test ./internal/...
-go vet ./internal/...
+go test ./internal/... ./tools/...
+go vet ./internal/... ./tools/...
 go vet -tags desktop,production .
 cd frontend && npm run typecheck
 ```
@@ -302,6 +380,12 @@ the sandbox's script (run by a real `sh` when Git for Windows is installed),
 the runner (time limit, cancelling, a caller that went away, paths under
 `/workspace`), the Windows proxy rules, and the whole of signing in, switching
 on, downloading and handing a tool its settings, against the stand-in Portal.
+The `selfupdate` tests cover the signature and the version rules, every
+refusal (an older build, another key, a download that was changed, a build
+that says it is another version, a folder that cannot be written to), and one
+whole update with real programs: the test program, standing in for the app,
+downloads a newer copy of itself, takes its place while it is running, starts
+it, and the new one removes what was left.
 
 One test runs against the Portal's own code and a real tool, and is skipped
 unless a Portal was started for it:
@@ -323,6 +407,19 @@ powershell -File tools\smoke\run.ps1
 
 The `smoke` tag adds a hook that runs `tools/smoke/drive.js` in the page and
 writes a report; it is never part of a normal build.
+
+An update of the built app is driven the same way. It needs a Portal that
+offers a newer signed build (`tools\e2e\portal.py` serves the Portal's own
+code from a folder its `scripts/prepare-desktop-tools.sh` filled), and a
+smoke build of the older version made for that Portal and that key, in a
+folder of its own:
+
+```
+go tool wails build -tags smoke -o efp-desktop-smoke.exe -ldflags "-X main.PortalURL=http://127.0.0.1:18741 -X main.UpdateKey=<public half>"
+powershell -File tools\smoke\run.ps1 -Script tools\smoke\update.js -Exe <folder>\efp-desktop-smoke.exe
+```
+
+The report ends with the newer version running and nothing newer on offer.
 
 ## Not verified yet
 
@@ -357,6 +454,21 @@ Portal's own code with the real `jira` tool and a stand-in Jira. Not tried:
   proxy's address and cannot answer its challenge;
 - a PC whose policy refuses programs started from the user's own folders
   (AppLocker and the like).
+
+Updates (0.5.0) were tested against the stand-in Portal, and once with two
+real builds against the Portal's own code: 0.5.0 updated itself to a signed
+0.5.1 and restarted, and 0.5.1 left an older signed build alone. Not tried:
+
+- the Jenkins steps that compile the public half in, sign with the
+  credential and publish with the token;
+- publishing to the real GitHub: `tools/release publish` was run against
+  the stand-in only, which answers the way GitHub's documentation says;
+- a PC whose policy or antivirus holds back a program that was just
+  downloaded: the app then reports that the new build did not run and stays
+  as it is, which has not been seen on such a PC;
+- the app in a folder it cannot write to, on a real PC (the tests use a
+  folder that does not exist);
+- a download through a proxy that asks for a password.
 
 Not in this version: the EFP kit (instructions, skills and tools mounted
 read-only at `/mnt/efp`; the app already mounts a kit folder if one is set in

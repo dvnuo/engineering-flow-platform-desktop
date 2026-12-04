@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { api, errorText, type Settings } from '../api';
-import { addAgent, deleteSession, openDialog, removeAgent, saveSettings, sessionTitle, useStore, useT, type Dialog } from '../store';
+import {
+  addAgent, checkForUpdate, deleteSession, installUpdate, openDialog, removeAgent, saveSettings, sessionTitle, updating, useStore, useT,
+  type Dialog,
+} from '../store';
 import { builtIns } from '../commands';
 import { langForTag, languages } from '../i18n';
 import { IconAlert, IconCheck, IconCopy } from '../icons';
-import { copyText, Modal, Spinner } from './Common';
+import { copyText, megabytes, Modal, Spinner } from './Common';
 import { Mark } from '../brand';
 
 export function DialogHost() {
@@ -17,6 +20,7 @@ export function DialogHost() {
     case 'delete-session': return <DeleteSession dialog={dialog} />;
     case 'settings': return <SettingsDialog />;
     case 'help': return <Help />;
+    case 'update': return <UpdateDialog />;
   }
 }
 
@@ -273,7 +277,10 @@ function SettingsDialog() {
       title={t('settingsTitle')} onClose={close} busy={busy} wide
       footer={
         <>
-          <span className="foot-note">{t('version', { version: env.version })}</span>
+          <span className="foot-note">
+            {t('version', { version: env.version })}
+            <button type="button" className="link-btn" data-action="check-update" onClick={() => void checkForUpdate()} disabled={busy}>{t('updateCheck')}</button>
+          </span>
           <span className="grow" />
           <button type="button" className="btn" onClick={close} disabled={busy}>{t('cancel')}</button>
           <button type="button" className="btn primary" onClick={() => void save()} disabled={busy}>{t('save')}</button>
@@ -350,6 +357,58 @@ function SettingsDialog() {
           <small>{t('kitDirHint')}</small>
         </label>
       </fieldset>
+    </Modal>
+  );
+}
+
+/**
+ * A newer build of the app: what it is, and one button that fetches it, puts
+ * it in place and restarts. A build that cannot replace itself sends the
+ * member to the Portal's download instead.
+ */
+function UpdateDialog() {
+  const t = useT();
+  const update = useStore((s) => s.update);
+  const working = useStore((s) => Object.values(s.chats).some((c) => c.busy));
+  if (!update) return null;
+  const busy = updating(update);
+  const canInstall = !!update.available && !update.blocked;
+  const percent = String(Math.round(update.progress * 100));
+  const progress = update.phase === 'downloading' ? t('updateDownloading', { percent })
+    : update.phase === 'installing' ? t('updateInstalling') : t('updateRestarting');
+  return (
+    <Modal
+      title={t('updateTitle')} onClose={close} busy={busy}
+      footer={
+        <>
+          <span className="grow" />
+          {!busy && <button type="button" className="btn" onClick={close}>{t(update.available ? 'updateLater' : 'close')}</button>}
+          {!canInstall && (update.available || update.required) && update.page && (
+            <button type="button" className="btn primary" data-action="update-page" onClick={() => void api.OpenExternal(update.page)}>{t('updateOpenPage')}</button>
+          )}
+          {canInstall && (
+            <button type="button" className="btn primary" data-action="update-install" onClick={() => void installUpdate()} disabled={busy} data-autofocus>
+              {busy ? <Spinner /> : null} {t('updateNow')}
+            </button>
+          )}
+        </>
+      }
+    >
+      <p className="lead" data-update={update.available}>
+        {update.available
+          ? t('updateBody', { available: update.available, version: update.version, size: megabytes(update.size) })
+          : t(update.required ? 'updateNone' : 'updateUpToDate')}
+      </p>
+      {update.required && <div className="callout error"><IconAlert size={16} /><div>{t('updateRequired')}</div></div>}
+      {update.available && update.blocked && <p className="lead after">{t(update.blocked === 'folder' ? 'updateBlockedFolder' : 'updateBlockedUnsigned')}</p>}
+      {canInstall && working && !busy && <p className="lead after">{t('updateWorking')}</p>}
+      {busy && (
+        <>
+          <div className="progress"><span style={{ width: `${update.phase === 'downloading' ? percent : '100'}%` }} /></div>
+          <p className="progress-note" data-update-phase={update.phase}>{progress}</p>
+        </>
+      )}
+      {!busy && update.error && <div className="callout error selectable after"><IconAlert size={16} /><div>{update.error}</div></div>}
     </Modal>
   );
 }

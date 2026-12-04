@@ -14,7 +14,7 @@ import {
 } from '../store';
 import type { Key } from '../i18n';
 import { IconAlert, IconChevronDown, IconPlug, IconRefresh } from '../icons';
-import { Menu, Spinner } from './Common';
+import { megabytes, Menu, Spinner } from './Common';
 import { Header } from './Chat';
 
 const PORTAL = 'portal';
@@ -45,11 +45,6 @@ function toolDot(c: ToolConnector) {
     case 'failed': return 'error';
   }
   return 'stopped';
-}
-
-function megabytes(bytes: number) {
-  const mb = bytes / (1 << 20);
-  return `${mb >= 10 ? Math.round(mb) : Math.max(0.1, Math.round(mb * 10) / 10)} MB`;
 }
 
 /** OpenCode names a server's tools "<server>_<tool>", with anything but letters, digits, _ and - made _. */

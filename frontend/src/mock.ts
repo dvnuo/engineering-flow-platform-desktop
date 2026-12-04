@@ -3,11 +3,13 @@
 // real Go code against a fake OpenCode server.
 //
 // URL switches: ?lor=missing shows the first-run screen, ?empty=1 starts with
-// no agents.
+// no agents, ?update=1 offers a newer build of the app (?update=manual: one
+// this build cannot install by itself, ?update=must: this build is too old
+// for the Portal).
 
 import type {
   AgentView, Api, Attachment, Environment, McpServer, Message, Part, Permission, Session, Settings, ToolConnector, ToolsStatus,
-  Transcript,
+  Transcript, UpdateState,
 } from './api';
 
 type Handler = (payload: unknown) => void;
@@ -26,8 +28,10 @@ let settings: Settings = {
   portalUrl: '',
 };
 
+let appVersion = '0.5.0';
+
 const environment = (): Environment => ({
-  version: '0.4.0-dev', settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
+  version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
   lorVersion: settings.lorPath || settings.demo ? 'lor 0.28.0 (mock)' : '', lorError: settings.lorPath || settings.demo ? '' : 'lor was not found',
   workspaceRoot: settings.demo ? 'C:\\Users\\me\\AppData\\Roaming\\EFP Desktop\\demo\\workspace' : settings.workspaceRoot,
 });
@@ -249,7 +253,7 @@ let portalSigningIn = false;
 
 const toolsStatus = (): ToolsStatus => ({
   portal: settings.portalUrl || environment().portalDefault, signedIn: portalSignedIn, signingIn: portalSigningIn,
-  user: portalSignedIn ? 'Demo Member' : '', error: '', checked: portalSignedIn ? Math.floor(Date.now() / 1000) : 0,
+  user: portalSignedIn ? 'Demo Member' : '', error: '', outdated: false, checked: portalSignedIn ? Math.floor(Date.now() / 1000) : 0,
   settingsUrl: 'https://portal.demo.example/app/settings', connectors: portalSignedIn ? toolRows : [],
 });
 
@@ -264,8 +268,44 @@ async function mockDownload(id: string) {
   emit('tools:status', toolsStatus());
 }
 
+// --- the app's own version ---
+
+const offered = query.get('update');
+let update: UpdateState = {
+  version: appVersion, available: offered ? '0.6.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
+  blocked: offered === 'manual' ? 'unsigned' : '', page: 'https://portal.demo.example/desktop/devices', phase: '', progress: 0, error: '',
+  checked: Math.floor(Date.now() / 1000),
+};
+
+function putUpdate(patch: Partial<UpdateState>) {
+  update = { ...update, ...patch };
+  emit('update:state', update);
+}
+
 const mock: Api = {
   async Environment() { return environment(); },
+  async UpdateState() { return update; },
+  async CheckForUpdate() {
+    await sleep(500);
+    return update;
+  },
+  async InstallUpdate() {
+    if (!update.available || update.blocked) throw 'there is no newer build of EFP Desktop to install';
+    putUpdate({ phase: 'downloading', progress: 0, error: '' });
+    for (let step = 1; step <= 20; step++) {
+      await sleep(120);
+      putUpdate({ progress: step / 20 });
+    }
+    putUpdate({ phase: 'installing' });
+    await sleep(700);
+    putUpdate({ phase: 'restarting' });
+    // The real app closes here and the new build opens; the page stands for both.
+    setTimeout(() => {
+      appVersion = update.available;
+      putUpdate({ version: appVersion, available: '', size: 0, required: false, phase: '', progress: 0 });
+    }, 1200);
+    return update;
+  },
   async ToolsStatus() { return toolsStatus(); },
   async RefreshTools() {
     await sleep(400);

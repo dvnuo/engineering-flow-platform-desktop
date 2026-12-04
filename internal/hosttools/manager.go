@@ -35,6 +35,7 @@ type Status struct {
 	SigningIn   bool              `json:"signingIn"`
 	User        string            `json:"user"`
 	Error       string            `json:"error"`       // why the last look at the Portal failed
+	Outdated    bool              `json:"outdated"`    // the Portal no longer answers this version of the app
 	Checked     int64             `json:"checked"`     // when it last succeeded, in Unix seconds
 	SettingsURL string            `json:"settingsUrl"` // where connectors are set up
 	Connectors  []ConnectorStatus `json:"connectors"`
@@ -90,6 +91,7 @@ type Manager struct {
 	jobs      map[string]*job   // connector -> its download
 	failed    map[string]string // connector -> why its download failed
 	problem   string
+	outdated  bool // the Portal refused this version of the app; the tools wait for the update
 	checked   time.Time
 	signingIn context.CancelFunc
 	logMu     sync.Mutex
@@ -213,6 +215,7 @@ func (m *Manager) forgetLocked() {
 		j.cancel()
 	}
 	m.sess, m.profile, m.problem, m.checked = session{}, nil, "", time.Time{}
+	m.outdated = false
 	m.jobs, m.failed = map[string]*job{}, map[string]string{}
 	_ = os.Remove(m.dir("session.bin"))
 	_ = os.Remove(m.dir("profile.bin"))
@@ -325,6 +328,15 @@ func (m *Manager) Refresh(ctx context.Context) error {
 		m.notify(true)
 		return err
 	}
+	if errors.Is(err, ErrTooOld) {
+		// The sign-in is kept, for the updated app; until then no tool runs:
+		// a Portal sets a minimum when an older app must not go on.
+		changed := !m.outdated
+		m.outdated, m.problem = true, err.Error()
+		m.mu.Unlock()
+		m.notify(changed)
+		return err
+	}
 	if err != nil {
 		m.problem = err.Error() // what was known before stays in use
 		m.mu.Unlock()
@@ -332,6 +344,7 @@ func (m *Manager) Refresh(ctx context.Context) error {
 		return err
 	}
 	m.profile, m.problem, m.checked = &p, "", time.Now()
+	m.outdated = false
 	m.sealFrom("profile.bin", &p)
 	m.applyLocked()
 	var fetch []string
@@ -555,7 +568,7 @@ func (m *Manager) Status() Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	st := Status{Portal: m.portal, SignedIn: m.sess.Token != "", SigningIn: m.signingIn != nil, User: m.sess.User,
-		Error: m.problem, Connectors: []ConnectorStatus{}}
+		Error: m.problem, Outdated: m.outdated, Connectors: []ConnectorStatus{}}
 	if !m.checked.IsZero() {
 		st.Checked = m.checked.Unix()
 	}
@@ -623,7 +636,7 @@ func (c Connector) hasConfig() bool {
 
 // usable says whether a connector's tools may run right now.
 func (m *Manager) usableLocked(c Connector) bool {
-	return m.sess.Token != "" && m.on[c.ID] && c.Configured
+	return m.sess.Token != "" && !m.outdated && m.on[c.ID] && c.Configured
 }
 
 // Commands lists what a connected agent can run.
@@ -655,6 +668,9 @@ func (m *Manager) Lookup(tool string) (Launch, error) {
 	defer m.mu.Unlock()
 	if m.sess.Token == "" {
 		return Launch{}, errors.New("EFP Desktop is not signed in to the EFP Portal. The member can sign in under Connectors in EFP Desktop")
+	}
+	if m.outdated {
+		return Launch{}, errors.New("this version of EFP Desktop is too old for the EFP Portal, so its tools are paused. The member can update EFP Desktop: it shows how")
 	}
 	if m.profile == nil {
 		return Launch{}, errors.New("EFP Desktop has not heard from the EFP Portal yet. Try again in a moment")

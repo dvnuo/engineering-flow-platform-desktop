@@ -62,6 +62,10 @@ type session struct {
 // ErrSignedOut says the Portal no longer accepts this machine's sign-in.
 var ErrSignedOut = errors.New("the sign-in to the EFP Portal has ended")
 
+// ErrTooOld says the Portal no longer answers this version of the app (426).
+// The app says which version it is in its User-Agent, on every request.
+var ErrTooOld = errors.New("this version of EFP Desktop is too old for the EFP Portal. Update EFP Desktop to go on")
+
 // secretName is what a credential's variable may be called. The prefix keeps
 // the Portal from setting any variable that means something to Windows or to
 // a tool, such as PATH.
@@ -140,6 +144,8 @@ func call(client *http.Client, req *http.Request, out any) error {
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized:
 		return ErrSignedOut
+	case resp.StatusCode == http.StatusUpgradeRequired:
+		return ErrTooOld
 	case resp.StatusCode == http.StatusNotFound:
 		return errors.New("this EFP Portal has no desktop support yet (it answered 404)")
 	case resp.StatusCode < 200 || resp.StatusCode > 299:

@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react';
 import {
   api, on, errorText,
   type AgentStatus, type AgentView, type Attachment, type ChatError, type Command, type Environment,
-  type McpServer, type Message, type MessageUpdate, type Models, type Part, type Permission, type ToolsStatus,
+  type McpServer, type Message, type MessageUpdate, type Models, type Part, type Permission, type ToolsStatus, type UpdateState,
   type PermissionRequest, type PermissionResolved, type Session, type SessionStatus, type SessionUpdate,
   type Settings, type Transcript,
 } from './api';
@@ -42,7 +42,8 @@ export type Dialog =
   | { kind: 'remove-agent'; name: string; sandbox: string }
   | { kind: 'delete-session'; agent: string; session: Session }
   | { kind: 'settings' }
-  | { kind: 'help' };
+  | { kind: 'help' }
+  | { kind: 'update' };
 
 /** What the rail switches between: the agents with their conversations, or the connectors. */
 export type View = 'agents' | 'connectors';
@@ -77,6 +78,7 @@ export interface State {
   mcp: Record<string, McpOf>;
   tools: ToolsStatus | null; // the Portal sign-in and the tools that run on this PC
   toolsBusy: string; // what was just asked for: 'signin', 'refresh', or a connector's id
+  update: UpdateState | null; // the app's own version, and the newer build on offer
   view: View;
   connector: string; // what is open in the Connectors view: "portal", "tool:<id>" or "mcp:<name>"
   seed: { text: string; nonce: number }; // text handed to the composer to edit
@@ -92,7 +94,7 @@ const emptyChat: Chat = {
 let state: State = {
   booted: false, env: null, lang: systemLang(), dark: false,
   agents: [], agentsError: '', agent: '', session: '',
-  sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, tools: null, toolsBusy: '',
+  sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, tools: null, toolsBusy: '', update: null,
   view: 'agents', connector: '', seed: { text: '', nonce: 0 },
   dialog: null, toasts: [], pane: true,
 };
@@ -209,6 +211,7 @@ export async function boot() {
   const env = await api.Environment();
   set({ env });
   applyAppearance(env.settings);
+  void loadUpdate();
   await refreshAgents();
   const managed = state.agents.filter((a) => a.managed);
   const last = localStorage.getItem('efp.agent');
@@ -476,6 +479,7 @@ function wire() {
   on<PermissionRequest>('chat:permission', onPermission);
   on<PermissionResolved>('chat:permission-resolved', onPermissionResolved);
   on<ToolsStatus>('tools:status', (tools) => set({ tools }));
+  on<UpdateState>('update:state', onUpdate);
 }
 
 let localId = 0;
@@ -632,6 +636,52 @@ export async function portalCancelSignIn() {
     set({ tools: await api.PortalCancelSignIn() });
   } catch (e) {
     fail(e);
+  }
+}
+
+// --- the app's own version ---
+
+/** While a newer build is being fetched and put in place; the window closes at the end of it. */
+export const updating = (u: UpdateState | null) => !!u && ['downloading', 'installing', 'restarting'].includes(u.phase);
+
+function onUpdate(update: UpdateState) {
+  const was = state.update;
+  set({ update });
+  // A version the Portal no longer answers is said once, unasked; after that
+  // the rail's mark stays until the app is updated.
+  if (update.required && !was?.required && !state.dialog) set({ dialog: { kind: 'update' } });
+}
+
+async function loadUpdate() {
+  try {
+    onUpdate(await api.UpdateState());
+  } catch {
+    // Nothing is known about a newer build: nothing is shown.
+  }
+}
+
+/** Asks the Portal now, and says what it found. */
+export async function checkForUpdate() {
+  try {
+    const update = await api.CheckForUpdate();
+    set({ update });
+    if (update.available || update.required) set({ dialog: { kind: 'update' } });
+    else toast(t(update.page ? 'updateUpToDate' : 'updateNoPortal'));
+  } catch (e) {
+    fail(e);
+  }
+}
+
+export async function installUpdate() {
+  try {
+    set({ update: await api.InstallUpdate() });
+  } catch (e) {
+    // The app has sent the state with the reason in it, and the dialog shows it.
+    try {
+      set({ update: await api.UpdateState() });
+    } catch {
+      fail(e);
+    }
   }
 }
 

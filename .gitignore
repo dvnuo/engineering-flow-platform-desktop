@@ -4,3 +4,6 @@ frontend/node_modules/
 frontend/wailsjs/
 *.exe
 frontend/package.json.md5
+# The private half of the release key, as tools/release keygen writes it:
+# it belongs in the pipeline's credentials, never in the repository.
+*.key

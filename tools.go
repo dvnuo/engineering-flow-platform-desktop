@@ -47,7 +47,10 @@ func (a *App) toolbox() *hosttools.Manager {
 	s := a.main.Settings()
 	m := &hosttools.Manager{
 		Lang: func() string { return a.main.Settings().Language },
-		Emit: func(st hosttools.Status) { a.emit(evTools, st) },
+		Emit: func(st hosttools.Status) {
+			a.emit(evTools, st)
+			a.noteOutdated(st)
+		},
 		Changed: func() {
 			a.mu.Lock()
 			hubs := make([]interface{ RefreshTools() }, 0, len(a.hubs))
@@ -59,15 +62,7 @@ func (a *App) toolbox() *hosttools.Manager {
 				h.RefreshTools()
 			}
 		},
-		// Downloads can be long, so the client itself sets no time limit; each
-		// request to the Portal carries its own.
-		HTTP: &http.Client{Transport: &http.Transport{
-			Proxy:                 hosttools.ClientProxy,
-			DialContext:           (&net.Dialer{Timeout: 20 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-			TLSHandshakeTimeout:   20 * time.Second,
-			ResponseHeaderTimeout: 60 * time.Second,
-			IdleConnTimeout:       90 * time.Second,
-		}},
+		HTTP: portalClient(),
 	}
 	if s.Demo {
 		self, _ := os.Executable()
@@ -101,6 +96,28 @@ func (a *App) toolbox() *hosttools.Manager {
 	a.mu.Unlock()
 	go func() { _ = m.Refresh(context.Background()) }()
 	return m
+}
+
+// named puts the app's name and version on every request, which is how the
+// Portal knows a build that is too old for it.
+type named struct{ next http.RoundTripper }
+
+func (n named) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.Header.Set("User-Agent", "EFP-Desktop/"+Version)
+	return n.next.RoundTrip(req)
+}
+
+// portalClient is how the app talks to the Portal. Downloads can be long, so
+// the client itself sets no time limit; each request carries its own.
+func portalClient() *http.Client {
+	return &http.Client{Transport: named{&http.Transport{
+		Proxy:                 hosttools.ClientProxy,
+		DialContext:           (&net.Dialer{Timeout: 20 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		TLSHandshakeTimeout:   20 * time.Second,
+		ResponseHeaderTimeout: 60 * time.Second,
+		IdleConnTimeout:       90 * time.Second,
+	}}}
 }
 
 // demoPortal starts the stand-in Portal and returns its address.
