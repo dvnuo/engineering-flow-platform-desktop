@@ -2,7 +2,7 @@ param(
   [string]$Exe = "$PSScriptRoot\..\..\build\bin\efp-desktop-smoke.exe",
   [string]$Run = "$env:TEMP\efp-desktop-smoke"
 )
-# Runs the smoke build of the app (wails build -tags smoke -o efp-desktop-smoke.exe)
+# Runs the smoke build of the app (go tool wails build -tags smoke -o efp-desktop-smoke.exe)
 # in demo mode with its own data folder, lets drive.js use the window as a
 # person would, saves a picture of the window each time the script asks for
 # one, and prints the report. A run that ends in a FAILED line has failed.

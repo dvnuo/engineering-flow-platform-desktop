@@ -11,12 +11,35 @@ against a real Lorica installation (see "Not verified yet").
 
 ## Build and run
 
-Needs Go, Node.js and the Wails CLI (`go install github.com/wailsapp/wails/v2/cmd/wails@v2.15.0`).
+Needs Go 1.26 or newer and Node.js (20.19+ or 22.12+) with npm. The Wails
+build tool is pinned in `go.mod` and runs as `go tool wails`, so there is
+nothing else to install, and no C compiler is needed.
 
 ```
-wails build          # -> build\bin\efp-desktop.exe
-wails dev            # the app with live reload
+go tool wails build      # -> build\bin\efp-desktop.exe
+go tool wails dev        # the app with live reload
 ```
+
+`go tool wails build` installs the frontend's packages and builds the frontend
+first. The same steps one at a time, as the Jenkins job (`Jenkinsfile`) runs
+them from a clean checkout:
+
+```
+cd frontend
+npm ci
+npm run build            # type check and bundle -> frontend\dist
+cd ..
+go vet ./internal/... ./tools/...
+go vet -tags desktop,production .
+go test ./internal/...
+go tool wails build -clean -s -m -nosyncgomod -skipbindings -trimpath -platform windows/amd64
+```
+
+The frontend comes first because the app embeds `frontend\dist`. Behind a
+company proxy, point `GOPROXY` and npm's `registry` at it; every Go module,
+the build tool's included, is pinned in `go.sum`. What the Jenkins job needs
+from an agent, and its settings, are described at the top of `Jenkinsfile`.
+The executable is not signed.
 
 The interface alone, in a browser, with a scripted stand-in for the Go side:
 
@@ -100,7 +123,7 @@ the stand-ins.
 The end-to-end check drives the real window:
 
 ```
-wails build -tags smoke -o efp-desktop-smoke.exe
+go tool wails build -tags smoke -o efp-desktop-smoke.exe
 powershell -File tools\smoke\run.ps1
 ```
 
