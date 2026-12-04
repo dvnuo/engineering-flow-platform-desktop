@@ -1,7 +1,8 @@
-// The EFP mark, drawn from the brand files in ../../brand: one node that flows
-// into two. The geometry, colours and timings are the ones in EFP.svg and
-// EFP-Preview.html, so the app and the icon stay the same picture.
-import { useId } from 'react';
+// The EFP mark, drawn from the brand files in ../../brand (EFP-Mono): one node
+// that flows into two, in a single ink. The geometry and timings are the ones
+// in EFP-Mono.svg and EFP-Mono.html; the colours come from the theme (--mark
+// and its companions in styles.css), so the mark is dark on the light theme and
+// white on the dark one, as on the brand page.
 
 const UP = 'M49 128C153 128 106 71 207 71';
 const DOWN = 'M49 128C153 128 106 185 207 185';
@@ -12,47 +13,38 @@ export type Motion = 'none' | 'launch' | 'flow';
 
 // With animation effects turned off in the system, nothing moves: the launch
 // is skipped, as on the brand page, and work in progress shows as the two end
-// nodes slowly brightening, so that it still reads as alive.
+// nodes slowly dimming, so that it still reads as alive.
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** The app's logo: the mint mark on its navy tile. */
+/** The mark on its own, with no tile behind it. */
 export function Logo({ size = 24, motion = 'none' }: { size?: number; motion?: Motion }) {
-  const id = useId().replace(/[^A-Za-z0-9_-]/g, '');
   const calm = reducedMotion();
   const move = calm && motion === 'launch' ? 'none' : motion;
-  const paint = `url(#${id}f)`;
   return (
     // A new element per motion, so each animation starts from its beginning.
     <svg key={move + calm} className="logo" width={size} height={size} viewBox="0 0 256 256" aria-hidden="true">
-      <defs>
-        <linearGradient id={`${id}b`} x2=".39" y2="1">
-          <stop stopColor="#001B42" />
-          <stop offset="1" stopColor="#000E29" />
-        </linearGradient>
-        <linearGradient id={`${id}f`} x2=".39" y2="1" gradientUnits="userSpaceOnUse" gradientTransform="scale(256)">
-          <stop stopColor="#4DFFD0" />
-          <stop offset="1" stopColor="#21EDAD" />
-        </linearGradient>
-      </defs>
-      <rect className="logo-tile" x="2" y="2" width="252" height="252" rx="61" fill={`url(#${id}b)`} />
-      {[UP, DOWN].map((d) => (
-        <path key={d} d={d} stroke={paint} strokeWidth="24" strokeLinecap="round" fill="none" strokeDasharray={move === 'launch' ? 190 : undefined}>
-          {move === 'launch' && (
-            <>
-              <animate attributeName="stroke-dashoffset" values="190;190;0;0" keyTimes="0;.12;.69;1" dur="1.6s" repeatCount="1" fill="freeze" />
-              <animate attributeName="opacity" values="0;0;1;1" keyTimes="0;.115;.13;1" dur="1.6s" repeatCount="1" fill="freeze" />
-            </>
-          )}
-        </path>
-      ))}
-      <circle cx="49" cy="128" r="23" fill={paint}>
-        {move === 'launch' && <animate attributeName="r" values="0;26;23;23" keyTimes="0;.17;.25;1" dur="1.6s" repeatCount="1" fill="freeze" />}
-      </circle>
-      {ENDS.map((cy) => (
-        <circle key={cy} cx="207" cy={cy} r="23" fill={paint}>
-          {move === 'launch' && <animate attributeName="r" values="0;0;26;23;23" keyTimes="0;.60;.77;.86;1" dur="1.6s" repeatCount="1" fill="freeze" />}
+      <g>
+        {/* The brand page fades the ink in from a pale grey while it draws. */}
+        {move === 'launch' && <animate attributeName="opacity" values=".26;1;1" keyTimes="0;.84;1" dur="1.6s" repeatCount="1" fill="freeze" />}
+        {[UP, DOWN].map((d) => (
+          <path key={d} d={d} stroke="currentColor" strokeWidth="24" strokeLinecap="round" fill="none" strokeDasharray={move === 'launch' ? 190 : undefined}>
+            {move === 'launch' && (
+              <>
+                <animate attributeName="stroke-dashoffset" values="190;190;0;0" keyTimes="0;.12;.69;1" dur="1.6s" repeatCount="1" fill="freeze" />
+                <animate attributeName="opacity" values="0;0;1;1" keyTimes="0;.115;.13;1" dur="1.6s" repeatCount="1" fill="freeze" />
+              </>
+            )}
+          </path>
+        ))}
+        <circle cx="49" cy="128" r="23" fill="currentColor">
+          {move === 'launch' && <animate attributeName="r" values="0;26;23;23" keyTimes="0;.17;.25;1" dur="1.6s" repeatCount="1" fill="freeze" />}
         </circle>
-      ))}
+        {ENDS.map((cy) => (
+          <circle key={cy} cx="207" cy={cy} r="23" fill="currentColor">
+            {move === 'launch' && <animate attributeName="r" values="0;0;26;23;23" keyTimes="0;.60;.77;.86;1" dur="1.6s" repeatCount="1" fill="freeze" />}
+          </circle>
+        ))}
+      </g>
       {move === 'flow' && (calm ? <Breath /> : <Flow small={size < 40} />)}
     </svg>
   );
@@ -73,7 +65,7 @@ function Flow({ small }: { small: boolean }) {
         const from = 0.08 + gap * i;
         const to = from + 0.74;
         return (
-          <circle key={d + i} r={n(s.r)} fill="#E1FFF6" opacity="0">
+          <circle key={d + i} className="logo-spark" r={n(s.r)} opacity="0">
             <animateMotion path={d} dur="2s" calcMode="linear" keyPoints="0;0;1;1" keyTimes={`0;${n(from)};${n(to)};1`} repeatCount="indefinite" />
             <animate
               attributeName="opacity" dur="2s" repeatCount="indefinite"
@@ -85,11 +77,11 @@ function Flow({ small }: { small: boolean }) {
       }))}
       {ENDS.map((cy) => (
         <g key={cy}>
-          <circle cx="207" cy={cy} r="23" opacity="0" fill="none" stroke="#36F5BE" strokeWidth={small ? 6 : 2.5}>
+          <circle className="logo-ring" cx="207" cy={cy} r="23" opacity="0" fill="none" strokeWidth={small ? 6 : 2.5}>
             <animate attributeName="opacity" values="0;0;.92;0" keyTimes="0;.76;.88;1" dur="2s" repeatCount="indefinite" />
             <animate attributeName="r" values="25;25;36;46" keyTimes="0;.76;.88;1" dur="2s" repeatCount="indefinite" />
           </circle>
-          <circle cx="207" cy={cy} r="23" opacity="0" fill="#E1FFF6">
+          <circle className="logo-pulse" cx="207" cy={cy} r="23" opacity="0">
             <animate attributeName="opacity" values="0;0;.92;0" keyTimes="0;.76;.88;1" dur="2s" repeatCount="indefinite" />
           </circle>
         </g>
@@ -102,7 +94,7 @@ function Breath() {
   return (
     <>
       {ENDS.map((cy) => (
-        <circle key={cy} cx="207" cy={cy} r="23" opacity="0" fill="#E1FFF6">
+        <circle key={cy} className="logo-pulse" cx="207" cy={cy} r="23" opacity="0">
           <animate attributeName="opacity" values="0;.9;0" keyTimes="0;.5;1" dur="2.4s" repeatCount="indefinite" />
         </circle>
       ))}

@@ -328,21 +328,8 @@ func (h *Hub) bringUp(ctx context.Context) error {
 		return fmt.Errorf("prepare %s in the project folder: %w", FolderName, err)
 	}
 
-	// The first exec starts a stopped sandbox, which can take minutes.
-	wake, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	_, err := h.lor.ExecOutput(wake, h.name, "true")
-	cancel()
-	if err != nil {
-		// Some lor builds start a stopped sandbox only through `lor run`.
-		wake, cancel = context.WithTimeout(ctx, 5*time.Minute)
-		_, runErr := h.lor.Output(wake, lorica.StartArgs(h.name)...)
-		if runErr == nil {
-			_, runErr = h.lor.ExecOutput(wake, h.name, "true")
-		}
-		cancel()
-		if runErr != nil {
-			return fmt.Errorf("the sandbox does not answer: %w", err)
-		}
+	if err := h.wake(ctx); err != nil {
+		return fmt.Errorf("the sandbox does not answer: %w", err)
 	}
 
 	if !h.oc.Healthy(ctx) {
@@ -369,6 +356,49 @@ func (h *Hub) bringUp(ctx context.Context) error {
 		h.mu.Unlock()
 	}
 	return nil
+}
+
+// wake makes sure the sandbox runs and answers. A stopped one is started the
+// way lor documents it, `lor run <name>`, in a console of the app's own, so
+// nobody has to do that in a terminal first; either step can take minutes.
+func (h *Hub) wake(ctx context.Context) error {
+	start := func() error {
+		c, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		defer cancel()
+		return h.lor.Start(c, h.name)
+	}
+	answers := func() error {
+		c, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		_, err := h.lor.ExecOutput(c, h.name, "true")
+		return err
+	}
+
+	stopped := false
+	look, cancel := context.WithTimeout(ctx, time.Minute)
+	if list, err := h.lor.List(look); err == nil {
+		for _, sb := range list {
+			if sb.Name == h.name {
+				stopped = sb.State == "stopped"
+			}
+		}
+	}
+	cancel()
+
+	var startErr error
+	if stopped {
+		startErr = start()
+	}
+	err := answers()
+	if err != nil && !stopped { // the list was no help: try starting all the same
+		if startErr = start(); startErr == nil {
+			err = answers()
+		}
+	}
+	if err != nil && startErr != nil {
+		return startErr // why it did not start says more than why it does not answer
+	}
+	return err
 }
 
 // launch starts the server and waits until it answers.

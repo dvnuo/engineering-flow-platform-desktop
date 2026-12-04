@@ -1,7 +1,20 @@
-export type Lang = 'zh' | 'en';
+// The languages the app ships, named as in the EFP Portal: English, Simplified
+// Chinese with mainland vocabulary, and Traditional Chinese with Hong Kong
+// vocabulary (軟件, 伺服器, 預設, 設定, 網絡, 訊息, 檔案), written straight from
+// the English, not converted from the Simplified table.
+export type Lang = 'en' | 'zh-Hans' | 'zh-Hant-HK';
 
-const zh = {
-  appName: 'EFP Desktop',
+export const languages: Array<{ code: Lang; name: string }> = [
+  { code: 'en', name: 'English' },
+  { code: 'zh-Hans', name: '简体中文' },
+  { code: 'zh-Hant-HK', name: '繁體中文' },
+];
+
+const hans = {
+  minimize: '最小化',
+  maximize: '最大化',
+  restore: '向下还原',
+  closeWindow: '关闭',
   newChat: '新对话',
   agents: 'Agent',
   newAgent: '新建 Agent',
@@ -140,8 +153,154 @@ const zh = {
   lsFailed: '读取沙盒列表失败',
 };
 
-const en: typeof zh = {
-  appName: 'EFP Desktop',
+const hant: typeof hans = {
+  minimize: '最小化',
+  maximize: '最大化',
+  restore: '向下還原',
+  closeWindow: '關閉',
+  newChat: '新對話',
+  agents: 'Agent',
+  newAgent: '新增 Agent',
+  unmanaged: '未接管的沙盒',
+  adopt: '接管',
+  settings: '設定',
+  connectors: '連接器',
+  collapse: '收起側邊欄',
+  expand: '展開側邊欄',
+  today: '今天',
+  yesterday: '昨天',
+  last7: '過去 7 天',
+  earlier: '更早',
+  noSessions: '還沒有對話',
+  untitled: '新對話',
+  rename: '重新命名',
+  delete: '刪除',
+  cancel: '取消',
+  save: '儲存',
+  close: '關閉',
+  confirm: '確定',
+  create: '建立',
+  copy: '複製',
+  copied: '已複製',
+  retry: '重試',
+  refresh: '重新整理',
+  browse: '瀏覽…',
+
+  stateReady: '已連接',
+  stateStarting: '正在啟動',
+  stateStopped: '未連接',
+  stateError: '出錯',
+  startingSandbox: '正在啟動沙盒…',
+  startingServer: '正在啟動 OpenCode…',
+  sandboxMissing: '沙盒不存在',
+  start: '啟動',
+  connect: '連接',
+  stop: '停止',
+  reconnect: '重新連接',
+  openFolder: '開啟項目資料夾',
+  removeAgent: '移除…',
+  demoBadge: '示範',
+
+  greeting: '今天想做些甚麼？',
+  greetingSub: '在 {agent} 裏工作，項目資料夾是 {folder}',
+  placeholder: '傳訊息給 {agent}，輸入 / 使用技能',
+  placeholderNoAgent: '先在左邊選擇或新增一個 Agent',
+  send: '傳送',
+  stopTurn: '停止生成',
+  attach: '加入檔案',
+  attachedFiles: '附帶的檔案：',
+  model: '模型',
+  defaultModel: '預設模型',
+  skills: '技能',
+  noSkills: '這個 Agent 沒有可用的技能',
+  thinking: '思考中',
+  running: '正在執行 {tool}',
+  retrying: '模型服務繁忙，正在重試：{reason}',
+  reasoning: '思考過程',
+  stopped: '已停止生成',
+  failedToSend: '未能傳送：{error}',
+  turnFailed: '這一輪未能完成',
+  offlineHistory: '沙盒未連接，這是儲存在本機的記錄。',
+  toolInput: '輸入',
+  toolOutput: '輸出',
+  noOutput: '（沒有輸出）',
+  jumpToLatest: '回到最新',
+  suggest1: '看看這個項目是做甚麼的',
+  suggest2: '幫我找出最近失敗的測試並分析原因',
+  suggest3: '查一下分配給我的 Jira 工單',
+
+  permTitle: '需要你確認',
+  permBody: 'Agent 想執行以下操作，政策要求先徵得你同意。',
+  permOnce: '允許這一次',
+  permAlways: '這次對話裏都允許',
+  permReject: '拒絕',
+
+  newAgentTitle: '新增 Agent',
+  newAgentIntro: '每個 Agent 是一個獨立的沙盒，綁定一個項目資料夾。沙盒裏看到的 /workspace 就是這個資料夾。',
+  projectFolder: '項目資料夾',
+  projectFolderHint: '必須在 {root} 裏面，不存在時會自動建立',
+  agentName: '名稱',
+  agentNameHint: '字母、數字、- 和 _，最多 64 個字元',
+  creating: '正在建立沙盒，第一次可能需要幾分鐘…',
+  createFailed: '建立失敗',
+  createFallback: '如果 lor 要求在終端機裏建立，可以在終端機執行以下指令，完成後回到這裏用「接管」把它加進來：',
+  adoptTitle: '接管現有的沙盒',
+  adoptIntro: '把已經存在的沙盒 {name} 加到這裏。請選擇建立它時用的項目資料夾，應用程式會核對這個資料夾確實是它的 /workspace。',
+  adopting: '正在核對…',
+
+  removeTitle: '移除 {name}',
+  removeIntro: '項目資料夾裏的檔案不會被改動。',
+  removeKeep: '只從清單移除，保留沙盒',
+  removeDelete: '同時刪除沙盒（沙盒裏 home 目錄的內容會遺失，無法還原）',
+  removeConfirm: '移除',
+  deleteSessionTitle: '刪除這個對話？',
+  deleteSessionBody: '「{title}」會從沙盒和本機一併刪除，無法還原。',
+
+  settingsTitle: '設定',
+  lorPath: 'lor.exe 的位置',
+  lorPathHint: '留空時使用 PATH 裏的 lor',
+  lorFound: '已找到：{version}',
+  lorNotFound: '找不到 lor',
+  workspaceRoot: '項目根目錄',
+  workspaceRootHint: 'Lorica 只允許把這個目錄裏的資料夾交給沙盒',
+  kitDir: 'EFP 工具包目錄（選填）',
+  kitDirHint: '新增沙盒時以唯讀方式掛載到 /mnt/efp，提供技能和說明',
+  demoMode: '示範模式',
+  demoModeHint: '不需要 Lorica，回答是預設的，用來熟習介面',
+  language: '語言',
+  theme: '外觀',
+  themeSystem: '跟隨系統',
+  themeLight: '淺色',
+  themeDark: '深色',
+  langSystem: '跟隨系統',
+  version: '版本 {version}',
+
+  connectorsTitle: '連接器',
+  connectorsIntro: '連接器由 Vibe-Proxy 統一提供，憑證不會進入沙盒，這裏只顯示狀態。',
+  connectorsAgent: '{agent} 裏的 MCP 伺服器',
+  connectorsNeedAgent: '連接一個 Agent 後可以看到它的 MCP 伺服器狀態。',
+  connectorsNone: '這個 Agent 沒有設定 MCP 伺服器。',
+  connected: '已連接',
+  notConnected: '未連接',
+  jiraNote: 'Jira 和 Confluence 透過 Vibe-Proxy 的 MCP 存取，登入和授權在 Vibe-Proxy 的視窗裏完成。',
+  laterNote: 'GitHub、Jenkins、AWS 在目前的網絡下無法存取，這一版沒有提供。',
+  models: '可用模型',
+
+  welcomeTitle: '歡迎使用 EFP Desktop',
+  welcomeBody: '這個應用程式透過 lor 指令管理 Lorica 沙盒裏的 OpenCode。目前還找不到 lor。',
+  welcomePick: '選擇 lor.exe',
+  welcomeDemo: '先看示範',
+  welcomeDetail: '詳細資料',
+  noAgentsTitle: '還沒有 Agent',
+  noAgentsBody: '新增一個 Agent：選一個項目資料夾，應用程式會為它建立沙盒並啟動 OpenCode。',
+  lsFailed: '讀取沙盒清單失敗',
+};
+
+const en: typeof hans = {
+  minimize: 'Minimize',
+  maximize: 'Maximize',
+  restore: 'Restore down',
+  closeWindow: 'Close',
   newChat: 'New chat',
   agents: 'Agents',
   newAgent: 'New agent',
@@ -280,12 +439,33 @@ const en: typeof zh = {
   lsFailed: 'Could not read the list of sandboxes',
 };
 
-export type Key = keyof typeof zh;
+export type Key = keyof typeof hans;
 
-const tables: Record<Lang, typeof zh> = { zh, en };
+const tables: Record<Lang, typeof hans> = { en, 'zh-Hans': hans, 'zh-Hant-HK': hant };
 
+/**
+ * The language a tag stands for, by the Portal's rule: Chinese splits on
+ * script first, then region. Hong Kong, Macau and Taiwan, any zh-Hant and
+ * Cantonese get the Traditional interface; a bare zh is Simplified.
+ */
+export function langForTag(tag: string): Lang | null {
+  const parts = tag.trim().toLowerCase().replaceAll('_', '-').split('-').filter(Boolean);
+  const [language, ...subtags] = parts;
+  if (language === 'en') return 'en';
+  if (language === 'yue') return 'zh-Hant-HK';
+  if (language !== 'zh') return null;
+  if (subtags.includes('hans')) return 'zh-Hans';
+  if (subtags.includes('hant')) return 'zh-Hant-HK';
+  return subtags.some((s) => s === 'hk' || s === 'mo' || s === 'tw') ? 'zh-Hant-HK' : 'zh-Hans';
+}
+
+/** The first of the system's languages the app has; English otherwise. */
 export function systemLang(): Lang {
-  return navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+  for (const tag of navigator.languages?.length ? navigator.languages : [navigator.language]) {
+    const lang = langForTag(tag);
+    if (lang) return lang;
+  }
+  return 'en';
 }
 
 export function translate(lang: Lang, key: Key, vars?: Record<string, string>): string {

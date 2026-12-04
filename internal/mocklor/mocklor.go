@@ -152,6 +152,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 			positional = append(positional, a)
 		}
 	}
+	// The real lor expects a person at a terminal for `run`. The tests turn
+	// this on; the demo does not, because there the stand-in is the app itself,
+	// a window program that cannot join a console.
+	if os.Getenv("MOCKLOR_NEED_CONSOLE") == "1" && !onConsole() {
+		fmt.Fprintln(stderr, "lor: run needs a real console")
+		return 69
+	}
 	st := load()
 	if name == "" && len(positional) == 1 { // an existing sandbox, started again
 		sb := st.Sandboxes[positional[0]]
@@ -161,8 +168,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		sb.State = "running"
 		_ = st.save()
-		fmt.Fprintln(stdout, "1.19.3-demo")
-		return 0
+		return agentScreen(stdout)
 	}
 	if len(positional) != 1 || positional[0] != "opencode" || name == "" || workspace == "" {
 		fmt.Fprintln(stderr, "lor: the demo supports `lor run opencode -w <dir> --name <name>`")
@@ -180,6 +186,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if err := st.save(); err != nil {
 		fmt.Fprintln(stderr, "lor:", err)
 		return 1
+	}
+	return agentScreen(stdout)
+}
+
+// agentScreen is the agent that `lor run` ends in. Asked for its version it
+// prints it and returns; MOCKLOR_RUN_STAYS stands for a lor that opens the
+// agent's full screen all the same and stays there until the console closes.
+func agentScreen(stdout io.Writer) int {
+	if os.Getenv("MOCKLOR_RUN_STAYS") == "1" {
+		fmt.Fprintln(stdout, "opencode")
+		time.Sleep(time.Hour)
 	}
 	fmt.Fprintln(stdout, "1.19.3-demo")
 	return 0
@@ -245,8 +262,12 @@ func execIn(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "lor: no sandbox named %q\n", name)
 		return 1
 	}
-	if sb.State != "running" { // exec wakes a stopped sandbox
-		sb.State = "running"
+	if sb.State != "running" {
+		if os.Getenv("MOCKLOR_EXEC_NO_WAKE") == "1" { // a lor whose exec leaves a stopped sandbox stopped
+			fmt.Fprintf(stderr, "lor: sandbox %q is not running\n", name)
+			return 69
+		}
+		sb.State = "running" // exec wakes a stopped sandbox
 		_ = st.save()
 	}
 	if len(argv) == 0 {

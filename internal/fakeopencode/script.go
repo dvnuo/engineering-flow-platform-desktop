@@ -1,0 +1,90 @@
+package fakeopencode
+
+import "strings"
+
+// Characters written differently in Traditional and Simplified Chinese, in
+// their Traditional form: one of them in a message means the user writes
+// Traditional, and the scripted reply follows.
+const traditionalOnly = "這個們來時說國會學對發經點麼還沒進種現開關長問間題實體樣應當過動機電與業義東車書馬門見頁風飛魚鳥龍" +
+	"幫專項檔測試單為請給話訊設後讓邊裏裡處將無總結構護變讀寫錄錯誤執運轉輸鍵選擇顯標準確認識別類狀態網絡線連數據庫資夾" +
+	"檢詢擊雙該雖蓋層級權許則範圍內僅剛啟終雲遠倉儲傳記載複製刪擬歷幾"
+
+func traditional(text string) bool { return strings.ContainsAny(text, traditionalOnly) }
+
+// play picks a script from what the user wrote. It returns an error text for
+// the turn that is scripted to fail.
+func (r *run) play(text string) string {
+	// The reply in the user's language: Simplified Chinese, Traditional Chinese
+	// (Hong Kong vocabulary, as in the app's own interface) or English.
+	say := func(hans, hant, en string) string {
+		switch {
+		case r.hant:
+			return hant
+		case r.zh:
+			return hans
+		}
+		return en
+	}
+	switch {
+	case mentions(text, "模拟错误", "模擬錯誤", "simulate error"):
+		if r.stream("reasoning", say("用户想看出错时的样子。", "用戶想看看出錯時的樣子。", "The user wants to see what a failure looks like.")) {
+			r.pause(10)
+		}
+		return say("模型服务返回 503：上游暂时不可用（这是演示模式里预设的错误）。",
+			"模型服務傳回 503：上游暫時無法使用（這是示範模式裏預設的錯誤）。",
+			"The model service answered 503: upstream unavailable (a scripted error of the demo mode).")
+
+	case strings.HasPrefix(strings.TrimSpace(text), "/"):
+		name := strings.Fields(strings.TrimPrefix(strings.TrimSpace(text), "/"))[0]
+		_ = r.stream("reasoning", say("这是一个技能调用，先读技能说明再动手。", "這是使用技能的要求，先讀技能說明再動手。",
+			"This is a skill call. Read the skill first, then act.")) &&
+			r.tool("skill", obj{"name": name}, name, "Loaded skill: "+name, nil) &&
+			r.tool("read", obj{"filePath": "/workspace/README.md"}, "README.md", "# Demo project\n\nA small service used by the demo mode.\n", nil) &&
+			r.stream("text", say(
+				"已按技能 **"+name+"** 的步骤处理完。\n\n1. 读取了技能说明\n2. 查看了项目里的 `README.md`\n3. 下面是结果\n\n> 这是演示模式的预设回答；接上真实沙盒后，这里是技能的实际输出。\n",
+				"已按技能 **"+name+"** 的步驟處理完成。\n\n1. 讀取了技能說明\n2. 查看了項目裏的 `README.md`\n3. 結果如下\n\n> 這是示範模式的預設回答；接上真實沙盒後，這裏是技能的實際輸出。\n",
+				"Done, following the steps of the **"+name+"** skill.\n\n1. Read the skill\n2. Looked at `README.md` in the project\n3. The result is below\n\n> This is a scripted answer of the demo mode; with a real sandbox this is the skill's own output.\n"))
+
+	case mentions(text, "push", "commit", "推送", "提交", "许可", "許可", "permission"):
+		command := "git push origin HEAD"
+		allowed := false
+		ok := r.stream("reasoning", say("推送会改动远端仓库，按策略要先问用户。", "推送會改動遠端儲存庫，按政策要先問用戶。",
+			"Pushing changes the remote, so policy says to ask first.")) &&
+			r.tool("bash", obj{"command": "git status --short", "description": "Show changed files"}, "git status --short",
+				" M src/server.go\n M src/server_test.go\n", nil) &&
+			r.tool("bash", obj{"command": command, "description": "Push the current branch"}, command,
+				"To github.example.com:demo/project.git\n   3f2a1c9..8d4e7b0  HEAD -> feature/demo\n",
+				func(callID string) bool { allowed = r.permission("bash", command, callID); return allowed })
+		if ok && allowed {
+			r.stream("text", say("已推送当前分支。\n\n- 改动文件：`src/server.go`、`src/server_test.go`\n- 远端分支：`feature/demo`\n",
+				"已推送目前的分支。\n\n- 改動的檔案：`src/server.go`、`src/server_test.go`\n- 遠端分支：`feature/demo`\n",
+				"Pushed the current branch.\n\n- Changed files: `src/server.go`, `src/server_test.go`\n- Remote branch: `feature/demo`\n"))
+		} else if ok {
+			r.stream("text", say("好的，没有推送。改动还留在本地，需要时再告诉我。",
+				"好的，沒有推送。改動仍留在本機，需要時再告訴我。",
+				"Understood, nothing was pushed. The changes are still local; tell me when you want them pushed."))
+		}
+
+	case mentions(text, "jira", "confluence", "工单", "工單", "ticket"):
+		_ = r.stream("reasoning", say("通过 MCP 查 Jira，不直接访问站点。", "透過 MCP 查詢 Jira，不直接存取網站。",
+			"Query Jira through MCP, not the site itself.")) &&
+			r.tool("mcp-jira_search", obj{"query": "project = DEMO AND status != Done ORDER BY updated DESC"}, "Search Jira",
+				`[{"key":"DEMO-128","summary":"Login page times out behind the proxy","status":"In Progress"},{"key":"DEMO-131","summary":"Nightly export misses the last hour","status":"To Do"},{"key":"DEMO-140","summary":"Upgrade the build image","status":"In Review"}]`, nil) &&
+			r.stream("text", say(
+				"找到 3 个未完成的工单：\n\n| 工单 | 标题 | 状态 |\n|---|---|---|\n| DEMO-128 | 登录页在代理后超时 | 进行中 |\n| DEMO-131 | 夜间导出漏掉最后一小时 | 待办 |\n| DEMO-140 | 升级构建镜像 | 评审中 |\n\n要我先看哪一个？\n",
+				"找到 3 張未完成的工單：\n\n| 工單 | 標題 | 狀態 |\n|---|---|---|\n| DEMO-128 | 登入頁在代理之後逾時 | 進行中 |\n| DEMO-131 | 夜間匯出漏掉最後一小時 | 待辦 |\n| DEMO-140 | 升級建置映像 | 審閱中 |\n\n要我先看哪一張？\n",
+				"Three tickets are still open:\n\n| Ticket | Summary | Status |\n|---|---|---|\n| DEMO-128 | Login page times out behind the proxy | In Progress |\n| DEMO-131 | Nightly export misses the last hour | To Do |\n| DEMO-140 | Upgrade the build image | In Review |\n\nWhich one should I look at first?\n"))
+
+	default:
+		topic := short(text, 60)
+		_ = r.stream("reasoning", say("先看一下项目里有什么，再回答。", "先看看項目裏有甚麼，再回答。", "Look at what the project holds before answering.")) &&
+			r.tool("bash", obj{"command": "ls -la", "description": "List the project folder"}, "ls -la",
+				"total 24\ndrwxr-xr-x 5 agent agent 4096 Dec  3 09:12 .\n-rw-r--r-- 1 agent agent  812 Dec  3 09:10 README.md\ndrwxr-xr-x 3 agent agent 4096 Dec  3 09:10 src\n", nil) &&
+			r.tool("read", obj{"filePath": "/workspace/README.md"}, "README.md", "# Demo project\n\nA small service used by the demo mode.\n", nil) &&
+			r.stream("text", say(
+				"这是演示模式的预设回答。你问的是：**"+topic+"**\n\n## 我做了什么\n\n- 列出了项目目录\n- 读了 `README.md`\n\n## 示例代码\n\n```go\nfunc Health(w http.ResponseWriter, r *http.Request) {\n\tw.WriteHeader(http.StatusOK)\n\tfmt.Fprintln(w, \"ok\")\n}\n```\n\n可以试试这些说法，看不同的界面效果：\n\n1. “帮我**提交**并推送” — 会弹出许可请求\n2. “查一下 **Jira** 工单” — 走 MCP 工具并返回表格\n3. “**模拟错误**” — 看出错时的提示\n4. 输入 `/` — 选择技能\n",
+				"這是示範模式的預設回答。你問的是：**"+topic+"**\n\n## 我做了甚麼\n\n- 列出了項目目錄\n- 讀了 `README.md`\n\n## 範例程式碼\n\n```go\nfunc Health(w http.ResponseWriter, r *http.Request) {\n\tw.WriteHeader(http.StatusOK)\n\tfmt.Fprintln(w, \"ok\")\n}\n```\n\n可以試試以下說法，看看介面的其他部分：\n\n1. 「幫我**提交**並推送」會彈出許可請求\n2. 「查一下 **Jira** 工單」會使用 MCP 工具並傳回表格\n3. 「**模擬錯誤**」可以看到出錯時的提示\n4. 輸入 `/` 選擇技能\n",
+				"This is a scripted answer of the demo mode. You asked: **"+topic+"**\n\n## What I did\n\n- Listed the project folder\n- Read `README.md`\n\n## Sample code\n\n```go\nfunc Health(w http.ResponseWriter, r *http.Request) {\n\tw.WriteHeader(http.StatusOK)\n\tfmt.Fprintln(w, \"ok\")\n}\n```\n\nTry these to see other parts of the interface:\n\n1. \"**commit** and push this\" asks for permission\n2. \"look up the **Jira** tickets\" uses an MCP tool and answers with a table\n3. \"**simulate error**\" shows a failed turn\n4. Type `/` to pick a skill\n"))
+	}
+	return ""
+}

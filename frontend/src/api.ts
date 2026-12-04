@@ -198,10 +198,24 @@ export interface Api {
 
 interface Bridge {
   go?: { main?: { App?: Api } };
-  runtime?: { EventsOn(event: string, handler: (payload: never) => void): () => void };
+  runtime?: {
+    EventsOn(event: string, handler: (payload: never) => void): () => void;
+    WindowMinimise?(): void;
+    WindowToggleMaximise?(): void;
+    WindowIsMaximised?(): Promise<boolean>;
+    Quit?(): void;
+  };
 }
 
 const host = window as unknown as Bridge;
+
+/** The window has no title bar of its own: the page draws the buttons and calls these. */
+export const appWindow = {
+  minimize: () => host.runtime?.WindowMinimise?.(),
+  toggleMaximize: () => host.runtime?.WindowToggleMaximise?.(),
+  isMaximized: (): Promise<boolean> => host.runtime?.WindowIsMaximised?.() ?? Promise.resolve(false),
+  close: () => host.runtime?.Quit?.(),
+};
 
 export const api: Api = new Proxy({} as Api, {
   get(_target, method: string) {

@@ -101,7 +101,8 @@ func setup(t *testing.T, env ...string) *fixture {
 		t.Fatal(err)
 	}
 	lor := &lorica.Client{Path: self, Env: []string{
-		"EFP_TEST_MOCKLOR=1", "MOCKLOR_HOME=" + filepath.Join(dir, "lor"), "MOCKLOR_PACE_MS=1"}}
+		"EFP_TEST_MOCKLOR=1", "MOCKLOR_HOME=" + filepath.Join(dir, "lor"), "MOCKLOR_PACE_MS=1",
+		"MOCKLOR_NEED_CONSOLE=1"}} // like the real lor, `run` wants a console
 	lor.Env = append(lor.Env, env...)
 	if _, err := lor.Create(context.Background(), lorica.CreateOptions{Name: "demo", Workspace: workspace}); err != nil {
 		t.Fatal(err)
@@ -385,6 +386,36 @@ func TestHistorySurvivesDisconnect(t *testing.T) {
 	if list, _ := f.hub.Sessions(); len(list) != 0 {
 		t.Errorf("after delete: %+v", list)
 	}
+}
+
+// A stopped sandbox is started by the app itself, in its own console, also
+// when `lor exec` would not wake it: nobody has to run lor in a terminal first.
+func TestConnectStartsAStoppedSandbox(t *testing.T) {
+	f := setup(t)
+	f.hub.Disconnect()
+	time.Sleep(200 * time.Millisecond)
+	if err := f.lor.Stop(context.Background(), "demo"); err != nil {
+		t.Fatal(err)
+	}
+	f.lor.Env = append(f.lor.Env, "MOCKLOR_EXEC_NO_WAKE=1")
+	if _, err := f.lor.ExecOutput(context.Background(), "demo", "true"); err == nil {
+		t.Fatal("exec should not wake the stopped sandbox in this test")
+	}
+
+	if err := f.hub.Connect(); err != nil {
+		t.Fatalf("connect to a stopped sandbox: %v", err)
+	}
+	if got := f.hub.Status().State; got != StateReady {
+		t.Fatalf("state after Connect: %s", got)
+	}
+	s, err := f.hub.CreateSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.hub.Send(s.ID, "hello", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.wait(t, 0, "the turn to end", idle(s.ID))
 }
 
 func TestConnectFailsForUnknownSandbox(t *testing.T) {

@@ -4,6 +4,7 @@ import {
   addAgent, agentOf, deleteSession, mcpStatus, openDialog, removeAgent, saveSettings, sessionTitle, useStore, useT,
   type Dialog,
 } from '../store';
+import { langForTag, languages } from '../i18n';
 import { IconAlert, IconCheck, IconCopy } from '../icons';
 import { copyText, Modal, Spinner } from './Common';
 import { Logo } from '../brand';
@@ -284,10 +285,9 @@ function SettingsDialog() {
       <div className="grid2">
         <label className="field">
           <span>{t('language')}</span>
-          <select value={form.language} onChange={(e) => put({ language: e.target.value })}>
+          <select value={langForTag(form.language) ?? ''} onChange={(e) => put({ language: e.target.value })}>
             <option value="">{t('langSystem')}</option>
-            <option value="zh">中文</option>
-            <option value="en">English</option>
+            {languages.map((l) => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
           </select>
         </label>
         <label className="field">
@@ -434,7 +434,7 @@ export function Welcome() {
   return (
     <div className="home">
       <div className="home-inner narrow">
-        <div className="home-mark"><Logo size={72} motion="launch" /></div>
+        <div className="home-mark"><Logo size={40} motion="launch" /></div>
         <h1>{t('welcomeTitle')}</h1>
         <p className="home-sub">{t('welcomeBody')}</p>
         <div className="row center">

@@ -3,9 +3,10 @@ import { errorText } from './api';
 import { boot, useStore } from './store';
 import { Logo } from './brand';
 import { Sidebar } from './components/Sidebar';
-import { ChatView } from './components/Chat';
+import { ChatView, Header } from './components/Chat';
 import { DialogHost, Welcome } from './components/Dialogs';
 import { Toasts } from './components/Common';
+import { WindowControls } from './components/Window';
 
 export default function App() {
   const booted = useStore((s) => s.booted);
@@ -20,8 +21,10 @@ export default function App() {
   if (!booted || !env) {
     return (
       <div className="splash">
-        <Logo size={64} />
+        <div className="drag-top" />
+        <Logo size={44} />
         {error && <p className="splash-error">{error}</p>}
+        <WindowControls />
       </div>
     );
   }
@@ -29,9 +32,17 @@ export default function App() {
   return (
     <div className={`app${sidebar ? '' : ' no-sidebar'}`}>
       <Sidebar />
-      <main className="main">{needsLor ? <Welcome /> : <ChatView />}</main>
+      <main className="main">
+        {needsLor ? (
+          <>
+            <Header sidebar={sidebar} title="" />
+            <Welcome />
+          </>
+        ) : <ChatView />}
+      </main>
       <DialogHost />
       <Toasts />
+      <WindowControls />
     </div>
   );
 }
