@@ -142,6 +142,11 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .window-controls button.close:hover { background: #e81123; color: #ffffff; }
 .window-controls svg { display: block; }
 
+/* A Mac draws its own title bar above the page, with the window's buttons in
+   it: the page keeps no corner clear for buttons of its own. */
+.mac .drag-top, .mac .overlay-drag { right: 0; }
+.mac .topbar { padding-right: 16px; }
+
 /* ---------- layout ---------- */
 
 /* Three columns: the rail picks a view, the pane lists what that view has,

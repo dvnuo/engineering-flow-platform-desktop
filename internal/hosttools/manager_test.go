@@ -17,6 +17,7 @@ import (
 
 	"engineering-flow-platform-desktop/internal/fakeportal"
 	"engineering-flow-platform-desktop/internal/hosttools"
+	"engineering-flow-platform-desktop/internal/platform"
 )
 
 // The test binary stands in for the tools: see TestMain in runner_test.go.
@@ -296,7 +297,7 @@ func TestConnectorWithSeveralToolsAndAnArchive(t *testing.T) {
 		t.Fatalf("commands = %q", got)
 	}
 	// The archive was unpacked: the program sits beside the other files it came with.
-	matches, _ := filepath.Glob(filepath.Join(d.bin, "aws", "*", "aws", "aws.exe"))
+	matches, _ := filepath.Glob(filepath.Join(d.bin, "aws", "*", "aws", platform.Executable("aws", platform.Name())))
 	readme, _ := filepath.Glob(filepath.Join(d.bin, "aws", "*", "aws", "README.txt"))
 	if len(matches) != 1 || len(readme) != 1 {
 		t.Fatalf("unpacked: %v %v", matches, readme)
@@ -467,7 +468,7 @@ func TestRebuiltToolReplacesTheOldOne(t *testing.T) {
 	if len(builds) != 1 {
 		t.Fatalf("builds on disk: %v", builds)
 	}
-	data, _ := os.ReadFile(filepath.Join(builds[0], "heet.exe"))
+	data, _ := os.ReadFile(filepath.Join(builds[0], platform.Executable("heet", platform.Name())))
 	if string(data) != "a newer build of heet" {
 		t.Fatalf("on disk: %q", data)
 	}

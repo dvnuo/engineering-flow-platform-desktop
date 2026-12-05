@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"engineering-flow-platform-desktop/internal/platform"
 )
 
 // States of a connector, as the UI shows them.
@@ -148,7 +150,7 @@ func (m *Manager) unsealInto(name string, out any) bool {
 	}
 	plain, err := unseal(data)
 	if err != nil {
-		return false // sealed by another Windows account, or damaged: as good as absent
+		return false // sealed by another account of this computer, or damaged: as good as absent
 	}
 	return json.Unmarshal(plain, out) == nil
 }
@@ -305,7 +307,8 @@ func (m *Manager) Refresh(ctx context.Context) error {
 	ask, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	var p Profile
-	req, err := portalRequest(ask, s, http.MethodGet, "/api/desktop/profile", nil)
+	// The tools differ by platform: the Portal is told which this computer is.
+	req, err := portalRequest(ask, s, http.MethodGet, platform.WithQuery("/api/desktop/profile", platform.Name()), nil)
 	if err == nil {
 		// The connectors' names and descriptions come in the app's language.
 		if m.Lang != nil {
@@ -722,7 +725,7 @@ func inherited(name string) bool {
 }
 
 // environmentLocked builds the whole environment of one tool: this machine's
-// own, the proxy Windows is set to, the connector's settings and credentials,
+// own, the proxy the system is set to, the connector's settings and credentials,
 // and files of the app's own for what the tools write down.
 func (m *Manager) environmentLocked(c Connector, t Tool) []string {
 	var env []string

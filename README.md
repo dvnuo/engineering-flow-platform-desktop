@@ -1,6 +1,7 @@
 # EFP Desktop
 
-A Windows desktop app for working with OpenCode agents that run in Lorica
+A desktop app, for Windows and for a Mac with Apple silicon, for working with
+OpenCode agents that run in Lorica
 sandboxes. Lorica has only a command line (`lor`); this app puts a chat window
 on top of it: pick or create an agent (a sandbox bound to a project folder),
 talk to it, watch its tools run, approve what policy says needs approval.
@@ -11,11 +12,12 @@ this PC, on its own network, and the agent in the sandbox calls them through
 the app (see "Tools on this PC"). The app keeps itself current from the EFP
 Portal (see "Releases and updates").
 
-Built with Wails v2 (Go) and React (TypeScript). Version 0.5.0 is an early
+Built with Wails v2 (Go) and React (TypeScript). Version 0.6.0 is an early
 version: its tests run end to end against a stand-in for `lor`. Version 0.2.0
 was used on a real Lorica installation, where it creates and starts sandboxes
-itself; what 0.3.0, 0.4.0 and 0.5.0 add has not been tried there yet (see
-"Not verified yet").
+itself; what 0.3.0, 0.4.0 and 0.5.0 add has not been tried there yet. The Mac
+build is new in 0.6.0 and was written on Windows: it has not been built or
+run on a Mac (see "On a Mac" and "Not verified yet").
 
 ## Build and run
 
@@ -57,6 +59,20 @@ company proxy, point `GOPROXY` and npm's `registry` at it; every Go module,
 the build tool's included, is pinned in `go.sum`. What the Jenkins job needs
 from an agent, and its settings, are described at the top of `Jenkinsfile`.
 The executable carries no code-signing certificate.
+
+The Mac app is built on a Mac, which also needs Xcode's command line tools
+(`xcode-select --install`): there the window is the system's own WebKit,
+reached through cgo.
+
+```
+go tool wails build -platform darwin/arm64                    # -> "build/bin/EFP Desktop.app"
+codesign --force --deep --sign - "build/bin/EFP Desktop.app"  # signed ad hoc
+go run ./tools/release pack "build/bin/EFP Desktop.app"       # -> build/bin/efp-desktop-darwin-arm64.zip
+```
+
+The zip is what members download and what installed apps update from. The
+Jenkins job runs these steps on a Mac agent when one is named
+(`DESKTOP_MAC_AGENT_LABEL`).
 
 The interface alone, in a browser, with a scripted stand-in for the Go side:
 
@@ -225,6 +241,75 @@ A Portal can still be built with the two files in its image instead (its
 `scripts/prepare-desktop-tools.sh` takes them from `DESKTOP_APP_SOURCE`); a
 pulled release is offered before the image's.
 
+**A release for a Mac** is the same release with two more files. On the Mac
+agent, `go run ./tools/release sign "build/bin/EFP Desktop.app"` packs the
+app into `efp-desktop-darwin-arm64.zip` and writes
+`efp-desktop-darwin-arm64.release.json` beside it, with the same key; the
+statement names the platform, and the platform is part of what is signed, so
+a Mac takes no Windows release and Windows no Mac's. `publish` then adds the
+two files to the release `v<version>` the Windows build made (or makes it,
+when the Mac comes first). One pull on the Portal takes what the release
+holds for each platform. A release may hold one platform alone: the other
+then stays on the Portal as it was.
+
+## On a Mac
+
+For a Mac with Apple silicon (`darwin-arm64`), macOS 11 or newer. The app
+does what it does on Windows; this is what differs.
+
+**Getting it.** The Portal's EFP Desktop computers page offers
+`efp-desktop-darwin-arm64.zip`. Unpack it and move `EFP Desktop.app` to the
+Applications folder, or to another folder of your own. The app is signed ad
+hoc: it carries no Apple Developer ID and is not notarised, so macOS refuses
+it the first time it is opened. Open it once, close the message, then allow
+it under System Settings > Privacy & Security ("Open Anyway"). Where that
+button does not appear, `xattr -dr com.apple.quarantine "/Applications/EFP
+Desktop.app"` in a terminal does the same. Updates the app fetches itself
+are not asked about again.
+
+**The window** keeps the Mac's own title bar and its three buttons; the page
+draws none.
+
+**lor.** The app looks for `lor` on its PATH. A Mac gives an app started
+from the Dock only the system's folders, so the app adds `/opt/homebrew/bin`,
+`/usr/local/bin`, `~/.local/bin` and `~/bin`; a `lor` anywhere else is named
+in Settings. `lor run` is given a terminal of the app's own (a pseudo
+terminal), as on Windows. The app assumes that `lor` on a Mac takes the
+commands it takes on Windows.
+
+**Files.** Settings, the agent list and cached history are in
+`~/Library/Application Support/EFP Desktop`; downloaded tools are in
+`~/Library/Caches/EFP Desktop/tools`, and are fetched again when macOS
+clears that folder. The Portal sends a Mac its own builds of the tools (the
+app says `platform=darwin-arm64` when it asks); a tool that is one program
+has no `.exe` in its name.
+
+**Credentials.** The sign-in and what the Portal sent are encrypted
+(AES-256-GCM) with a key the login keychain keeps (service `efp-desktop`,
+account `data-key`), read and written through `/usr/bin/security`. When the
+keychain refuses, the sign-in is not kept, and the member signs in again
+after a restart.
+
+**Network.** The tools use the proxy servers and the exceptions entered in
+System Settings (as `scutil --proxy` prints them). An automatic proxy
+configuration (PAC) script is **not** run on a Mac: it is a program from the
+network, and the app has nothing to run it in safely. Behind one, start the
+app with the proxy named, which wins over the system's settings as on
+Windows:
+
+```
+HTTPS_PROXY=http://proxy.example:8080 "/Applications/EFP Desktop.app/Contents/MacOS/efp-desktop"
+```
+
+**Updates.** The whole app is replaced. The zip is downloaded next to the
+app and unpacked there, the new app is asked for its version
+(`Contents/MacOS/efp-desktop --self-check`), the running app is moved aside,
+the new one takes its name and is opened, and it removes what was left. The
+folder the app is in must be one the member can write to. An app opened
+straight from the Downloads folder may be run by macOS from a read-only copy
+(App Translocation); it then says that it cannot write to its own folder,
+and moving it to Applications settles that.
+
 ## Slash commands
 
 `/` in the message box lists three groups: commands, skills and MCP prompts.
@@ -305,6 +390,8 @@ once, when no conversation is busy.
 | `tools.go` | what the page can call for them, and the demo's stand-in Portal |
 | `internal/selfupdate`, `update.go` | the app's own updates: the check, the signature, the download, the swap and the restart |
 | `internal/version` | the version, in one place |
+| `internal/platform` | what differs between Windows and a Mac in the names of files and of the Portal's addresses |
+| `internal/archive` | unpacking a download and packing a Mac's app, with nothing let out of its folder |
 | `tools/release` | makes the release key, signs a build and publishes it as a GitHub release |
 | `internal/ghrelease` | the calls to GitHub's API that publishing needs, with the standard library alone |
 | `internal/mocklor`, `internal/fakeopencode`, `internal/fakeportal`, `internal/mocktool` | the stand-ins behind demo mode and the tests |
@@ -315,8 +402,8 @@ once, when no conversation is busy.
 
 Settings, the agent list and cached history are in `%APPDATA%\EFP Desktop`
 (demo data in its `demo` folder); the downloaded tools are in
-`%LocalAppData%\EFP Desktop\tools`. Removing an agent from the app does not
-delete its sandbox unless asked to.
+`%LocalAppData%\EFP Desktop\tools`. For a Mac's folders see "On a Mac".
+Removing an agent from the app does not delete its sandbox unless asked to.
 
 What the app expects of the EFP Portal is written down in the Portal's
 repository, `docs/DESKTOP_CONTRACT.md`; `internal/fakeportal` is the same
@@ -387,6 +474,17 @@ whole update with real programs: the test program, standing in for the app,
 downloads a newer copy of itself, takes its place while it is running, starts
 it, and the new one removes what was left.
 
+The Mac's side is tested on any system as far as it is plain Go: reading the
+proxy settings `scutil` prints, sealing with a key, a Mac's names and
+addresses on the stand-in Portal, a release signed for one platform refused
+by the other, the update of a whole app (download, unpack, check, swap), and
+packing, signing and publishing a Mac's app beside a Windows build. Run on a
+Mac, `go test ./internal/... ./tools/...` also runs what only a Mac can:
+`lor run` in the app's pseudo terminal (the stand-in refuses anything that
+is no terminal) and links inside an archive. Nothing tests the keychain, the
+`scutil` call itself, or opening the new app after an update: those need a
+Mac with a signed-in desktop.
+
 One test runs against the Portal's own code and a real tool, and is skipped
 unless a Portal was started for it:
 
@@ -397,6 +495,12 @@ set EFPD_E2E_COOKIE=e2e_session=alice
 set EFPD_E2E_SEEN=<work dir>\jira-seen.txt
 go test ./internal/hosttools -run TestAgainstARealPortal -v
 ```
+
+`TestAMacUpdatesFromARealPortal` (`internal/selfupdate`) is the same for a
+Mac's update: once a release with a Mac build was pulled on that Portal, and
+with `EFPD_E2E_UPDATE_KEY` set to the public half of the release's key, it
+asks as a Mac, downloads the zip, checks it and replaces a whole app with it.
+Anywhere but on a Mac it does not run the new program.
 
 The end-to-end check drives the real window:
 
@@ -469,6 +573,31 @@ real builds against the Portal's own code: 0.5.0 updated itself to a signed
 - the app in a folder it cannot write to, on a real PC (the tests use a
   folder that does not exist);
 - a download through a proxy that asks for a password.
+
+The Mac build (0.6.0) was written and tested on Windows, with the Mac's own
+parts compiled for a Mac (`GOOS=darwin go vet`) and not run. Once, against
+the Portal's own code and a stand-in GitHub: a Windows build and a stand-in
+Mac app (a real program for Apple silicon in an app folder) were signed and
+published into one release, the tools' packages for both platforms into
+another, and one pull each put them on the Portal; a Mac's update then took
+the zip from there, and the 0.5.0 app's own code still updated to the
+Windows build. Not tried, any of it, on a Mac:
+
+- building the app there (`go tool wails build`, cgo, `codesign`), and the
+  Jenkins stages that do it;
+- the window: the system's title bar above the page's own top row, the menu,
+  copy and paste, the dark theme;
+- Lorica on a Mac: where `lor` is installed, whether its commands and its
+  output are what they are on Windows, and whether `lor run` takes the app's
+  pseudo terminal;
+- the keychain (whether `security` asks the member to allow it, and what a
+  locked keychain does), and the proxy settings of a real Mac;
+- what macOS says to an app that is signed ad hoc and not notarised when it
+  comes from a browser, on each macOS version, and whether the steps in "On
+  a Mac" are the right ones there;
+- an update of the real app: unpacking beside the app, the swap, opening
+  the new app, and an app that macOS runs from a read-only copy;
+- the tools built for a Mac, and third-party ones (the AWS CLI) from a zip.
 
 Not in this version: the EFP kit (instructions, skills and tools mounted
 read-only at `/mnt/efp`; the app already mounts a kit folder if one is set in

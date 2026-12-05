@@ -23,6 +23,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"engineering-flow-platform-desktop/internal/platform"
 )
 
 type obj = map[string]any
@@ -33,7 +35,7 @@ type File struct {
 	About  string
 	Hidden bool
 	Config bool
-	Zip    bool // served as an archive that holds <name>.exe in a folder
+	Zip    bool // served as an archive that holds the program (<name>.exe, or <name> for a Mac) in a folder
 	Data   []byte
 	Raw    []byte // when set, served as it is: an archive made by the caller
 }
@@ -55,7 +57,7 @@ type Server struct {
 	Minimum string
 
 	mu         sync.Mutex
-	build      *build
+	builds     map[string]*build // the app's own builds, by platform; "" is Windows
 	codes      map[string]string // code -> challenge
 	tokens     map[string]bool
 	connectors []obj
@@ -122,7 +124,7 @@ func New() *Server {
 	mux.HandleFunc("GET /api/desktop/profile", s.profile)
 	mux.HandleFunc("GET /api/desktop/tools/{name}", s.download)
 	mux.HandleFunc("GET /api/desktop/release", s.release)
-	mux.HandleFunc("GET /api/desktop/release/efp-desktop.exe", s.program)
+	mux.HandleFunc("GET /api/desktop/release/{file}", s.program)
 	s.mux = mux
 	return s
 }
@@ -233,8 +235,18 @@ func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// payload is what a tool's download consists of.
-func payload(f File) []byte {
+// asked is the platform a request names, as the key the builds are kept
+// under: "" for Windows, which is also what an app that names none is.
+func asked(r *http.Request) string {
+	name := r.URL.Query().Get("platform")
+	if platform.IsWindows(name) {
+		return ""
+	}
+	return name
+}
+
+// payload is what a tool's download consists of, for a platform.
+func payload(f File, on string) []byte {
 	if f.Raw != nil {
 		return f.Raw
 	}
@@ -247,8 +259,10 @@ func payload(f File) []byte {
 	for _, entry := range []struct {
 		name string
 		data []byte
-	}{{f.Name + "/README.txt", []byte("demo\n")}, {f.Name + "/" + f.Name + ".exe", f.Data}} {
-		out, err := archive.CreateHeader(&zip.FileHeader{Name: entry.name, Method: zip.Store, Modified: time.Unix(1700000000, 0)})
+	}{{f.Name + "/README.txt", []byte("demo\n")}, {f.Name + "/" + platform.Executable(f.Name, on), f.Data}} {
+		header := &zip.FileHeader{Name: entry.name, Method: zip.Store, Modified: time.Unix(1700000000, 0)}
+		header.SetMode(0o755) // a Mac runs only what is marked as a program
+		out, err := archive.CreateHeader(header)
 		if err == nil {
 			_, _ = out.Write(entry.data)
 		}
@@ -265,18 +279,19 @@ func (s *Server) profile(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
+	on := asked(r)
 	s.mu.Lock()
 	tools := []obj{}
 	for _, name := range s.order {
 		f := s.files[name]
-		data := payload(f)
+		data := payload(f, on)
 		sum := sha256.Sum256(data)
 		kind := ""
 		if f.Zip {
 			kind = "zip"
 		}
 		tools = append(tools, obj{"name": f.Name, "about": f.About, "hidden": f.Hidden, "config": f.Config,
-			"size": len(data), "sha256": hex.EncodeToString(sum[:]), "archive": kind, "url": "/api/desktop/tools/" + f.Name})
+			"size": len(data), "sha256": hex.EncodeToString(sum[:]), "archive": kind, "url": platform.WithQuery("/api/desktop/tools/"+f.Name, on)})
 	}
 	answer := obj{"user": obj{"username": "demo", "name": "Demo Member"}, "settings_url": "/app/settings",
 		"connectors": s.connectors, "tools": tools}
@@ -305,7 +320,7 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	data := payload(f)
+	data := payload(f, asked(r))
 	if tamper == f.Name {
 		data = append([]byte(nil), data...)
 		data[len(data)/2] ^= 0xff
@@ -344,21 +359,32 @@ type build struct {
 	signature string
 }
 
-// Offer puts a build of the app itself on offer, the way a deployment does
-// with what the app's own build made: the program, its version, and that
+// Offer puts a Windows build of the app itself on offer, the way a deployment
+// does with what the app's own build made: the program, its version, and that
 // build's signature. The Portal adds the size and the checksum it finds.
 func (s *Server) Offer(program []byte, version, signature string) {
+	s.OfferFor("", program, version, signature)
+}
+
+// OfferFor puts a build on offer for a platform: for a Mac, a zip of the app.
+func (s *Server) OfferFor(on string, file []byte, version, signature string) {
+	if platform.IsWindows(on) {
+		on = ""
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.build = &build{program: program, served: program, version: version, signature: signature}
+	if s.builds == nil {
+		s.builds = map[string]*build{}
+	}
+	s.builds[on] = &build{program: file, served: file, version: version, signature: signature}
 	s.Downloads["efp-desktop"] = 0
 }
 
-// Withdraw takes the app's build off offer.
+// Withdraw takes the app's builds off offer.
 func (s *Server) Withdraw() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.build = nil
+	s.builds = nil
 }
 
 // Swap makes the download of the app's build another file than the one on
@@ -366,29 +392,40 @@ func (s *Server) Withdraw() {
 func (s *Server) Swap(served []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.build != nil {
-		s.build.served = served
+	for _, b := range s.builds {
+		b.served = served
 	}
 }
 
 // The two addresses of the app's own builds need no sign-in: an app that can
 // no longer sign in must still find the build that can.
 func (s *Server) release(w http.ResponseWriter, r *http.Request) {
+	on := asked(r)
 	s.mu.Lock()
-	b, minimum := s.build, s.Minimum
+	b, minimum := s.builds[on], s.Minimum
 	s.mu.Unlock()
 	if b == nil {
 		http.NotFound(w, r)
 		return
 	}
+	named := on
+	if named == "" {
+		named = platform.Windows
+	}
 	sum := sha256.Sum256(b.program)
 	writeJSON(w, obj{"version": b.version, "size": len(b.program), "sha256": hex.EncodeToString(sum[:]),
-		"signature": b.signature, "minimum": minimum, "url": "/api/desktop/release/efp-desktop.exe"})
+		"signature": b.signature, "minimum": minimum, "platform": named, "url": "/api/desktop/release/" + platform.AppFile(on)})
 }
 
 func (s *Server) program(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
-	b, pace := s.build, s.Pace
+	var b *build
+	for on, offered := range s.builds {
+		if platform.AppFile(on) == r.PathValue("file") {
+			b = offered
+		}
+	}
+	pace := s.Pace
 	if b != nil {
 		s.Downloads["efp-desktop"]++
 	}

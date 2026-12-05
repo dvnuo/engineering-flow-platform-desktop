@@ -18,6 +18,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"engineering-flow-platform-desktop/internal/archive"
+	"engineering-flow-platform-desktop/internal/platform"
 )
 
 const (
@@ -32,10 +35,12 @@ const (
 	afterUpdate = "--after-update="
 
 	releasePath = "/api/desktop/release"
-	programPath = "/api/desktop/release/efp-desktop.exe"
 	pagePath    = "/desktop/devices"
 
 	maxProgram = 1 << 30 // a build larger than this is not a build
+	// What a Mac build may hold once unpacked.
+	maxAppFiles = 20000
+	maxAppBytes = 2 << 30
 )
 
 // Why a build cannot put a newer one in its own place; the member then
@@ -93,8 +98,11 @@ type Updater struct {
 	// Key is the public half of the key this build takes releases from. A
 	// build without one installs nothing by itself.
 	Key     string
-	Program string        // the running program
-	Portal  func() string // the EFP Portal's address; empty when none is set
+	Program string // the running program
+	// Platform is what this build runs on, as the Portal names it
+	// (internal/platform). Empty: this computer's.
+	Platform string
+	Portal   func() string // the EFP Portal's address; empty when none is set
 	HTTP    *http.Client
 	Emit    func(State) // something the UI shows changed
 	Quit    func()      // ends this build once the new one was started
@@ -116,6 +124,34 @@ func (u *Updater) client() *http.Client {
 		return u.HTTP
 	}
 	return http.DefaultClient
+}
+
+func (u *Updater) runsOn() string {
+	if u.Platform != "" {
+		return u.Platform
+	}
+	return platform.Name()
+}
+
+// appOf returns the Mac app a program is the program of, the folder
+// <name>.app with the program at Contents/MacOS in it. It is empty for any
+// other program, which is then what an update replaces.
+func appOf(program string) string {
+	macOS := filepath.Dir(program)
+	contents := filepath.Dir(macOS)
+	app := filepath.Dir(contents)
+	if filepath.Base(macOS) == "MacOS" && filepath.Base(contents) == "Contents" && strings.HasSuffix(app, ".app") {
+		return app
+	}
+	return ""
+}
+
+// place is what an update replaces: the app on a Mac, the program elsewhere.
+func (u *Updater) place() string {
+	if app := appOf(u.Program); app != "" {
+		return app
+	}
+	return u.Program
 }
 
 // State is what is known now.
@@ -158,7 +194,7 @@ func (u *Updater) check(ctx context.Context) (State, error) {
 		return u.change(func(s *State) { *s = State{} }), nil
 	}
 	u.change(func(s *State) { s.Phase = PhaseChecking })
-	found, err := ask(ctx, u.client(), portal)
+	found, err := ask(ctx, u.client(), portal, u.runsOn())
 	if err != nil {
 		// What was known before stays: one unanswered question changes nothing.
 		return u.change(func(s *State) { s.Phase, s.Error = "", err.Error() }), err
@@ -176,11 +212,11 @@ func (u *Updater) check(ctx context.Context) (State, error) {
 				// Nothing to check it against: the member is told, and fetches it.
 				next.Available, next.Size, next.Blocked = found.Version, found.Size, BlockedUnsigned
 			default:
-				if err = found.Verify(u.Key); err != nil {
+				if err = found.Verify(u.Key, u.runsOn()); err != nil {
 					break
 				}
 				next.Available, next.Size = found.Version, found.Size
-				if writable(filepath.Dir(u.Program)) {
+				if writable(filepath.Dir(u.place())) {
 					offer = found
 				} else {
 					next.Blocked = BlockedFolder
@@ -197,11 +233,12 @@ func (u *Updater) check(ctx context.Context) (State, error) {
 	return u.change(func(s *State) { *s = next }), err
 }
 
-// ask fetches the Portal's word on the build it offers; nil when it offers none.
-func ask(ctx context.Context, client *http.Client, portal string) (*Release, error) {
+// ask fetches the Portal's word on the build it offers for a platform; nil
+// when it offers none.
+func ask(ctx context.Context, client *http.Client, portal, on string) (*Release, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, portal+releasePath, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, portal+platform.WithQuery(releasePath, on), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -250,19 +287,135 @@ func (u *Updater) Install(ctx context.Context) error {
 		}
 		return errors.New("there is no newer build of EFP Desktop to install")
 	}
-	fresh, old := beside(u.Program)
-	if err := u.install(ctx, *offer, portal, fresh, old); err != nil {
-		_ = os.Remove(fresh)
+	var err error
+	if app := appOf(u.Program); app != "" {
+		err = u.installApp(ctx, *offer, portal, app)
+	} else {
+		fresh, old := beside(u.Program)
+		if err = u.install(ctx, *offer, portal, fresh, old); err != nil {
+			_ = os.Remove(fresh)
+		}
+	}
+	if err != nil {
 		u.change(func(s *State) { s.Phase, s.Progress, s.Error = "", 0, err.Error() })
 		return err
 	}
 	return nil
 }
 
+// installApp is install for a Mac. The download is a zip of the app; it is
+// unpacked next to the running app, asked which version it is, and put in the
+// running app's place, which is a folder and moves aside whole.
+func (u *Updater) installApp(ctx context.Context, r Release, portal, app string) error {
+	packed, unpacked, old := besideApp(app)
+	defer func() {
+		_ = os.Remove(packed)
+		_ = os.RemoveAll(unpacked)
+	}()
+	u.change(func(s *State) { s.Phase, s.Progress, s.Error = PhaseDownloading, 0, "" })
+	if err := u.download(ctx, r, portal, packed); err != nil {
+		return err
+	}
+	if !isZip(packed) {
+		return errors.New("the download is not a Mac app, and it was thrown away")
+	}
+	u.change(func(s *State) { s.Phase, s.Progress = PhaseInstalling, 1 })
+	_ = os.RemoveAll(unpacked)
+	fresh, err := unpackApp(packed, unpacked)
+	if err != nil {
+		return fmt.Errorf("the new build could not be unpacked and was left out: %w", err)
+	}
+	program := filepath.Join(fresh, "Contents", "MacOS", filepath.Base(u.Program))
+	if info, err := os.Stat(program); err != nil || info.IsDir() {
+		return errors.New("the download holds no EFP Desktop, and it was thrown away")
+	}
+	probe := u.Probe
+	if probe == nil {
+		probe = askVersion
+	}
+	said, err := probe(ctx, program)
+	if err != nil {
+		return fmt.Errorf("the new build did not run on this Mac and was left out: %w", err)
+	}
+	if !Valid(said) || Newer(said, r.Version) || Newer(r.Version, said) {
+		return fmt.Errorf("the new build says it is version %q, not %s, and was left out", said, r.Version)
+	}
+	if err := swap(app, fresh, old); err != nil {
+		return err
+	}
+	u.change(func(s *State) { s.Phase = PhaseRestarting })
+	start := u.Start
+	if start == nil {
+		start = startProgram
+	}
+	if err := start(u.Program, afterUpdate+strconv.Itoa(os.Getpid())); err != nil {
+		// Back to how it was: this build goes on running from its own place.
+		_ = os.Rename(app, fresh)
+		_ = os.Rename(old, app)
+		return fmt.Errorf("the new build could not be started: %w", err)
+	}
+	if u.Quit != nil {
+		u.Quit()
+	}
+	return nil
+}
+
+// besideApp names what an update keeps next to a Mac app for a moment: the
+// download, the folder it is unpacked into, and the app that was replaced.
+// Their names start with a dot, so the Finder does not show them.
+func besideApp(app string) (packed, unpacked, old string) {
+	base := filepath.Join(filepath.Dir(app), "."+strings.TrimSuffix(filepath.Base(app), ".app"))
+	return base + ".new.zip", base + ".new", base + ".old.app"
+}
+
+// unpackApp unpacks a Mac build into dir and returns the app in it: the one
+// folder at the top whose name ends in .app.
+func unpackApp(packed, dir string) (string, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	// What the Finder's own archives add beside the app is left out.
+	extra := func(name string) bool { return name == "__MACOSX" || strings.HasPrefix(name, "__MACOSX/") }
+	if _, err := archive.Unzip(packed, dir, archive.Limits{Entries: maxAppFiles, Bytes: maxAppBytes}, extra); err != nil {
+		return "", err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", err
+	}
+	found := ""
+	for _, entry := range entries {
+		if entry.IsDir() && strings.HasSuffix(entry.Name(), ".app") {
+			if found != "" {
+				return "", errors.New("the download holds more than one app")
+			}
+			found = filepath.Join(dir, entry.Name())
+		}
+	}
+	if found == "" {
+		return "", errors.New("the download holds no app")
+	}
+	return found, nil
+}
+
+func isZip(file string) bool {
+	f, err := os.Open(file)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var head [4]byte
+	_, err = io.ReadFull(f, head[:])
+	return err == nil && string(head[:]) == "PK\x03\x04"
+}
+
 func (u *Updater) install(ctx context.Context, r Release, portal, fresh, old string) error {
 	u.change(func(s *State) { s.Phase, s.Progress, s.Error = PhaseDownloading, 0, "" })
 	if err := u.download(ctx, r, portal, fresh); err != nil {
 		return err
+	}
+	if runtime.GOOS == "windows" && !isWindowsProgram(fresh) {
+		return errors.New("the download is not a Windows program, and it was thrown away")
 	}
 	u.change(func(s *State) { s.Phase, s.Progress = PhaseInstalling, 1 })
 	probe := u.Probe
@@ -296,15 +449,15 @@ func (u *Updater) install(ctx context.Context, r Release, portal, fresh, old str
 	return nil
 }
 
-// onPortal resolves where the Portal says the program is. An address that is
-// not on the Portal itself is refused.
-func onPortal(portal, target string) (string, error) {
+// onPortal resolves where the Portal says the build for a platform is. An
+// address that is not on the Portal itself is refused.
+func onPortal(portal, target, on string) (string, error) {
 	base, err := url.Parse(portal)
 	if err != nil || base.Host == "" {
 		return "", errors.New("no EFP Portal address is set")
 	}
 	if target == "" {
-		target = programPath
+		target = releasePath + "/" + platform.AppFile(on)
 	}
 	ref, err := url.Parse(target)
 	if err != nil {
@@ -324,7 +477,7 @@ func onPortal(portal, target string) (string, error) {
 // download fetches the build to a file and fails unless it is exactly the
 // one that was signed: the size and the SHA-256 checksum.
 func (u *Updater) download(ctx context.Context, r Release, portal, file string) error {
-	address, err := onPortal(portal, r.URL)
+	address, err := onPortal(portal, r.URL, u.runsOn())
 	if err != nil {
 		return err
 	}
@@ -365,9 +518,6 @@ func (u *Updater) download(ctx context.Context, r Release, portal, file string) 
 	}
 	if got := hex.EncodeToString(sum.Sum(nil)); !strings.EqualFold(got, r.SHA256) {
 		return errors.New("the download is not the build that was signed, and it was thrown away")
-	}
-	if runtime.GOOS == "windows" && !isWindowsProgram(file) {
-		return errors.New("the download is not a Windows program, and it was thrown away")
 	}
 	return nil
 }
@@ -414,11 +564,12 @@ func writable(dir string) bool {
 	return os.Remove(name) == nil
 }
 
-// swap puts the new build where the running program is. Windows lets a
-// running program be renamed, though not overwritten or removed: it is moved
-// aside, and the new build that starts next removes it (Tidy).
+// swap puts the new build where the running one is: a program, or on a Mac
+// the app, a folder. Windows lets a running program be renamed, though not
+// overwritten or removed: it is moved aside, and the new build that starts
+// next removes it (Tidy).
 func swap(program, fresh, old string) error {
-	_ = os.Remove(old)
+	_ = os.RemoveAll(old)
 	if err := os.Rename(program, old); err != nil {
 		return fmt.Errorf("the running program could not be moved aside: %w", err)
 	}
@@ -443,6 +594,11 @@ func askVersion(ctx context.Context, program string) (string, error) {
 }
 
 func startProgram(program string, args ...string) error {
+	if app := appOf(program); app != "" && runtime.GOOS == "darwin" {
+		// A Mac app is started by the system, as a click on it does: a copy
+		// of its own (-n), since the one being replaced is still running.
+		return exec.Command("/usr/bin/open", append([]string{"-n", app, "--args"}, args...)...).Run()
+	}
 	cmd := exec.Command(program, args...)
 	if err := cmd.Start(); err != nil {
 		return err
@@ -455,9 +611,14 @@ func startProgram(program string, args ...string) error {
 // and Windows keeps its file until it has, so it is tried for a while.
 func (u *Updater) Tidy() {
 	fresh, old := beside(u.Program)
+	if app := appOf(u.Program); app != "" {
+		var unpacked string
+		fresh, unpacked, old = besideApp(app)
+		_ = os.RemoveAll(unpacked)
+	}
 	_ = os.Remove(fresh)
 	for range 30 {
-		if err := os.Remove(old); err == nil || errors.Is(err, os.ErrNotExist) {
+		if err := os.RemoveAll(old); err == nil {
 			return
 		}
 		time.Sleep(2 * time.Second)

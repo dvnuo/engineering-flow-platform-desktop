@@ -5,6 +5,13 @@
 // version is new is published as a GitHub release, which is where the EFP
 // Portal gets it from.
 //
+// Where a Mac agent is named (DESKTOP_MAC_AGENT_LABEL), the same checkout is
+// then built there for a Mac with Apple silicon: the app, packed as
+// build/bin/efp-desktop-darwin-arm64.zip, and its statement,
+// build/bin/efp-desktop-darwin-arm64.release.json, signed with the same key
+// and published into the same GitHub release. Without that label the job
+// builds for Windows alone, as it always did.
+//
 // The steps are the ones in the README and run the same on a laptop:
 //   frontend   npm ci, npm run build      the type check and the bundle (frontend/dist)
 //   checks     go vet, go test            the Go tests run a whole conversation against stand-ins
@@ -19,6 +26,15 @@
 // tests then run on the system the app is for. A Linux agent works too; the
 // executable is cross-compiled and the tests run on Linux.
 //
+// The Mac build is made on a Mac and nowhere else: its window is drawn by
+// the system's own WebKit through cgo, which needs Apple's compiler and
+// headers. The Mac agent needs the same Go and Node.js, and Xcode's command
+// line tools (xcode-select --install) for the compiler and for codesign. The
+// app is signed ad hoc, which a Mac with Apple silicon needs before it runs
+// anything; it carries no Developer ID and is not notarised, so a member
+// allows it once in System Settings > Privacy & Security (README, "On a
+// Mac").
+//
 // The job is a "Pipeline script from SCM" job, or a multibranch one, pointing
 // at this repository.
 //
@@ -26,6 +42,10 @@
 // the folder holding the job (the Folder Properties plugin), or as environment
 // variables on the agent or under Manage Jenkins > System > Global properties:
 //   DESKTOP_AGENT_LABEL    the agent label (default windows)
+//   DESKTOP_MAC_AGENT_LABEL
+//                          the label of a Mac agent (default: none, and no Mac build is made).
+//                          DESKTOP_GO_BIN and DESKTOP_NODE_BIN are one agent's folders: with two
+//                          agents, have go, node and npm on each agent's PATH instead
 //   DESKTOP_GO_BIN         the folder that holds go, when go is not on the agent's PATH
 //   DESKTOP_NODE_BIN       the folder that holds node and npm, when they are not on the agent's PATH
 //   DESKTOP_GOPROXY        a Go module proxy, such as an internal Nexus (default: the agent's own setting)
@@ -69,8 +89,8 @@
 //
 // Not part of this job: the end-to-end check in tools/smoke, which drives the
 // real window and needs a signed-in desktop, and a code-signing certificate
-// for the executable (the release key above is the app's own and says nothing
-// to Windows).
+// for the executable or an Apple Developer ID for the Mac app (the release
+// key above is the app's own and says nothing to Windows or to a Mac).
 //
 // Not part of this job either: the connectors' tools (jira.exe, aws.zip, ...).
 // The app carries none. It downloads each from the EFP Portal when a member
@@ -123,9 +143,10 @@ def publishes() {
 }
 
 // The settings above, as environment for the tools. One that is not set is
-// left out, so that the agent's own configuration applies.
-def toolchain() {
-  def vars = ['CGO_ENABLED=0']
+// left out, so that the agent's own configuration applies. The Windows app
+// is pure Go; the Mac app is not, and is built with cgo.
+def toolchain(boolean cgo = false) {
+  def vars = [cgo ? 'CGO_ENABLED=1' : 'CGO_ENABLED=0']
   if (env.DESKTOP_GO_BIN) { vars.add("PATH+GO=${env.DESKTOP_GO_BIN}") }
   if (env.DESKTOP_NODE_BIN) { vars.add("PATH+NODE=${env.DESKTOP_NODE_BIN}") }
   if (env.DESKTOP_GOPROXY) { vars.add("GOPROXY=${env.DESKTOP_GOPROXY}") }
@@ -151,7 +172,7 @@ pipeline {
 
   options {
     withFolderProperties()
-    timeout(time: 30, unit: 'MINUTES')
+    timeout(time: 60, unit: 'MINUTES')
     buildDiscarder(logRotator(numToKeepStr: '30', artifactNumToKeepStr: '10'))
   }
 
@@ -192,6 +213,11 @@ pipeline {
                 // The app itself is a Windows program, whatever the agent is.
                 withEnv(['GOOS=windows', 'GOARCH=amd64']) {
                   run 'go vet -tags desktop,production .'
+                }
+                // What only a Mac compiles is compiled here too, so that it
+                // does not break unseen where there is no Mac agent.
+                withEnv(['GOOS=darwin', 'GOARCH=arm64']) {
+                  run 'go vet ./internal/... ./tools/...'
                 }
                 run 'go test ./internal/... ./tools/...'
               }
@@ -241,6 +267,102 @@ pipeline {
                 // is published already.
                 withCredentials([string(credentialsId: env.DESKTOP_GITHUB_CREDENTIAL.trim(), variable: 'GITHUB_TOKEN')]) {
                   run 'go run ./tools/release publish build/bin/efp-desktop.exe'
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // The same steps on a Mac, for a Mac. They come after the Windows build,
+    // so that a Mac agent that is away holds nothing back; its two files join
+    // the release the stage above made.
+    stage('EFP Desktop for a Mac') {
+      when {
+        beforeAgent true
+        expression { (env.DESKTOP_MAC_AGENT_LABEL ?: '').trim() }
+      }
+      agent { label "${env.DESKTOP_MAC_AGENT_LABEL}" }
+      stages {
+        stage('Mac toolchain') {
+          steps {
+            script {
+              withEnv(toolchain(true)) {
+                sh 'go version'
+                sh 'node --version'
+                sh 'npm --version'
+                sh 'xcode-select -p'
+              }
+            }
+          }
+        }
+
+        stage('Mac frontend') {
+          steps {
+            script {
+              withEnv(toolchain(true)) {
+                dir('frontend') {
+                  sh 'npm ci --no-audit --no-fund'
+                  sh 'npm run build'
+                }
+              }
+            }
+          }
+        }
+
+        stage('Mac checks') {
+          steps {
+            script {
+              withEnv(toolchain(true)) {
+                sh 'go vet ./internal/... ./tools/...'
+                sh 'go vet -tags desktop,production .'
+                // On a Mac these also run what no other system can: lor in a
+                // terminal of the app's own, and links inside an archive.
+                sh 'go test ./internal/... ./tools/...'
+              }
+            }
+          }
+        }
+
+        stage('Mac package') {
+          steps {
+            script {
+              withEnv(toolchain(true)) {
+                sh 'go tool wails build -clean -s -m -nosyncgomod -skipbindings -trimpath -nocolour -platform darwin/arm64' + linkFlags()
+                // Signed ad hoc, the whole app: a Mac with Apple silicon runs
+                // nothing that is not signed at all.
+                sh 'codesign --force --deep --sign - "build/bin/EFP Desktop.app"'
+                sh 'codesign --verify --deep --strict "build/bin/EFP Desktop.app"'
+                // The app is a folder; what is kept, signed and downloaded is a zip of it.
+                sh 'go run ./tools/release pack "build/bin/EFP Desktop.app"'
+              }
+            }
+            archiveArtifacts artifacts: 'build/bin/efp-desktop-darwin-arm64.zip', fingerprint: true
+          }
+        }
+
+        stage('Mac release') {
+          when { expression { (env.DESKTOP_UPDATE_KEY_CREDENTIAL ?: '').trim() } }
+          steps {
+            script {
+              withEnv(toolchain(true)) {
+                withCredentials([string(credentialsId: env.DESKTOP_UPDATE_KEY_CREDENTIAL.trim(), variable: 'EFP_DESKTOP_UPDATE_KEY')]) {
+                  sh 'go run ./tools/release sign build/bin/efp-desktop-darwin-arm64.zip'
+                }
+              }
+            }
+            archiveArtifacts artifacts: 'build/bin/efp-desktop-darwin-arm64.release.json', fingerprint: true
+          }
+        }
+
+        stage('Mac publish') {
+          when { expression { publishes() } }
+          steps {
+            script {
+              withEnv(toolchain(true)) {
+                withCredentials([string(credentialsId: env.DESKTOP_GITHUB_CREDENTIAL.trim(), variable: 'GITHUB_TOKEN')]) {
+                  sh 'go run ./tools/release publish build/bin/efp-desktop-darwin-arm64.zip'
                 }
               }
             }

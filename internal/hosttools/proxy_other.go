@@ -1,8 +1,8 @@
-//go:build !windows
+//go:build !windows && !darwin
 
 package hosttools
 
 // Elsewhere the environment is where a proxy is set, and the tools read it themselves.
-func readWinProxy() winProxy { return winProxy{} }
+func readSysProxy() sysProxy { return sysProxy{} }
 
-func scriptProxy(winProxy, string) (string, bool) { return "", false }
+func scriptProxy(sysProxy, string) (string, bool) { return "", false }

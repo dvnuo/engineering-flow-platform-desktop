@@ -2,6 +2,8 @@
 // Chinese with mainland vocabulary, and Traditional Chinese with Hong Kong
 // vocabulary (軟件, 伺服器, 預設, 設定, 網絡, 訊息, 檔案), written straight from
 // the English, not converted from the Simplified table.
+import { isMac } from './platform';
+
 export type Lang = 'en' | 'zh-Hans' | 'zh-Hant-HK';
 
 export const languages: Array<{ code: Lang; name: string }> = [
@@ -636,7 +638,7 @@ const en: typeof hans = {
   factSourceMcp: 'The MCP configuration of OpenCode in the sandbox',
   mcpSwitchNote: "The switch is remembered per agent. While it is off, the agent's model does not see this server's tools, also after the agent reconnects.",
   mcpAuthNote: 'Servers provided by Vibe-Proxy sign in and ask for consent in the Vibe-Proxy window; credentials never enter the sandbox.',
-  toolsOnThisPc: 'Tools on this PC',
+  toolsOnThisPc: 'Tools on this computer',
   portal: 'EFP Portal',
   portalUrl: 'EFP Portal address',
   portalUrlHint: 'Connector settings and tools come from here. Leave empty for the built-in address. Changing it signs you out.',
@@ -647,9 +649,9 @@ const en: typeof hans = {
   portalSignOut: 'Sign out',
   portalNoAddress: 'No EFP Portal address is set yet.',
   portalOpenSettings: 'Manage connectors on the Portal',
-  portalIntro: 'Once signed in, the app reads your connector settings from the EFP Portal (your own, your group\'s or the platform\'s defaults) and downloads tools when you switch them on. The tools run on this PC, on your own network, and agents call them as commands.',
+  portalIntro: 'Once signed in, the app reads your connector settings from the EFP Portal (your own, your group\'s or the platform\'s defaults) and downloads tools when you switch them on. The tools run on this computer, on your own network, and agents call them as commands.',
   portalNoteReadOnly: 'Read-only here: change addresses and credentials on the Portal, then refresh.',
-  portalNoteSecrets: 'Credentials are kept on this PC, encrypted with your Windows account. They are never written into the sandbox or the project folder.',
+  portalNoteSecrets: 'Credentials are kept on this computer, encrypted with your Windows account. They are never written into the sandbox or the project folder.',
   portalNoteProxy: 'The tools use the Windows system proxy; nothing else needs setting.',
   factSynced: 'Last synced',
   toolState_unavailable: 'The Portal has no tools for this connector yet',
@@ -663,12 +665,12 @@ const en: typeof hans = {
   toolSource_platform: 'The platform\'s defaults',
   factCommands: 'Commands',
   factRunsOn: 'Runs on',
-  factRunsOnPc: 'This PC, on your network',
+  factRunsOnPc: 'This computer, on your network',
   factSettings: 'Settings from',
   factDownload: 'To download',
   toolNoteSwitch: 'Tools are downloaded when you switch the connector on. Switched off, agents lose them at once; the downloaded files stay.',
-  toolNoteAll: 'The switch applies to every agent on this PC. Calls are not confirmed one by one; each is written to a log on this PC.',
-  toolNeedSignIn: 'Sign in to the EFP Portal to see the tools that can run on this PC.',
+  toolNoteAll: 'The switch applies to every agent on this computer. Calls are not confirmed one by one; each is written to a log on this computer.',
+  toolNeedSignIn: 'Sign in to the EFP Portal to see the tools that can run on this computer.',
   toolsNone: 'The Portal lists no connectors.',
 
   welcomeTitle: 'Welcome to EFP Desktop',
@@ -719,6 +721,33 @@ export type Key = keyof typeof hans;
 
 const tables: Record<Lang, typeof hans> = { en, 'zh-Hans': hans, 'zh-Hant-HK': hant };
 
+// What reads differently on a Mac: lor has no .exe, the key that seals the
+// sign-in is in the keychain, a proxy configuration script is not run, and an
+// app opened from where it was unpacked runs from a folder it cannot write to.
+const onMac: Record<Lang, Partial<typeof hans>> = {
+  'zh-Hans': {
+    lorPath: 'lor 的位置',
+    welcomePick: '选择 lor',
+    portalNoteSecrets: '凭据加密后存在这台电脑上，密钥由你的登录钥匙串保管，不会写进沙盒或项目目录。',
+    portalNoteProxy: '工具使用“系统设置”里填写的代理服务器。自动代理配置（PAC）脚本不会被执行。',
+    updateBlockedFolder: 'EFP Desktop 无法写入自己所在的文件夹。请把它移到“应用程序”文件夹（或你自己的其他文件夹）后重新打开，或从 EFP Portal 下载新版本替换。',
+  },
+  'zh-Hant-HK': {
+    lorPath: 'lor 的位置',
+    welcomePick: '選擇 lor',
+    portalNoteSecrets: '憑證加密後儲存在這部電腦上，密鑰由你的登入鑰匙圈保管，不會寫入沙盒或項目資料夾。',
+    portalNoteProxy: '工具使用「系統設定」裏填寫的代理伺服器。自動代理設定（PAC）指令碼不會被執行。',
+    updateBlockedFolder: 'EFP Desktop 無法寫入自己所在的資料夾。請把它移到「應用程式」資料夾（或你自己的其他資料夾）後重新開啟，或從 EFP Portal 下載新版本取代。',
+  },
+  en: {
+    lorPath: 'Location of lor',
+    welcomePick: 'Choose lor',
+    portalNoteSecrets: 'Credentials are kept on this computer, encrypted with a key in your login keychain. They are never written into the sandbox or the project folder.',
+    portalNoteProxy: 'The tools use the proxy servers entered in System Settings. An automatic proxy configuration (PAC) script is not run.',
+    updateBlockedFolder: 'EFP Desktop cannot write to its own folder. Move it to the Applications folder (or another folder of yours) and open it again, or download the new version from the EFP Portal and put it in place of this one.',
+  },
+};
+
 /**
  * The language a tag stands for, by the Portal's rule: Chinese splits on
  * script first, then region. Hong Kong, Macau and Taiwan, any zh-Hant and
@@ -745,7 +774,7 @@ export function systemLang(): Lang {
 }
 
 export function translate(lang: Lang, key: Key, vars?: Record<string, string>): string {
-  let text: string = tables[lang][key] ?? key;
+  let text: string = (isMac ? onMac[lang][key] : undefined) ?? tables[lang][key] ?? key;
   if (vars) {
     for (const [name, value] of Object.entries(vars)) text = text.replaceAll(`{${name}}`, value);
   }

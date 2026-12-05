@@ -10,11 +10,13 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/mac"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"engineering-flow-platform-desktop/internal/mocklor"
 	"engineering-flow-platform-desktop/internal/mocktool"
+	"engineering-flow-platform-desktop/internal/platform"
 	"engineering-flow-platform-desktop/internal/selfupdate"
 )
 
@@ -37,6 +39,15 @@ func main() {
 		os.Exit(mocklor.Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
 
+	// A Mac starts an app from the Dock with the system's own folders on its
+	// PATH and no others: lor, and what the tools start, are looked for where
+	// a terminal would find them.
+	onWindows := platform.IsWindows(platform.Name())
+	if platform.IsMac(platform.Name()) {
+		home, _ := os.UserHomeDir()
+		_ = os.Setenv("PATH", platform.SearchPath(os.Getenv("PATH"), home))
+	}
+
 	app, err := NewApp()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "EFP Desktop:", err)
@@ -55,7 +66,9 @@ func main() {
 		MinHeight: 560,
 		// No title bar from Windows: the page's top row is the title bar, with
 		// its own minimise, maximise and close buttons (frontend, Window.tsx).
-		Frameless:        true,
+		// A Mac keeps its own title bar and its three buttons, and the page
+		// draws none.
+		Frameless:        onWindows,
 		BackgroundColour: background,
 		AssetServer:      &assetserver.Options{Assets: assets},
 		OnStartup:        app.startup,
@@ -74,6 +87,7 @@ func main() {
 			WebviewUserDataPath: filepath.Join(app.main.Dir(), "webview"),
 			Theme:               windows.SystemDefault,
 		},
+		Mac: &mac.Options{TitleBar: mac.TitleBarDefault()},
 	}
 	hooks(opts)
 	if err := wails.Run(opts); err != nil {

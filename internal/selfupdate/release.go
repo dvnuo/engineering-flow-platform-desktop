@@ -7,6 +7,10 @@
 // them: the signature is made by the app's own build, with a key the Portal
 // never holds. Whoever can change the Portal's files can offer an older build
 // again, which is refused for not being newer, and nothing else.
+//
+// A Windows build is one program, and the program is what is replaced. A Mac
+// build is an app, a folder (EFP Desktop.app); its release is a zip of that
+// folder, and the folder is what is replaced.
 package selfupdate
 
 import (
@@ -18,15 +22,23 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"engineering-flow-platform-desktop/internal/platform"
 )
 
-// StatementName is the file a build writes about itself, next to the program.
+// StatementName is the file a Windows build writes about itself, next to the
+// program. Another platform's has the platform in its name
+// (platform.StatementFile).
 const StatementName = "efp-desktop.release.json"
 
 // Release is one build of the app as its own build describes it. The
-// statement file holds the first four fields; the Portal adds the other two.
+// statement file holds the fields up to the signature; the Portal adds the
+// last two.
 type Release struct {
-	Version   string `json:"version"`
+	Version string `json:"version"`
+	// Platform is what the build runs on (internal/platform). The statement
+	// of a Windows build leaves it out, as it did before there was another.
+	Platform  string `json:"platform,omitempty"`
 	Size      int64  `json:"size"`
 	SHA256    string `json:"sha256"`
 	Signature string `json:"signature"`
@@ -72,10 +84,19 @@ func Newer(a, b string) bool {
 	return false
 }
 
+var platformForm = regexp.MustCompile(`^[a-z0-9]{1,16}-[a-z0-9]{1,16}$`)
+
 // message is what a signature is made over. It names what it is for, so that
 // a signature made for anything else with the same key is not one of these.
-func message(version, sum string) []byte {
-	return []byte("EFP Desktop release\n" + version + "\n" + strings.ToLower(sum) + "\n")
+// For Windows it is what it was when Windows was the only platform, so that
+// the apps installed then still take a release. For any other platform it
+// names the platform too: a build is an update for the kind of computer it
+// was made for, and for no other.
+func message(on, version, sum string) []byte {
+	if platform.IsWindows(on) {
+		return []byte("EFP Desktop release\n" + version + "\n" + strings.ToLower(sum) + "\n")
+	}
+	return []byte("EFP Desktop release\n" + on + "\n" + version + "\n" + strings.ToLower(sum) + "\n")
 }
 
 func validSum(sum string) bool {
@@ -111,11 +132,15 @@ func PublicOf(private string) (string, error) {
 	return base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey)), nil
 }
 
-// Sign states that the program with this checksum is this version.
-func Sign(private, version, sum string) (string, error) {
+// Sign states that the file with this checksum is this version of the app
+// for a platform. An empty platform is Windows.
+func Sign(private, on, version, sum string) (string, error) {
 	key, err := privateKey(private)
 	if err != nil {
 		return "", err
+	}
+	if on != "" && !platformForm.MatchString(on) {
+		return "", errors.New("the platform is not named as <os>-<arch>")
 	}
 	if !Valid(version) {
 		return "", errors.New("the version is not two to four numbers with dots")
@@ -123,14 +148,16 @@ func Sign(private, version, sum string) (string, error) {
 	if !validSum(sum) {
 		return "", errors.New("the checksum is not a SHA-256")
 	}
-	return base64.StdEncoding.EncodeToString(ed25519.Sign(key, message(version, sum))), nil
+	return base64.StdEncoding.EncodeToString(ed25519.Sign(key, message(on, version, sum))), nil
 }
 
 // ErrNotSigned says a release is not one the holder of the key made.
 var ErrNotSigned = errors.New("the build on offer was not signed for this app")
 
-// Verify checks a release against the public half of the key.
-func (r Release) Verify(public string) error {
+// Verify checks a release against the public half of the key, as a release
+// for the platform given: the one the app that asks runs on. A release that
+// says it is for another platform, or was signed for another, is not one.
+func (r Release) Verify(public, on string) error {
 	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(public))
 	if err != nil || len(key) != ed25519.PublicKeySize {
 		return errors.New("this app was built with a key that cannot be read")
@@ -139,7 +166,10 @@ func (r Release) Verify(public string) error {
 	if err != nil || len(signature) != ed25519.SignatureSize || !Valid(r.Version) || !validSum(r.SHA256) {
 		return ErrNotSigned
 	}
-	if !ed25519.Verify(ed25519.PublicKey(key), message(r.Version, r.SHA256), signature) {
+	if platform.IsWindows(on) != platform.IsWindows(r.Platform) || !platform.IsWindows(on) && r.Platform != on {
+		return ErrNotSigned
+	}
+	if !ed25519.Verify(ed25519.PublicKey(key), message(on, r.Version, r.SHA256), signature) {
 		return ErrNotSigned
 	}
 	return nil
