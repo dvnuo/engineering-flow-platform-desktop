@@ -108,7 +108,6 @@ type CreateOptions struct {
 	Workspace string // host folder that becomes /workspace
 	Memory    string // for example 8g; empty keeps lor's default
 	CPUs      int    // 0 keeps lor's default
-	KitDir    string // host folder mounted read-only at /mnt/efp; empty for none
 }
 
 // CreateArgs is the argument vector that creates the sandbox. `-- --version`
@@ -120,9 +119,6 @@ func CreateArgs(o CreateOptions) []string {
 	}
 	if o.CPUs > 0 {
 		args = append(args, "--cpus", strconv.Itoa(o.CPUs))
-	}
-	if o.KitDir != "" {
-		args = append(args, "--mount", "src="+o.KitDir+",dst=/mnt/efp,ro")
 	}
 	return append(args, "--", "--version")
 }
@@ -186,15 +182,6 @@ func (c *Client) Remove(ctx context.Context, name string) error {
 		return fmt.Errorf("invalid sandbox name %q", name)
 	}
 	_, err := c.Output(ctx, "rm", "-y", name)
-	return err
-}
-
-// MountKit shares a host folder read-only at /mnt/efp in an existing sandbox.
-func (c *Client) MountKit(ctx context.Context, name, hostDir string) error {
-	if !ValidName(name) {
-		return fmt.Errorf("invalid sandbox name %q", name)
-	}
-	_, err := c.Output(ctx, "mount", "add", name, "src="+hostDir+",dst=/mnt/efp,ro", "--name", "efp-kit")
 	return err
 }
 

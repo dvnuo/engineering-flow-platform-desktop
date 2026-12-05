@@ -16,11 +16,25 @@ import (
 type Settings struct {
 	LorPath       string `json:"lorPath"`       // absolute path of lor (lor.exe on Windows)
 	WorkspaceRoot string `json:"workspaceRoot"` // host folder Lorica allows projects under
-	KitDir        string `json:"kitDir"`        // EFP kit folder mounted at /mnt/efp; empty for none
 	Demo          bool   `json:"demo"`          // run against the built-in stand-in instead of Lorica
 	Language      string `json:"language"`      // en, zh-Hans or zh-Hant-HK; empty follows the system
 	Theme         string `json:"theme"`         // light or dark; empty follows the system
 	PortalURL     string `json:"portalUrl"`     // the EFP Portal to take connector settings from; empty for the build's own
+}
+
+// Where an agent's instructions and skills come from.
+const (
+	KitNone   = ""       // it has none beyond what the sandbox and the project hold
+	KitFolder = "folder" // a folder on this computer
+	KitType   = "type"   // an assistant type of the EFP Portal
+)
+
+// KitChoice says where an agent's instructions and skills come from.
+type KitChoice struct {
+	Kind     string `json:"kind"`
+	Folder   string `json:"folder,omitempty"`   // KitFolder: the folder
+	TypeID   string `json:"typeId,omitempty"`   // KitType: the assistant type
+	TypeName string `json:"typeName,omitempty"` // its name when it was chosen, to show while signed out
 }
 
 // Agent is a sandbox this app manages.
@@ -30,6 +44,8 @@ type Agent struct {
 	Model     string `json:"model"`     // provider/model the user picked; empty for the platform default
 	// McpOff names the MCP servers the user switched off for this agent.
 	McpOff []string `json:"mcpOff,omitempty"`
+	// Kit is where its instructions and skills come from.
+	Kit KitChoice `json:"kit"`
 }
 
 // Store reads and writes JSON files under one folder.

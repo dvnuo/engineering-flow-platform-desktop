@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, errorText, type Settings } from '../api';
+import { api, errorText, type KitChoice, type Settings } from '../api';
 import { isMac } from '../platform';
 import {
   addAgent, checkForUpdate, deleteSession, installUpdate, openDialog, removeAgent, saveSettings, sessionTitle, updating, useStore, useT,
@@ -9,6 +9,7 @@ import { builtIns } from '../commands';
 import { langForTag, languages } from '../i18n';
 import { IconAlert, IconCheck, IconCopy } from '../icons';
 import { copyText, megabytes, Modal, Spinner } from './Common';
+import { KitDialog, KitPicker, kitValid, noKit } from './Kit';
 import { Mark } from '../brand';
 
 export function DialogHost() {
@@ -18,6 +19,7 @@ export function DialogHost() {
     case 'new-agent': return <NewAgent />;
     case 'adopt': return <Adopt dialog={dialog} />;
     case 'remove-agent': return <RemoveAgent dialog={dialog} />;
+    case 'kit': return <KitDialog dialog={dialog} />;
     case 'delete-session': return <DeleteSession dialog={dialog} />;
     case 'settings': return <SettingsDialog />;
     case 'help': return <Help />;
@@ -51,8 +53,9 @@ function NewAgent() {
   const [error, setError] = useState('');
   const [command, setCommand] = useState('');
   const [copied, setCopied] = useState(false);
+  const [kit, setKit] = useState<KitChoice>(noKit);
   const shownName = nameEdited ? name : suggestName(folder);
-  const valid = /^[A-Za-z0-9_-]{1,64}$/.test(shownName) && baseName(folder) !== '' && folder.trim().length > 3;
+  const valid = /^[A-Za-z0-9_-]{1,64}$/.test(shownName) && baseName(folder) !== '' && folder.trim().length > 3 && kitValid(kit);
 
   const browse = async () => {
     try {
@@ -68,7 +71,7 @@ function NewAgent() {
     setError('');
     setCommand('');
     try {
-      const view = await api.CreateAgent(shownName, folder.trim());
+      const view = await api.CreateAgent(shownName, folder.trim(), kit.kind === 'folder' ? { kind: 'folder', folder: (kit.folder ?? '').trim() } : kit);
       await addAgent(view);
       close();
     } catch (e) {
@@ -114,6 +117,7 @@ function NewAgent() {
         />
         <small>{t('agentNameHint')}</small>
       </label>
+      <KitPicker value={kit} onChange={setKit} disabled={busy} />
       {error && (
         <div className="callout error">
           <IconAlert size={16} />
@@ -346,16 +350,6 @@ function SettingsDialog() {
             </button>
           </div>
           <small>{t('workspaceRootHint')}</small>
-        </label>
-        <label className="field">
-          <span>{t('kitDir')}</span>
-          <div className="row">
-            <input value={form.kitDir} onChange={(e) => put({ kitDir: e.target.value })} spellCheck={false} />
-            <button type="button" className="btn" onClick={() => void api.PickFolder(t('kitDir'), form.kitDir || form.workspaceRoot).then((p) => p && put({ kitDir: p })).catch(() => undefined)}>
-              {t('browse')}
-            </button>
-          </div>
-          <small>{t('kitDirHint')}</small>
         </label>
       </fieldset>
     </Modal>

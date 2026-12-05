@@ -4,10 +4,11 @@
 import { useSyncExternalStore } from 'react';
 import {
   api, on, errorText,
-  type AgentStatus, type AgentView, type Attachment, type ChatError, type Command, type Environment,
-  type McpServer, type Message, type MessageUpdate, type Models, type Part, type Permission, type ToolsStatus, type UpdateState,
-  type PermissionRequest, type PermissionResolved, type Session, type SessionStatus, type SessionUpdate,
-  type Settings, type Transcript,
+  type AgentKitView, type AgentStatus, type AgentView, type Attachment, type ChatError, type Command, type Environment,
+  type KitChoice, type KitStatus, type McpServer, type Message, type MessageUpdate, type Models, type Part, type Permission,
+  type PermissionRequest, type PermissionResolved, type PortalApps, type PortalTasks, type QuestionAsked, type QuestionRequest,
+  type QuestionResolved, type Session, type SessionStatus, type SessionUpdate, type Settings, type ToolsStatus, type Transcript,
+  type UpdateState,
 } from './api';
 import { langForTag, systemLang, translate, type Key, type Lang } from './i18n';
 
@@ -23,6 +24,7 @@ export interface Chat {
   messages: Message[];
   pending: Pending[];
   permissions: Permission[];
+  questions: QuestionRequest[]; // what the agent asks and waits for
   busy: boolean;
   retry: string;
   error: string;
@@ -40,13 +42,25 @@ export type Dialog =
   | { kind: 'new-agent' }
   | { kind: 'adopt'; name: string; fields: Record<string, string> }
   | { kind: 'remove-agent'; name: string; sandbox: string }
+  | { kind: 'kit'; name: string }
   | { kind: 'delete-session'; agent: string; session: Session }
   | { kind: 'settings' }
   | { kind: 'help' }
   | { kind: 'update' };
 
-/** What the rail switches between: the agents with their conversations, or the connectors. */
-export type View = 'agents' | 'connectors';
+/**
+ * What the rail switches between: the agents with their conversations, the
+ * connectors, and for a member who signed in to the EFP Portal their apps and
+ * tasks there.
+ */
+export type View = 'agents' | 'connectors' | 'apps' | 'tasks';
+
+/** A list read from the Portal: what came last, and whether it is being asked for. */
+export interface Listing<T> {
+  data: T | null;
+  loading: boolean;
+  error: string;
+}
 
 /** The MCP servers of one agent, as last read. */
 export interface McpOf {
@@ -79,8 +93,13 @@ export interface State {
   tools: ToolsStatus | null; // the Portal sign-in and the tools that run on this PC
   toolsBusy: string; // what was just asked for: 'signin', 'refresh', or a connector's id
   update: UpdateState | null; // the app's own version, and the newer build on offer
+  kits: Record<string, AgentKitView>; // the instructions and skills of an agent, as last read
+  apps: Listing<PortalApps>;
+  tasks: Listing<PortalTasks>;
   view: View;
-  connector: string; // what is open in the Connectors view: "portal", "tool:<id>" or "mcp:<name>"
+  connector: string; // what is open in the Connectors view: "portal", "tool:<id>" or "mcp:<name>"; '' for the first there is
+  app: string; // the app that is open in the Apps view
+  task: string; // the task that is open in the Tasks view
   seed: { text: string; nonce: number }; // text handed to the composer to edit
   dialog: Dialog | null;
   toasts: Toast[];
@@ -88,14 +107,17 @@ export interface State {
 }
 
 const emptyChat: Chat = {
-  messages: [], pending: [], permissions: [], busy: false, retry: '', error: '', loaded: false, live: false,
+  messages: [], pending: [], permissions: [], questions: [], busy: false, retry: '', error: '', loaded: false, live: false,
 };
+
+const noListing = { data: null, loading: false, error: '' };
 
 let state: State = {
   booted: false, env: null, lang: systemLang(), dark: false,
   agents: [], agentsError: '', agent: '', session: '',
   sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, tools: null, toolsBusy: '', update: null,
-  view: 'agents', connector: '', seed: { text: '', nonce: 0 },
+  kits: {}, apps: noListing, tasks: noListing,
+  view: 'agents', connector: '', app: '', task: '', seed: { text: '', nonce: 0 },
   dialog: null, toasts: [], pane: true,
 };
 
@@ -175,10 +197,20 @@ export function setView(view: View) {
   set({ view, pane: true });
   if (view === 'connectors') void loadTools();
   if (view === 'connectors' && agentOf(state, state.agent)?.state === 'ready') void loadMcp(state.agent);
+  if (view === 'apps') void loadApps();
+  if (view === 'tasks') void loadTasks();
 }
 
 export function openConnector(id: string) {
   set({ connector: id });
+}
+
+export function openApp(id: string) {
+  set({ app: id });
+}
+
+export function openTask(id: string) {
+  set({ task: id });
 }
 
 /** Puts text into the composer for the user to edit and send. */
@@ -212,6 +244,8 @@ export async function boot() {
   set({ env });
   applyAppearance(env.settings);
   void loadUpdate();
+  // Whether a member is signed in to the Portal decides what the rail offers.
+  void api.ToolsStatus().then(putTools).catch(() => undefined);
   await refreshAgents();
   const managed = state.agents.filter((a) => a.managed);
   const last = localStorage.getItem('efp.agent');
@@ -228,7 +262,7 @@ export async function saveSettings(settings: Settings): Promise<boolean> {
     applyAppearance(env.settings);
     if (!before || before.demo !== env.settings.demo || before.lorPath !== env.settings.lorPath) {
       // Another lor: everything that came from the old one is stale.
-      set({ agent: '', session: '', sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, connector: '' });
+      set({ agent: '', session: '', sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, kits: {}, connector: '' });
       await refreshAgents();
       const first = state.agents.find((a) => a.managed);
       if (first) selectAgent(first.name);
@@ -350,8 +384,8 @@ function onAgentStatus(status: AgentStatus) {
     // Nothing is running any more as far as this app can tell.
     const chats = { ...state.chats };
     for (const key of Object.keys(chats)) {
-      if (key.startsWith(status.name + '\n') && (chats[key].busy || chats[key].permissions.length)) {
-        chats[key] = { ...chats[key], busy: false, retry: '', permissions: [], live: false };
+      if (key.startsWith(status.name + '\n') && (chats[key].busy || chats[key].permissions.length || chats[key].questions.length)) {
+        chats[key] = { ...chats[key], busy: false, retry: '', permissions: [], questions: [], live: false };
       }
     }
     set({ chats });
@@ -409,6 +443,7 @@ function applyTranscript(tr: Transcript) {
     messages: tr.messages,
     pending: settle(c.pending, tr.messages),
     permissions: tr.live ? tr.permissions : [],
+    questions: tr.live ? tr.questions ?? [] : [],
     busy: tr.live ? tr.busy || c.pending.some((p) => !p.error && !echoed(p, tr.messages)) : false,
     loaded: true,
     live: tr.live,
@@ -465,6 +500,21 @@ function onPermissionResolved(r: PermissionResolved) {
   updateChat(r.agent, r.sessionId, (c) => ({ ...c, permissions: c.permissions.filter((p) => p.id !== r.id) }));
 }
 
+function onQuestion(r: QuestionAsked) {
+  updateChat(r.agent, r.sessionId, (c) =>
+    c.questions.some((q) => q.id === r.question.id) ? c : { ...c, questions: [...c.questions, r.question] },
+  );
+}
+
+function onQuestionResolved(r: QuestionResolved) {
+  updateChat(r.agent, r.sessionId, (c) => ({ ...c, questions: c.questions.filter((q) => q.id !== r.id) }));
+}
+
+function onKit(status: KitStatus) {
+  const choice = state.kits[status.agent]?.choice ?? agentOf(state, status.agent)?.kit ?? { kind: '' };
+  set({ kits: { ...state.kits, [status.agent]: { choice, status } } });
+}
+
 let wired = false;
 
 function wire() {
@@ -478,7 +528,10 @@ function wire() {
   on<ChatError>('chat:error', onChatError);
   on<PermissionRequest>('chat:permission', onPermission);
   on<PermissionResolved>('chat:permission-resolved', onPermissionResolved);
-  on<ToolsStatus>('tools:status', (tools) => set({ tools }));
+  on<QuestionAsked>('chat:question', onQuestion);
+  on<QuestionResolved>('chat:question-resolved', onQuestionResolved);
+  on<KitStatus>('agent:kit', onKit);
+  on<ToolsStatus>('tools:status', putTools);
   on<UpdateState>('update:state', onUpdate);
 }
 
@@ -552,6 +605,30 @@ export async function replyPermission(id: string, response: 'once' | 'always' | 
   }
 }
 
+/** Answers what the agent asked: one list of answers per question. */
+export async function replyQuestion(id: string, answers: string[][]) {
+  const { agent, session } = state;
+  try {
+    await api.ReplyQuestion(agent, id, answers);
+    updateChat(agent, session, (c) => ({ ...c, questions: c.questions.filter((q) => q.id !== id) }));
+  } catch (e) {
+    fail(e);
+    void loadTranscript(agent, session);
+  }
+}
+
+/** Dismisses what the agent asked, which ends the turn. */
+export async function rejectQuestion(id: string) {
+  const { agent, session } = state;
+  try {
+    await api.RejectQuestion(agent, id);
+    updateChat(agent, session, (c) => ({ ...c, questions: c.questions.filter((q) => q.id !== id) }));
+  } catch (e) {
+    fail(e);
+    void loadTranscript(agent, session);
+  }
+}
+
 export async function renameSession(agent: string, session: Session, title: string) {
   title = title.trim();
   if (!title || title === session.title) return;
@@ -605,9 +682,23 @@ export async function setMcp(agent: string, name: string, on: boolean) {
 
 // --- tools that run on this PC ---
 
+/** Takes the Portal's state in. Apps and tasks belong to the sign-in: without it there is nothing of them to show. */
+function putTools(tools: ToolsStatus) {
+  const patch: Partial<State> = { tools };
+  if (!tools.signedIn) {
+    patch.apps = noListing;
+    patch.tasks = noListing;
+    if (state.view === 'apps' || state.view === 'tasks') {
+      patch.view = 'connectors';
+      patch.connector = 'portal';
+    }
+  }
+  set(patch);
+}
+
 export async function loadTools() {
   try {
-    set({ tools: await api.ToolsStatus() });
+    putTools(await api.ToolsStatus());
   } catch (e) {
     fail(e);
   }
@@ -616,7 +707,7 @@ export async function loadTools() {
 async function toolsCall(busy: string, call: () => Promise<ToolsStatus>) {
   set({ toolsBusy: busy });
   try {
-    set({ tools: await call() });
+    putTools(await call());
   } catch (e) {
     // The app has sent the state as it is now; what is left to say is why.
     if (errorText(e) !== 'context canceled') fail(e);
@@ -633,9 +724,55 @@ export const setToolConnector = (id: string, on: boolean) => toolsCall(id, () =>
 
 export async function portalCancelSignIn() {
   try {
-    set({ tools: await api.PortalCancelSignIn() });
+    putTools(await api.PortalCancelSignIn());
   } catch (e) {
     fail(e);
+  }
+}
+
+// --- what a signed-in member sees of the Portal: their apps and tasks ---
+
+export async function loadApps() {
+  set({ apps: { ...state.apps, loading: true } });
+  try {
+    set({ apps: { data: await api.PortalApps(), loading: false, error: '' } });
+  } catch (e) {
+    // What was read before stays on screen; the reason is shown above it.
+    set({ apps: { data: state.apps.data, loading: false, error: errorText(e) } });
+  }
+}
+
+export async function loadTasks() {
+  set({ tasks: { ...state.tasks, loading: true } });
+  try {
+    set({ tasks: { data: await api.PortalTasks(), loading: false, error: '' } });
+  } catch (e) {
+    set({ tasks: { data: state.tasks.data, loading: false, error: errorText(e) } });
+  }
+}
+
+// --- an agent's instructions and skills ---
+
+export async function loadKit(agent: string) {
+  try {
+    set({ kits: { ...state.kits, [agent]: await api.AgentKit(agent) } });
+  } catch (e) {
+    fail(e);
+  }
+}
+
+/**
+ * Saves where an agent's instructions and skills come from and brings them
+ * in. It returns why that failed, or nothing when it worked.
+ */
+export async function saveKit(agent: string, choice: KitChoice): Promise<string> {
+  try {
+    const view = await api.SetAgentKit(agent, choice);
+    set({ kits: { ...state.kits, [agent]: view } });
+    patchAgent(agent, { kit: view.choice });
+    return '';
+  } catch (e) {
+    return errorText(e);
   }
 }
 

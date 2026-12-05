@@ -41,6 +41,9 @@ type Status struct {
 	Checked     int64             `json:"checked"`     // when it last succeeded, in Unix seconds
 	SettingsURL string            `json:"settingsUrl"` // where connectors are set up
 	Connectors  []ConnectorStatus `json:"connectors"`
+	// AssistantTypes are the presets of instructions and skills the Portal
+	// offers for a new agent.
+	AssistantTypes []AssistantType `json:"assistantTypes"`
 }
 
 // ConnectorStatus is one connector's row.
@@ -97,6 +100,7 @@ type Manager struct {
 	checked   time.Time
 	signingIn context.CancelFunc
 	logMu     sync.Mutex
+	kitMu     sync.Mutex // one assistant type's files are fetched at a time
 }
 
 type job struct {
@@ -571,7 +575,7 @@ func (m *Manager) Status() Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	st := Status{Portal: m.portal, SignedIn: m.sess.Token != "", SigningIn: m.signingIn != nil, User: m.sess.User,
-		Error: m.problem, Outdated: m.outdated, Connectors: []ConnectorStatus{}}
+		Error: m.problem, Outdated: m.outdated, Connectors: []ConnectorStatus{}, AssistantTypes: m.assistantTypesLocked()}
 	if !m.checked.IsZero() {
 		st.Checked = m.checked.Unix()
 	}

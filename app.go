@@ -170,7 +170,6 @@ func (a *App) Environment() Environment {
 func (a *App) SaveSettings(s store.Settings) (Environment, error) {
 	s.LorPath = strings.TrimSpace(s.LorPath)
 	s.WorkspaceRoot = strings.TrimSpace(s.WorkspaceRoot)
-	s.KitDir = strings.TrimSpace(s.KitDir)
 	portal, err := hosttools.NormalizePortal(s.PortalURL)
 	if err != nil {
 		return a.Environment(), err
@@ -179,11 +178,6 @@ func (a *App) SaveSettings(s store.Settings) (Environment, error) {
 	if s.LorPath != "" {
 		if info, err := os.Stat(s.LorPath); err != nil || info.IsDir() || !filepath.IsAbs(s.LorPath) {
 			return a.Environment(), fmt.Errorf("%s is not a file", s.LorPath)
-		}
-	}
-	if s.KitDir != "" {
-		if info, err := os.Stat(s.KitDir); err != nil || !info.IsDir() {
-			return a.Environment(), fmt.Errorf("%s is not a folder", s.KitDir)
 		}
 	}
 	before := a.main.Settings()
@@ -262,6 +256,7 @@ type AgentView struct {
 	Name      string            `json:"name"`
 	Workspace string            `json:"workspace"`
 	Model     string            `json:"model"`
+	Kit       store.KitChoice   `json:"kit"`     // where its instructions and skills come from
 	Managed   bool              `json:"managed"` // in this app's list; false for a sandbox lor has that the app does not know
 	Sandbox   string            `json:"sandbox"` // running, stopped, unknown or missing
 	State     string            `json:"state"`   // the connection: stopped, starting, ready or error
@@ -293,6 +288,7 @@ func (a *App) hub(name string) (*chat.Hub, error) {
 	}
 	h := chat.New(agent.Name, agent.Workspace, lor, st, a.emit)
 	h.Tools = tools
+	h.Kit = a.kitSource(agent.Name)
 	a.hubs[name] = h
 	return h, nil
 }
@@ -322,7 +318,7 @@ func (a *App) ListAgents() AgentList {
 	managed := map[string]bool{}
 	for _, agent := range st.Agents() {
 		managed[agent.Name] = true
-		view := AgentView{Name: agent.Name, Workspace: agent.Workspace, Model: agent.Model, Managed: true,
+		view := AgentView{Name: agent.Name, Workspace: agent.Workspace, Model: agent.Model, Kit: agent.Kit, Managed: true,
 			Sandbox: "unknown", State: chat.StateStopped, Fields: map[string]string{}}
 		if sb, ok := state[agent.Name]; ok {
 			view.Sandbox = sb.State
@@ -367,7 +363,7 @@ func (a *App) checkWorkspace(workspace string) (string, error) {
 // CreateCommand is the command line that creates the sandbox, for the user to
 // run in a terminal when lor will not create it for the app.
 func (a *App) CreateCommand(name, workspace string) string {
-	args := lorica.CreateArgs(lorica.CreateOptions{Name: name, Workspace: filepath.Clean(workspace), KitDir: a.kitDir()})
+	args := lorica.CreateArgs(lorica.CreateOptions{Name: name, Workspace: filepath.Clean(workspace)})
 	args = args[:len(args)-2] // without `-- --version`: in a terminal the agent may open
 	parts := []string{"lor"}
 	for _, arg := range args {
@@ -379,21 +375,19 @@ func (a *App) CreateCommand(name, workspace string) string {
 	return strings.Join(parts, " ")
 }
 
-func (a *App) kitDir() string {
-	s := a.main.Settings()
-	if s.Demo {
-		return ""
-	}
-	return s.KitDir
-}
-
-// CreateAgent makes a new sandbox for a project folder and starts it.
-func (a *App) CreateAgent(name, workspace string) (AgentView, error) {
+// CreateAgent makes a new sandbox for a project folder and starts it. choice
+// says where its instructions and skills come from; they are put into the
+// project folder when the agent starts.
+func (a *App) CreateAgent(name, workspace string, choice store.KitChoice) (AgentView, error) {
 	name = strings.TrimSpace(name)
 	if !lorica.ValidName(name) {
 		return AgentView{}, errors.New("the name may use letters, digits, - and _, at most 64 characters")
 	}
 	workspace, err := a.checkWorkspace(workspace)
+	if err != nil {
+		return AgentView{}, err
+	}
+	choice, err = a.checkKit(choice, store.KitChoice{})
 	if err != nil {
 		return AgentView{}, err
 	}
@@ -410,15 +404,15 @@ func (a *App) CreateAgent(name, workspace string) (AgentView, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	if _, err := lor.Create(ctx, lorica.CreateOptions{Name: name, Workspace: workspace, KitDir: a.kitDir()}); err != nil {
+	if _, err := lor.Create(ctx, lorica.CreateOptions{Name: name, Workspace: workspace}); err != nil {
 		return AgentView{}, err
 	}
-	agent := store.Agent{Name: name, Workspace: workspace}
+	agent := store.Agent{Name: name, Workspace: workspace, Kit: choice}
 	if err := st.PutAgent(agent); err != nil {
 		return AgentView{}, err
 	}
 	_ = a.StartAgent(name)
-	return AgentView{Name: name, Workspace: workspace, Managed: true, Sandbox: "running", State: chat.StateStarting, Fields: map[string]string{}}, nil
+	return AgentView{Name: name, Workspace: workspace, Kit: choice, Managed: true, Sandbox: "running", State: chat.StateStarting, Fields: map[string]string{}}, nil
 }
 
 // AdoptAgent takes over a sandbox that exists already. The folder the user
@@ -590,7 +584,7 @@ func (a *App) DeleteSession(agent, id string) error {
 func (a *App) GetTranscript(agent, id string) (chat.Transcript, error) {
 	h, err := a.hub(agent)
 	if err != nil {
-		return chat.Transcript{Messages: []opencode.Message{}, Permissions: []opencode.Permission{}}, err
+		return chat.Transcript{Messages: []opencode.Message{}, Permissions: []opencode.Permission{}, Questions: []opencode.QuestionRequest{}}, err
 	}
 	return h.Transcript(id)
 }
@@ -623,6 +617,25 @@ func (a *App) ReplyPermission(agent, permissionID, response string) error {
 		return err
 	}
 	return h.ReplyPermission(permissionID, response)
+}
+
+// ReplyQuestion answers what the agent asked: for each question, in order,
+// the options picked and whatever the user typed.
+func (a *App) ReplyQuestion(agent, questionID string, answers [][]string) error {
+	h, err := a.hub(agent)
+	if err != nil {
+		return err
+	}
+	return h.ReplyQuestion(questionID, answers)
+}
+
+// RejectQuestion dismisses what the agent asked; the agent stops there.
+func (a *App) RejectQuestion(agent, questionID string) error {
+	h, err := a.hub(agent)
+	if err != nil {
+		return err
+	}
+	return h.RejectQuestion(questionID)
 }
 
 // ListModels returns the models the sandbox offers.

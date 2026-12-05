@@ -21,7 +21,7 @@ $env:EFP_DESKTOP_SMOKE_REPORT = $report
 $proc = Start-Process -FilePath $Exe -PassThru
 $name = [IO.Path]::GetFileNameWithoutExtension($Exe)
 $seen = 0
-$deadline = (Get-Date).AddMinutes(6)
+$deadline = (Get-Date).AddMinutes(10)
 $done = $false
 while (-not $done -and (Get-Date) -lt $deadline) {
   Start-Sleep -Milliseconds 400

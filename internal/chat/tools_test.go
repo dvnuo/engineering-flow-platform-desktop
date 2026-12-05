@@ -189,7 +189,8 @@ func TestServerFromAnEarlierVersionIsReplaced(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the old server is still running")
 	}
-	if data, _ := os.ReadFile(marker); strings.TrimSpace(string(data)) != serverGen {
+	// The marker names the way the server was started and what it was started with.
+	if data, _ := os.ReadFile(marker); !strings.HasPrefix(string(data), serverGen+" ") || len(strings.TrimSpace(string(data))) != len(serverGen)+17 {
 		t.Fatalf("marker = %q", data)
 	}
 	if _, err := f.hub.CreateSession(); err != nil {

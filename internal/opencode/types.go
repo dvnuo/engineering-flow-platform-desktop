@@ -61,6 +61,31 @@ type Permission struct {
 	CallID    string   `json:"callId,omitempty"`
 }
 
+// Question is one thing the agent asks the user through OpenCode's question
+// tool: a line of text and the answers it suggests.
+type Question struct {
+	Text     string           `json:"text"`
+	Header   string           `json:"header,omitempty"`
+	Options  []QuestionOption `json:"options"`
+	Multiple bool             `json:"multiple,omitempty"` // several options may be picked
+	Custom   bool             `json:"custom"`             // an answer of the user's own may be typed
+}
+
+// QuestionOption is one suggested answer.
+type QuestionOption struct {
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+}
+
+// QuestionRequest is a turn that waits for the user's answers. It holds one
+// question or a few, answered together.
+type QuestionRequest struct {
+	ID        string     `json:"id"`
+	SessionID string     `json:"sessionId"`
+	Questions []Question `json:"questions"`
+	CallID    string     `json:"callId,omitempty"`
+}
+
 // Model is one selectable model, id in provider/model form.
 type Model struct {
 	ID           string `json:"id"`
@@ -256,7 +281,53 @@ func summarize(input obj) string {
 			return truncate(line, 300)
 		}
 	}
+	// The question tool: what it asks first.
+	if list, _ := input["questions"].([]any); len(list) > 0 {
+		if s := str(asObj(list[0]), "question"); s != "" {
+			line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+			return truncate(line, 300)
+		}
+	}
 	return ""
+}
+
+// ParseQuestions reads the questions of a question request or of the question
+// tool's input. A question without text is left out.
+func ParseQuestions(raw any) []Question {
+	items, _ := raw.([]any)
+	list := []Question{}
+	for _, item := range items {
+		m := asObj(item)
+		q := Question{Text: str(m, "question"), Header: str(m, "header"), Options: []QuestionOption{}, Custom: true}
+		if q.Text == "" {
+			continue
+		}
+		q.Multiple, _ = m["multiple"].(bool)
+		// The model never says whether an own answer is welcome, and OpenCode
+		// takes any text: only an explicit no closes the field.
+		if custom, ok := m["custom"].(bool); ok {
+			q.Custom = custom
+		}
+		options, _ := m["options"].([]any)
+		for _, option := range options {
+			o := asObj(option)
+			if label := str(o, "label"); label != "" {
+				q.Options = append(q.Options, QuestionOption{Label: label, Description: str(o, "description")})
+			}
+		}
+		list = append(list, q)
+	}
+	return list
+}
+
+// ParseQuestion reads a question request: {id, sessionID, questions, tool}.
+func ParseQuestion(p obj) QuestionRequest {
+	return QuestionRequest{
+		ID:        str(p, "id", "requestID"),
+		SessionID: str(p, "sessionID", "sessionId"),
+		Questions: ParseQuestions(p["questions"]),
+		CallID:    str(asObj(p["tool"]), "callID", "callId"),
+	}
 }
 
 // ParseMessage reads one entry of GET /session/{id}/message: {info, parts}.

@@ -300,6 +300,34 @@ func (c *Client) PendingPermissions(ctx context.Context) []Permission {
 	return list
 }
 
+// PendingQuestions lists the questions still waiting for an answer. ok is
+// false when the server could not say: it did not answer, or it is a build
+// without the question tool, which has no such route.
+func (c *Client) PendingQuestions(ctx context.Context) (list []QuestionRequest, ok bool) {
+	out, err := c.get(ctx, "/question")
+	if err != nil {
+		return nil, false
+	}
+	items, _ := out.([]any)
+	for _, item := range items {
+		if q := ParseQuestion(asObj(item)); q.ID != "" && q.SessionID != "" && len(q.Questions) > 0 {
+			list = append(list, q)
+		}
+	}
+	return list, true
+}
+
+// ReplyQuestion answers a question request: for each of its questions, in
+// order, the labels picked and whatever the user typed.
+func (c *Client) ReplyQuestion(ctx context.Context, requestID string, answers [][]string) error {
+	return c.Do(ctx, "POST", "/question/"+url.PathEscape(requestID)+"/reply", obj{"answers": answers}, nil)
+}
+
+// RejectQuestion dismisses a question request. The turn that asked ends.
+func (c *Client) RejectQuestion(ctx context.Context, requestID string) error {
+	return c.Do(ctx, "POST", "/question/"+url.PathEscape(requestID)+"/reject", nil, nil)
+}
+
 // Busy returns the sessions that are in the middle of a turn.
 func (c *Client) Busy(ctx context.Context) (map[string]bool, error) {
 	out, err := c.get(ctx, "/session/status")

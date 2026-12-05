@@ -35,7 +35,7 @@ const (
 	afterUpdate = "--after-update="
 
 	releasePath = "/api/desktop/release"
-	pagePath    = "/desktop/devices"
+	pagePath    = "/desktop/download" // the page with the builds, which needs no sign-in
 
 	maxProgram = 1 << 30 // a build larger than this is not a build
 	// What a Mac build may hold once unpacked.

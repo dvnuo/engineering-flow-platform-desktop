@@ -47,9 +47,9 @@ func TestParseListKeepsColumns(t *testing.T) {
 }
 
 func TestCreateArgs(t *testing.T) {
-	got := CreateArgs(CreateOptions{Name: "a-1", Workspace: `C:\workspace\a`, Memory: "8g", CPUs: 4, KitDir: `C:\workspace\.kit`})
+	got := CreateArgs(CreateOptions{Name: "a-1", Workspace: `C:\workspace\a`, Memory: "8g", CPUs: 4})
 	want := []string{"run", "opencode", "-w", `C:\workspace\a`, "--name", "a-1", "-m", "8g", "--cpus", "4",
-		"--mount", `src=C:\workspace\.kit,dst=/mnt/efp,ro`, "--", "--version"}
+		"--", "--version"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %q", got)
 	}
