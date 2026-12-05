@@ -108,6 +108,25 @@ export interface Part {
   input?: string;
   output?: string;
   callId?: string;
+  /** The change the tool made to a file, or proposes, as a unified diff. */
+  diff?: string;
+  /** The agent's to-do list as a to-do tool left it. */
+  todos?: Todo[];
+  /** What a subagent the task tool started has done so far. */
+  steps?: Step[];
+}
+
+export interface Todo {
+  content: string;
+  /** pending, in_progress, completed or cancelled. */
+  status: string;
+  priority?: string;
+}
+
+export interface Step {
+  tool: string;
+  title?: string;
+  status?: string;
 }
 
 export interface Message {
@@ -130,6 +149,8 @@ export interface Permission {
   title: string;
   patterns: string[];
   detail?: string;
+  /** The change to a file the agent asks to make, when it says. */
+  diff?: string;
   callId?: string;
 }
 
@@ -356,6 +377,8 @@ export interface UpdateState {
 export interface Attachment {
   name: string;
   path: string;
+  /** A picture to show for it in the composer; the page's own, never sent to Go. */
+  preview?: string;
 }
 
 export interface Api {
@@ -415,10 +438,18 @@ export interface Api {
   UndoSession(agent: string, id: string): Promise<string>;
   /** False when nothing was rolled back. */
   RedoSession(agent: string, id: string): Promise<boolean>;
+  /** Takes back a message of the user and what followed it, files included, to send it again; stops a running turn first. */
+  RewindSession(agent: string, id: string, messageId: string): Promise<void>;
   ForkSession(agent: string, id: string): Promise<Session>;
   /** The path the text was saved to; empty when the user cancelled. */
   SaveText(name: string, text: string): Promise<string>;
   AttachFiles(agent: string): Promise<Attachment[]>;
+  /** Files dropped on the window, by their paths on this computer. */
+  AttachPaths(agent: string, paths: string[]): Promise<Attachment[]>;
+  /** Something pasted, its content in base64. */
+  AttachData(agent: string, name: string, data: string): Promise<Attachment>;
+  /** Asks for the user's eye while the window is behind others (Windows flashes the taskbar button). */
+  Attention(): Promise<void>;
   OpenWorkspace(agent: string): Promise<void>;
   OpenExternal(url: string): Promise<void>;
 }
@@ -431,10 +462,16 @@ interface Bridge {
     WindowToggleMaximise?(): void;
     WindowIsMaximised?(): Promise<boolean>;
     Quit?(): void;
+    OnFileDrop?(callback: (x: number, y: number, paths: string[]) => void, useDropTarget: boolean): void;
   };
 }
 
 const host = window as unknown as Bridge;
+
+/** Calls back with the paths of files dropped anywhere on the window. */
+export function onFileDrop(callback: (paths: string[]) => void) {
+  host.runtime?.OnFileDrop?.((_x, _y, paths) => callback(paths), false);
+}
 
 /** The window has no title bar of its own: the page draws the buttons and calls these. */
 export const appWindow = {

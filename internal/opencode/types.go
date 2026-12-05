@@ -48,6 +48,27 @@ type Part struct {
 	Input   string `json:"input,omitempty"`
 	Output  string `json:"output,omitempty"`
 	CallID  string `json:"callId,omitempty"`
+	// Diff is the change a tool made to a file, or proposes, as a unified
+	// diff, when the tool says what it is (OpenCode's edit and patch tools).
+	Diff string `json:"diff,omitempty"`
+	// Todos is the agent's to-do list as a to-do tool left it.
+	Todos []Todo `json:"todos,omitempty"`
+	// Steps is what a subagent the task tool started has done so far.
+	Steps []Step `json:"steps,omitempty"`
+}
+
+// Todo is one item of the agent's to-do list.
+type Todo struct {
+	Content  string `json:"content"`
+	Status   string `json:"status"` // pending, in_progress, completed, cancelled
+	Priority string `json:"priority,omitempty"`
+}
+
+// Step is one tool call of a subagent.
+type Step struct {
+	Tool   string `json:"tool"`
+	Title  string `json:"title,omitempty"`
+	Status string `json:"status,omitempty"`
 }
 
 // Permission is a pending request to run something the policy marks "ask".
@@ -58,7 +79,9 @@ type Permission struct {
 	Title     string   `json:"title"`
 	Patterns  []string `json:"patterns"`
 	Detail    string   `json:"detail,omitempty"`
-	CallID    string   `json:"callId,omitempty"`
+	// Diff is the change to a file the agent asks to make, when it says.
+	Diff   string `json:"diff,omitempty"`
+	CallID string `json:"callId,omitempty"`
 }
 
 // Question is one thing the agent asks the user through OpenCode's question
@@ -125,6 +148,9 @@ type Event struct {
 const (
 	maxInput  = 8 << 10
 	maxOutput = 24 << 10
+	maxDiff   = 48 << 10
+	maxTodos  = 100
+	maxSteps  = 200
 )
 
 type obj = map[string]any
@@ -264,6 +290,16 @@ func ParsePart(p obj) (part Part, ok bool) {
 			output = str(state, "error")
 		}
 		part.Output = truncate(output, maxOutput)
+		meta := asObj(state["metadata"])
+		part.Diff = truncate(str(meta, "diff"), maxDiff)
+		if list, ok := input["todos"].([]any); ok {
+			part.Todos = parseTodos(list)
+		} else if list, ok := meta["todos"].([]any); ok {
+			part.Todos = parseTodos(list)
+		}
+		if list, ok := meta["summary"].([]any); ok && part.Tool == "task" {
+			part.Steps = parseSteps(list)
+		}
 		return part, true
 	case "file":
 		part.Type = "file"
@@ -271,6 +307,48 @@ func ParsePart(p obj) (part Part, ok bool) {
 		return part, part.Text != ""
 	}
 	return part, false
+}
+
+// parseTodos reads a to-do list: [{content, status, priority, id}].
+func parseTodos(list []any) []Todo {
+	todos := []Todo{}
+	for _, item := range list {
+		m := asObj(item)
+		content := strings.TrimSpace(str(m, "content"))
+		if content == "" {
+			continue
+		}
+		status := str(m, "status")
+		if status == "" {
+			status = "pending"
+		}
+		todos = append(todos, Todo{Content: truncate(content, 500), Status: status, Priority: str(m, "priority")})
+		if len(todos) == maxTodos {
+			break
+		}
+	}
+	return todos
+}
+
+// parseSteps reads what the task tool says of its subagent's tool calls:
+// [{id, tool, state: {status, title}}].
+func parseSteps(list []any) []Step {
+	steps := []Step{}
+	start := 0
+	if len(list) > maxSteps { // the latest ones
+		start = len(list) - maxSteps
+	}
+	for _, item := range list[start:] {
+		m := asObj(item)
+		tool := str(m, "tool")
+		if tool == "" {
+			continue
+		}
+		state := asObj(m["state"])
+		title, _, _ := strings.Cut(strings.TrimSpace(str(state, "title")), "\n")
+		steps = append(steps, Step{Tool: tool, Title: truncate(title, 300), Status: str(state, "status")})
+	}
+	return steps
 }
 
 // summarize picks the one field of a tool's input that says what it is doing.
@@ -393,6 +471,10 @@ func ParsePermission(p obj) Permission {
 	if meta := asObj(p["metadata"]); len(meta) > 0 {
 		if cmd := str(meta, "command"); cmd != "" {
 			perm.Detail = truncate(cmd, maxInput)
+		} else if diff := str(meta, "diff"); diff != "" {
+			// A change to a file: the file, and the change shown as one.
+			perm.Diff = truncate(diff, maxDiff)
+			perm.Detail = str(meta, "filepath", "filePath", "path")
 		} else if b, err := json.MarshalIndent(meta, "", "  "); err == nil {
 			perm.Detail = truncate(string(b), maxInput)
 		}

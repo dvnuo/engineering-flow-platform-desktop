@@ -185,7 +185,70 @@ export function ConnectorsView() {
           {isMcp && ready && !mcp?.loaded && <Spinner />}
           {isMcp && ready && server && <McpPanel agent={name} server={server} switching={mcp?.switching === server.name} />}
           {isMcp && ready && mcp?.loaded && !mcp.error && mcp.list.length === 0 && <div className="notice">{t('connectorsNone')}</div>}
+          <Overview open={open} />
         </div>
+      </div>
+    </>
+  );
+}
+
+/**
+ * Every connector at a glance, each with its switch: what the list column
+ * names, laid out so that several can be switched in a row.
+ */
+function Overview({ open }: { open: string }) {
+  const t = useT();
+  const { agent, ready, mcp } = useMcp();
+  const tools = useStore((s) => s.tools);
+  const toolsBusy = useStore((s) => s.toolsBusy);
+  const servers = ready && agent ? mcp?.list ?? [] : [];
+  const connectors = tools?.signedIn ? tools.connectors : [];
+  if (servers.length + connectors.length < 2) return null;
+  return (
+    <>
+      <h2 className="page-section">{t('connectorsAll')}</h2>
+      <div className="cards small">
+        {servers.map((s) => {
+          const on = s.status !== 'disabled';
+          const label = statusKey(s.status);
+          return (
+            <div
+              key={s.name} className={`mini-card${open === mcpId(s.name) ? ' picked' : ''}`} data-overview={mcpId(s.name)}
+              onClick={() => openConnector(mcpId(s.name))}
+            >
+              <span className={`dot ${dotOf(s.status)}`} />
+              <div className="mini-main">
+                <b title={s.name}>{s.name}</b>
+                <small>{label ? t(label) : s.status} · MCP</small>
+              </div>
+              <button
+                type="button" role="switch" aria-checked={on} aria-label={`${s.name}: ${t('enabled')}`} className="toggle"
+                disabled={mcp?.switching === s.name}
+                onClick={(e) => { e.stopPropagation(); void setMcp(agent!.name, s.name, !on); }}
+              />
+            </div>
+          );
+        })}
+        {connectors.map((c) => {
+          const canSwitch = c.state !== 'unavailable' && c.state !== 'not_set_up';
+          return (
+            <div
+              key={c.id} className={`mini-card${open === toolId(c.id) ? ' picked' : ''}`} data-overview={toolId(c.id)}
+              onClick={() => openConnector(toolId(c.id))}
+            >
+              <span className={`dot ${toolDot(c)}`} />
+              <div className="mini-main">
+                <b title={c.title}>{c.title}</b>
+                <small>{t(`toolState_${c.state}` as Key, { percent: String(Math.round(c.progress * 100)) })}</small>
+              </div>
+              <button
+                type="button" role="switch" aria-checked={c.on} aria-label={`${c.title}: ${t('enabled')}`} className="toggle"
+                disabled={toolsBusy === c.id || !canSwitch}
+                onClick={(e) => { e.stopPropagation(); void setToolConnector(c.id, !c.on); }}
+              />
+            </div>
+          );
+        })}
       </div>
     </>
   );

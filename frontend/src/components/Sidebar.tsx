@@ -2,12 +2,43 @@ import { useEffect, useRef, useState } from 'react';
 import type { AgentView, Session } from '../api';
 import { api } from '../api';
 import {
-  connect, fail, newChat, openDialog, openSession, refreshAgents, renameSession, selectAgent, sessionTitle,
-  stopAgent, useStore, useT, type SessionsOf,
+  chatKey, connect, fail, newChat, openDialog, openSession, refreshAgents, renameSession, selectAgent, sessionTitle,
+  stopAgent, useStore, useT, type Chat, type SessionsOf,
 } from '../store';
 import type { Key } from '../i18n';
-import { IconBox, IconEdit, IconFolder, IconMore, IconPlay, IconPlus, IconPower, IconRefresh, IconTrash } from '../icons';
-import { Menu, type MenuItem } from './Common';
+import { IconBox, IconEdit, IconFolder, IconMore, IconPlay, IconPlus, IconPower, IconRefresh, IconSearch, IconTrash, IconX } from '../icons';
+import { Menu, Spinner, type MenuItem } from './Common';
+
+type Activity = 'waiting' | 'busy' | 'unread' | '';
+
+/** What a conversation is doing, for its row: waiting for the user, working, or done with a reply not read yet. */
+function activityOf(chat: Chat | undefined, unread: boolean): Activity {
+  if (chat && (chat.questions.length > 0 || chat.permissions.length > 0)) return 'waiting';
+  if (chat?.busy) return 'busy';
+  return unread ? 'unread' : '';
+}
+
+function ActivityMark({ activity }: { activity: Activity }) {
+  const t = useT();
+  if (activity === 'busy') return <span className="activity"><Spinner size={11} /></span>;
+  if (activity === 'waiting') return <span className="activity" title={t('needsYou')}><span className="activity-dot waiting" /></span>;
+  if (activity === 'unread') return <span className="activity" title={t('unreadReply')}><span className="activity-dot unread" /></span>;
+  return null;
+}
+
+/** The most pressing activity among an agent's conversations, for its row when they are not listed. */
+function useAgentActivity(agent: string): Activity {
+  return useStore((s) => {
+    let found: Activity = '';
+    const rank = { waiting: 3, busy: 2, unread: 1, '': 0 };
+    for (const key of Object.keys(s.chats)) {
+      if (!key.startsWith(agent + '\n')) continue;
+      const a = activityOf(s.chats[key], !!s.unread[key]);
+      if (rank[a] > rank[found]) found = a;
+    }
+    return found;
+  });
+}
 
 export function stateLabel(agent: AgentView): Key {
   if (agent.state === 'ready') return 'stateReady';
@@ -28,6 +59,9 @@ export function AgentsPane() {
   const managed = agents.filter((a) => a.managed);
   const others = agents.filter((a) => !a.managed);
   const usable = !!env && (!!env.lorPath || env.settings.demo);
+  const [query, setQuery] = useState('');
+  const sessions = useStore((s) => s.sessions[s.agent]);
+  const found = query.trim() ? matching(sessions?.list ?? [], query) : [];
 
   return (
     <aside className="pane">
@@ -45,10 +79,29 @@ export function AgentsPane() {
         <IconEdit size={16} />
         <span>{t('newChat')}</span>
       </button>
+      {/* The selected agent's conversations, by their titles. */}
+      <label className="side-search">
+        <IconSearch size={14} />
+        <input
+          value={query} placeholder={t('searchChats')} aria-label={t('searchChats')} spellCheck={false} data-search disabled={!selected}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (e.key === 'Escape') {
+              setQuery('');
+              e.currentTarget.blur();
+            } else if (e.key === 'Enter' && found[0]) {
+              openSession(selected, found[0].id);
+              setQuery('');
+            }
+          }}
+        />
+        {query && <button type="button" className="chip-x" aria-label={t('clear')} onClick={() => setQuery('')}><IconX size={12} /></button>}
+      </label>
 
       <div className="side-scroll">
         {managed.map((agent) => (
-          <AgentItem key={agent.name} agent={agent} selected={agent.name === selected} />
+          <AgentItem key={agent.name} agent={agent} selected={agent.name === selected} query={query} />
         ))}
         {managed.length === 0 && usable && (
           <button type="button" className="side-empty" onClick={() => openDialog({ kind: 'new-agent' })}>
@@ -78,9 +131,19 @@ export function AgentsPane() {
   );
 }
 
-function AgentItem({ agent, selected }: { agent: AgentView; selected: boolean }) {
+/** Conversations whose titles have the words of the query in them, in any order. */
+function matching(list: Session[], query: string): Session[] {
+  const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  return list.filter((s) => {
+    const title = sessionTitle(s, '').toLocaleLowerCase();
+    return words.every((w) => title.includes(w));
+  });
+}
+
+function AgentItem({ agent, selected, query }: { agent: AgentView; selected: boolean; query: string }) {
   const t = useT();
   const sessions = useStore((s) => s.sessions[agent.name]);
+  const activity = useAgentActivity(agent.name);
   const active = agent.state === 'ready' || agent.state === 'starting';
   const items: MenuItem[] = [
     active
@@ -97,9 +160,11 @@ function AgentItem({ agent, selected }: { agent: AgentView; selected: boolean })
       <div className="agent-row" onClick={() => selectAgent(agent.name)} title={`${agent.name}\n${agent.workspace}\n${t(stateLabel(agent))}`}>
         <span className={`dot ${agent.state}${agent.state === 'stopped' && agent.sandbox === 'missing' ? ' error' : ''}`} />
         <span className="agent-name">{agent.name}</span>
+        {/* Its conversations are listed under it when it is selected, each with its own mark. */}
+        {!selected && <ActivityMark activity={activity} />}
         <Menu items={items} className="icon-btn sm row-more" align="left" title={agent.name}><IconMore size={16} /></Menu>
       </div>
-      {selected && <SessionList agent={agent.name} sessions={sessions} />}
+      {selected && <SessionList agent={agent.name} sessions={sessions} query={query} />}
     </div>
   );
 }
@@ -113,16 +178,20 @@ function groupOf(updated: number, now: number): Key {
   return 'earlier';
 }
 
-function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf | undefined }) {
+function SessionList({ agent, sessions, query }: { agent: string; sessions: SessionsOf | undefined; query: string }) {
   const t = useT();
   const open = useStore((s) => s.session);
+  const chats = useStore((s) => s.chats);
+  const unread = useStore((s) => s.unread);
   const [renaming, setRenaming] = useState('');
   if (!sessions?.loaded) return null;
   if (sessions.list.length === 0) return <div className="session-empty">{t('noSessions')}</div>;
+  const list = query.trim() ? matching(sessions.list, query) : sessions.list;
+  if (list.length === 0) return <div className="session-empty">{t('searchNone')}</div>;
 
   const now = Date.now();
   const groups: Array<{ key: Key; list: Session[] }> = [];
-  for (const s of sessions.list) {
+  for (const s of list) {
     const key = groupOf(s.updated, now);
     const last = groups[groups.length - 1];
     if (last && last.key === key) last.list.push(s);
@@ -142,6 +211,7 @@ function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf 
             ) : (
               <div key={s.id} className={`session${open === s.id ? ' open' : ''}`} onClick={() => openSession(agent, s.id)}>
                 <span className="session-title">{sessionTitle(s, t('untitled'))}</span>
+                <ActivityMark activity={activityOf(chats[chatKey(agent, s.id)], !!unread[chatKey(agent, s.id)])} />
                 <Menu
                   className="icon-btn sm row-more" align="left" title={t('rename')}
                   items={[

@@ -1,18 +1,17 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
-import { api, type AgentView, type Message, type Part, type Permission, type QuestionRequest } from '../api';
+import { api, type AgentView, type Attachment, type Message, type Part, type Permission, type QuestionRequest } from '../api';
 import {
-  agentOf, chatOf, connect, dropPending, fail, fillComposer, openDialog, redoChat, rejectQuestion, replyPermission, replyQuestion,
-  resend, sessionTitle, shownMessages, useStore, useT, type Chat, type Pending,
+  abort, agentOf, chatOf, connect, dropPending, fail, getState, openDialog, redoChat, rejectQuestion, replyPermission,
+  replyQuestion, resend, resendFrom, send, sessionTitle, shownMessages, splitAttachments, useStore, useT, type Chat, type Pending,
 } from '../store';
-import { renderMarkdown } from '../markdown';
 import {
-  IconAlert, IconArrowDown, IconBox, IconBrain, IconCheck, IconChevron, IconCopy, IconFile, IconFolder, IconGlobe,
-  IconHelp, IconPlug, IconPlus, IconSearch, IconShield, IconTerminal, IconTool, IconX,
+  IconAlert, IconArrowDown, IconCheck, IconCopy, IconEdit, IconFile, IconFolder, IconHelp, IconPlus, IconRefresh, IconShield,
 } from '../icons';
 import { Mark, type MarkState } from '../brand';
 import { copyText, Spinner } from './Common';
 import { Composer } from './Composer';
 import { stateLabel } from './Sidebar';
+import { DiffView, Markdown, Reasoning, TodoCard, ToolRow, useToolLabel, WorkGroup } from './Tools';
 
 export function ChatView() {
   const t = useT();
@@ -44,10 +43,11 @@ export function ChatView() {
             <div className="home-mark"><Mark size={40} state={agent.state === 'starting' ? 'thinking' : 'idle'} /></div>
             <h1>{t('greeting')}</h1>
             <p className="home-sub">{t('greetingSub', { agent: agent.name, folder: agent.workspace })}</p>
-            <Composer key={`${agentName}\n`} agent={agent} chat={chat} />
+            <Composer key={`${agentName}\n`} agent={agent} chat={chat} session="" />
+            {/* A suggestion is sent as it is, as a message the user could have written. */}
             <div className="chips">
               {(['suggest1', 'suggest2', 'suggest3'] as const).map((key) => (
-                <button key={key} type="button" className="chip" onClick={() => fillComposer(t(key))}>
+                <button key={key} type="button" className="chip" disabled={agent.sandbox === 'missing'} onClick={() => void send(t(key))}>
                   {t(key)}
                 </button>
               ))}
@@ -59,9 +59,7 @@ export function ChatView() {
           <Thread key={`${agentName}\n${session}`} chat={chat} agent={agent} revert={current?.revert} />
           <div className="dock">
             <div className="column">
-              {chat.questions.map((q) => <QuestionCard key={q.id} request={q} />)}
-              {chat.permissions.map((p) => <PermissionCard key={p.id} permission={p} />)}
-              <Composer key={`${agentName}\n${session}`} agent={agent} chat={chat} />
+              <Composer key={`${agentName}\n${session}`} agent={agent} chat={chat} session={session} />
             </div>
           </div>
         </>
@@ -115,25 +113,133 @@ function NoAgent() {
   );
 }
 
+/** Leaves room above a message the view is moved to. */
+const ABOVE = 12;
+
 function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert: string | undefined }) {
   const t = useT();
   const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
+  const column = useRef<HTMLDivElement>(null);
+  const room = useRef<HTMLDivElement>(null);
+  // How the view moves as the conversation grows. Opened, it follows the end
+  // while the user is there. Once the user sends a message, that message is
+  // moved to the top and held there, and the reply is written below it
+  // without moving the view; the room it needs below is left empty until the
+  // reply fills it.
+  // The first message of a new conversation goes out before the conversation
+  // has its id, which rebuilds the thread; the message is held there as well.
+  const [opening] = useState(() => chat.busy && chat.messages.filter((m) => m.role === 'user').length <= 1);
+  const follow = useRef(!opening);
+  const held = useRef(opening);
   const [away, setAway] = useState(false);
+  // What is on screen when the conversation opens is there already; only
+  // what comes after it comes in with a motion.
+  const [settled, setSettled] = useState(false);
 
-  // Follow the reply while the user is at the bottom; leave them alone once they scroll up.
+  const lastAsked = () => {
+    const asked = column.current?.querySelectorAll<HTMLElement>('.msg.user');
+    return asked?.[asked.length - 1];
+  };
+  // The room below the message held at the top: what the reply has not filled yet.
+  const fit = () => {
+    const el = scroller.current;
+    const col = column.current;
+    if (!el || !col || !room.current) return;
+    const anchor = held.current ? lastAsked() : undefined;
+    let height = 0;
+    if (anchor) {
+      const below = col.offsetTop + col.offsetHeight - anchor.offsetTop;
+      height = Math.max(0, Math.round(el.clientHeight - ABOVE - below - parseFloat(getComputedStyle(el).paddingBottom)));
+    }
+    room.current.style.height = `${height}px`;
+  };
+  const look = () => {
+    const el = scroller.current;
+    if (el) setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 90);
+  };
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setSettled(true));
+    // A step opened or closed changes the height without a new render here.
+    const watch = new ResizeObserver(() => {
+      fit();
+      look();
+    });
+    if (scroller.current) watch.observe(scroller.current);
+    if (column.current) watch.observe(column.current);
+    return () => {
+      cancelAnimationFrame(frame);
+      watch.disconnect();
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A message the user has just sent goes to the top.
+  const sent = chat.pending[chat.pending.length - 1]?.id ?? '';
+  useLayoutEffect(() => {
+    if (!sent) return;
+    held.current = true;
+    follow.current = false;
+    fit();
+    const el = scroller.current;
+    const anchor = lastAsked();
+    if (!el || !anchor) return;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollTo({ top: anchor.offsetTop - ABOVE, behavior: still ? 'auto' : 'smooth' });
+  }, [sent]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [chat]);
+    if (!el) return;
+    fit();
+    if (follow.current) el.scrollTop = el.scrollHeight;
+    look();
+  }, [chat]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // What the agent waits for is brought into view, from where the view is
+  // going: the message held at the top, while one is.
+  const waiting = [...chat.permissions.map((p) => p.id), ...chat.questions.map((q) => q.id)].join(' ');
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const card = el?.querySelector<HTMLElement>('.question, .permission');
+    if (!el || !card) return;
+    const anchor = held.current ? lastAsked() : undefined;
+    const from = anchor ? anchor.offsetTop - ABOVE : el.scrollTop;
+    const showsEnd = card.offsetTop + card.offsetHeight + ABOVE - el.clientHeight;
+    const to = Math.max(0, Math.min(Math.max(from, showsEnd), card.offsetTop - ABOVE));
+    if (Math.abs(to - el.scrollTop) < 2) return;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollTo({ top: to, behavior: still ? 'auto' : 'smooth' });
+  }, [waiting]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onScroll = () => {
     const el = scroller.current;
     if (!el) return;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 90;
-    stick.current = atBottom;
+    if (!held.current) follow.current = atBottom;
     setAway(!atBottom);
   };
+
+  const toEnd = () => {
+    held.current = false;
+    follow.current = true;
+    fit();
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' });
+  };
+
+  // Escape stops the turn from anywhere in the conversation, as it does in
+  // the composer; not while a dialog or a menu has it.
+  useEffect(() => {
+    if (!chat.busy) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || getState().dialog || document.querySelector('.menu')) return;
+      const at = document.activeElement;
+      if (at && at !== document.body && !scroller.current?.contains(at)) return;
+      e.preventDefault();
+      void abort();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [chat.busy]);
 
   const onClick = (e: MouseEvent) => {
     const target = e.target as HTMLElement;
@@ -158,6 +264,8 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   // server until the next message is sent; they are not shown.
   const shown = shownMessages(chat.messages, revert);
   const undone = chat.messages.slice(shown.length).filter((m) => m.role === 'user').length;
+  const turns = turnsOf(shown);
+  const editable = agent.sandbox !== 'missing';
   const last = shown[shown.length - 1];
   const lastPart = last && last.role !== 'user' ? last.parts[last.parts.length - 1] : undefined;
   const writing = chat.busy && lastPart?.type === 'text' && !!lastPart.text && !last.completed;
@@ -165,42 +273,49 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   const wentWrong = !!chat.error || !!(last && last.role !== 'user' && last.error);
 
   return (
-    <div className="thread" ref={scroller} onScroll={onScroll} onClick={onClick}>
-      <div className="column">
-        {chat.loaded && !chat.live && chat.messages.length > 0 && (
-          <div className="notice">
-            <span>{t('offlineHistory')}</span>
-            {agent.state !== 'starting' && agent.sandbox !== 'missing' && (
-              <button type="button" className="link-btn" onClick={() => void connect(agent.name)}>{t('connect')}</button>
-            )}
-            {agent.state === 'starting' && <Spinner />}
-          </div>
-        )}
-        {shown.map((m, i) => (
-          <MessageView key={m.id} message={m} live={chat.busy && i === shown.length - 1} />
-        ))}
-        {undone > 0 && !chat.busy && (
-          <div className="notice">
-            <span>{t('undone', { count: String(undone) })}</span>
-            <button type="button" className="link-btn" onClick={() => void redoChat()}>{t('redo')}</button>
-          </div>
-        )}
-        {chat.pending.map((p) => <PendingView key={p.id} pending={p} />)}
-        {failed && (
-          <div className="callout error"><IconAlert size={16} /><div><b>{t('turnFailed')}</b><div>{chat.error}</div></div></div>
-        )}
-        {(chat.busy || shown.length > 0) && (
-          <Presence chat={chat} lastPart={lastPart} agent={agent} quiet={writing} wentWrong={wentWrong} sent={chat.pending.length > 0} />
-        )}
+    <div className="thread-wrap">
+      <div className={`thread${settled ? ' settled' : ''}`} ref={scroller} onScroll={onScroll} onClick={onClick}>
+        <div className="column" ref={column}>
+          {chat.loaded && !chat.live && chat.messages.length > 0 && (
+            <div className="notice">
+              <span>{t('offlineHistory')}</span>
+              {agent.state !== 'starting' && agent.sandbox !== 'missing' && (
+                <button type="button" className="link-btn" onClick={() => void connect(agent.name)}>{t('connect')}</button>
+              )}
+              {agent.state === 'starting' && <Spinner />}
+            </div>
+          )}
+          {turns.map((turn, i) => {
+            // A message on its way starts a turn of its own; the one before it is over.
+            const latest = i === turns.length - 1 && chat.pending.length === 0;
+            return (
+              <TurnView
+                key={turn.key} user={turn.user} replies={turn.replies} live={chat.busy && latest}
+                again={latest && !chat.busy && editable && chat.pending.length === 0} editable={editable}
+              />
+            );
+          })}
+          {undone > 0 && !chat.busy && (
+            <div className="notice">
+              <span>{t('undone', { count: String(undone) })}</span>
+              <button type="button" className="link-btn" onClick={() => void redoChat()}>{t('redo')}</button>
+            </div>
+          )}
+          {chat.pending.map((p) => <PendingView key={p.id} pending={p} />)}
+          {failed && (
+            <div className="callout error"><IconAlert size={16} /><div><b>{t('turnFailed')}</b><div>{chat.error}</div></div></div>
+          )}
+          {/* What the agent waits for comes right after the step that asks it. */}
+          {chat.questions.map((q) => <QuestionCard key={q.id} request={q} />)}
+          {chat.permissions.map((p) => <PermissionCard key={p.id} permission={p} />)}
+          {(chat.busy || shown.length > 0) && (
+            <Presence chat={chat} lastPart={lastPart} agent={agent} quiet={writing} wentWrong={wentWrong} sent={chat.pending.length > 0} />
+          )}
+        </div>
+        <div ref={room} className="room" aria-hidden="true" />
       </div>
       {away && (
-        <button
-          type="button" className="jump" title={t('jumpToLatest')}
-          onClick={() => {
-            stick.current = true;
-            scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' });
-          }}
-        >
+        <button type="button" className="jump" title={t('jumpToLatest')} onClick={toEnd}>
           <IconArrowDown size={16} />
         </button>
       )}
@@ -224,6 +339,7 @@ const WINK = 520;
  */
 function Presence(props: { chat: Chat; lastPart: Part | undefined; agent: AgentView; quiet: boolean; wentWrong: boolean; sent: boolean }) {
   const t = useT();
+  const toolLabel = useToolLabel();
   const { chat, lastPart, agent } = props;
   // Opened on a turn that is already running, it goes straight to thinking.
   const [motion, setMotion] = useState<MarkState>(() => {
@@ -249,7 +365,7 @@ function Presence(props: { chat: Chat; lastPart: Part | undefined; agent: AgentV
   else if (chat.permissions.length > 0) label = t('permTitle');
   else if (chat.questions.length > 0) label = t('questionWaiting');
   else if (lastPart?.type === 'tool' && lastPart.status !== 'completed' && lastPart.status !== 'error') {
-    label = t('running', { tool: lastPart.tool ?? '' });
+    label = t('running', { tool: toolLabel(lastPart.tool ?? '') });
   }
   return (
     // Not a div: the last message keeps its own row of actions in view (:last-of-type).
@@ -261,116 +377,279 @@ function Presence(props: { chat: Chat; lastPart: Part | undefined; agent: AgentV
   );
 }
 
-const Markdown = memo(function Markdown({ text, streaming }: { text: string; streaming: boolean }) {
-  return <div className={`md${streaming ? ' streaming' : ''}`} dangerouslySetInnerHTML={{ __html: renderMarkdown(text) }} />;
-});
+/**
+ * A turn: a message of the user and the replies that answer it. OpenCode
+ * writes each step of a reply (one call of the model) as a message of its
+ * own; they are drawn as one reply, with one row of actions at its end.
+ */
+interface Turn {
+  key: string;
+  user?: Message;
+  replies: Message[];
+}
 
-const MessageView = memo(function MessageView({ message, live }: { message: Message; live: boolean }) {
-  const t = useT();
-  const [copied, setCopied] = useState(false);
-  if (message.role === 'user') {
-    const text = message.parts.filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n');
-    const files = message.parts.filter((p) => p.type === 'file');
+function turnsOf(messages: Message[]): Turn[] {
+  const turns: Turn[] = [];
+  for (const m of messages) {
+    const current = turns[turns.length - 1];
+    if (m.role === 'user') turns.push({ key: m.id, user: m, replies: [] });
+    else if (current) current.replies.push(m);
+    else turns.push({ key: m.id, replies: [m] }); // a reply with no question before it (a summary)
+  }
+  return turns;
+}
+
+/** What a reply is made of, in order: text, a run of work, the to-do list, a file, an error. */
+type Piece =
+  | { kind: 'text'; part: Part }
+  | { kind: 'file'; part: Part }
+  | { kind: 'work'; parts: Part[] }
+  | { kind: 'todo'; part: Part }
+  | { kind: 'error'; message: Message };
+
+function piecesOf(replies: Message[]): Piece[] {
+  // The to-do list is shown open once, as it stands last; earlier versions of it are steps.
+  let lastTodo = '';
+  for (const m of replies) for (const p of m.parts) if (p.type === 'tool' && p.todos?.length) lastTodo = p.id;
+  const pieces: Piece[] = [];
+  let run: Part[] = [];
+  const flush = () => {
+    if (run.length) pieces.push({ kind: 'work', parts: run });
+    run = [];
+  };
+  for (const m of replies) {
+    for (const p of m.parts) {
+      if (p.type === 'text') {
+        if (!p.text) continue;
+        flush();
+        pieces.push({ kind: 'text', part: p });
+      } else if (p.type === 'reasoning') {
+        if (p.text) run.push(p);
+      } else if (p.type === 'tool') {
+        if (p.id === lastTodo) {
+          flush();
+          pieces.push({ kind: 'todo', part: p });
+        } else {
+          run.push(p);
+        }
+      } else if (p.type === 'file') {
+        flush();
+        pieces.push({ kind: 'file', part: p });
+      }
+    }
+    if (m.error) {
+      flush();
+      pieces.push({ kind: 'error', message: m });
+    }
+  }
+  flush();
+  return pieces;
+}
+
+const sameList = (a: Message[], b: Message[]) => a.length === b.length && a.every((m, i) => m === b[i]);
+
+const TurnView = memo(
+  function TurnView(props: { user?: Message; replies: Message[]; live: boolean; again: boolean; editable: boolean }) {
     return (
-      <div className="msg user">
-        <div className="bubble">
-          {text}
-          {files.map((f) => <span key={f.id} className="file-chip"><IconFile size={14} />{f.text}</span>)}
+      <>
+        {props.user && <UserMessage message={props.user} editable={props.editable} />}
+        {props.replies.length > 0 && <Reply user={props.user} replies={props.replies} live={props.live} again={props.again} />}
+      </>
+    );
+  },
+  (a, b) => a.user === b.user && sameList(a.replies, b.replies) && a.live === b.live && a.again === b.again && a.editable === b.editable,
+);
+
+const textOf = (m: Message, join: string) => m.parts.filter((p) => p.type === 'text').map((p) => p.text ?? '').join(join);
+
+function UserMessage({ message, editable }: { message: Message; editable: boolean }) {
+  const t = useT();
+  const [editing, setEditing] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const { body, files } = splitAttachments(textOf(message, '\n'));
+  const own = message.parts.filter((p) => p.type === 'file');
+  if (editing) {
+    return <EditBox initial={body} files={files} onClose={() => setEditing(false)} onSend={(text) => resendFrom(message.id, text, files)} />;
+  }
+  return (
+    <div className="msg user">
+      <div className="bubble">
+        {body}
+        {(files.length > 0 || own.length > 0) && (
+          <div className="bubble-files">
+            {files.map((f) => <FileChip key={f.path} name={f.name} title={f.path} />)}
+            {own.map((f) => <FileChip key={f.id} name={f.text ?? ''} />)}
+          </div>
+        )}
+      </div>
+      <div className="msg-actions">
+        <button
+          type="button" className="icon-btn sm" title={t('copy')}
+          onClick={() => void copyText(body).then((ok) => {
+            setCopied(ok);
+            setTimeout(() => setCopied(false), 1600);
+          })}
+        >
+          {copied ? <IconCheck size={15} /> : <IconCopy size={15} />}
+        </button>
+        {editable && (
+          <button type="button" className="icon-btn sm" title={t('editMessage')} data-action="message-edit" onClick={() => setEditing(true)}>
+            <IconEdit size={15} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function FileChip({ name, title }: { name: string; title?: string }) {
+  return <span className="file-chip" title={title}><IconFile size={14} /><span className="file-name">{name}</span></span>;
+}
+
+/** A message of the user, open to be changed and sent again. */
+function EditBox(props: { initial: string; files: Attachment[]; onClose: () => void; onSend: (text: string) => Promise<boolean> }) {
+  const t = useT();
+  const [text, setText] = useState(props.initial);
+  const [sending, setSending] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const el = area.current;
+    el?.focus();
+    el?.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+  useLayoutEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 320)}px`;
+  }, [text]);
+
+  const canSend = (text.trim().length > 0 || props.files.length > 0) && !sending;
+  const submit = async () => {
+    if (!canSend) return;
+    setSending(true);
+    const sent = await props.onSend(text);
+    setSending(false);
+    if (sent) props.onClose();
+  };
+  return (
+    <div className="msg user editing">
+      <div className="edit-box">
+        <textarea
+          ref={area} value={text} spellCheck={false} disabled={sending} aria-label={t('editMessage')}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              props.onClose();
+            } else if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              void submit();
+            }
+          }}
+        />
+        {props.files.length > 0 && (
+          <div className="bubble-files">{props.files.map((f) => <FileChip key={f.path} name={f.name} title={f.path} />)}</div>
+        )}
+        <div className="edit-foot">
+          <span className="edit-hint">{t('editHint')}</span>
+          <span className="grow" />
+          <button type="button" className="btn small ghost" onClick={props.onClose} disabled={sending}>{t('cancel')}</button>
+          <button type="button" className="btn small primary" data-action="edit-send" onClick={() => void submit()} disabled={!canSend}>
+            {sending ? <Spinner size={12} /> : t('send')}
+          </button>
         </div>
       </div>
-    );
-  }
-  const text = message.parts.filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n\n');
-  const running = live && !message.completed;
+    </div>
+  );
+}
+
+/** A span of seconds as people say it: 12 s, 1 min 5 s. */
+function duration(t: ReturnType<typeof useT>, seconds: number) {
+  if (seconds < 60) return t('tookSeconds', { s: String(seconds) });
+  return t('tookMinutes', { m: String(Math.floor(seconds / 60)), s: String(seconds % 60) });
+}
+
+/** The replies to one message of the user, drawn as one. */
+function Reply({ user, replies, live, again }: { user?: Message; replies: Message[]; live: boolean; again: boolean }) {
+  const t = useT();
+  const models = useStore((s) => s.models[s.agent]);
+  const [copied, setCopied] = useState(false);
+  const pieces = piecesOf(replies);
+  const lastMessage = replies[replies.length - 1];
+  const running = live && !lastMessage.completed;
+  const text = replies.map((m) => textOf(m, '\n\n')).filter(Boolean).join('\n\n');
+  const model = [...replies].reverse().find((m) => m.model)?.model ?? '';
+  const modelName = models?.items.find((m) => m.id === model)?.name ?? model.split('/').pop();
+  // How long the answer took, from the question to its last word, and what it used.
+  const began = user?.created || replies[0].created;
+  const took = lastMessage.completed && began ? Math.round((lastMessage.completed - began) / 1000) : 0;
+  const tokens = replies.reduce((sum, m) => sum + (m.tokens ?? 0), 0);
+  const cost = replies.reduce((sum, m) => sum + (m.cost ?? 0), 0);
+  const usage = [
+    tokens > 0 ? t('usageTokens', { count: tokens.toLocaleString() }) : '',
+    cost > 0 ? t('usageCost', { cost: cost < 0.01 ? cost.toFixed(4) : cost.toFixed(2) }) : '',
+  ].filter(Boolean).join(' · ');
+  const meta = [modelName, took > 0 ? duration(t, took) : ''].filter(Boolean).join(' · ');
+
+  const regenerate = () => {
+    if (!user) return;
+    const { body, files } = splitAttachments(textOf(user, '\n'));
+    void resendFrom(user.id, body, files);
+  };
+
   return (
     <div className="msg assistant">
-      {message.parts.map((p, i) => {
-        const lastOne = i === message.parts.length - 1;
-        if (p.type === 'text') return p.text ? <Markdown key={p.id} text={p.text} streaming={running && lastOne} /> : null;
-        if (p.type === 'reasoning') return p.text ? <Reasoning key={p.id} text={p.text} open={running && lastOne} /> : null;
-        if (p.type === 'tool') return <ToolCard key={p.id} part={p} stale={!running} />;
-        if (p.type === 'file') return <span key={p.id} className="file-chip"><IconFile size={14} />{p.text}</span>;
+      {pieces.map((piece, i) => {
+        const lastOne = i === pieces.length - 1;
+        switch (piece.kind) {
+          case 'text':
+            return <Markdown key={piece.part.id} text={piece.part.text ?? ''} streaming={running && lastOne} />;
+          case 'file':
+            return <FileChip key={piece.part.id} name={piece.part.text ?? ''} />;
+          case 'todo':
+            return <TodoCard key={piece.part.id} part={piece.part} />;
+          case 'error':
+            return piece.message.error === 'aborted'
+              ? <div key={`${piece.message.id}-error`} className="stopped">{t('stopped')}</div>
+              : (
+                <div key={`${piece.message.id}-error`} className="callout error">
+                  <IconAlert size={16} /><div><b>{t('turnFailed')}</b><div>{piece.message.error}</div></div>
+                </div>
+              );
+          case 'work': {
+            const first = piece.parts[0];
+            if (piece.parts.length === 1) {
+              return first.type === 'reasoning'
+                ? <Reasoning key={first.id} text={first.text ?? ''} open={running && lastOne} />
+                : <ToolRow key={first.id} part={first} stale={!live} />;
+            }
+            return <WorkGroup key={first.id} parts={piece.parts} active={running && lastOne} stale={!live} />;
+          }
+        }
         return null;
       })}
-      {message.error === 'aborted' && <div className="stopped">{t('stopped')}</div>}
-      {message.error && message.error !== 'aborted' && (
-        <div className="callout error"><IconAlert size={16} /><div><b>{t('turnFailed')}</b><div>{message.error}</div></div></div>
-      )}
-      {!running && text && (
+      {!live && (text || again) && (
         <div className="msg-foot">
-          <button
-            type="button" className="icon-btn sm" title={t('copy')}
-            onClick={() => void copyText(text).then((ok) => {
-              setCopied(ok);
-              setTimeout(() => setCopied(false), 1600);
-            })}
-          >
-            {copied ? <IconCheck size={15} /> : <IconCopy size={15} />}
-          </button>
-          {message.model && <span className="msg-meta">{message.model.split('/').pop()}</span>}
-        </div>
-      )}
-    </div>
-  );
-});
-
-function Reasoning({ text, open }: { text: string; open: boolean }) {
-  const t = useT();
-  const [shown, setShown] = useState<boolean | null>(null); // null: follow `open`
-  const visible = shown ?? open;
-  return (
-    <div className={`reasoning${visible ? ' open' : ''}`}>
-      <button type="button" className="reasoning-head" onClick={() => setShown(!visible)}>
-        <IconBrain size={15} />
-        <span>{t('reasoning')}</span>
-        <span className="chev"><IconChevron size={14} /></span>
-      </button>
-      {visible && <div className="reasoning-body">{text}</div>}
-    </div>
-  );
-}
-
-function toolIcon(tool: string) {
-  const name = tool.toLowerCase();
-  if (name === 'bash' || name === 'shell') return <IconTerminal size={15} />;
-  if (/^(read|write|edit|patch|multiedit|apply_patch)$/.test(name)) return <IconFile size={15} />;
-  if (/^(grep|glob|list|ls|codesearch)$/.test(name) || name.includes('search')) return <IconSearch size={15} />;
-  if (name.includes('fetch') || name.includes('web')) return <IconGlobe size={15} />;
-  if (name === 'skill' || name === 'task') return <IconBox size={15} />;
-  if (name === 'question') return <IconHelp size={15} />;
-  if (name.includes('mcp') || name.includes('jira') || name.includes('confluence')) return <IconPlug size={15} />;
-  return <IconTool size={15} />;
-}
-
-function ToolCard({ part, stale }: { part: Part; stale: boolean }) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  const active = part.status === 'pending' || part.status === 'running';
-  const summary = part.summary || part.title || '';
-  return (
-    <div className={`tool${open ? ' open' : ''}${part.status === 'error' ? ' failed' : ''}`}>
-      <button type="button" className="tool-head" onClick={() => setOpen(!open)}>
-        <span className="tool-icon">{toolIcon(part.tool ?? '')}</span>
-        <span className="tool-name">{part.tool}</span>
-        <span className="tool-summary">{summary}</span>
-        <span className="tool-state">
-          {/* A call left pending by a turn that is over will never finish. */}
-          {active && !stale && <Spinner />}
-          {part.status === 'completed' && <IconCheck size={15} />}
-          {part.status === 'error' && <IconX size={15} />}
-        </span>
-        <span className="chev"><IconChevron size={14} /></span>
-      </button>
-      {open && (
-        <div className="tool-body">
-          {part.input && (
-            <>
-              <div className="tool-label">{t('toolInput')}</div>
-              <pre>{part.input}</pre>
-            </>
+          {text && (
+            <button
+              type="button" className="icon-btn sm" title={t('copy')}
+              onClick={() => void copyText(text).then((ok) => {
+                setCopied(ok);
+                setTimeout(() => setCopied(false), 1600);
+              })}
+            >
+              {copied ? <IconCheck size={15} /> : <IconCopy size={15} />}
+            </button>
           )}
-          <div className="tool-label">{t('toolOutput')}</div>
-          <pre>{part.output || (active && !stale ? '…' : t('noOutput'))}</pre>
+          {again && user && (
+            <button type="button" className="icon-btn sm" title={t('regenerate')} data-action="regenerate" onClick={regenerate}>
+              <IconRefresh size={15} />
+            </button>
+          )}
+          {meta && <span className="msg-meta" title={usage || undefined}>{meta}</span>}
         </div>
       )}
     </div>
@@ -379,9 +658,13 @@ function ToolCard({ part, stale }: { part: Part; stale: boolean }) {
 
 function PendingView({ pending }: { pending: Pending }) {
   const t = useT();
+  const { body, files } = splitAttachments(pending.text);
   return (
-    <div className="msg user">
-      <div className={`bubble${pending.error ? ' failed' : ' sending'}`}>{pending.text}</div>
+    <div className="msg user pending">
+      <div className={`bubble${pending.error ? ' failed' : ' sending'}`}>
+        {body}
+        {files.length > 0 && <div className="bubble-files">{files.map((f) => <FileChip key={f.path} name={f.name} title={f.path} />)}</div>}
+      </div>
       {pending.error && (
         <div className="send-error">
           <span>{t('failedToSend', { error: pending.error })}</span>
@@ -404,6 +687,8 @@ function QuestionCard({ request }: { request: QuestionRequest }) {
   const [picked, setPicked] = useState<string[][]>(() => request.questions.map(() => []));
   const [own, setOwn] = useState<string[]>(() => request.questions.map(() => ''));
   const [sent, setSent] = useState(false);
+  const card = useRef<HTMLDivElement>(null);
+  useClaim(() => card.current?.querySelector<HTMLElement>('.question-option, .question-own'), request.id);
   const quick = request.questions.length === 1 && !request.questions[0].multiple;
   const answers = request.questions.map((_, i) => [...(picked[i] ?? []), ...(own[i]?.trim() ? [own[i].trim()] : [])]);
   const complete = answers.every((list) => list.length > 0);
@@ -436,7 +721,7 @@ function QuestionCard({ request }: { request: QuestionRequest }) {
   };
 
   return (
-    <div className="question" role="group" aria-label={t('questionTitle')} data-question={request.id}>
+    <div ref={card} className="question" role="group" aria-label={t('questionTitle')} data-question={request.id}>
       <div className="question-head">
         <IconHelp size={16} />
         <b>{t('questionTitle')}</b>
@@ -494,29 +779,60 @@ function QuestionCard({ request }: { request: QuestionRequest }) {
   );
 }
 
+/**
+ * Gives what the agent waits for the keys, unless the user is in the middle
+ * of writing something or a dialog is open. The thread brings it into view.
+ */
+function useClaim(first: () => HTMLElement | null | undefined, id: string) {
+  useEffect(() => {
+    if (getState().dialog) return;
+    const at = document.activeElement;
+    if ((at instanceof HTMLTextAreaElement || at instanceof HTMLInputElement) && at.value.trim() !== '') return;
+    first()?.focus({ preventScroll: true });
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 function PermissionCard({ permission }: { permission: Permission }) {
   const t = useT();
   const [sent, setSent] = useState('');
+  const allow = useRef<HTMLButtonElement>(null);
   const detail = permission.detail || permission.patterns.join('\n');
   const answer = (response: 'once' | 'always' | 'reject') => {
     setSent(response);
     void replyPermission(permission.id, response).finally(() => setSent(''));
   };
   useEffect(() => setSent(''), [permission.id]);
+  useClaim(() => allow.current, permission.id);
   return (
-    <div className="permission" role="alertdialog" aria-label={t('permTitle')}>
+    <div
+      className="permission" role="alertdialog" aria-label={t('permTitle')}
+      onKeyDown={(e) => {
+        // Enter answers with the button that has the keys; Escape says no.
+        if (e.key !== 'Escape' || sent) return;
+        e.preventDefault();
+        answer('reject');
+      }}
+    >
       <div className="permission-head">
         <IconShield size={16} />
         <b>{t('permTitle')}</b>
         <span className="permission-tool">{permission.tool}</span>
       </div>
       <div className="permission-text">{t('permBody')}</div>
-      {detail && <pre className="permission-detail">{detail}</pre>}
+      {permission.diff ? (
+        <div className="permission-diff"><DiffView text={permission.diff} title={permission.detail || permission.patterns.join(', ')} /></div>
+      ) : (
+        detail && <pre className="permission-detail">{detail}</pre>
+      )}
       <div className="permission-actions">
-        <button type="button" className="btn primary" disabled={!!sent} onClick={() => answer('once')}>{t('permOnce')}</button>
+        <button ref={allow} type="button" className="btn primary" disabled={!!sent} onClick={() => answer('once')}>
+          {t('permOnce')}<kbd className="key-hint enter">Enter</kbd>
+        </button>
         <button type="button" className="btn" disabled={!!sent} onClick={() => answer('always')}>{t('permAlways')}</button>
         <span className="grow" />
-        <button type="button" className="btn ghost" disabled={!!sent} onClick={() => answer('reject')}>{t('permReject')}</button>
+        <button type="button" className="btn ghost" disabled={!!sent} onClick={() => answer('reject')}>
+          {t('permReject')}<kbd className="key-hint esc">Esc</kbd>
+        </button>
       </div>
     </div>
   );

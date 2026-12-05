@@ -7,7 +7,7 @@ import {
 } from '../store';
 import { builtIns } from '../commands';
 import { langForTag, languages } from '../i18n';
-import { IconAlert, IconCheck, IconCopy } from '../icons';
+import { IconAlert, IconCheck, IconChevron, IconCopy } from '../icons';
 import { copyText, megabytes, Modal, Spinner } from './Common';
 import { KitDialog, KitPicker, kitValid, noKit } from './Kit';
 import { Mark } from '../brand';
@@ -281,17 +281,51 @@ function DeleteSession({ dialog }: { dialog: Extract<Dialog, { kind: 'delete-ses
   );
 }
 
+/** A choice of a few, side by side, that takes effect when it is picked. */
+function Segmented(props: { label: string; value: string; options: Array<{ value: string; label: string; lang?: string }>; onPick: (value: string) => void }) {
+  return (
+    <div className="segmented" role="radiogroup" aria-label={props.label}>
+      {props.options.map((o) => (
+        <button
+          key={o.value} type="button" role="radio" aria-checked={props.value === o.value} data-value={o.value} lang={o.lang}
+          className={props.value === o.value ? 'on' : ''} onClick={() => props.value !== o.value && props.onPick(o.value)}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type Advanced = Pick<Settings, 'demo' | 'portalUrl' | 'lorPath' | 'workspaceRoot'>;
+const advancedOf = (s: Settings): Advanced => ({ demo: s.demo, portalUrl: s.portalUrl, lorPath: s.lorPath, workspaceRoot: s.workspaceRoot });
+
+/**
+ * Settings. The language and the look take effect as they are picked. Where
+ * lor is, the Portal's address and the projects folder are set up once, for
+ * the most part by whoever installs the app: they sit under Advanced, open
+ * only while lor has not been found, and are saved together.
+ */
 function SettingsDialog() {
   const t = useT();
   const env = useStore((s) => s.env)!;
-  const [form, setForm] = useState<Settings>(env.settings);
+  const [open, setOpen] = useState(!env.settings.demo && !env.lorVersion);
+  const [form, setForm] = useState<Advanced>(advancedOf(env.settings));
   const [busy, setBusy] = useState(false);
-  const put = (patch: Partial<Settings>) => setForm({ ...form, ...patch });
+  const put = (patch: Partial<Advanced>) => setForm({ ...form, ...patch });
+  const saved = advancedOf(env.settings);
+  const changed = (Object.keys(saved) as Array<keyof Advanced>).some((k) => form[k] !== saved[k]);
 
+  const apply = (patch: Partial<Settings>) => void saveSettings({ ...env.settings, ...patch });
   const save = async () => {
     setBusy(true);
-    if (await saveSettings(form)) close();
-    else setBusy(false);
+    const ok = await saveSettings({ ...env.settings, ...form });
+    setBusy(false);
+    return ok;
+  };
+  // Done keeps what was typed under Advanced; it is not lost by closing.
+  const done = async () => {
+    if (!changed || (await save())) close();
   };
 
   return (
@@ -304,71 +338,85 @@ function SettingsDialog() {
             <button type="button" className="link-btn" data-action="check-update" onClick={() => void checkForUpdate()} disabled={busy}>{t('updateCheck')}</button>
           </span>
           <span className="grow" />
-          <button type="button" className="btn" onClick={close} disabled={busy}>{t('cancel')}</button>
-          <button type="button" className="btn primary" onClick={() => void save()} disabled={busy}>{t('save')}</button>
+          <button type="button" className="btn primary" data-action="settings-done" onClick={() => void done()} disabled={busy} data-autofocus>{t('done')}</button>
         </>
       }
     >
-      <div className="grid2">
-        <label className="field">
-          <span>{t('language')}</span>
-          <select value={langForTag(form.language) ?? ''} onChange={(e) => put({ language: e.target.value })}>
-            <option value="">{t('langSystem')}</option>
-            {languages.map((l) => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
-          </select>
-        </label>
-        <label className="field">
-          <span>{t('theme')}</span>
-          <select value={form.theme} onChange={(e) => put({ theme: e.target.value })}>
-            <option value="">{t('themeSystem')}</option>
-            <option value="light">{t('themeLight')}</option>
-            <option value="dark">{t('themeDark')}</option>
-          </select>
-        </label>
+      <div className="settings-rows">
+        <div className="setting" data-setting="language">
+          <span className="setting-name">{t('language')}</span>
+          <Segmented
+            label={t('language')} value={langForTag(env.settings.language) ?? ''} onPick={(language) => apply({ language })}
+            options={[{ value: '', label: t('langSystem') }, ...languages.map((l) => ({ value: l.code, label: l.name, lang: l.code }))]}
+          />
+        </div>
+        <div className="setting" data-setting="theme">
+          <span className="setting-name">{t('theme')}</span>
+          <Segmented
+            label={t('theme')} value={env.settings.theme} onPick={(theme) => apply({ theme })}
+            options={[{ value: '', label: t('themeSystem') }, { value: 'light', label: t('themeLight') }, { value: 'dark', label: t('themeDark') }]}
+          />
+        </div>
       </div>
 
-      <label className="switch">
-        <input type="checkbox" checked={form.demo} onChange={(e) => put({ demo: e.target.checked })} />
-        <span className="switch-track" />
-        <span className="switch-text"><b>{t('demoMode')}</b><small>{t('demoModeHint')}</small></span>
-      </label>
+      <button type="button" className={`disclosure${open ? ' open' : ''}`} aria-expanded={open} data-action="settings-advanced" onClick={() => setOpen(!open)}>
+        <IconChevron size={14} />
+        <span>{t('settingsAdvanced')}</span>
+      </button>
+      {open && (
+        <div className="advanced">
+          <p className="lead">{t('settingsAdvancedHint')}</p>
+          <label className="switch">
+            <input type="checkbox" checked={form.demo} onChange={(e) => put({ demo: e.target.checked })} />
+            <span className="switch-track" />
+            <span className="switch-text"><b>{t('demoMode')}</b><small>{t('demoModeHint')}</small></span>
+          </label>
 
-      <fieldset disabled={form.demo} className="group">
-        <label className="field">
-          <span>{t('portalUrl')}</span>
-          <input
-            value={form.portalUrl} onChange={(e) => put({ portalUrl: e.target.value })} spellCheck={false}
-            placeholder={env.portalDefault || 'https://'} data-field="portal"
-          />
-          <small>{t('portalUrlHint')}</small>
-        </label>
-        <label className="field">
-          <span>{t('lorPath')}</span>
-          <div className="row">
-            <input value={form.lorPath} onChange={(e) => put({ lorPath: e.target.value })} spellCheck={false} placeholder={isMac ? '/usr/local/bin/lor' : 'C:\\…\\lor.exe'} />
-            <button type="button" className="btn" onClick={() => void api.PickLor().then((p) => p && put({ lorPath: p })).catch(() => undefined)}>
-              {t('browse')}
-            </button>
+          <fieldset disabled={form.demo} className="group">
+            <label className="field">
+              <span>{t('portalUrl')}</span>
+              <input
+                value={form.portalUrl} onChange={(e) => put({ portalUrl: e.target.value })} spellCheck={false}
+                placeholder={env.portalDefault || 'https://'} data-field="portal"
+              />
+              <small>{t('portalUrlHint')}</small>
+            </label>
+            <label className="field">
+              <span>{t('lorPath')}</span>
+              <div className="row">
+                <input value={form.lorPath} onChange={(e) => put({ lorPath: e.target.value })} spellCheck={false} placeholder={isMac ? '/usr/local/bin/lor' : 'C:\\…\\lor.exe'} />
+                <button type="button" className="btn" onClick={() => void api.PickLor().then((p) => p && put({ lorPath: p })).catch(() => undefined)}>
+                  {t('browse')}
+                </button>
+              </div>
+              <small>
+                {t('lorPathHint')}
+                {!env.settings.demo && ' · '}
+                {!env.settings.demo && (env.lorVersion
+                  ? <span className="ok">{t('lorFound', { version: env.lorVersion })}</span>
+                  : <span className="bad">{t('lorNotFound')}{env.lorError && env.lorPath ? `: ${env.lorError}` : ''}</span>)}
+              </small>
+            </label>
+            <label className="field">
+              <span>{t('workspaceRoot')}</span>
+              <div className="row">
+                <input value={form.workspaceRoot} onChange={(e) => put({ workspaceRoot: e.target.value })} spellCheck={false} />
+                <button type="button" className="btn" onClick={() => void api.PickFolder(t('workspaceRoot'), form.workspaceRoot).then((p) => p && put({ workspaceRoot: p })).catch(() => undefined)}>
+                  {t('browse')}
+                </button>
+              </div>
+              <small>{t('workspaceRootHint')}</small>
+            </label>
+          </fieldset>
+          <div className="row advanced-foot">
+            {changed && !busy && <span className="foot-note">{t('settingsUnsaved')}</span>}
+            {busy && <Spinner />}
+            <span className="grow" />
+            {changed && <button type="button" className="btn" onClick={() => setForm(saved)} disabled={busy}>{t('cancel')}</button>}
+            <button type="button" className="btn primary" data-action="settings-save" onClick={() => void save()} disabled={busy || !changed}>{t('save')}</button>
           </div>
-          <small>
-            {t('lorPathHint')}
-            {!env.settings.demo && ' · '}
-            {!env.settings.demo && (env.lorVersion
-              ? <span className="ok">{t('lorFound', { version: env.lorVersion })}</span>
-              : <span className="bad">{t('lorNotFound')}{env.lorError && env.lorPath ? `: ${env.lorError}` : ''}</span>)}
-          </small>
-        </label>
-        <label className="field">
-          <span>{t('workspaceRoot')}</span>
-          <div className="row">
-            <input value={form.workspaceRoot} onChange={(e) => put({ workspaceRoot: e.target.value })} spellCheck={false} />
-            <button type="button" className="btn" onClick={() => void api.PickFolder(t('workspaceRoot'), form.workspaceRoot).then((p) => p && put({ workspaceRoot: p })).catch(() => undefined)}>
-              {t('browse')}
-            </button>
-          </div>
-          <small>{t('workspaceRootHint')}</small>
-        </label>
-      </fieldset>
+        </div>
+      )}
     </Modal>
   );
 }
@@ -428,6 +476,7 @@ function UpdateDialog() {
 /** The commands the app carries out itself, and the keys of the message box. */
 function Help() {
   const t = useT();
+  const mod = isMac ? '⌘' : 'Ctrl';
   return (
     <Modal title={t('helpTitle')} onClose={close} wide footer={<><span className="grow" /><button type="button" className="btn primary" onClick={close} data-autofocus>{t('close')}</button></>}>
       <p className="lead">{t('helpIntro')}</p>
@@ -448,7 +497,12 @@ function Help() {
         <div><dt><kbd>Enter</kbd></dt><dd>{t('send')}</dd></div>
         <div><dt><kbd>Shift</kbd> <kbd>Enter</kbd></dt><dd>{t('keyNewLine')}</dd></div>
         <div><dt><kbd>/</kbd></dt><dd>{t('keySlash')}</dd></div>
+        <div><dt><kbd>↑</kbd></dt><dd>{t('keyRecall')}</dd></div>
         <div><dt><kbd>Esc</kbd></dt><dd>{t('keyEscape')}</dd></div>
+        <div><dt><kbd>{mod}</kbd> <kbd>N</kbd></dt><dd>{t('newChat')}</dd></div>
+        <div><dt><kbd>{mod}</kbd> <kbd>K</kbd></dt><dd>{t('searchChats')}</dd></div>
+        <div><dt><kbd>{mod}</kbd> <kbd>B</kbd></dt><dd>{t('keyPane')}</dd></div>
+        <div><dt><kbd>{mod}</kbd> <kbd>,</kbd></dt><dd>{t('settings')}</dd></div>
       </dl>
       <ul className="notes">
         <li>{t('helpUndoNote')}</li>

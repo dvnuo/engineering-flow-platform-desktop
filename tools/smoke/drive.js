@@ -47,7 +47,8 @@
     await until('the turn to end', idle);
     const reply = one('.msg.assistant').innerText;
     await report('reply has heading/code/list: ' + [/我做了什么/.test(reply), /func Health/.test(reply), /模拟错误/.test(reply)].join(' '));
-    await report('tools: ' + all('.tool-name').map((e) => e.textContent).join(','));
+    // Steps of a turn are folded into one line once it ends.
+    await report('steps: ' + all('.msg.assistant .work-title, .msg.assistant .tool-name').map((e) => e.textContent).join(','));
     await until('the title', () => one('.session.open') && !/新对话|新對話|New chat/.test(one('.session.open').innerText));
     await report('session title: ' + one('.session.open').innerText.trim());
     await shot('3-reply');
@@ -56,6 +57,11 @@
     enter();
     await until('the permission card', () => one('.permission'));
     await report('permission asks for: ' + one('.permission-detail').innerText);
+    // The question just sent is moved to the top; the card comes right after its step, with the keys.
+    await sleep(1200);
+    const asked = all('.msg.user').pop().getBoundingClientRect().top - one('.thread').getBoundingClientRect().top;
+    await report('new question at the top: ' + Math.round(asked) + 'px | card in the thread: ' + !!one('.thread .permission')
+      + ' | keys on: ' + (document.activeElement ? document.activeElement.textContent : ''));
     await shot('4-permission');
     click(/允许这一次|允許這一次|Allow once/);
     await until('the push turn to end', () => idle() && !one('.permission'));
@@ -98,10 +104,17 @@
     type('write a long answer');
     enter();
     await until('the answer to start', () => all('.msg.assistant').length > answersBefore && one('.send.stop'));
+    // What is written while a turn runs waits for it; a stopped turn hands it back.
+    type('queued while busy');
+    enter();
+    await until('the queued message', () => one('.queued-list') && box() === '');
+    await report('queued while busy: ' + all('.queued').length);
     await sleep(600);
-    one('.send.stop').click();
+    one('.composer textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await until('the stopped turn to end', idle);
     await report('stopped marker: ' + !!one('.stopped'));
+    await until('the queued message back in the box', () => !one('.queued-list') && box() === 'queued while busy', 10000);
+    await report('queued message after Esc: back in the box');
     await report('mark at the end of the thread: ' + !!one('.presence .mark'));
 
     // The commands the app carries out itself. Enter on the menu's first match runs one.
@@ -131,6 +144,52 @@
     enter();
     await until('the new title', () => /Smoke check/.test(one('.session.open').innerText));
     await report('rename: ' + one('.session.open').innerText.trim());
+
+    // Ctrl+K finds a conversation by its title; Escape brings the whole list back.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));
+    const search = await until('the search box', () => one('[data-search]'));
+    await sleep(300);
+    const searchKeys = document.activeElement === search;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, 'smoke');
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    await until('the matching conversation', () => all('.session').length === 1);
+    await report('search: keys=' + searchKeys + ' | found: ' + all('.session-title').map((e) => e.textContent).join(','));
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await until('the whole list again', () => all('.session').length > 1 && search.value === '');
+
+    // A message of the user, changed and sent again, takes back what followed it.
+    const usersBefore = all('.msg.user').length;
+    all('.msg.user [data-action="message-edit"]').pop().click();
+    const editing = await until('the edit box', () => one('.edit-box textarea'));
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(editing, 'edited: 这个项目是做什么的？');
+    editing.dispatchEvent(new Event('input', { bubbles: true }));
+    await until('the edit to be sendable', () => !one('[data-action="edit-send"]').disabled);
+    one('[data-action="edit-send"]').click();
+    const edited = () => !one('.edit-box') && idle() && all('.msg.user').length === usersBefore
+      && /^edited:/.test(all('.msg.user').pop().innerText.trim()) && !!one('[data-action="regenerate"]');
+    await until('the edited message to be answered', edited);
+    await report('edit: ' + usersBefore + ' -> ' + all('.msg.user').length + ' messages of the user, last: ' + all('.msg.user').pop().innerText.trim());
+    await shot('5h-edited');
+    const repliesBefore = all('.msg.assistant').length;
+    one('[data-action="regenerate"]').click();
+    await until('the answer to start again', () => one('.send.stop'));
+    await until('another answer', () => edited() && all('.msg.assistant').length === repliesBefore);
+    await report('regenerate: ' + all('.msg.user').length + ' messages of the user, ' + all('.msg.assistant').length + ' replies');
+
+    // A screenshot pasted into the box is saved in the workspace and attached.
+    const canvas = document.createElement('canvas');
+    canvas.width = 8;
+    canvas.height = 8;
+    const png = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+    const clip = new DataTransfer();
+    clip.items.add(new File([png], 'image.png', { type: 'image/png' }));
+    one('.composer textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: clip, bubbles: true, cancelable: true }));
+    const pasted = await until('the pasted screenshot', () => all('.composer .file-chip').find((c) => /^screenshot-[\d-]+\.png$/.test(c.innerText.trim())));
+    await report('paste: ' + pasted.title + ', preview=' + !!pasted.querySelector('img'));
+    pasted.querySelector('.chip-x').click();
+    await until('the chip to go', () => !one('.composer .file-chip'));
+    await window.go.main.App.Attention();
+    await report('attention: asked');
 
     // Tools that run on this PC. Before anything is switched on, the agent's
     // call is refused in words it can pass on.
@@ -176,13 +235,14 @@
     // What the sign-in adds besides connectors: the member's apps and tasks on the Portal.
     await report('rail, signed in: ' + all('.rail-btn').map((b) => b.dataset.nav).join(','));
     nav('apps');
-    await until('the apps', () => one('[data-app]') && one('[data-panel^="app:"]'));
-    await report('apps: ' + all('[data-app]').map((e) => e.innerText.trim()).join(',') + ' | open: ' + one('.panel h1').innerText + ' / ' + one('.panel-sub').innerText.trim()
-      + ' | can be opened: ' + !one('[data-action="app-open"]').disabled);
+    await until('the apps', () => one('[data-app]') && one('.card[data-panel^="app:"]'));
+    await report('apps: ' + all('[data-app]').map((e) => e.innerText.trim()).join(',') + ' | cards: ' + all('.card h1').map((e) => e.innerText).join(',')
+      + ' | first: ' + one('.card .panel-sub').innerText.replace(/\s+/g, ' ').trim() + ' | can be opened: ' + !one('[data-action="app-open"]').disabled);
     await shot('5e-apps');
     nav('tasks');
-    await until('the tasks', () => one('[data-task]') && one('[data-panel^="task:"]'));
-    await report('tasks: ' + all('[data-task]').map((e) => e.innerText.trim()).join(',') + ' | open: ' + one('.panel h1').innerText + ' / ' + one('.panel-sub').innerText.trim());
+    await until('the tasks', () => one('[data-task]') && one('.row-item[data-panel^="task:"]'));
+    await report('tasks: ' + all('[data-task]').map((e) => e.innerText.trim()).join(',') + ' | rows: ' + all('.row-item h1').length
+      + ' | first: ' + one('.row-item h1').innerText + ' / ' + one('.row-item .panel-sub').innerText.replace(/\s+/g, ' ').trim());
     await shot('5f-tasks');
     nav('connectors');
     await until('the connectors again', () => one('[data-connector^="mcp:"]'));
@@ -233,7 +293,7 @@
     enter();
     await until('the tool\'s answer', () => idle() && /DEMO-131/.test(lastAnswer()) && /你的电脑/.test(lastAnswer()));
     await report('host tool after switching on: answered from this PC = ' + /DEMO-128/.test(lastAnswer())
-      + ' | tools shown: ' + all('.msg.assistant').pop().querySelectorAll('.tool-name').length);
+      + ' | steps shown: ' + all('.msg.assistant').pop().querySelectorAll('.work-title, .tool-name').length);
     await shot('5d-host-tool');
 
     const env = await window.go.main.App.Environment();
@@ -255,13 +315,13 @@
     await until('the window to come back', () => window.outerWidth < screen.availWidth - 20, 8000);
     await report('restored: ' + !(await window.runtime.WindowIsMaximised()));
 
-    // Traditional Chinese, chosen in Settings; the demo answers in it too.
+    // Traditional Chinese, picked in Settings, takes effect at once; the demo answers in it too.
     nav('settings');
-    const language = await until('the settings dialog', () => one('.modal select'));
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(language, 'zh-Hant-HK');
-    language.dispatchEvent(new Event('change', { bubbles: true }));
-    click(/保存|儲存|Save/);
-    await until('the Traditional interface', () => document.documentElement.lang === 'zh-Hant-HK' && !one('.modal'));
+    const traditional = await until('the settings dialog', () => one('[data-setting="language"] [data-value="zh-Hant-HK"]'));
+    traditional.click();
+    await until('the Traditional interface', () => document.documentElement.lang === 'zh-Hant-HK');
+    one('[data-action="settings-done"]').click();
+    await until('the settings to close', () => !one('.modal'));
     await report('traditional: ' + one('.side-new').innerText.trim() + ' / ' + all('.rail-btn').map((b) => b.title).join(' '));
     click(/新對話/);
     await until('the home screen', () => one('.home h1'));

@@ -1912,6 +1912,48 @@ func (h *Hub) Undo(sessionID string) (string, error) {
 	return strings.Join(text, "\n"), nil
 }
 
+// ErrNotAMessage is the error of Rewind for a message that is not one of the
+// user's in the conversation.
+var ErrNotAMessage = errors.New("no such message of yours in this conversation")
+
+// Rewind takes back a message of the user and all that followed it, changes
+// to files included, so that it can be sent again as it was or changed: what
+// editing a message and asking for another reply do. A turn that is running
+// is stopped first. As with Undo, nothing is deleted until the next message
+// is sent.
+func (h *Hub) Rewind(sessionID, messageID string) error {
+	ctx, cancel, err := h.request()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	_, list, err := h.rollback(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, m := range list {
+		if m.ID == messageID {
+			found = m.Role == "user"
+			break
+		}
+	}
+	if !found {
+		return ErrNotAMessage
+	}
+	h.mu.Lock()
+	busy := h.sess(sessionID).busy
+	h.mu.Unlock()
+	if busy {
+		_ = h.oc.Abort(ctx, sessionID)
+	}
+	if err := h.oc.Revert(ctx, sessionID, messageID); err != nil {
+		return err
+	}
+	h.sessionChanged(ctx, sessionID)
+	return nil
+}
+
 // Redo brings back one undone message of the user with its reply, or all of
 // them when it was the last.
 func (h *Hub) Redo(sessionID string) error {

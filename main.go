@@ -70,10 +70,13 @@ func main() {
 		// draws none.
 		Frameless:        onWindows,
 		BackgroundColour: background,
-		AssetServer:      &assetserver.Options{Assets: assets},
-		OnStartup:        app.startup,
-		OnShutdown:       app.shutdown,
-		Bind:             []interface{}{app},
+		// Files dropped on the window are attached to the message being written:
+		// the page hears of their paths (App.tsx).
+		DragAndDrop: &options.DragAndDrop{EnableFileDrop: true},
+		AssetServer: &assetserver.Options{Assets: assets},
+		OnStartup:   app.startup,
+		OnShutdown:  app.shutdown,
+		Bind:        []interface{}{app},
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId: "engineering-flow-platform-desktop-7c1f5a0e",
 			OnSecondInstanceLaunch: func(options.SecondInstanceData) {
