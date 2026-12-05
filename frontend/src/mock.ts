@@ -19,16 +19,17 @@ const emit = (event: string, payload: unknown) => handlers.get(event)?.forEach((
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const query = new URLSearchParams(location.search);
+const lorAt = query.get('os') === 'mac' ? '/usr/local/bin/lor' : 'C:\\Program Files\\Lorica\\lor.exe';
 let seq = 0;
 const id = (prefix: string) => `${prefix}_${Date.now().toString(16).padStart(12, '0')}${String(++seq).padStart(5, '0')}`;
 
 let settings: Settings = {
-  lorPath: query.get('lor') === 'missing' ? '' : 'C:\\Program Files\\Lorica\\lor.exe',
+  lorPath: query.get('lor') === 'missing' ? '' : lorAt,
   workspaceRoot: 'C:\\workspace', kitDir: '', demo: false, language: query.get('lang') ?? '', theme: query.get('theme') ?? '',
   portalUrl: '',
 };
 
-let appVersion = '0.5.0';
+let appVersion = '0.6.0';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -272,7 +273,7 @@ async function mockDownload(id: string) {
 
 const offered = query.get('update');
 let update: UpdateState = {
-  version: appVersion, available: offered ? '0.6.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
+  version: appVersion, available: offered ? '0.7.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
   blocked: offered === 'manual' ? 'unsigned' : '', page: 'https://portal.demo.example/desktop/devices', phase: '', progress: 0, error: '',
   checked: Math.floor(Date.now() / 1000),
 };
@@ -338,11 +339,11 @@ const mock: Api = {
     return toolsStatus();
   },
   async SaveSettings(s) {
-    if (s.lorPath && !/\.exe$/i.test(s.lorPath)) throw `${s.lorPath} is not a file`;
+    if (s.lorPath && !/(\.exe|\/lor)$/i.test(s.lorPath)) throw `${s.lorPath} is not a file`;
     settings = { ...s };
     return environment();
   },
-  async PickLor() { return 'C:\\Program Files\\Lorica\\lor.exe'; },
+  async PickLor() { return lorAt; },
   async PickFolder(_title, start) { return `${start || 'C:\\workspace'}\\picked-project`; },
   async ListAgents() { return { agents, error: '' }; },
   async CreateCommand(name, workspace) { return `lor run opencode -w ${workspace} --name ${name}`; },

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"engineering-flow-platform-desktop/internal/fakeportal"
+	"engineering-flow-platform-desktop/internal/platform"
 )
 
 // The test program doubles as the app in TestARunningProgramReplacesItself.
@@ -41,18 +42,18 @@ func TestAReleaseIsWhatTheKeySigned(t *testing.T) {
 		t.Fatalf("PublicOf = %q, %v; want %q", again, err, public)
 	}
 	sum := sumOf([]byte("MZ a build"))
-	signature, err := Sign(private, "0.6.0", sum)
+	signature, err := Sign(private, "", "0.6.0", sum)
 	if err != nil {
 		t.Fatal(err)
 	}
 	good := Release{Version: "0.6.0", Size: 10, SHA256: sum, Signature: signature}
-	if err := good.Verify(public); err != nil {
+	if err := good.Verify(public, ""); err != nil {
 		t.Fatalf("the signed release was refused: %v", err)
 	}
 	// The checksum may come in capitals; it is the same checksum.
 	capitals := good
 	capitals.SHA256 = strings.ToUpper(sum)
-	if err := capitals.Verify(public); err != nil {
+	if err := capitals.Verify(public, ""); err != nil {
 		t.Fatalf("the same checksum in capitals was refused: %v", err)
 	}
 
@@ -69,18 +70,18 @@ func TestAReleaseIsWhatTheKeySigned(t *testing.T) {
 	for name, change := range changed {
 		r := good
 		change(&r)
-		if err := r.Verify(public); !errors.Is(err, ErrNotSigned) {
+		if err := r.Verify(public, ""); !errors.Is(err, ErrNotSigned) {
 			t.Errorf("%s: Verify = %v, want ErrNotSigned", name, err)
 		}
 	}
-	if err := good.Verify(another); !errors.Is(err, ErrNotSigned) {
+	if err := good.Verify(another, ""); !errors.Is(err, ErrNotSigned) {
 		t.Errorf("another key: Verify = %v, want ErrNotSigned", err)
 	}
-	if err := good.Verify("not a key"); err == nil || errors.Is(err, ErrNotSigned) {
+	if err := good.Verify("not a key", ""); err == nil || errors.Is(err, ErrNotSigned) {
 		t.Errorf("a key that cannot be read: Verify = %v", err)
 	}
 	for _, bad := range [][3]string{{"not a key", "0.6.0", sum}, {private, "six", sum}, {private, "0.6.0", "abc"}, {public + "A", "0.6.0", sum}} {
-		if _, err := Sign(bad[0], bad[1], bad[2]); err == nil {
+		if _, err := Sign(bad[0], "", bad[1], bad[2]); err == nil {
 			t.Errorf("Sign(%q, %q, …) made a signature", bad[0], bad[1])
 		}
 	}
@@ -128,7 +129,8 @@ func newBench(t *testing.T) *bench {
 		t.Fatal(err)
 	}
 	b.updater = &Updater{
-		Version: "0.5.0", Key: public, Program: b.program,
+		// Windows, whatever system the test runs on: the bench's program is one file.
+		Version: "0.5.0", Key: public, Program: b.program, Platform: platform.Windows,
 		Portal: func() string { return server.URL },
 		Emit:   func(s State) { b.states = append(b.states, s) },
 		Quit:   func() { b.quit++ },
@@ -151,7 +153,7 @@ func newBench(t *testing.T) *bench {
 func (b *bench) offer(version string) []byte {
 	b.t.Helper()
 	program := []byte("MZ a newer build, " + version)
-	signature, err := Sign(b.private, version, sumOf(program))
+	signature, err := Sign(b.private, "", version, sumOf(program))
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -213,7 +215,7 @@ func TestOnlyANewerSignedBuildIsOnOffer(t *testing.T) {
 	// A newer build that another key signed is not for this app.
 	stranger, _, _ := NewKey()
 	other := []byte("MZ somebody else's build, 0.9.0")
-	signature, _ := Sign(stranger, "0.9.0", sumOf(other))
+	signature, _ := Sign(stranger, "", "0.9.0", sumOf(other))
 	b.portal.Offer(other, "0.9.0", signature)
 	st, err = b.check()
 	if !errors.Is(err, ErrNotSigned) || st.Available != "" || st.Error == "" {
@@ -224,7 +226,7 @@ func TestOnlyANewerSignedBuildIsOnOffer(t *testing.T) {
 	}
 	// A signature that was made for one version does not carry another.
 	real := b.offer("0.6.0")
-	signature, _ = Sign(b.private, "0.6.0", sumOf(real))
+	signature, _ = Sign(b.private, "", "0.6.0", sumOf(real))
 	b.portal.Offer(real, "0.8.0", signature)
 	if st, err := b.check(); !errors.Is(err, ErrNotSigned) || st.Available != "" {
 		t.Fatalf("0.6.0's signature on 0.8.0: %+v, %v", st, err)
@@ -412,7 +414,7 @@ func TestAnAddressOffThePortalIsRefused(t *testing.T) {
 		"http://portal.example/efp.exe":        "",
 		"//other.example/efp.exe":              "",
 	} {
-		got, err := onPortal("https://portal.example/efp", target)
+		got, err := onPortal("https://portal.example/efp", target, "")
 		if (err != nil) != (want == "") || got != want {
 			t.Errorf("onPortal(%q) = %q, %v; want %q", target, got, err, want)
 		}
@@ -544,7 +546,7 @@ func TestARunningProgramReplacesItself(t *testing.T) {
 	}
 	newer := stamped(body, "0.6.0")
 	private, public, _ := NewKey()
-	signature, err := Sign(private, "0.6.0", sumOf(newer))
+	signature, err := Sign(private, "", "0.6.0", sumOf(newer))
 	if err != nil {
 		t.Fatal(err)
 	}

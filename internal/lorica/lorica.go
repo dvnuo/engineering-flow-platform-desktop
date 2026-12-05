@@ -24,7 +24,7 @@ func ValidName(name string) bool { return nameRe.MatchString(name) }
 
 // Client runs one lor executable.
 type Client struct {
-	Path string   // absolute path of lor.exe
+	Path string   // absolute path of lor (lor.exe on Windows)
 	Env  []string // extra environment for the child process
 }
 
@@ -68,7 +68,7 @@ func (c *Client) Command(ctx context.Context, args ...string) *exec.Cmd {
 // Output runs lor to completion and returns its standard output.
 func (c *Client) Output(ctx context.Context, args ...string) (string, error) {
 	if c.Path == "" {
-		return "", fmt.Errorf("the path of lor.exe is not set")
+		return "", fmt.Errorf("the path of lor is not set")
 	}
 	cmd := c.Command(ctx, args...)
 	var stdout, stderr bytes.Buffer
@@ -142,7 +142,7 @@ var (
 // returns what lor printed there.
 func (c *Client) console(ctx context.Context, name string, args []string) (string, error) {
 	if c.Path == "" {
-		return "", fmt.Errorf("the path of lor.exe is not set")
+		return "", fmt.Errorf("the path of lor is not set")
 	}
 	if !ValidName(name) {
 		return "", fmt.Errorf("invalid sandbox name %q", name)

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, errorText, type Settings } from '../api';
+import { isMac } from '../platform';
 import {
   addAgent, checkForUpdate, deleteSession, installUpdate, openDialog, removeAgent, saveSettings, sessionTitle, updating, useStore, useT,
   type Dialog,
@@ -323,7 +324,7 @@ function SettingsDialog() {
         <label className="field">
           <span>{t('lorPath')}</span>
           <div className="row">
-            <input value={form.lorPath} onChange={(e) => put({ lorPath: e.target.value })} spellCheck={false} placeholder="C:\…\lor.exe" />
+            <input value={form.lorPath} onChange={(e) => put({ lorPath: e.target.value })} spellCheck={false} placeholder={isMac ? '/usr/local/bin/lor' : 'C:\\…\\lor.exe'} />
             <button type="button" className="btn" onClick={() => void api.PickLor().then((p) => p && put({ lorPath: p })).catch(() => undefined)}>
               {t('browse')}
             </button>

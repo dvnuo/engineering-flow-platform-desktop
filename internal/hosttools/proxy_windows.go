@@ -58,21 +58,21 @@ func take(p *uint16) string {
 	return s
 }
 
-func readWinProxy() winProxy {
+func readSysProxy() sysProxy {
 	if procIEProxyConfig.Find() != nil {
-		return winProxy{}
+		return sysProxy{}
 	}
 	var cfg ieProxyConfig
 	if ok, _, _ := procIEProxyConfig.Call(uintptr(unsafe.Pointer(&cfg))); ok == 0 {
-		return winProxy{}
+		return sysProxy{}
 	}
-	return winProxy{AutoDetect: cfg.autoDetect != 0, ScriptURL: take(cfg.scriptURL), Static: take(cfg.proxy), Bypass: take(cfg.bypass)}
+	return sysProxy{AutoDetect: cfg.autoDetect != 0, ScriptURL: take(cfg.scriptURL), Static: take(cfg.proxy), Bypass: take(cfg.bypass)}
 }
 
 // scriptProxy asks the configuration script, or the automatic detection, for
 // one address. Detection that finds nothing can take seconds, so the wait is
 // bounded; an answer that comes too late counts as none.
-func scriptProxy(cfg winProxy, target string) (string, bool) {
+func scriptProxy(cfg sysProxy, target string) (string, bool) {
 	type answer struct {
 		proxy string
 		ok    bool
@@ -90,7 +90,7 @@ func scriptProxy(cfg winProxy, target string) (string, bool) {
 	}
 }
 
-func askWinHTTP(cfg winProxy, target string) (string, bool) {
+func askWinHTTP(cfg sysProxy, target string) (string, bool) {
 	if procWinHTTPOpen.Find() != nil || procProxyForURL.Find() != nil {
 		return "", false
 	}

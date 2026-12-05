@@ -1,18 +1,21 @@
 package hosttools
 
 import (
-	"archive/zip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+
+	"engineering-flow-platform-desktop/internal/archive"
+	"engineering-flow-platform-desktop/internal/platform"
 )
 
 // Tool is one program the Portal offers for download.
@@ -26,7 +29,7 @@ type Tool struct {
 	// Archive is empty for a file that is the program itself, "zip" for an
 	// archive that holds it among other files.
 	Archive string `json:"archive"`
-	Entry   string `json:"entry"` // the program inside an archive; empty to look for <name>.exe
+	Entry   string `json:"entry"` // the program inside an archive; empty to look for the tool's own name (program)
 	URL     string `json:"url"`   // where to fetch it, on the Portal
 }
 
@@ -39,6 +42,10 @@ const (
 )
 
 const installedMark = ".installed" // written last: the folder is whole
+
+// program is the file name of a tool's program on this computer: <name>.exe
+// on Windows, <name> on a Mac.
+func program(name string) string { return platform.Executable(name, platform.Name()) }
 
 // version names the folder of one build of a tool: tools are told apart by
 // what they contain, so a rebuilt tool is a new folder and an unchanged one is
@@ -147,7 +154,7 @@ func install(ctx context.Context, client *http.Client, request func(ctx context.
 		return "", err
 	}
 
-	entry := t.Name + ".exe"
+	entry := program(t.Name)
 	if t.Archive == "zip" {
 		found, err := unzip(file, part, t)
 		if err != nil {
@@ -157,6 +164,12 @@ func install(ctx context.Context, client *http.Client, request func(ctx context.
 		_ = os.Remove(file)
 	} else if err := os.Rename(file, filepath.Join(part, entry)); err != nil {
 		return "", err
+	}
+	if runtime.GOOS != "windows" {
+		// Windows goes by the file's name; elsewhere a program has to be marked as one.
+		if err := os.Chmod(filepath.Join(part, filepath.FromSlash(entry)), 0o755); err != nil {
+			return "", err
+		}
 	}
 	if err := os.WriteFile(filepath.Join(part, installedMark), []byte(filepath.ToSlash(entry)+"\n"), 0o644); err != nil {
 		return "", err
@@ -235,52 +248,17 @@ func (c *counter) Write(p []byte) (int, error) {
 // unzip unpacks an archive into dir and returns the program in it, as a path
 // inside dir. Nothing is written outside dir, whatever the archive names.
 func unzip(file, dir string, t Tool) (string, error) {
-	archive, err := zip.OpenReader(file)
+	written, err := archive.Unzip(file, dir, archive.Limits{Entries: maxEntries, Bytes: maxUnpacked}, func(name string) bool {
+		return name == "download" || name == installedMark // the app's own two files in this folder
+	})
 	if err != nil {
-		return "", fmt.Errorf("the download is not a zip archive: %w", err)
+		return "", err
 	}
-	defer archive.Close()
-	if len(archive.File) > maxEntries {
-		return "", errors.New("the archive holds too many files")
-	}
-	var total uint64
-	for _, f := range archive.File {
-		total += f.UncompressedSize64
-	}
-	if total > maxUnpacked {
-		return "", errors.New("the archive is too large when unpacked")
-	}
-
-	want := strings.ToLower(t.Name + ".exe")
+	// The program is the file of the tool's name that is nearest the top.
+	want := program(t.Name)
 	found, depth := "", 0
-	var written int64
-	for _, f := range archive.File {
-		name := filepath.ToSlash(f.Name)
-		if !filepath.IsLocal(filepath.FromSlash(name)) || strings.Contains(name, ":") {
-			return "", fmt.Errorf("the archive names a file outside its own folder: %q", f.Name)
-		}
-		if name == "download" || name == installedMark {
-			continue // the app's own two files in this folder
-		}
-		target := filepath.Join(dir, filepath.FromSlash(name))
-		if f.FileInfo().IsDir() {
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				return "", err
-			}
-			continue
-		}
-		if !f.FileInfo().Mode().IsRegular() {
-			continue // links and devices are not unpacked
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return "", err
-		}
-		n, err := unzipFile(f, target, maxUnpacked-written)
-		if err != nil {
-			return "", err
-		}
-		written += n
-		if d := strings.Count(name, "/"); strings.ToLower(filepath.Base(target)) == want && (found == "" || d < depth) {
+	for _, name := range written {
+		if d := strings.Count(name, "/"); strings.EqualFold(path.Base(name), want) && (found == "" || d < depth) {
 			found, depth = name, d
 		}
 	}
@@ -292,30 +270,10 @@ func unzip(file, dir string, t Tool) (string, error) {
 		found = entry
 	}
 	if found == "" {
-		return "", fmt.Errorf("the archive holds no %s.exe", t.Name)
+		return "", fmt.Errorf("the archive holds no %s", want)
 	}
 	if info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(found))); err != nil || info.IsDir() {
 		return "", fmt.Errorf("the archive holds no %s", found)
 	}
 	return found, nil
-}
-
-func unzipFile(f *zip.File, target string, room int64) (int64, error) {
-	in, err := f.Open()
-	if err != nil {
-		return 0, err
-	}
-	defer in.Close()
-	out, err := os.Create(target)
-	if err != nil {
-		return 0, err
-	}
-	n, err := io.Copy(out, io.LimitReader(in, room+1))
-	if closeErr := out.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil && n > room {
-		err = errors.New("the archive is too large when unpacked")
-	}
-	return n, err
 }

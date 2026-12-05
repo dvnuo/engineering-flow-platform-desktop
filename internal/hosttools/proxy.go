@@ -15,8 +15,10 @@ type Proxy struct {
 	NoProxy string // addresses that are reached directly all the same, as NO_PROXY wants them
 }
 
-// winProxy is what Windows has configured for the signed-in user.
-type winProxy struct {
+// sysProxy is what the system has configured for the signed-in user:
+// Windows' Internet Options, or a Mac's network settings. It is written the
+// way Windows writes it, whichever system it was read from.
+type sysProxy struct {
 	AutoDetect bool
 	ScriptURL  string // a proxy auto-configuration script
 	Static     string // "host:port", or "http=host:port;https=host:port"
@@ -27,8 +29,8 @@ type winProxy struct {
 var proxyEnvNames = []string{"HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "all_proxy", "no_proxy"}
 
 // ownProxyEnv reports the proxy variables the app itself was started with. A
-// member who set them means them: they are passed on as they are and Windows'
-// own setting is not consulted.
+// member who set them means them: they are passed on as they are and the
+// system's own setting is not consulted.
 func ownProxyEnv() []string {
 	var set []string
 	seen := map[string]bool{} // Windows does not tell HTTPS_PROXY from https_proxy
@@ -52,11 +54,15 @@ type cachedProxy struct {
 	at    time.Time
 }
 
-// SystemProxy is the proxy Windows would use for the given addresses, which
-// are the ones a tool talks to. With a fixed proxy the answer is the same for
-// every address. With a script it is asked per address: the first proxy named
-// is used, and the addresses the script wants reached directly are excepted.
-// The answer is kept for a few minutes, since asking can take seconds.
+// SystemProxy is the proxy the system would use for the given addresses,
+// which are the ones a tool talks to. With a fixed proxy the answer is the
+// same for every address. With a script it is asked per address: the first
+// proxy named is used, and the addresses the script wants reached directly are
+// excepted. The answer is kept for a few minutes, since asking can take
+// seconds.
+//
+// A Mac's fixed proxy and its exceptions are read; a configuration script on
+// a Mac is not run, and the addresses are then reached directly.
 func SystemProxy(targets []string) Proxy {
 	key := strings.Join(targets, "\n")
 	proxyCache.Lock()
@@ -66,7 +72,7 @@ func SystemProxy(targets []string) Proxy {
 	}
 	proxyCache.Unlock()
 
-	proxy := resolveProxy(readWinProxy(), targets, scriptProxy)
+	proxy := resolveProxy(readSysProxy(), targets, scriptProxy)
 
 	proxyCache.Lock()
 	proxyCache.found[key] = cachedProxy{proxy, time.Now()}
@@ -74,10 +80,10 @@ func SystemProxy(targets []string) Proxy {
 	return proxy
 }
 
-// resolveProxy applies Windows' setting to the targets. ask runs the script
+// resolveProxy applies the system's setting to the targets. ask runs the script
 // (or the automatic detection) for one address and returns the proxy it
 // names, "" for a direct connection; ok is false when there was no answer.
-func resolveProxy(cfg winProxy, targets []string, ask func(cfg winProxy, target string) (proxy string, ok bool)) Proxy {
+func resolveProxy(cfg sysProxy, targets []string, ask func(cfg sysProxy, target string) (proxy string, ok bool)) Proxy {
 	var out Proxy
 	var direct []string
 	answered := false
@@ -243,7 +249,7 @@ func proxyEnv(targets []string) []string {
 }
 
 // ClientProxy is the proxy choice of the app's own requests to the Portal:
-// the app's environment when it names one, Windows' setting otherwise.
+// the app's environment when it names one, the system's setting otherwise.
 func ClientProxy(req *http.Request) (*url.URL, error) {
 	if len(ownProxyEnv()) > 0 {
 		return http.ProxyFromEnvironment(req)

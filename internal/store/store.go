@@ -14,7 +14,7 @@ import (
 
 // Settings are the few things the user can change.
 type Settings struct {
-	LorPath       string `json:"lorPath"`       // absolute path of lor.exe
+	LorPath       string `json:"lorPath"`       // absolute path of lor (lor.exe on Windows)
 	WorkspaceRoot string `json:"workspaceRoot"` // host folder Lorica allows projects under
 	KitDir        string `json:"kitDir"`        // EFP kit folder mounted at /mnt/efp; empty for none
 	Demo          bool   `json:"demo"`          // run against the built-in stand-in instead of Lorica

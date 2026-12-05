@@ -20,6 +20,7 @@ import (
 	"engineering-flow-platform-desktop/internal/hosttools"
 	"engineering-flow-platform-desktop/internal/lorica"
 	"engineering-flow-platform-desktop/internal/opencode"
+	"engineering-flow-platform-desktop/internal/platform"
 	"engineering-flow-platform-desktop/internal/selfupdate"
 	"engineering-flow-platform-desktop/internal/store"
 	"engineering-flow-platform-desktop/internal/version"
@@ -233,8 +234,12 @@ func (a *App) seedDemo() {
 	}
 }
 
-// PickLor asks the user for lor.exe.
+// PickLor asks the user for lor: lor.exe on Windows, and the program named
+// lor anywhere else, where a program's name has no ending to filter by.
 func (a *App) PickLor() (string, error) {
+	if !platform.IsWindows(platform.Name()) {
+		return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: "lor"})
+	}
 	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
 		Title:   "lor.exe",
 		Filters: []runtime.FileFilter{{DisplayName: "lor (*.exe)", Pattern: "*.exe"}},
@@ -796,7 +801,8 @@ func (a *App) OpenWorkspace(agent string) error {
 	if !ok {
 		return fmt.Errorf("no agent named %q", agent)
 	}
-	return exec.Command("explorer.exe", info.Workspace).Start()
+	show := append(platform.FileManager(platform.Name()), info.Workspace)
+	return exec.Command(show[0], show[1:]...).Start()
 }
 
 // OpenExternal opens a web link in the user's browser.

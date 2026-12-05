@@ -6,7 +6,7 @@ import (
 )
 
 func TestFixedProxy(t *testing.T) {
-	never := func(winProxy, string) (string, bool) { t.Fatal("no script to ask"); return "", false }
+	never := func(sysProxy, string) (string, bool) { t.Fatal("no script to ask"); return "", false }
 	cases := []struct {
 		static, bypass string
 		targets        []string
@@ -21,7 +21,7 @@ func TestFixedProxy(t *testing.T) {
 		{"", "*.corp.example", []string{"https://jira.corp.example"}, "", ""},
 	}
 	for _, c := range cases {
-		got := resolveProxy(winProxy{Static: c.static, Bypass: c.bypass}, c.targets, never)
+		got := resolveProxy(sysProxy{Static: c.static, Bypass: c.bypass}, c.targets, never)
 		if got.URL != c.url || got.NoProxy != c.noProxy {
 			t.Errorf("%q with %q: %+v, want %q and %q", c.static, c.bypass, got, c.url, c.noProxy)
 		}
@@ -29,7 +29,7 @@ func TestFixedProxy(t *testing.T) {
 }
 
 func TestScriptProxyIsAskedPerAddress(t *testing.T) {
-	script := func(_ winProxy, target string) (string, bool) {
+	script := func(_ sysProxy, target string) (string, bool) {
 		switch {
 		case strings.Contains(target, "intranet"):
 			return "", true // direct
@@ -38,7 +38,7 @@ func TestScriptProxyIsAskedPerAddress(t *testing.T) {
 		}
 		return "pac-proxy.corp.example:8080;backup.corp.example:8080", true
 	}
-	cfg := winProxy{ScriptURL: "http://wpad.corp.example/proxy.pac", Static: "ignored:1", Bypass: "*.ignored"}
+	cfg := sysProxy{ScriptURL: "http://wpad.corp.example/proxy.pac", Static: "ignored:1", Bypass: "*.ignored"}
 
 	got := resolveProxy(cfg, []string{"https://jira.intranet.example/", "https://sts.amazonaws.com", "https://broken.example"}, script)
 	if got.URL != "http://pac-proxy.corp.example:8080" || got.NoProxy != "jira.intranet.example" {

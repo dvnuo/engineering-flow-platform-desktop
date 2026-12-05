@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { appWindow } from '../api';
+import { isMac } from '../platform';
 import { useT } from '../store';
 
 /**
@@ -7,12 +8,16 @@ import { useT } from '../store';
  * way Windows draws them. The window has no title bar of its own: the top row
  * of the page (the sidebar's head and the top bar) is what it is moved by, and
  * a double click there maximises, as on a title bar.
+ *
+ * On a Mac the window keeps the system's title bar and buttons, and nothing
+ * is drawn here.
  */
 export function WindowControls() {
   const t = useT();
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
+    if (isMac) return undefined;
     const sync = () => void appWindow.isMaximized().then(setMaximized).catch(() => undefined);
     const onDoubleClick = (e: MouseEvent) => {
       const handle = e.target instanceof Element && getComputedStyle(e.target).getPropertyValue('--wails-draggable').trim() === 'drag';
@@ -27,6 +32,7 @@ export function WindowControls() {
     };
   }, []);
 
+  if (isMac) return null;
   return (
     <div className="window-controls">
       <button type="button" tabIndex={-1} title={t('minimize')} onClick={appWindow.minimize}>
