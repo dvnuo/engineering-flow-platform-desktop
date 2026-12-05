@@ -19,7 +19,7 @@ import (
 
 func TestABuildAndItsStatement(t *testing.T) {
 	dir := t.TempDir()
-	program := filepath.Join(dir, "efp-desktop.exe")
+	program := filepath.Join(dir, "efp.exe")
 	if err := os.WriteFile(program, []byte("MZ a build of the app"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestPublishAttachesADescribedBuildToTheReleaseOfItsVersion(t *testing.T) {
 	github, stop := fakegithub.Start(token)
 	defer stop()
 	dir := t.TempDir()
-	program := filepath.Join(dir, "efp-desktop.exe")
+	program := filepath.Join(dir, "efp.exe")
 	write := func(content string) {
 		t.Helper()
 		if err := os.WriteFile(program, []byte(content), 0o755); err != nil {
@@ -119,8 +119,8 @@ func TestPublishAttachesADescribedBuildToTheReleaseOfItsVersion(t *testing.T) {
 		t.Fatalf("the release: %v at %q as %q", ok, commit, title)
 	}
 	statement, _ := os.ReadFile(filepath.Join(dir, selfupdate.StatementName))
-	if string(files["efp-desktop.exe"]) != "MZ a build" || !bytes.Equal(files[selfupdate.StatementName], statement) || len(files) != 2 {
-		t.Fatalf("the release holds %d files, the program %q", len(files), files["efp-desktop.exe"])
+	if string(files["efp.exe"]) != "MZ a build" || !bytes.Equal(files[selfupdate.StatementName], statement) || len(files) != 2 {
+		t.Fatalf("the release holds %d files, the program %q", len(files), files["efp.exe"])
 	}
 	if strings.Contains(out.String(), token) {
 		t.Fatal("publish printed the token")
@@ -132,7 +132,7 @@ func TestPublishAttachesADescribedBuildToTheReleaseOfItsVersion(t *testing.T) {
 	if err := publish(); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, files, _ := github.Published("acme/desktop", tag); string(files["efp-desktop.exe"]) != "MZ a build" {
+	if _, _, files, _ := github.Published("acme/desktop", tag); string(files["efp.exe"]) != "MZ a build" {
 		t.Fatal("a published version was replaced")
 	}
 	if !strings.Contains(out.String(), "raise the version") {
@@ -155,7 +155,7 @@ func TestPublishAttachesADescribedBuildToTheReleaseOfItsVersion(t *testing.T) {
 		t.Fatalf("published a build of another version: %v", err)
 	}
 	describe()
-	renamed := filepath.Join(dir, "efp-desktop-smoke.exe")
+	renamed := filepath.Join(dir, "efp-smoke.exe")
 	if err := os.Rename(program, renamed); err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func macApp(t *testing.T, dir, program string) string {
 	app := filepath.Join(dir, "EFP Desktop.app")
 	files := map[string]string{"Contents/Info.plist": "<plist/>", "Contents/Resources/iconfile.icns": "icns"}
 	if program != "" {
-		files["Contents/MacOS/efp-desktop"] = program
+		files["Contents/MacOS/efp"] = program
 	}
 	for name, data := range files {
 		path := filepath.Join(app, filepath.FromSlash(name))
@@ -200,8 +200,8 @@ func TestAMacAppIsPackedAndDescribedForAMac(t *testing.T) {
 	if err := run([]string{"describe", app}, &out); err != nil {
 		t.Fatal(err)
 	}
-	packed := filepath.Join(dir, "efp-desktop-darwin-arm64.zip")
-	described := filepath.Join(dir, "efp-desktop-darwin-arm64.release.json")
+	packed := filepath.Join(dir, "efp-darwin-arm64.zip")
+	described := filepath.Join(dir, "efp-darwin-arm64.release.json")
 	if !strings.Contains(out.String(), "for darwin-arm64") {
 		t.Fatalf("describe said: %s", out.String())
 	}
@@ -216,7 +216,7 @@ func TestAMacAppIsPackedAndDescribedForAMac(t *testing.T) {
 		modes[f.Name] = f.Mode().Perm()
 	}
 	reader.Close()
-	if modes["EFP Desktop.app/Contents/MacOS/efp-desktop"] != 0o755 || modes["EFP Desktop.app/Contents/Info.plist"] != 0o644 || len(modes) != 7 {
+	if modes["EFP Desktop.app/Contents/MacOS/efp"] != 0o755 || modes["EFP Desktop.app/Contents/Info.plist"] != 0o644 || len(modes) != 7 {
 		t.Fatalf("the zip holds %v", modes)
 	}
 
@@ -245,9 +245,9 @@ func TestAMacAppIsPackedAndDescribedForAMac(t *testing.T) {
 		}
 	}
 	// The statement of one kind of Mac beside the zip of another.
-	other := filepath.Join(dir, "efp-desktop-darwin-amd64.zip")
+	other := filepath.Join(dir, "efp-darwin-amd64.zip")
 	copyFile(t, packed, other)
-	copyFile(t, described, filepath.Join(dir, "efp-desktop-darwin-amd64.release.json"))
+	copyFile(t, described, filepath.Join(dir, "efp-darwin-amd64.release.json"))
 	if _, _, err := stated(other); err == nil || !strings.Contains(err.Error(), `is for "darwin-arm64"`) {
 		t.Fatalf("a statement for another kind of Mac: %v", err)
 	}
@@ -274,22 +274,22 @@ func TestAMacAppIsPackedAndDescribedForAMac(t *testing.T) {
 	if !strings.Contains(out.String(), "for darwin-arm64 into") {
 		t.Fatalf("pack said: %s", out.String())
 	}
-	if _, err := os.Stat(filepath.Join(alone, "efp-desktop-darwin-arm64.release.json")); err == nil {
+	if _, err := os.Stat(filepath.Join(alone, "efp-darwin-arm64.release.json")); err == nil {
 		t.Fatal("pack wrote a statement")
 	}
 	// The zip is then described as it is.
-	before, _ := os.ReadFile(filepath.Join(alone, "efp-desktop-darwin-arm64.zip"))
-	if err := run([]string{"describe", filepath.Join(alone, "efp-desktop-darwin-arm64.zip")}, &out); err != nil {
+	before, _ := os.ReadFile(filepath.Join(alone, "efp-darwin-arm64.zip"))
+	if err := run([]string{"describe", filepath.Join(alone, "efp-darwin-arm64.zip")}, &out); err != nil {
 		t.Fatal(err)
 	}
-	after, _ := os.ReadFile(filepath.Join(alone, "efp-desktop-darwin-arm64.zip"))
+	after, _ := os.ReadFile(filepath.Join(alone, "efp-darwin-arm64.zip"))
 	if len(before) == 0 || !bytes.Equal(before, after) {
 		t.Fatal("describing the zip changed it")
 	}
-	if _, _, err := stated(filepath.Join(alone, "efp-desktop-darwin-arm64.zip")); err != nil {
+	if _, _, err := stated(filepath.Join(alone, "efp-darwin-arm64.zip")); err != nil {
 		t.Fatal(err)
 	}
-	for _, not := range []string{filepath.Join(alone, "efp-desktop-darwin-arm64.zip"), filepath.Join(alone, "efp-desktop.exe")} {
+	for _, not := range []string{filepath.Join(alone, "efp-darwin-arm64.zip"), filepath.Join(alone, "efp.exe")} {
 		if err := run([]string{"pack", not}, &out); err == nil || !strings.Contains(err.Error(), "pack needs a Mac's app") {
 			t.Errorf("pack %s: %v", filepath.Base(not), err)
 		}
@@ -300,7 +300,7 @@ func TestAMacAppIsPackedAndDescribedForAMac(t *testing.T) {
 	if err := run([]string{"describe", macApp(t, intel, machO("amd64"))}, &out); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(intel, "efp-desktop-darwin-amd64.release.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(intel, "efp-darwin-amd64.release.json")); err != nil {
 		t.Fatalf("an Intel build's statement: %v", err)
 	}
 	for name, program := range map[string]string{"no program": "", "a Windows program": "MZ not for a Mac", "a program for every chip": "\xca\xfe\xba\xbe\x00\x00\x00\x02"} {
@@ -312,7 +312,7 @@ func TestAMacAppIsPackedAndDescribedForAMac(t *testing.T) {
 		if err := run([]string{"describe", macApp(t, empty, program)}, &out); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", name, err)
 		}
-		if found, _ := filepath.Glob(filepath.Join(empty, "efp-desktop-*")); len(found) != 0 {
+		if found, _ := filepath.Glob(filepath.Join(empty, "efp-*")); len(found) != 0 {
 			t.Errorf("%s: left %v", name, found)
 		}
 	}
@@ -342,7 +342,7 @@ func TestEachPlatformPublishesItsOwnFilesIntoTheSameRelease(t *testing.T) {
 
 	// The Windows agent first.
 	windows := t.TempDir()
-	program := filepath.Join(windows, "efp-desktop.exe")
+	program := filepath.Join(windows, "efp.exe")
 	if err := os.WriteFile(program, []byte("MZ a build"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -371,24 +371,24 @@ func TestEachPlatformPublishesItsOwnFilesIntoTheSameRelease(t *testing.T) {
 	if !ok || title != "EFP Desktop "+version.Number || len(files) != 4 {
 		t.Fatalf("the release %q holds %d files", title, len(files))
 	}
-	packed, _ := os.ReadFile(filepath.Join(mac, "efp-desktop-darwin-arm64.zip"))
-	statement, _ := os.ReadFile(filepath.Join(mac, "efp-desktop-darwin-arm64.release.json"))
-	if !bytes.Equal(files["efp-desktop-darwin-arm64.zip"], packed) || !bytes.Equal(files["efp-desktop-darwin-arm64.release.json"], statement) {
+	packed, _ := os.ReadFile(filepath.Join(mac, "efp-darwin-arm64.zip"))
+	statement, _ := os.ReadFile(filepath.Join(mac, "efp-darwin-arm64.release.json"))
+	if !bytes.Equal(files["efp-darwin-arm64.zip"], packed) || !bytes.Equal(files["efp-darwin-arm64.release.json"], statement) {
 		t.Fatal("the Mac's files in the release are not the ones that were described")
 	}
-	if string(files["efp-desktop.exe"]) != "MZ a build" {
+	if string(files["efp.exe"]) != "MZ a build" {
 		t.Fatal("the Windows program in the release changed")
 	}
 
 	// Published once: a later Mac build of the same version changes nothing.
 	out.Reset()
-	if err := run([]string{"publish", filepath.Join(mac, "efp-desktop-darwin-arm64.zip")}, &out); err != nil {
+	if err := run([]string{"publish", filepath.Join(mac, "efp-darwin-arm64.zip")}, &out); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "for darwin-arm64 was published before") {
 		t.Fatalf("publish does not say why nothing went out: %s", out.String())
 	}
-	if _, _, again, _ := github.Published("acme/desktop", tag); len(again) != 4 || !bytes.Equal(again["efp-desktop-darwin-arm64.zip"], packed) {
+	if _, _, again, _ := github.Published("acme/desktop", tag); len(again) != 4 || !bytes.Equal(again["efp-darwin-arm64.zip"], packed) {
 		t.Fatal("the release changed")
 	}
 }

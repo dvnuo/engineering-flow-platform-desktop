@@ -380,7 +380,7 @@ func (h *Hub) ready() bool {
 }
 
 // ErrNotConnected is returned by calls that need the sandbox while it is not connected.
-var ErrNotConnected = errors.New("the agent is not connected")
+var ErrNotConnected = errors.New("the assistant is not connected")
 
 func (h *Hub) setState(ctx context.Context, state, detail string) {
 	h.mu.Lock()

@@ -591,7 +591,7 @@ func (s *Server) OfferFor(on string, file []byte, version string) {
 		s.builds = map[string]*build{}
 	}
 	s.builds[on] = &build{program: file, served: file, version: version}
-	s.Downloads["efp-desktop"] = 0
+	s.Downloads["app"] = 0
 }
 
 // Withdraw takes the app's builds off offer.
@@ -641,7 +641,7 @@ func (s *Server) program(w http.ResponseWriter, r *http.Request) {
 	}
 	pace := s.Pace
 	if b != nil {
-		s.Downloads["efp-desktop"]++
+		s.Downloads["app"]++
 	}
 	s.mu.Unlock()
 	if b == nil {

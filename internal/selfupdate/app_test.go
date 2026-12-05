@@ -27,7 +27,7 @@ func writeApp(t *testing.T, app, version string) {
 	t.Helper()
 	for name, data := range map[string]string{
 		"Contents/Info.plist":              "<plist>" + version + "</plist>",
-		"Contents/MacOS/efp-desktop":       macProgram(version),
+		"Contents/MacOS/efp":               macProgram(version),
 		"Contents/Resources/iconfile.icns": "icns",
 	} {
 		path := filepath.Join(app, filepath.FromSlash(name))
@@ -46,7 +46,7 @@ func newMacBench(t *testing.T) *bench {
 	b := newBench(t)
 	app := filepath.Join(t.TempDir(), "EFP Desktop.app")
 	writeApp(t, app, "0.5.0")
-	b.program = filepath.Join(app, "Contents", "MacOS", "efp-desktop")
+	b.program = filepath.Join(app, "Contents", "MacOS", "efp")
 	b.updater.Program = b.program
 	b.updater.Platform = platform.Mac
 	return b
@@ -174,7 +174,7 @@ func TestAMacInstallReplacesTheWholeAppAndStartsIt(t *testing.T) {
 	if filepath.Base(packed) != ".EFP Desktop.new.zip" || filepath.Base(unpacked) != ".EFP Desktop.new" || filepath.Base(old) != ".EFP Desktop.old.app" {
 		t.Fatalf("what is kept beside the app: %s, %s, %s", packed, unpacked, old)
 	}
-	if data, _ := os.ReadFile(filepath.Join(old, "Contents", "MacOS", "efp-desktop")); string(data) != macProgram("0.5.0") {
+	if data, _ := os.ReadFile(filepath.Join(old, "Contents", "MacOS", "efp")); string(data) != macProgram("0.5.0") {
 		t.Fatalf("the app that was replaced was not kept aside: %q", data)
 	}
 	for _, left := range []string{packed, unpacked} {
@@ -186,8 +186,8 @@ func TestAMacInstallReplacesTheWholeAppAndStartsIt(t *testing.T) {
 	if len(b.started) != 1 || strings.Join(b.started[0], " ") != strings.Join(want, " ") || b.quit != 1 {
 		t.Fatalf("started %v (quit %d), want %v", b.started, b.quit, want)
 	}
-	if b.portal.Downloads["efp-desktop"] != 1 {
-		t.Fatalf("the build was downloaded %d times", b.portal.Downloads["efp-desktop"])
+	if b.portal.Downloads["app"] != 1 {
+		t.Fatalf("the build was downloaded %d times", b.portal.Downloads["app"])
 	}
 
 	// The build that starts next clears away the one it replaced.
@@ -195,6 +195,59 @@ func TestAMacInstallReplacesTheWholeAppAndStartsIt(t *testing.T) {
 	if _, err := os.Stat(old); err == nil {
 		t.Fatal("the app that was replaced is still there")
 	}
+}
+
+// Builds before 0.10.0 named the program efp-desktop; it is efp since. An
+// installed build of either name takes a build of the other.
+func TestABuildWhoseProgramIsNamedOtherwiseIsTaken(t *testing.T) {
+	b := newMacBench(t)
+	app := appOf(b.program)
+	before := filepath.Join(app, "Contents", "MacOS", "efp-desktop")
+	if err := os.Rename(b.program, before); err != nil {
+		t.Fatal(err)
+	}
+	b.program, b.updater.Program = before, before
+	b.offerMac("0.6.0", packedApp(t, "0.6.0"))
+	if err := b.updater.Install(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	now := filepath.Join(app, "Contents", "MacOS", "efp")
+	if data, _ := os.ReadFile(now); string(data) != macProgram("0.6.0") {
+		t.Fatalf("the program in place is %q", data)
+	}
+	if _, err := os.Stat(before); err == nil {
+		t.Fatal("the program of the build that was replaced is still in the app")
+	}
+	if len(b.started) != 1 || b.started[0][0] != now {
+		t.Fatalf("started %v, want %s", b.started, now)
+	}
+
+	// Windows replaces the program where it is, under the name it has there.
+	w := newBench(t)
+	old := filepath.Join(filepath.Dir(w.program), "efp-desktop.exe")
+	if err := os.Rename(w.program, old); err != nil {
+		t.Fatal(err)
+	}
+	w.program, w.updater.Program = old, old
+	program := w.offer("0.6.0")
+	if err := w.updater.Install(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(old); !bytes.Equal(data, program) {
+		t.Fatalf("the program in place is %q", data)
+	}
+	if len(w.started) != 1 || w.started[0][0] != old {
+		t.Fatalf("started %v, want %s", w.started, old)
+	}
+
+	// An app with two programs, neither named as the running one, is not guessed at.
+	two := zipOf(t, map[string]string{"EFP Desktop.app/Contents/MacOS/a": macProgram("0.6.0"), "EFP Desktop.app/Contents/MacOS/b": macProgram("0.6.0")})
+	m := newMacBench(t)
+	m.offerMac("0.6.0", two)
+	if err := m.updater.Install(context.Background()); err == nil || !strings.Contains(err.Error(), "holds no EFP Desktop") {
+		t.Fatalf("an app with two programs: %v", err)
+	}
+	m.macUnchanged()
 }
 
 // zipOf packs loose files, for downloads that are not the app.
@@ -222,9 +275,9 @@ func TestAMacDownloadThatIsNotTheAppChangesNothing(t *testing.T) {
 	}{
 		"not a zip":                     {[]byte("MZ the Windows program under the Mac's name, 0.6.0"), "not a Mac app"},
 		"a zip without an app":          {zipOf(t, map[string]string{"README.txt": "no app here"}), "holds no app"},
-		"two apps":                      {zipOf(t, map[string]string{"A.app/Contents/MacOS/efp-desktop": macProgram("0.6.0"), "B.app/Contents/MacOS/efp-desktop": macProgram("0.6.0")}), "more than one app"},
+		"two apps":                      {zipOf(t, map[string]string{"A.app/Contents/MacOS/efp": macProgram("0.6.0"), "B.app/Contents/MacOS/efp": macProgram("0.6.0")}), "more than one app"},
 		"an app without the program":    {zipOf(t, map[string]string{"EFP Desktop.app/Contents/Info.plist": "<plist/>"}), "holds no EFP Desktop"},
-		"a file that leaves the folder": {zipOf(t, map[string]string{"EFP Desktop.app/Contents/MacOS/efp-desktop": macProgram("0.6.0"), "../escaped.txt": "x"}), "could not be unpacked"},
+		"a file that leaves the folder": {zipOf(t, map[string]string{"EFP Desktop.app/Contents/MacOS/efp": macProgram("0.6.0"), "../escaped.txt": "x"}), "could not be unpacked"},
 		"another version than it says":  {packedApp(t, "0.7.0"), `says it is version "0.7.0", not 0.6.0`},
 	}
 	for name, c := range cases {
@@ -264,7 +317,7 @@ func TestAMacAppThatCannotBeReplacedSaysWhy(t *testing.T) {
 	b := newMacBench(t)
 	b.offerMac("0.6.0", packedApp(t, "0.6.0"))
 	// As when the app is run from where the system put a download: nothing can be written beside it.
-	b.updater.Program = filepath.Join(filepath.Dir(appOf(b.program)), "no such folder", "EFP Desktop.app", "Contents", "MacOS", "efp-desktop")
+	b.updater.Program = filepath.Join(filepath.Dir(appOf(b.program)), "no such folder", "EFP Desktop.app", "Contents", "MacOS", "efp")
 	st, err := b.check()
 	if err != nil || st.Available != "0.6.0" || st.Blocked != BlockedFolder {
 		t.Fatalf("an app in a folder that cannot be written to: %+v, %v", st, err)
@@ -278,12 +331,12 @@ func TestAMacAppThatCannotBeReplacedSaysWhy(t *testing.T) {
 
 func TestOnlyAProgramInsideAnAppIsTakenForOne(t *testing.T) {
 	for program, want := range map[string]string{
-		"/Applications/EFP Desktop.app/Contents/MacOS/efp-desktop": "/Applications/EFP Desktop.app",
-		"/Users/a/Applications/X.app/Contents/MacOS/x":             "/Users/a/Applications/X.app",
-		"/usr/local/bin/efp-desktop":                               "",
-		"/Applications/EFP Desktop.app/Contents/efp-desktop":       "",
-		"/opt/EFP Desktop/Contents/MacOS/efp-desktop":              "",
-		`C:\Programs\EFP\efp-desktop.exe`:                          "",
+		"/Applications/EFP Desktop.app/Contents/MacOS/efp": "/Applications/EFP Desktop.app",
+		"/Users/a/Applications/X.app/Contents/MacOS/x":     "/Users/a/Applications/X.app",
+		"/usr/local/bin/efp":                               "",
+		"/Applications/EFP Desktop.app/Contents/efp":       "",
+		"/opt/EFP Desktop/Contents/MacOS/efp":              "",
+		`C:\Programs\EFP\efp.exe`:                          "",
 	} {
 		if got := filepath.ToSlash(appOf(filepath.FromSlash(program))); got != want {
 			t.Errorf("appOf(%q) = %q, want %q", program, got, want)
@@ -302,7 +355,7 @@ func TestAMacUpdatesFromARealPortal(t *testing.T) {
 	}
 	app := filepath.Join(t.TempDir(), "EFP Desktop.app")
 	writeApp(t, app, "0.5.0")
-	program := filepath.Join(app, "Contents", "MacOS", "efp-desktop")
+	program := filepath.Join(app, "Contents", "MacOS", "efp")
 	var started [][]string
 	var offered string
 	quit := 0
@@ -339,7 +392,7 @@ func TestAMacUpdatesFromARealPortal(t *testing.T) {
 		t.Fatalf("the app in place is not whole: %v", err)
 	}
 	packed, unpacked, old := besideApp(app)
-	if data, _ := os.ReadFile(filepath.Join(old, "Contents", "MacOS", "efp-desktop")); string(data) != macProgram("0.5.0") {
+	if data, _ := os.ReadFile(filepath.Join(old, "Contents", "MacOS", "efp")); string(data) != macProgram("0.5.0") {
 		t.Fatal("the app that was replaced was not kept aside")
 	}
 	for _, left := range []string{packed, unpacked} {

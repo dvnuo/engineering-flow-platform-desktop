@@ -28,7 +28,7 @@ import (
 // StatementName is the file a Windows build's pipeline writes about it, next
 // to the program. Another platform's has the platform in its name
 // (platform.StatementFile).
-const StatementName = "efp-desktop.release.json"
+const StatementName = "efp.release.json"
 
 // Release is one build of the app as its build pipeline describes it
 // (tools/release). The statement file holds the fields up to the checksum;

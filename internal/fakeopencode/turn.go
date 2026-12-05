@@ -371,9 +371,9 @@ func (s *Server) compact(sessionID string, model obj) {
 
 	r := &run{s: s, ctx: ctx, sessionID: sessionID, msg: msg, zh: zh, hant: hant}
 	r.stream("text", r.say(
-		"## 到目前为止\n\n这段对话共有 "+strconv.Itoa(turns)+" 轮提问。这是演示模式下的摘要：真实的 Agent 会在这里写下目标、已完成的工作和下一步。",
-		"## 到目前為止\n\n這段對話共有 "+strconv.Itoa(turns)+" 輪提問。這是示範模式下的摘要：真實的 Agent 會在這裏寫下目標、已完成的工作和下一步。",
-		"## So far\n\nThis conversation has "+strconv.Itoa(turns)+" requests. This is the demo's summary: a real agent writes the goal, the work done and the next steps here.",
+		"## 到目前为止\n\n这段对话共有 "+strconv.Itoa(turns)+" 轮提问。这是演示模式下的摘要：真实的助手会在这里写下目标、已完成的工作和下一步。",
+		"## 到目前為止\n\n這段對話共有 "+strconv.Itoa(turns)+" 輪提問。這是示範模式下的摘要：真實的助手會在這裏寫下目標、已完成的工作和下一步。",
+		"## So far\n\nThis conversation has "+strconv.Itoa(turns)+" requests. This is the demo's summary: a real assistant writes the goal, the work done and the next steps here.",
 	))
 
 	s.mu.Lock()

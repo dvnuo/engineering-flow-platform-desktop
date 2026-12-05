@@ -282,7 +282,7 @@ func (a *App) hub(name string) (*chat.Hub, error) {
 	}
 	agent, ok := st.Agent(name)
 	if !ok {
-		return nil, fmt.Errorf("no agent named %q", name)
+		return nil, fmt.Errorf("no assistant named %q", name)
 	}
 	lor := a.lor()
 	if lor.Path == "" {
@@ -395,7 +395,7 @@ func (a *App) CreateAgent(name, workspace string, choice store.KitChoice) (Agent
 	}
 	st := a.data()
 	if _, exists := st.Agent(name); exists {
-		return AgentView{}, fmt.Errorf("an agent named %q already exists", name)
+		return AgentView{}, fmt.Errorf("an assistant named %q already exists", name)
 	}
 	lor := a.lor()
 	if lor.Path == "" {
@@ -526,7 +526,7 @@ func (a *App) SetAgentModel(name, model string) error {
 	st := a.data()
 	agent, ok := st.Agent(name)
 	if !ok {
-		return fmt.Errorf("no agent named %q", name)
+		return fmt.Errorf("no assistant named %q", name)
 	}
 	agent.Model = model
 	return st.PutAgent(agent)
@@ -759,7 +759,7 @@ type Attachment struct {
 // them: a file outside the project folder is copied into its uploads folder.
 func (a *App) AttachFiles(agent string) ([]Attachment, error) {
 	if _, ok := a.data().Agent(agent); !ok {
-		return nil, fmt.Errorf("no agent named %q", agent)
+		return nil, fmt.Errorf("no assistant named %q", agent)
 	}
 	picked, err := runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{})
 	if err != nil {
@@ -773,7 +773,7 @@ func (a *App) AttachFiles(agent string) ([]Attachment, error) {
 func (a *App) AttachPaths(agent string, paths []string) ([]Attachment, error) {
 	info, ok := a.data().Agent(agent)
 	if !ok {
-		return nil, fmt.Errorf("no agent named %q", agent)
+		return nil, fmt.Errorf("no assistant named %q", agent)
 	}
 	out := []Attachment{}
 	for _, path := range paths {
@@ -803,7 +803,7 @@ const maxPasted = 25 << 20
 func (a *App) AttachData(agent, name, data string) (Attachment, error) {
 	info, ok := a.data().Agent(agent)
 	if !ok {
-		return Attachment{}, fmt.Errorf("no agent named %q", agent)
+		return Attachment{}, fmt.Errorf("no assistant named %q", agent)
 	}
 	if base64.StdEncoding.DecodedLen(len(data)) > maxPasted+3 {
 		return Attachment{}, fmt.Errorf("what was pasted is larger than %d MB; attach it as a file instead", maxPasted>>20)
@@ -895,7 +895,7 @@ func writeInto(dir, base string, content io.Reader) (string, error) {
 func (a *App) OpenWorkspace(agent string) error {
 	info, ok := a.data().Agent(agent)
 	if !ok {
-		return fmt.Errorf("no agent named %q", agent)
+		return fmt.Errorf("no assistant named %q", agent)
 	}
 	show := append(platform.FileManager(platform.Name()), info.Workspace)
 	return exec.Command(show[0], show[1:]...).Start()
