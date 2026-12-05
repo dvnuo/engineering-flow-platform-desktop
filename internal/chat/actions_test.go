@@ -121,6 +121,59 @@ func TestUndoAndRedo(t *testing.T) {
 	}
 }
 
+// Editing a message, or asking for another reply, rolls the conversation back
+// to that message; what is sent next takes the place of the rest.
+func TestRewindToAMessage(t *testing.T) {
+	f := setup(t)
+	s, _ := f.hub.CreateSession()
+	f.ask(t, s.ID, "first question")
+	f.ask(t, s.ID, "second question")
+	f.ask(t, s.ID, "third question")
+	tr, _ := f.hub.Transcript(s.ID)
+	asked := users(tr.Messages)
+
+	if err := f.hub.Rewind(s.ID, tr.Messages[1].ID); err != ErrNotAMessage {
+		t.Errorf("rewinding to a reply: %v", err)
+	}
+	if err := f.hub.Rewind(s.ID, "msg_nope"); err != ErrNotAMessage {
+		t.Errorf("rewinding to a message that is not there: %v", err)
+	}
+	if at := f.revertOf(t, s.ID); at != "" {
+		t.Fatalf("a refused rewind rolled back to %q", at)
+	}
+
+	// Back to the second of three, past the last.
+	if err := f.hub.Rewind(s.ID, asked[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	if at := f.revertOf(t, s.ID); at != asked[1].ID {
+		t.Errorf("rolled back to %q, want the second question %q", at, asked[1].ID)
+	}
+	f.ask(t, s.ID, "the second question, put better")
+	tr, _ = f.hub.Transcript(s.ID)
+	asked = users(tr.Messages)
+	if len(tr.Messages) != 4 || len(asked) != 2 || text(asked[1]) != "the second question, put better" {
+		t.Errorf("after the edit: %d messages, the user said %q", len(tr.Messages), text(asked[len(asked)-1]))
+	}
+
+	// A turn that is running is stopped first.
+	from := f.rec.count()
+	if err := f.hub.Send(s.ID, "write a long answer", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.wait(t, from, "the turn to start", func(name string, p any) bool {
+		st, ok := p.(SessionStatus)
+		return name == EvStatus && ok && st.SessionID == s.ID && st.Busy
+	})
+	if err := f.hub.Rewind(s.ID, asked[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.wait(t, from, "the turn to end", idle(s.ID))
+	if at := f.revertOf(t, s.ID); at != asked[1].ID {
+		t.Errorf("rolled back to %q during a turn, want %q", at, asked[1].ID)
+	}
+}
+
 func TestCompactWritesASummary(t *testing.T) {
 	f := setup(t)
 	s, _ := f.hub.CreateSession()

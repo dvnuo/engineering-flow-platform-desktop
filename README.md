@@ -12,10 +12,10 @@ this PC, on its own network, and the agent in the sandbox calls them through
 the app (see "Tools on this PC"). The app keeps itself current from the EFP
 Portal (see "Releases and updates").
 
-Built with Wails v2 (Go) and React (TypeScript). Version 0.7.0 is an early
+Built with Wails v2 (Go) and React (TypeScript). Version 0.8.0 is an early
 version: its tests run end to end against a stand-in for `lor`. Version 0.2.0
 was used on a real Lorica installation, where it creates and starts sandboxes
-itself; what 0.3.0 to 0.7.0 add has not been tried there yet. The Mac build
+itself; what 0.3.0 to 0.8.0 add has not been tried there yet. The Mac build
 came with 0.6.0 and was written on Windows: it has not been built or run on a
 Mac (see "On a Mac" and "Not verified yet").
 
@@ -140,8 +140,51 @@ Three columns, as in the EFP Portal:
   (the MCP servers of the selected agent, then the EFP Portal and its
   connectors), the apps, or the tasks. Picking the view that is already open
   folds this column away;
-- the page the list opens: a conversation, one connector, one app or one
-  task.
+- the page the list opens: a conversation, the connectors (the one picked,
+  then all of them, each with its switch), the apps as cards, or the tasks.
+
+The list of conversations has a search over their titles (`Ctrl+K`), and a
+conversation's row shows what it is doing: working, waiting for an answer,
+or done with a reply not read yet.
+
+## Conversations
+
+What the app does around a conversation, in the manner of the chat apps
+people know:
+
+- **Writing.** Files dropped on the window, and a screenshot pasted into the
+  message box, are attached to the message (a pasted picture is saved in the
+  project folder's `uploads`). With the box empty, `↑` brings back the last
+  message. A message written while a turn runs waits for it and goes out when
+  it ends; stopping the turn hands it back to the box.
+- **The messages.** A message of the member can be copied, or changed and
+  sent again, which takes back what followed it (OpenCode's revert). The last
+  reply can be written again. The new message goes to the top of the window
+  and the reply is written below it, without the view moving; a button takes
+  the view to the end. Text comes in evenly rather than in the chunks the
+  stream delivers, and what appears or opens comes in with a short motion
+  (none with animation effects turned off in Windows).
+- **The work.** The steps of a turn (one call of the model each, and the
+  tools they run) show as they happen and fold into one line once the turn
+  ends. A tool row says what it did in words, with its input and output when
+  opened; an edit shows its diff, a to-do list its items, and the model's
+  reasoning stays folded. Under a reply: the model, how long the turn took,
+  and, on hover, its tokens and cost.
+- **What the agent waits for.** A permission request or a question comes
+  right after the step that asks it and takes the keys: `Enter` answers with
+  the button that has them, `Esc` refuses a permission. When a turn ends or
+  asks something while the window is in the background, the taskbar button
+  flashes.
+
+Keys: `Enter` sends, `Shift+Enter` breaks the line, `/` opens the command
+menu, `Esc` stops the turn or closes a menu or dialog, and with `Ctrl` (`⌘`
+on a Mac) `N` a new conversation, `K` the search, `B` folds the list column,
+`,` Settings.
+
+**Settings** has the language and the look, which take effect when picked,
+and under Advanced, open by itself only while `lor` has not been found,
+demo mode, the Portal's address, where `lor` is and the projects folder,
+which are saved together.
 
 ## Connectors
 
@@ -273,7 +316,7 @@ where they are overwritten.
 ## Questions
 
 When an agent asks instead of guessing (OpenCode's question tool), the
-question appears above the message box with its options; several questions
+question appears in the conversation with its options; several questions
 can come at once, and a question may allow several answers or an answer in
 the member's own words. One question with one answer is answered by the
 click. Dismissing a question ends the turn, as it does in OpenCode's own
@@ -286,8 +329,8 @@ connects to the agent.
 Two views that a sign-in to the Portal adds. Both are windows onto the
 Portal, and neither starts anything.
 
-**Apps** lists the member's apps on the Portal and the ones shared with
-them. Open opens the app in the browser, where the Portal's own sign-in
+**Apps** shows the member's apps on the Portal and the ones shared with
+them, as cards. Open opens the app in the browser, where the Portal's own sign-in
 applies; an app that cannot be opened yet says so. The app center itself
 (publishing, sharing, settings) is on the Portal, one click away.
 
@@ -548,10 +591,11 @@ the files of it the app is made from, and the package's `README.md`; the rest
 of the package (the icons of other systems, the tray icons, the dark tiles,
 the guide) is not in this repository. From `Theme/theme.css` come the colours of the
 light and the dark theme (black, white and greys), the corner radii (8 px
-buttons, 12 px cards, 16 px message box) and the 224 px list column. The type
-is one step smaller than the package's 14 px body, and rows are lower than
-its 36 px controls: the app is a dense tool. Colour is kept for the state of
-an agent, errors and code.
+buttons, 12 px cards, 16 px message box) and the 224 px list column. The
+lists and controls are one step smaller than the package's 14 px body, and
+rows are lower than its 36 px controls: the app is a dense tool. What is
+read at length, the messages and the message box, is 15 px in a column of
+at most 768 px. Colour is kept for the state of an agent, errors and code.
 
 The mark is a prompt, `>_`, drawn without a tile inside the window
 (`frontend/src/brand.tsx`); the still mark is the drawing of
@@ -755,6 +799,20 @@ started again with an assistant type's skills in its slash menu. Not tried:
   sign-in behind the company's sign-in proxy, and the lists of apps and
   tasks with real ones;
 - any of it on a Mac.
+
+What 0.8.0 changes in the conversation (attachments, changing a message and
+writing a reply again, the steps of a turn, the view held at the new message,
+permissions and questions in the conversation, Settings, search and keys)
+was tried in the browser against the scripted stand-in and driven by the
+end-to-end check in the built Windows app in demo mode. Not tried:
+
+- with a real Lorica sandbox and OpenCode 1.19.3: replies of many steps,
+  the shapes of real diffs, to-do lists, tokens and cost, and a revert
+  followed by a new message;
+- files dropped from Windows Explorer (the check pastes a picture, it cannot
+  drag from another program) and the taskbar's flash, which the check asks
+  for but cannot see;
+- any of it on a Mac, where a window in the background is not marked.
 
 Not in this version: a files panel and a terminal. Connectors are still set
 up on the Portal only, and the app starts no task and publishes no app.

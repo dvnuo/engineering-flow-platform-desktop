@@ -32,7 +32,7 @@ let settings: Settings = {
   portalUrl: '',
 };
 
-let appVersion = '0.7.0';
+let appVersion = '0.8.0';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -126,6 +126,8 @@ function dropReverted(agent: string, c: Conversation) {
   if (at >= 0) c.messages.splice(at);
   c.session = { ...c.session, revert: undefined };
   emit('chat:session', { agent, session: c.session, removed: false });
+  // The app reloads the conversation when the server says messages were removed.
+  emit('chat:snapshot', transcript(agent, c));
 }
 
 function setAgent(name: string, patch: Partial<AgentView>) {
@@ -225,11 +227,22 @@ async function turn(agent: string, c: Conversation, text: string, model: string)
   emit('chat:message', { agent, sessionId, message: user, order: user.parts.map((p) => p.id) });
   emit('chat:status', { agent, sessionId, busy: true });
 
-  const reply: Message = { id: id('msg'), sessionId, role: 'assistant', created: Date.now(), completed: 0, model: model || models.default, parts: [] };
+  const newReply = (): Message => ({ id: id('msg'), sessionId, role: 'assistant', created: Date.now(), completed: 0, model: model || models.default, parts: [] });
+  let reply = newReply();
   c.messages.push(reply);
   const push = (changed: Part[]) =>
     emit('chat:message', { agent, sessionId, message: { ...reply, parts: changed }, order: reply.parts.map((p) => p.id) });
   push([]);
+  // OpenCode writes each step of a turn (one call of the model) as a message of its own.
+  const nextStep = () => {
+    reply.completed = Date.now();
+    reply.tokens = 1830;
+    reply.cost = 0.0021;
+    push([]);
+    reply = newReply();
+    c.messages.push(reply);
+    push([]);
+  };
 
   const stream = async (type: string, full: string) => {
     const part: Part = { id: id('prt'), type, text: '' };
@@ -240,8 +253,13 @@ async function turn(agent: string, c: Conversation, text: string, model: string)
       await sleep(22);
     }
   };
-  const tool = async (name: string, summary: string, output: string, ask?: () => Promise<boolean>) => {
-    const part: Part = { id: id('prt'), type: 'tool', tool: name, status: 'pending', summary, input: JSON.stringify({ command: summary }, null, 2) };
+  const tool = async (name: string, summary: string, output: string, ask?: () => Promise<boolean>, extra: Partial<Part> = {}) => {
+    const part: Part = {
+      id: id('prt'), type: 'tool', tool: name, status: 'pending', summary, input: JSON.stringify({ command: summary }, null, 2), ...extra,
+    };
+    const late = { diff: part.diff, steps: part.steps };
+    delete part.diff; // what the tool did is known once it has done it
+    if (part.steps) part.steps = [];
     reply.parts.push(part);
     push([part]);
     await sleep(350);
@@ -254,9 +272,16 @@ async function turn(agent: string, c: Conversation, text: string, model: string)
       push([part]);
       return false;
     }
+    for (const step of late.steps ?? []) {
+      await sleep(450);
+      if (c.stop) return true;
+      part.steps = [...(part.steps ?? []), step];
+      push([part]);
+    }
     await sleep(700);
     part.status = 'completed';
     part.output = output;
+    if (late.diff) part.diff = late.diff;
     push([part]);
     return true;
   };
@@ -279,6 +304,56 @@ async function turn(agent: string, c: Conversation, text: string, model: string)
         emit('chat:permission', { agent, sessionId, permission });
       }));
     if (!c.stop) await stream('text', allowed ? '已推送当前分支。\n\n- 改动文件：`src/server.go`、`src/server_test.go`\n- 远端分支：`feature/demo`\n' : '好的，没有推送。改动还留在本地。');
+  } else if (/改端口|change the port/i.test(text)) {
+    const diff = 'Index: /workspace/src/config.go\n===================================================================\n--- /workspace/src/config.go\n+++ /workspace/src/config.go\n'
+      + '@@ -3,5 +3,5 @@\n type Config struct {\n \tName string\n-\tPort int `default:"8080"`\n+\tPort int `default:"9090"`\n }\n';
+    const allowed = await tool('edit', '/workspace/src/config.go', '', () =>
+      new Promise<boolean>((resolve) => {
+        const permission: Permission = {
+          id: id('per'), sessionId, tool: 'edit', title: 'Edit src/config.go', patterns: ['src/config.go'],
+          detail: '/workspace/src/config.go', diff,
+        };
+        c.permissions.push(permission);
+        c.waiting.set(permission.id, (answer) => resolve(answer !== 'reject'));
+        emit('chat:permission', { agent, sessionId, permission });
+      }), { diff });
+    if (!c.stop) await stream('text', allowed ? '端口改成了 `9090`。' : '好的，没有改。');
+  } else if (/修复|修復|fix/i.test(text)) {
+    const todos = (done: number) => ['找到设置空闲超时的地方', '把 IdleTimeout 调到 120 秒', '跑测试确认'].map((content, i) => ({
+      content, status: i < done ? 'completed' : i === done ? 'in_progress' : 'pending', priority: 'high',
+    }));
+    const todo = (done: number) => tool('todowrite', '', '[]', undefined, {
+      input: JSON.stringify({ todos: todos(done) }, null, 2), todos: todos(done),
+    });
+    await stream('reasoning', '先列个计划，再去找空闲超时是在哪里设的。');
+    if (!c.stop) await todo(0);
+    if (!c.stop) nextStep();
+    if (!c.stop) await tool('grep', 'IdleTimeout', 'src/server.go:\n  Line 14: \t\tAddr: addr,\n', undefined, {
+      input: JSON.stringify({ pattern: 'IdleTimeout', path: '/workspace/src' }, null, 2),
+    });
+    if (!c.stop) await tool('task', '找出所有创建 http.Server 的地方', 'Only `src/server.go` creates an `http.Server`; `cmd/main.go` calls `newServer`.', undefined, {
+      input: JSON.stringify({ description: '找出所有创建 http.Server 的地方', prompt: 'Find every place that builds an http.Server.', subagent_type: 'explore' }, null, 2),
+      steps: [
+        { tool: 'grep', title: 'http.Server', status: 'completed' },
+        { tool: 'read', title: 'src/server.go', status: 'completed' },
+        { tool: 'read', title: 'cmd/main.go', status: 'completed' },
+      ],
+    });
+    if (!c.stop) nextStep();
+    if (!c.stop) await stream('text', '只有 `src/server.go` 建了服务器，`IdleTimeout` 没有设，用的是默认值。我来改。');
+    if (!c.stop) await todo(1);
+    if (!c.stop) nextStep();
+    if (!c.stop) await tool('edit', '/workspace/src/server.go', '', undefined, {
+      input: JSON.stringify({ filePath: '/workspace/src/server.go', oldString: '\t\tAddr: addr,', newString: '\t\tAddr:        addr,\n\t\tIdleTimeout: 120 * time.Second,' }, null, 2),
+      diff: 'Index: /workspace/src/server.go\n===================================================================\n--- /workspace/src/server.go\n+++ /workspace/src/server.go\n'
+        + '@@ -12,7 +12,8 @@\n func newServer(addr string) *http.Server {\n \treturn &http.Server{\n-\t\tAddr: addr,\n+\t\tAddr:        addr,\n+\t\tIdleTimeout: 120 * time.Second,\n \t}\n }\n \n',
+    });
+    if (!c.stop) await todo(2);
+    if (!c.stop) nextStep();
+    if (!c.stop) await tool('bash', 'go test ./src/...', 'ok  \tdemo/project/src\t0.412s\n');
+    if (!c.stop) await todo(3);
+    if (!c.stop) nextStep();
+    if (!c.stop) await stream('text', '改好了：`IdleTimeout` 现在是 **120 秒**，比代理的 30 秒长，测试也通过了。');
   } else if (/问我|問我|ask me/i.test(text)) {
     await stream('reasoning', '动手之前有两件事要先问清楚。');
     const several = /几个|幾個|several/i.test(text);
@@ -328,6 +403,8 @@ async function turn(agent: string, c: Conversation, text: string, model: string)
   }
   if (c.stop) reply.error = 'aborted';
   reply.completed = Date.now();
+  reply.tokens = 2410;
+  reply.cost = 0.0034;
   c.busy = false;
   c.permissions = [];
   c.questions = [];
@@ -428,7 +505,7 @@ async function mockDownload(id: string) {
 
 const offered = query.get('update');
 let update: UpdateState = {
-  version: appVersion, available: offered ? '0.8.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
+  version: appVersion, available: offered ? '0.9.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
   blocked: offered === 'manual' ? 'unsigned' : '', page: 'https://portal.demo.example/desktop/download', phase: '', progress: 0, error: '',
   checked: Math.floor(Date.now() / 1000),
 };
@@ -681,9 +758,40 @@ const mock: Api = {
     return name;
   },
   async AttachFiles(): Promise<Attachment[]> { return [{ name: 'design-notes.pdf', path: '/workspace/uploads/design-notes.pdf' }]; },
+  async AttachPaths(_agent, paths) {
+    return paths.map((p) => {
+      const name = p.split(/[\\/]/).pop() ?? p;
+      return { name, path: `/workspace/uploads/${name}` };
+    });
+  },
+  async AttachData(_agent, name, data) {
+    await sleep(150);
+    if (data.length > 25 * (1 << 20) * 1.4) throw 'what was pasted is larger than 25 MB; attach it as a file instead';
+    const saved = name === 'image.png' ? `screenshot-${new Date().toISOString().slice(0, 19).replace(/\D/g, '')}.png` : name;
+    return { name: saved, path: `/workspace/uploads/${saved}` };
+  },
+  async Attention() {
+    attentions++;
+    document.title = `(${attentions}) EFP Desktop`;
+  },
+  async RewindSession(agent, sessionId, messageId) {
+    const c = find(agent, sessionId);
+    const at = c.messages.findIndex((m) => m.id === messageId);
+    if (at < 0 || c.messages[at].role !== 'user') throw 'no such message of yours in this conversation';
+    if (c.busy) {
+      c.stop = true;
+      c.waiting.forEach((answer) => answer('reject'));
+      c.asking.forEach((answer) => answer(null));
+      while (c.busy) await sleep(50);
+    }
+    c.session = { ...c.session, revert: messageId };
+    emit('chat:session', { agent, session: c.session, removed: false });
+  },
   async OpenWorkspace() { /* nothing to open in a browser */ },
   async OpenExternal(url) { window.open(url, '_blank', 'noreferrer'); },
 };
+
+let attentions = 0;
 
 export function installMock() {
   Object.assign(window, {
@@ -694,6 +802,15 @@ export function installMock() {
         if (!set) handlers.set(event, (set = new Set()));
         set.add(handler);
         return () => set.delete(handler);
+      },
+      // A browser gives no paths: the names stand in for them.
+      OnFileDrop(callback: (x: number, y: number, paths: string[]) => void) {
+        window.addEventListener('dragover', (e) => e.preventDefault());
+        window.addEventListener('drop', (e) => {
+          e.preventDefault();
+          const files = [...(e.dataTransfer?.files ?? [])];
+          if (files.length) callback(e.clientX, e.clientY, files.map((f) => `C:\\Users\\me\\Desktop\\${f.name}`));
+        });
       },
     },
   });

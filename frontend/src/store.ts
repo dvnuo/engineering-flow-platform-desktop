@@ -20,9 +20,17 @@ export interface Pending {
   error: string;
 }
 
+/** A message the user wrote while a turn was running; it goes out when the turn ends well. */
+export interface Queued {
+  id: string;
+  text: string;
+  files: Attachment[];
+}
+
 export interface Chat {
   messages: Message[];
   pending: Pending[];
+  queued: Queued[];
   permissions: Permission[];
   questions: QuestionRequest[]; // what the agent asks and waits for
   busy: boolean;
@@ -30,6 +38,12 @@ export interface Chat {
   error: string;
   loaded: boolean;
   live: boolean;
+}
+
+/** What is in the composer of a conversation, kept while the user looks elsewhere. */
+export interface Draft {
+  text: string;
+  files: Attachment[];
 }
 
 export interface SessionsOf {
@@ -100,15 +114,20 @@ export interface State {
   connector: string; // what is open in the Connectors view: "portal", "tool:<id>" or "mcp:<name>"; '' for the first there is
   app: string; // the app that is open in the Apps view
   task: string; // the task that is open in the Tasks view
-  seed: { text: string; nonce: number }; // text handed to the composer to edit
+  seed: { nonce: number }; // the composer takes the focus when this changes
+  drafts: Record<string, Draft>; // by chatKey
+  unread: Record<string, true>; // conversations whose turn ended while the user was not looking, by chatKey
+  dragging: boolean; // files are being dragged over the window
   dialog: Dialog | null;
   toasts: Toast[];
   pane: boolean; // the list column is shown
 }
 
 const emptyChat: Chat = {
-  messages: [], pending: [], permissions: [], questions: [], busy: false, retry: '', error: '', loaded: false, live: false,
+  messages: [], pending: [], queued: [], permissions: [], questions: [], busy: false, retry: '', error: '', loaded: false, live: false,
 };
+
+export const emptyDraft: Draft = { text: '', files: [] };
 
 const noListing = { data: null, loading: false, error: '' };
 
@@ -117,7 +136,7 @@ let state: State = {
   agents: [], agentsError: '', agent: '', session: '',
   sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, tools: null, toolsBusy: '', update: null,
   kits: {}, apps: noListing, tasks: noListing,
-  view: 'agents', connector: '', app: '', task: '', seed: { text: '', nonce: 0 },
+  view: 'agents', connector: '', app: '', task: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,
   dialog: null, toasts: [], pane: true,
 };
 
@@ -213,9 +232,109 @@ export function openTask(id: string) {
   set({ task: id });
 }
 
-/** Puts text into the composer for the user to edit and send. */
+/** Puts text into the composer of the open conversation for the user to edit and send. */
 export function fillComposer(text: string) {
-  set({ seed: { text, nonce: state.seed.nonce + 1 } });
+  const key = chatKey(state.agent, state.session);
+  setDraft(key, { ...(state.drafts[key] ?? emptyDraft), text });
+  set({ seed: { nonce: state.seed.nonce + 1 } });
+}
+
+// --- what is being written ---
+
+export function setDraft(key: string, draft: Draft) {
+  const drafts = { ...state.drafts };
+  if (!draft.text && draft.files.length === 0) delete drafts[key];
+  else drafts[key] = draft;
+  set({ drafts });
+}
+
+/** Adds files to what is being written in a conversation. */
+function addFiles(key: string, files: Attachment[]) {
+  const draft = state.drafts[key] ?? emptyDraft;
+  const fresh = files.filter((f) => !draft.files.some((o) => o.path === f.path));
+  if (fresh.length) setDraft(key, { ...draft, files: [...draft.files, ...fresh] });
+}
+
+/** Where files dropped or pasted now go: the composer of the open conversation, if one is shown. */
+function composerKey(): string | null {
+  const agent = agentOf(state, state.agent);
+  if (state.view !== 'agents' || !agent?.managed || state.dialog) return null;
+  return chatKey(agent.name, state.session);
+}
+
+export function setDragging(dragging: boolean) {
+  if (state.dragging !== dragging) set({ dragging });
+}
+
+/** Files dropped on the window: they are attached to the message being written. */
+export async function attachDropped(paths: string[]) {
+  setDragging(false);
+  const key = composerKey();
+  if (!key || paths.length === 0) return;
+  const agent = state.agent;
+  try {
+    addFiles(key, await api.AttachPaths(agent, paths));
+    set({ seed: { nonce: state.seed.nonce + 1 } });
+  } catch (e) {
+    fail(e);
+  }
+}
+
+const maxPaste = 25 << 20;
+
+/** Files pasted into the composer (a screenshot, a copied file). */
+export async function attachPasted(agent: string, session: string, files: File[]) {
+  const key = chatKey(agent, session);
+  for (const file of files) {
+    if (file.size > maxPaste) {
+      toast(t('pasteTooLarge', { name: file.name || 'image.png' }), 'error');
+      continue;
+    }
+    try {
+      const data = await base64Of(file);
+      const saved = await api.AttachData(agent, file.name || 'image.png', data);
+      addFiles(key, [{ ...saved, preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined }]);
+    } catch (e) {
+      fail(e);
+    }
+  }
+}
+
+function base64Of(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ''));
+    reader.onerror = () => reject(reader.error ?? new Error('the file could not be read'));
+    reader.readAsDataURL(file);
+  });
+}
+
+// What a message says of its attachments: a list of their paths at its end,
+// under a line that names them, in any of the app's languages.
+const attachedLabels = ['en', 'zh-Hans', 'zh-Hant-HK'].map((lang) => translate(lang as Lang, 'attachedFiles'));
+
+/** The text that is sent for a message with files: the files are named by their paths in the sandbox. */
+export function withAttachments(text: string, files: Attachment[]): string {
+  const body = text.trim();
+  if (files.length === 0) return body;
+  const list = `${t('attachedFiles')}\n` + files.map((a) => `- ${a.path}`).join('\n');
+  return body ? `${body}\n\n${list}` : list;
+}
+
+/** A message's text without its list of attachments, and the attachments. */
+export function splitAttachments(text: string): { body: string; files: Attachment[] } {
+  for (const label of attachedLabels) {
+    const at = text.lastIndexOf(`${label}\n`);
+    if (at < 0 || (at > 0 && text.slice(at - 2, at) !== '\n\n')) continue;
+    const lines = text.slice(at + label.length + 1).split('\n');
+    if (!lines.every((line) => /^- \/\S/.test(line))) continue;
+    const files = lines.map((line) => {
+      const path = line.slice(2).trim();
+      return { name: path.split('/').pop() || path, path };
+    });
+    return { body: text.slice(0, Math.max(0, at - 2)), files };
+  }
+  return { body: text, files: [] };
 }
 
 // --- appearance ---
@@ -287,6 +406,7 @@ export async function refreshAgents() {
 
 export function selectAgent(name: string, session = '', view: View = 'agents') {
   set({ agent: name, session, view });
+  if (session) markRead(chatKey(name, session));
   localStorage.setItem('efp.agent', name);
   const agent = agentOf(state, name);
   if (!agent?.managed) return;
@@ -389,6 +509,10 @@ function onAgentStatus(status: AgentStatus) {
       }
     }
     set({ chats });
+    // What waited for a turn to end goes back to be sent by hand.
+    for (const key of Object.keys(chats)) {
+      if (key.startsWith(status.name + '\n') && chats[key].queued.length) unqueue(key);
+    }
     void refreshAgents();
   }
 }
@@ -438,6 +562,7 @@ export async function loadTranscript(agent: string, session: string) {
 }
 
 function applyTranscript(tr: Transcript) {
+  const was = state.chats[chatKey(tr.agent, tr.sessionId)]?.busy ?? false;
   updateChat(tr.agent, tr.sessionId, (c) => ({
     ...c,
     messages: tr.messages,
@@ -448,6 +573,8 @@ function applyTranscript(tr: Transcript) {
     loaded: true,
     live: tr.live,
   }));
+  // The whole conversation can say a turn has ended before its status does.
+  if (was && tr.live && !state.chats[chatKey(tr.agent, tr.sessionId)]?.busy) turnEnded(tr.agent, tr.sessionId);
 }
 
 const echoed = (p: Pending, messages: Message[]) => messages.some((m) => m.role === 'user' && m.id > p.afterId);
@@ -478,10 +605,82 @@ function onMessage(u: MessageUpdate) {
 }
 
 function onStatus(s: SessionStatus) {
+  const was = state.chats[chatKey(s.agent, s.sessionId)]?.busy ?? false;
   // A turn that has ended waits for nothing: what it asked goes with it.
   updateChat(s.agent, s.sessionId, (c) => ({
     ...c, busy: s.busy, retry: s.retry ?? '', ...(s.busy ? {} : { permissions: [], questions: [] }),
   }));
+  if (was && !s.busy) turnEnded(s.agent, s.sessionId);
+}
+
+// --- the turn's end, seen from elsewhere ---
+
+/** The window is in front and the user is in it. */
+const looking = () => document.hasFocus() && document.visibilityState === 'visible';
+
+/** Asks for the user's eye when the window is behind others; the system decides how. */
+function callAttention() {
+  if (!looking()) void api.Attention().catch(() => undefined);
+}
+
+function markRead(key: string) {
+  if (!state.unread[key]) return;
+  const unread = { ...state.unread };
+  delete unread[key];
+  set({ unread });
+}
+
+/** The user came back to the window: what is open is read. */
+export function windowFocused() {
+  if (state.view === 'agents' && state.session) markRead(chatKey(state.agent, state.session));
+}
+
+function turnEnded(agent: string, session: string) {
+  const key = chatKey(agent, session);
+  const open = state.view === 'agents' && state.agent === agent && state.session === session;
+  if (!open || !looking()) set({ unread: { ...state.unread, [key]: true } });
+  callAttention();
+  // The next message waits a moment: the end of a turn and how it ended can
+  // arrive in either order.
+  if (state.chats[key]?.queued.length) setTimeout(() => sendQueued(agent, session), 400);
+}
+
+/** Sends what waited for the turn to end, if it ended well; otherwise hands it back to the composer. */
+function sendQueued(agent: string, session: string) {
+  const key = chatKey(agent, session);
+  const c = state.chats[key];
+  if (!c || c.busy || c.queued.length === 0) return;
+  const last = c.messages[c.messages.length - 1];
+  if (c.error || (last && last.role !== 'user' && last.error)) {
+    unqueue(key);
+    toast(t('queueReturned'));
+    return;
+  }
+  const [next, ...rest] = c.queued;
+  set({ chats: { ...state.chats, [key]: { ...c, queued: rest } } });
+  void sendTo(agent, session, next.text, next.files);
+}
+
+/** Puts what waited in a conversation back into its composer, before what is there. */
+function unqueue(key: string) {
+  const c = state.chats[key];
+  if (!c?.queued.length) return;
+  const draft = state.drafts[key] ?? emptyDraft;
+  const text = [...c.queued.map((q) => q.text), draft.text].filter((x) => x.trim()).join('\n\n');
+  const files = [...c.queued.flatMap((q) => q.files), ...draft.files].filter((f, i, all) => all.findIndex((o) => o.path === f.path) === i);
+  set({ chats: { ...state.chats, [key]: { ...c, queued: [] } } });
+  setDraft(key, { text, files });
+}
+
+/** Keeps a message to send when the running turn of the open conversation ends. */
+export function queueMessage(text: string, files: Attachment[]) {
+  const { agent, session } = state;
+  if (!agent || (!text.trim() && files.length === 0)) return;
+  updateChat(agent, session, (c) => ({ ...c, queued: [...c.queued, { id: `queued-${++localId}`, text: text.trim(), files }] }));
+}
+
+export function dropQueued(id: string) {
+  updateChat(state.agent, state.session, (c) => ({ ...c, queued: c.queued.filter((q) => q.id !== id) }));
 }
 
 function onSession(u: SessionUpdate) {
@@ -494,6 +693,7 @@ function onChatError(e: ChatError) {
 }
 
 function onPermission(r: PermissionRequest) {
+  if (!chatOf(state, r.agent, r.sessionId).permissions.some((p) => p.id === r.permission.id)) callAttention();
   updateChat(r.agent, r.sessionId, (c) =>
     c.permissions.some((p) => p.id === r.permission.id) ? c : { ...c, permissions: [...c.permissions, r.permission] },
   );
@@ -504,6 +704,7 @@ function onPermissionResolved(r: PermissionResolved) {
 }
 
 function onQuestion(r: QuestionAsked) {
+  if (!chatOf(state, r.agent, r.sessionId).questions.some((q) => q.id === r.question.id)) callAttention();
   updateChat(r.agent, r.sessionId, (c) =>
     c.questions.some((q) => q.id === r.question.id) ? c : { ...c, questions: [...c.questions, r.question] },
   );
@@ -541,14 +742,13 @@ function wire() {
 let localId = 0;
 
 /** Sends the user's message in the open conversation, creating the conversation when it is new. */
-export async function send(text: string, attachments: Attachment[] = []) {
-  const agent = state.agent;
-  let session = state.session;
-  if (!agent || !text.trim()) return;
-  let full = text.trim();
-  if (attachments.length) {
-    full += `\n\n${t('attachedFiles')}\n` + attachments.map((a) => `- ${a.path}`).join('\n');
-  }
+export function send(text: string, attachments: Attachment[] = []) {
+  return sendTo(state.agent, state.session, text, attachments);
+}
+
+async function sendTo(agent: string, session: string, text: string, attachments: Attachment[]) {
+  if (!agent || (!text.trim() && attachments.length === 0)) return;
+  const full = withAttachments(text, attachments);
   const draft = session;
   const chat = chatOf(state, agent, session);
   const pending: Pending = {
@@ -563,11 +763,17 @@ export async function send(text: string, attachments: Attachment[] = []) {
       const created = await api.CreateSession(agent);
       session = created.id;
       putSession(agent, created);
-      // Move what the user sees from the unnamed draft to the real conversation.
+      // Move what the user sees from the unnamed draft to the real conversation,
+      // with what was written meanwhile.
       const chats = { ...state.chats };
       chats[chatKey(agent, session)] = { ...(chats[chatKey(agent, draft)] ?? emptyChat), live: true };
       delete chats[chatKey(agent, draft)];
-      set({ chats, ...(state.agent === agent && state.session === draft ? { session } : {}) });
+      const drafts = { ...state.drafts };
+      if (drafts[chatKey(agent, draft)]) {
+        drafts[chatKey(agent, session)] = drafts[chatKey(agent, draft)];
+        delete drafts[chatKey(agent, draft)];
+      }
+      set({ chats, drafts, ...(state.agent === agent && state.session === draft ? { session } : {}) });
     }
     await api.SendMessage(agent, session, full, agentOf(state, agent)?.model ?? '');
   } catch (e) {
@@ -576,6 +782,7 @@ export async function send(text: string, attachments: Attachment[] = []) {
       busy: false,
       pending: c.pending.map((p) => (p.id === pending.id ? { ...p, error: errorText(e) } : p)),
     }));
+    unqueue(chatKey(agent, session));
   }
 }
 
@@ -586,6 +793,25 @@ export function dropPending(id: string) {
 export async function resend(p: Pending) {
   dropPending(p.id);
   await send(p.text);
+}
+
+/**
+ * Takes back a message of the user and what followed it, and sends text in
+ * its place: editing a message, or, with the same text, asking for another
+ * reply. Changes to files made since then are taken back too.
+ */
+export async function resendFrom(messageId: string, text: string, files: Attachment[]): Promise<boolean> {
+  const { agent, session } = state;
+  if (!agent || !session || (!text.trim() && files.length === 0)) return false;
+  try {
+    await ensureReady(agent);
+    await api.RewindSession(agent, session, messageId);
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+  if (state.agent === agent && state.session === session) await sendTo(agent, session, text, files);
+  return true;
 }
 
 export async function abort() {

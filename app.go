@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -699,6 +701,16 @@ func (a *App) UndoSession(agent, id string) (string, error) {
 	return text, err
 }
 
+// RewindSession takes back a message of the user and what followed it, to
+// send it again changed or as it was.
+func (a *App) RewindSession(agent, id, messageID string) error {
+	h, err := a.hub(agent)
+	if err != nil {
+		return err
+	}
+	return h.Rewind(id, messageID)
+}
+
 // RedoSession brings back what UndoSession took away; false means there was
 // nothing to bring back.
 func (a *App) RedoSession(agent, id string) (bool, error) {
@@ -746,20 +758,32 @@ type Attachment struct {
 // AttachFiles lets the user pick files and puts them where the agent can read
 // them: a file outside the project folder is copied into its uploads folder.
 func (a *App) AttachFiles(agent string) ([]Attachment, error) {
-	info, ok := a.data().Agent(agent)
-	if !ok {
+	if _, ok := a.data().Agent(agent); !ok {
 		return nil, fmt.Errorf("no agent named %q", agent)
 	}
 	picked, err := runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{})
 	if err != nil {
 		return nil, err
 	}
+	return a.AttachPaths(agent, picked)
+}
+
+// AttachPaths does what AttachFiles does for files the user dropped on the
+// window. A folder can be given only from inside the project folder.
+func (a *App) AttachPaths(agent string, paths []string) ([]Attachment, error) {
+	info, ok := a.data().Agent(agent)
+	if !ok {
+		return nil, fmt.Errorf("no agent named %q", agent)
+	}
 	out := []Attachment{}
-	for _, path := range picked {
+	for _, path := range paths {
 		if within(info.Workspace, path) {
 			rel, _ := filepath.Rel(info.Workspace, path)
 			out = append(out, Attachment{Name: filepath.Base(path), Path: "/workspace/" + filepath.ToSlash(rel)})
 			continue
+		}
+		if st, err := os.Stat(path); err == nil && st.IsDir() {
+			return out, fmt.Errorf("%s is a folder outside the project folder; only files can be attached from there", filepath.Base(path))
 		}
 		name, err := copyInto(filepath.Join(info.Workspace, "uploads"), path)
 		if err != nil {
@@ -770,17 +794,76 @@ func (a *App) AttachFiles(agent string) ([]Attachment, error) {
 	return out, nil
 }
 
+// maxPasted is the most AttachData takes: what is pasted passes through the
+// page as text.
+const maxPasted = 25 << 20
+
+// AttachData puts what the user pasted (a screenshot, a copied file) into the
+// project's uploads folder: data is the file's content in base64.
+func (a *App) AttachData(agent, name, data string) (Attachment, error) {
+	info, ok := a.data().Agent(agent)
+	if !ok {
+		return Attachment{}, fmt.Errorf("no agent named %q", agent)
+	}
+	if base64.StdEncoding.DecodedLen(len(data)) > maxPasted+3 {
+		return Attachment{}, fmt.Errorf("what was pasted is larger than %d MB; attach it as a file instead", maxPasted>>20)
+	}
+	content, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return Attachment{}, fmt.Errorf("what was pasted could not be read: %w", err)
+	}
+	name = pastedName(name)
+	saved, err := writeInto(filepath.Join(info.Workspace, "uploads"), name, bytes.NewReader(content))
+	if err != nil {
+		return Attachment{}, err
+	}
+	return Attachment{Name: saved, Path: "/workspace/uploads/" + saved}, nil
+}
+
+// pastedName makes a name the browser gave a pasted file safe to use as a
+// file name; a screenshot has none of its own.
+func pastedName(name string) string {
+	name = filepath.Base(strings.ReplaceAll(name, "\\", "/"))
+	name = strings.Map(func(r rune) rune {
+		if r < 32 || strings.ContainsRune(`<>:"/\|?*`, r) {
+			return '-'
+		}
+		return r
+	}, strings.TrimSpace(name))
+	name = strings.Trim(name, ". ")
+	if runes := []rune(name); len(runes) > 120 {
+		ext := filepath.Ext(name)
+		if len([]rune(ext)) > 16 {
+			ext = ""
+		}
+		name = strings.TrimRight(string(runes[:120-len([]rune(ext))]), ". ") + ext
+	}
+	if name == "" || name == "-" {
+		name = "pasted"
+	}
+	// A browser calls every pasted picture image.png.
+	if strings.EqualFold(name, "image.png") {
+		name = "screenshot-" + time.Now().Format("20060102-150405") + ".png"
+	}
+	return name
+}
+
 // copyInto copies a file into dir under a name that is not taken yet.
 func copyInto(dir, source string) (string, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
 	in, err := os.Open(source)
 	if err != nil {
 		return "", err
 	}
 	defer in.Close()
-	base := filepath.Base(source)
+	return writeInto(dir, filepath.Base(source), in)
+}
+
+// writeInto writes content into dir as base, or under a numbered name when
+// base is taken.
+func writeInto(dir, base string, content io.Reader) (string, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
 	ext := filepath.Ext(base)
 	stem := strings.TrimSuffix(base, ext)
 	for n := 1; n < 1000; n++ {
@@ -795,7 +878,7 @@ func copyInto(dir, source string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		_, err = io.Copy(out, in)
+		_, err = io.Copy(out, content)
 		if closeErr := out.Close(); err == nil {
 			err = closeErr
 		}
@@ -816,6 +899,13 @@ func (a *App) OpenWorkspace(agent string) error {
 	}
 	show := append(platform.FileManager(platform.Name()), info.Workspace)
 	return exec.Command(show[0], show[1:]...).Start()
+}
+
+// Attention asks for the user's eye while the window is behind others: an
+// agent finished or waits for an answer. On Windows the taskbar button
+// flashes until the window is brought forward; elsewhere nothing happens yet.
+func (a *App) Attention() {
+	attention()
 }
 
 // OpenExternal opens a web link in the user's browser.

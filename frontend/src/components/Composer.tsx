@@ -1,6 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { api, type AgentView, type Attachment, type Command } from '../api';
-import { abort, fail, send, setModel, useStore, useT, type Chat } from '../store';
+import {
+  abort, attachPasted, chatKey, dropQueued, emptyDraft, fail, getState, queueMessage, send, setDraft, setModel, splitAttachments,
+  useStore, useT, type Chat,
+} from '../store';
 import { builtInFor, builtIns, type BuiltIn } from '../commands';
 import type { Key } from '../i18n';
 import { IconArrowUp, IconChevronDown, IconClip, IconFile, IconStop, IconX } from '../icons';
@@ -26,10 +29,16 @@ function groupOf(source: string | undefined): Key {
   return 'skills';
 }
 
-export function Composer({ agent, chat }: { agent: AgentView; chat: Chat }) {
+/**
+ * Where the user writes. What is written stays with its conversation while
+ * the user looks at another one; files can be picked, dropped on the window
+ * or pasted; while a turn runs, what is sent waits for it to end.
+ */
+export function Composer({ agent, chat, session }: { agent: AgentView; chat: Chat; session: string }) {
   const t = useT();
-  const [text, setText] = useState('');
-  const [files, setFiles] = useState<Attachment[]>([]);
+  const key = chatKey(agent.name, session);
+  const draft = useStore((s) => s.drafts[key]) ?? emptyDraft;
+  const { text, files } = draft;
   const [pick, setPick] = useState(0);
   const [menuOff, setMenuOff] = useState(false); // the user closed the slash menu with Escape
   const area = useRef<HTMLTextAreaElement>(null);
@@ -39,17 +48,25 @@ export function Composer({ agent, chat }: { agent: AgentView; chat: Chat }) {
   const lang = useStore((s) => s.lang);
   const seeded = useRef(seed.nonce);
 
-  // A suggestion chip or an undone message fills the box; the user still decides to send.
+  // The draft as it is now: a handler may run before the next render.
+  const current = () => getState().drafts[key] ?? emptyDraft;
+  const setText = (value: string) => setDraft(key, { ...current(), text: value });
+  const setFiles = (list: Attachment[]) => setDraft(key, { ...current(), files: list });
+
+  // A suggestion chip, an undone message or a dropped file fills the box; the user still decides to send.
   useEffect(() => {
     if (seed.nonce !== seeded.current) {
       seeded.current = seed.nonce;
-      setText(seed.text);
-      area.current?.focus();
+      const el = area.current;
+      el?.focus();
+      el?.setSelectionRange(el.value.length, el.value.length);
     }
   }, [seed]);
 
   useEffect(() => {
-    area.current?.focus();
+    const el = area.current;
+    el?.focus();
+    el?.setSelectionRange(el.value.length, el.value.length);
   }, []);
 
   useLayoutEffect(() => {
@@ -109,7 +126,7 @@ export function Composer({ agent, chat }: { agent: AgentView; chat: Chat }) {
     area.current?.focus();
   };
 
-  const canSend = text.trim().length > 0 && !chat.busy && agent.sandbox !== 'missing';
+  const canSend = (text.trim().length > 0 || files.length > 0) && agent.sandbox !== 'missing';
 
   const submit = () => {
     // The app's own commands do not wait for a turn to end: /undo stops one.
@@ -121,14 +138,44 @@ export function Composer({ agent, chat }: { agent: AgentView; chat: Chat }) {
     }
     if (!canSend) return;
     const message = text;
-    const attached = files;
-    setText('');
-    setFiles([]);
-    void send(message, attached);
+    // A pasted picture's preview is the page's own and goes no further.
+    const attached = files.map(({ preview, ...file }) => {
+      if (preview) URL.revokeObjectURL(preview);
+      return file;
+    });
+    setDraft(key, emptyDraft);
+    // While a turn runs, the message waits for it to end.
+    if (chat.busy) queueMessage(message, attached);
+    else void send(message, attached);
+  };
+
+  // What the user said last in this conversation, without its files.
+  const lastSaid = () => {
+    for (let i = chat.messages.length - 1; i >= 0; i--) {
+      const m = chat.messages[i];
+      if (m.role !== 'user') continue;
+      const said = m.parts.filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n');
+      return splitAttachments(said).body;
+    }
+    return '';
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return; // an input method is still composing
+    if (e.key === 'Escape' && !menuOpen && chat.busy) {
+      e.preventDefault();
+      void abort();
+      return;
+    }
+    // An empty box takes back what was said last, to change it and send it again.
+    if (e.key === 'ArrowUp' && !text && files.length === 0 && !menuOpen) {
+      const said = lastSaid();
+      if (said) {
+        e.preventDefault();
+        setText(said);
+      }
+      return;
+    }
     if (menuOpen) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
@@ -158,11 +205,27 @@ export function Composer({ agent, chat }: { agent: AgentView; chat: Chat }) {
   const attach = async () => {
     try {
       const picked = await api.AttachFiles(agent.name);
-      if (picked?.length) setFiles((old) => [...old, ...picked.filter((p) => !old.some((o) => o.path === p.path))]);
+      const old = current().files;
+      if (picked?.length) setFiles([...old, ...picked.filter((p) => !old.some((o) => o.path === p.path))]);
     } catch (e) {
       fail(e);
     }
     area.current?.focus();
+  };
+
+  // A pasted screenshot or copied file is attached. Text that comes with a
+  // picture of itself (cells copied from a spreadsheet) is pasted as text.
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const pasted = [...e.clipboardData.files];
+    if (pasted.length === 0 || e.clipboardData.getData('text/plain')) return;
+    e.preventDefault();
+    void attachPasted(agent.name, session, pasted);
+  };
+
+  const unattach = (path: string) => {
+    const gone = current().files.find((x) => x.path === path);
+    if (gone?.preview) URL.revokeObjectURL(gone.preview);
+    setFiles(current().files.filter((x) => x.path !== path));
   };
 
   const modelItems: MenuItem[] = [];
@@ -209,14 +272,26 @@ export function Composer({ agent, chat }: { agent: AgentView; chat: Chat }) {
           ))}
         </div>
       )}
+      {chat.queued.length > 0 && (
+        <div className="queued-list" aria-label={t('queuedTitle')}>
+          {chat.queued.map((q) => (
+            <div key={q.id} className="queued" title={q.text}>
+              <span className="queued-tag">{t('queuedTag')}</span>
+              <span className="queued-text">{q.text || q.files.map((f) => f.name).join(', ')}</span>
+              {q.files.length > 0 && q.text && <span className="queued-files"><IconFile size={13} />{q.files.length}</span>}
+              <button type="button" className="icon-btn sm" title={t('queuedDrop')} onClick={() => dropQueued(q.id)}><IconX size={13} /></button>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="composer">
         {files.length > 0 && (
           <div className="attachments">
             {files.map((f) => (
-              <span key={f.path} className="file-chip" title={f.path}>
-                <IconFile size={14} />
-                {f.name}
-                <button type="button" className="chip-x" aria-label={t('delete')} onClick={() => setFiles(files.filter((x) => x.path !== f.path))}>
+              <span key={f.path} className={`file-chip${f.preview ? ' has-preview' : ''}`} title={f.path}>
+                {f.preview ? <img className="file-preview" src={f.preview} alt="" /> : <IconFile size={14} />}
+                <span className="file-name">{f.name}</span>
+                <button type="button" className="chip-x" aria-label={t('delete')} onClick={() => unattach(f.path)}>
                   <IconX size={12} />
                 </button>
               </span>
@@ -225,9 +300,10 @@ export function Composer({ agent, chat }: { agent: AgentView; chat: Chat }) {
         )}
         <textarea
           ref={area} rows={1} value={text} spellCheck={false}
-          placeholder={t('placeholder', { agent: agent.name })}
+          placeholder={chat.busy ? t('placeholderBusy') : t('placeholder', { agent: agent.name })}
           onChange={(e) => change(e.target.value)}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
         />
         <div className="composer-bar">
           <button type="button" className="icon-btn" title={t('attach')} onClick={() => void attach()}><IconClip /></button>
@@ -236,8 +312,11 @@ export function Composer({ agent, chat }: { agent: AgentView; chat: Chat }) {
             <IconChevronDown size={14} />
           </Menu>
           <span className="grow" />
+          {chat.busy && canSend && (
+            <button type="button" className="send queue" title={t('queueSend')} onClick={submit}><IconArrowUp /></button>
+          )}
           {chat.busy ? (
-            <button type="button" className="send stop" title={t('stopTurn')} onClick={() => void abort()}><IconStop /></button>
+            <button type="button" className="send stop" title={`${t('stopTurn')} (Esc)`} onClick={() => void abort()}><IconStop /></button>
           ) : (
             <button type="button" className="send" title={t('send')} disabled={!canSend} onClick={submit}><IconArrowUp /></button>
           )}

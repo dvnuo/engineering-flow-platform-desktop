@@ -85,6 +85,45 @@ func TestParsePermissionBothShapes(t *testing.T) {
 	if older.Tool != "edit" || older.Title != "Edit src/a.go" || len(older.Patterns) != 1 || older.CallID != "c3" {
 		t.Errorf("older shape: %+v", older)
 	}
+	// An edit that waits for a yes shows the change itself, not its JSON.
+	edit := ParsePermission(asObj(decode(t, `{"id":"per_3","sessionID":"ses_1","permission":"edit","patterns":["src/a.go"],
+	  "metadata":{"filepath":"/workspace/src/a.go","diff":"--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n"}}`)))
+	if edit.Diff == "" || !strings.Contains(edit.Diff, "+new") || edit.Detail != "/workspace/src/a.go" {
+		t.Errorf("an edit: %+v", edit)
+	}
+}
+
+// What the UI draws for a tool besides its input and output: the change it
+// made, the to-do list, a subagent's steps.
+func TestParsePartExtras(t *testing.T) {
+	edit, ok := ParsePart(asObj(decode(t, `{"id":"p1","type":"tool","tool":"edit","callID":"c1","state":{"status":"completed",
+	  "input":{"filePath":"/workspace/a.go","oldString":"x","newString":"y"},"output":"",
+	  "metadata":{"diff":"Index: /workspace/a.go\n--- /workspace/a.go\n+++ /workspace/a.go\n@@ -1 +1 @@\n-x\n+y\n","filediff":{"additions":1,"deletions":1}}}}`)))
+	if !ok || edit.Summary != "/workspace/a.go" || !strings.Contains(edit.Diff, "@@ -1 +1 @@") || edit.Todos != nil {
+		t.Errorf("edit: %+v", edit)
+	}
+
+	todo, _ := ParsePart(asObj(decode(t, `{"id":"p2","type":"tool","tool":"todowrite","state":{"status":"completed",
+	  "input":{"todos":[{"content":"Read the code","status":"completed","priority":"high","id":"1"},
+	    {"content":"  ","status":"pending","id":"2"},{"content":"Fix the bug","id":"3"}]},"output":"[]"}}`)))
+	if len(todo.Todos) != 2 || todo.Todos[0] != (Todo{Content: "Read the code", Status: "completed", Priority: "high"}) ||
+		todo.Todos[1].Status != "pending" || todo.Diff != "" {
+		t.Errorf("to-dos: %+v", todo.Todos)
+	}
+
+	task, _ := ParsePart(asObj(decode(t, `{"id":"p3","type":"tool","tool":"task","state":{"status":"running",
+	  "input":{"description":"Find the callers","prompt":"…","subagent_type":"explore"},
+	  "metadata":{"sessionId":"ses_2","summary":[{"id":"x","tool":"grep","state":{"status":"completed","title":"Login\nmore"}},
+	    {"id":"y","tool":"read","state":{"status":"running"}},{"id":"z"}]}}}`)))
+	if task.Summary != "Find the callers" || len(task.Steps) != 2 || task.Steps[0] != (Step{Tool: "grep", Title: "Login", Status: "completed"}) ||
+		task.Steps[1].Status != "running" {
+		t.Errorf("subagent: %+v", task)
+	}
+	// Only the task tool's summary is a list of steps.
+	other, _ := ParsePart(asObj(decode(t, `{"id":"p4","type":"tool","tool":"mcp_x","state":{"status":"completed","metadata":{"summary":[{"tool":"a"}]}}}`)))
+	if other.Steps != nil {
+		t.Errorf("another tool's summary: %+v", other.Steps)
+	}
 }
 
 func TestParseModelsOnlyConnected(t *testing.T) {
