@@ -66,3 +66,11 @@ func attention() {
 	info.size = uint32(unsafe.Sizeof(info))
 	_, _, _ = flashWindowEx.Call(uintptr(unsafe.Pointer(&info)))
 }
+
+var allowSetForegroundWindow = windows.NewLazySystemDLL("user32.dll").NewProc("AllowSetForegroundWindow")
+
+// allowForeground lets another process of this app bring its window in front
+// of this one's: Windows allows that only to the process the user is in.
+func allowForeground(pid int) {
+	_, _, _ = allowSetForegroundWindow.Call(uintptr(pid))
+}

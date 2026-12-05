@@ -7,18 +7,23 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { Part, Step, Todo } from '../api';
 import { renderMarkdown } from '../markdown';
-import { useT } from '../store';
+import { useStore, useT } from '../store';
 import type { Key } from '../i18n';
 import {
   IconBox, IconBrain, IconCheck, IconChevron, IconCopy, IconFile, IconGlobe, IconHelp, IconList, IconPlug, IconSearch,
   IconTerminal, IconTool, IconX,
 } from '../icons';
 import { copyText, Spinner } from './Common';
+import { showPictures } from './Images';
 
 export const Markdown = memo(function Markdown({ text, streaming }: { text: string; streaming: boolean }) {
+  const agent = useStore((s) => s.agent);
+  const box = useRef<HTMLDivElement>(null);
   const shown = useSmoothText(text, streaming);
   const html = useMemo(() => renderMarkdown(shown), [shown]);
-  return <div className={`md${streaming ? ' streaming' : ''}`} dangerouslySetInnerHTML={{ __html: html }} />;
+  // A picture of the project folder the text shows is read once it is drawn.
+  useEffect(() => showPictures(box.current, agent), [html, agent]);
+  return <div ref={box} className={`md${streaming ? ' streaming' : ''}`} dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 /**

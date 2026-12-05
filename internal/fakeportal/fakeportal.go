@@ -17,6 +17,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -71,6 +72,8 @@ type Server struct {
 	KitProblem string
 	// NoApps makes this a Portal whose apps are switched off.
 	NoApps bool
+	// NoAnyone makes it a Portal that allows no link for anyone.
+	NoAnyone bool
 	// Old makes this a Portal from before assistant types, apps and tasks
 	// were offered to the app: it sends no types and has none of the addresses.
 	Old bool
@@ -84,6 +87,7 @@ type Server struct {
 	order      []string
 	types      []Type
 	Downloads  map[string]int // tool -> times fetched; "kit:<id>" for a type's kit
+	shares     map[string]*Share
 	mux        *http.ServeMux
 }
 
@@ -165,6 +169,10 @@ func New() *Server {
 	mux.HandleFunc("GET /api/desktop/kits/{id}", s.kit)
 	mux.HandleFunc("GET /api/desktop/apps", s.apps)
 	mux.HandleFunc("GET /api/desktop/tasks", s.tasks)
+	mux.HandleFunc("GET /api/desktop/shares/{key}", s.shareState)
+	mux.HandleFunc("PUT /api/desktop/shares/{key}", s.putShare)
+	mux.HandleFunc("PATCH /api/desktop/shares/{key}", s.shareScope)
+	mux.HandleFunc("DELETE /api/desktop/shares/{key}", s.unshare)
 	mux.HandleFunc("GET /", s.page)
 	s.mux = mux
 	return s
@@ -334,7 +342,7 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 		`main{max-width:28rem;padding:2rem}h1{font-size:1.15rem;margin:0 0 .4rem}p{margin:0;color:#606060}` +
 		`@media(prefers-color-scheme:dark){body{background:#191919;color:#f5f5f5}p{color:#b8b8b8}}</style></head>` +
 		`<body><main><h1>The demo has no Portal behind it</h1><p>With a real EFP Portal this is the page EFP Desktop opened: ` +
-		`an app, a task, or your settings.</p></main></body></html>`))
+		`an app, a task, a shared conversation, or your settings.</p></main></body></html>`))
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
@@ -692,4 +700,154 @@ func (s *Server) tooOld(w http.ResponseWriter, r *http.Request) bool {
 func writeJSON(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+// Share is a conversation the app shared, as the stand-in keeps it.
+type Share struct {
+	Token    string
+	Scope    string
+	Copy     json.RawMessage // what the app sent, scope and images included
+	Messages int
+	Images   int
+	Created  time.Time
+	Updated  time.Time
+}
+
+// SharedCopy returns what the app last sent for a conversation, and whether it was shared.
+func (s *Server) SharedCopy(key string) (Share, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	found, ok := s.shares[key]
+	if !ok {
+		return Share{}, false
+	}
+	return *found, true
+}
+
+func (s *Server) shareAnswer(found *Share) obj {
+	answer := obj{"shared": false, "group_name": "Demo team", "anyone_enabled": !s.NoAnyone}
+	if found != nil {
+		answer["shared"] = true
+		answer["url"] = "/share/" + found.Token
+		answer["scope"] = found.Scope
+		answer["created_at"] = found.Created.UTC().Format("2006-01-02T15:04:05Z")
+		answer["updated_at"] = found.Updated.UTC().Format("2006-01-02T15:04:05Z")
+		answer["message_count"] = found.Messages
+	}
+	return answer
+}
+
+func (s *Server) scopeProblem(scope string) string {
+	switch scope {
+	case "group", "members":
+		return ""
+	case "anyone":
+		if s.NoAnyone {
+			return "Sharing with anyone is turned off on this Portal"
+		}
+		return ""
+	}
+	return "Choose who can open the link: your group, the Portal's members, or anyone."
+}
+
+func (s *Server) shareState(w http.ResponseWriter, r *http.Request) {
+	if !s.member(w, r) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	writeJSON(w, s.shareAnswer(s.shares[r.PathValue("key")]))
+}
+
+func (s *Server) putShare(w http.ResponseWriter, r *http.Request) {
+	if !s.member(w, r) {
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
+	if err != nil {
+		refuse(w, http.StatusBadRequest, "The shared conversation could not be read.")
+		return
+	}
+	var sent struct {
+		Scope    string `json:"scope"`
+		Messages []obj  `json:"messages"`
+		Images   []struct {
+			FileID string `json:"file_id"`
+			Data   string `json:"data"`
+		} `json:"images"`
+	}
+	if json.Unmarshal(data, &sent) != nil || sent.Messages == nil {
+		refuse(w, http.StatusBadRequest, "The shared conversation could not be read.")
+		return
+	}
+	if problem := s.scopeProblem(sent.Scope); problem != "" {
+		refuse(w, http.StatusBadRequest, problem)
+		return
+	}
+	for _, image := range sent.Images {
+		content, err := base64.StdEncoding.DecodeString(image.Data)
+		sum := sha256.Sum256(content)
+		if err != nil || hex.EncodeToString(sum[:]) != image.FileID {
+			refuse(w, http.StatusBadRequest, "The shared conversation could not be read.")
+			return
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.shares == nil {
+		s.shares = map[string]*Share{}
+	}
+	key := r.PathValue("key")
+	found := s.shares[key]
+	now := time.Now()
+	if found == nil {
+		found = &Share{Token: randomToken(), Created: now}
+		s.shares[key] = found
+	}
+	found.Scope, found.Copy, found.Messages, found.Images, found.Updated = sent.Scope, data, len(sent.Messages), len(sent.Images), now
+	writeJSON(w, s.shareAnswer(found))
+}
+
+func (s *Server) shareScope(w http.ResponseWriter, r *http.Request) {
+	if !s.member(w, r) {
+		return
+	}
+	var sent struct {
+		Scope string `json:"scope"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&sent)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	found := s.shares[r.PathValue("key")]
+	if found == nil {
+		refuse(w, http.StatusNotFound, "This conversation is not shared")
+		return
+	}
+	if problem := s.scopeProblem(sent.Scope); problem != "" {
+		refuse(w, http.StatusBadRequest, problem)
+		return
+	}
+	found.Scope = sent.Scope
+	writeJSON(w, s.shareAnswer(found))
+}
+
+func (s *Server) unshare(w http.ResponseWriter, r *http.Request) {
+	if !s.member(w, r) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := r.PathValue("key")
+	if s.shares[key] == nil {
+		refuse(w, http.StatusNotFound, "This conversation is not shared")
+		return
+	}
+	delete(s.shares, key)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func randomToken() string {
+	raw := make([]byte, 24)
+	_, _ = rand.Read(raw)
+	return base64.RawURLEncoding.EncodeToString(raw)
 }

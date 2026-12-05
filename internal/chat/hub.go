@@ -2013,14 +2013,21 @@ func (h *Hub) sessionChanged(ctx context.Context, sessionID string) {
 	_ = h.refresh(ctx, sessionID)
 }
 
-// Fork copies a conversation into a new one that can go its own way.
-func (h *Hub) Fork(sessionID string) (opencode.Session, error) {
+// Fork copies a conversation into a new one that can go its own way: the
+// messages before `before`, or, with none named, all the messages shown (not
+// those an undo has hidden).
+func (h *Hub) Fork(sessionID, before string) (opencode.Session, error) {
 	ctx, cancel, err := h.request()
 	if err != nil {
 		return opencode.Session{}, err
 	}
 	defer cancel()
-	s, err := h.oc.Fork(ctx, sessionID)
+	if before == "" {
+		h.mu.Lock()
+		before = h.tops[sessionID].Revert
+		h.mu.Unlock()
+	}
+	s, err := h.oc.Fork(ctx, sessionID, before)
 	if err != nil {
 		return s, err
 	}

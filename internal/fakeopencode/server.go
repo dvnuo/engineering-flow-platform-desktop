@@ -296,6 +296,9 @@ func (s *Server) dropReverted(sess *fsession) {
 }
 
 func (s *Server) fork(w http.ResponseWriter, r *http.Request) {
+	var body obj
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	before, _ := body["messageID"].(string)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess := s.find(w, r)
@@ -307,9 +310,10 @@ func (s *Server) fork(w http.ResponseWriter, r *http.Request) {
 	info := obj{"id": id, "title": title + " (fork)", "version": "1.19.3-demo", "projectID": "demo", "directory": "/workspace",
 		"time": obj{"created": now(), "updated": now()}}
 	copied := &fsession{Info: info}
-	from, _ := sess.Info["revert"].(obj)
+	// The copy ends before the message named, or holds every message; what
+	// an undo hides is left out by the caller naming its first message.
 	for _, m := range sess.Messages {
-		if from != nil && m.Info["id"] == from["messageID"] {
+		if before != "" && m.Info["id"] == before {
 			break
 		}
 		// The copy goes through JSON so that the two conversations share nothing.

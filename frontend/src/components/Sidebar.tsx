@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import type { AgentView, Session } from '../api';
 import { api } from '../api';
 import {
-  chatKey, connect, fail, newChat, openDialog, openSession, refreshAgents, renameSession, selectAgent, sessionTitle,
+  chatKey, connect, fail, newChat, openDialog, openSession, openWindow, refreshAgents, renameSession, selectAgent, sessionTitle,
   stopAgent, useStore, useT, type Chat, type SessionsOf,
 } from '../store';
 import type { Key } from '../i18n';
-import { IconBox, IconEdit, IconFolder, IconMore, IconPlay, IconPlus, IconPower, IconRefresh, IconSearch, IconTrash, IconX } from '../icons';
+import {
+  IconBox, IconEdit, IconFolder, IconMore, IconPlay, IconPlus, IconPower, IconRefresh, IconSearch, IconShare, IconTrash, IconWindow, IconX,
+} from '../icons';
 import { Menu, Spinner, type MenuItem } from './Common';
 
 type Activity = 'waiting' | 'busy' | 'unread' | '';
@@ -183,6 +185,8 @@ function SessionList({ agent, sessions, query }: { agent: string; sessions: Sess
   const open = useStore((s) => s.session);
   const chats = useStore((s) => s.chats);
   const unread = useStore((s) => s.unread);
+  const elsewhere = useStore((s) => s.elsewhere);
+  const member = useStore((s) => s.tools?.signedIn === true);
   const [renaming, setRenaming] = useState('');
   if (!sessions?.loaded) return null;
   if (sessions.list.length === 0) return <div className="session-empty">{t('noSessions')}</div>;
@@ -211,11 +215,16 @@ function SessionList({ agent, sessions, query }: { agent: string; sessions: Sess
             ) : (
               <div key={s.id} className={`session${open === s.id ? ' open' : ''}`} onClick={() => openSession(agent, s.id)}>
                 <span className="session-title">{sessionTitle(s, t('untitled'))}</span>
+                {elsewhere[chatKey(agent, s.id)] && (
+                  <span className="session-elsewhere" title={t('inOwnWindow')}><IconWindow size={13} /></span>
+                )}
                 <ActivityMark activity={activityOf(chats[chatKey(agent, s.id)], !!unread[chatKey(agent, s.id)])} />
                 <Menu
                   className="icon-btn sm row-more" align="left" title={t('rename')}
                   items={[
+                    { label: t('openWindow'), icon: <IconWindow size={16} />, onSelect: () => void openWindow(agent, s.id) },
                     { label: t('rename'), icon: <IconEdit size={16} />, onSelect: () => setRenaming(s.id), disabled: !sessions.live },
+                    ...(member ? [{ label: t('shareMenu'), icon: <IconShare size={16} />, onSelect: () => openDialog({ kind: 'share', agent, session: s }) }] : []),
                     { label: t('delete'), icon: <IconTrash size={16} />, danger: true, disabled: !sessions.live,
                       onSelect: () => openDialog({ kind: 'delete-session', agent, session: s }) },
                   ]}

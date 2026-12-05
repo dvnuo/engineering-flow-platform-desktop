@@ -3,12 +3,12 @@
 
 import { useSyncExternalStore } from 'react';
 import {
-  api, on, errorText,
+  api, on, errorText, windowShows, windowTarget,
   type AgentKitView, type AgentStatus, type AgentView, type Attachment, type ChatError, type Command, type Environment,
   type KitChoice, type KitStatus, type McpServer, type Message, type MessageUpdate, type Models, type Part, type Permission,
   type PermissionRequest, type PermissionResolved, type PortalApps, type PortalTasks, type QuestionAsked, type QuestionRequest,
   type QuestionResolved, type Session, type SessionStatus, type SessionUpdate, type Settings, type ToolsStatus, type Transcript,
-  type UpdateState,
+  type UpdateState, type WindowsOpen, type WindowTarget,
 } from './api';
 import { langForTag, systemLang, translate, type Key, type Lang } from './i18n';
 
@@ -60,7 +60,9 @@ export type Dialog =
   | { kind: 'delete-session'; agent: string; session: Session }
   | { kind: 'settings' }
   | { kind: 'help' }
-  | { kind: 'update' };
+  | { kind: 'update' }
+  | { kind: 'image'; src: string; name: string }
+  | { kind: 'share'; agent: string; session: Session };
 
 /**
  * What the rail switches between: the agents with their conversations, the
@@ -121,6 +123,10 @@ export interface State {
   dialog: Dialog | null;
   toasts: Toast[];
   pane: boolean; // the list column is shown
+  // A window of one conversation (bridge.go): the conversation it was opened
+  // on; null in the main window.
+  single: WindowTarget | null;
+  elsewhere: Record<string, true>; // conversations open in windows of their own, by chatKey; the main window's
 }
 
 const emptyChat: Chat = {
@@ -137,13 +143,19 @@ let state: State = {
   sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, tools: null, toolsBusy: '', update: null,
   kits: {}, apps: noListing, tasks: noListing,
   view: 'agents', connector: '', app: '', task: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,
-  dialog: null, toasts: [], pane: true,
+  dialog: null, toasts: [], pane: true, single: null, elsewhere: {},
 };
 
 const listeners = new Set<() => void>();
 
 function set(patch: Partial<State>) {
+  const before = state;
   state = { ...state, ...patch };
+  // A window of one conversation that goes on to another (a fork, a new one)
+  // says so: the main window leaves that one to it.
+  if (state.single && before.single && (state.agent !== before.agent || state.session !== before.session)) {
+    void windowShows(state.agent, state.session).catch(() => undefined);
+  }
   listeners.forEach((l) => l());
 }
 
@@ -359,13 +371,20 @@ darkQuery.addEventListener('change', () => {
 
 export async function boot() {
   wire();
+  const single = await windowTarget().catch(() => null);
+  if (single) set({ single, pane: false });
   const env = await api.Environment();
   set({ env });
   applyAppearance(env.settings);
-  void loadUpdate();
+  if (!single) void loadUpdate();
   // Whether a member is signed in to the Portal decides what the rail offers.
   void api.ToolsStatus().then(putTools).catch(() => undefined);
   await refreshAgents();
+  if (single) {
+    set({ booted: true });
+    selectAgent(single.agent, single.session);
+    return;
+  }
   const managed = state.agents.filter((a) => a.managed);
   const last = localStorage.getItem('efp.agent');
   const pick = managed.find((a) => a.name === last) ?? managed[0];
@@ -407,7 +426,7 @@ export async function refreshAgents() {
 export function selectAgent(name: string, session = '', view: View = 'agents') {
   set({ agent: name, session, view });
   if (session) markRead(chatKey(name, session));
-  localStorage.setItem('efp.agent', name);
+  if (!state.single) localStorage.setItem('efp.agent', name); // what the main window opens on next
   const agent = agentOf(state, name);
   if (!agent?.managed) return;
   void loadSessions(name);
@@ -623,6 +642,32 @@ function callAttention() {
   if (!looking()) void api.Attention().catch(() => undefined);
 }
 
+/**
+ * Whether this window looks after a conversation: tells of its turns that
+ * ended and of what it waits for. A window of one conversation looks after
+ * the one it shows, and the main window after every other.
+ */
+function mine(agent: string, session: string): boolean {
+  if (state.single) return state.agent === agent && state.session === session;
+  return !state.elsewhere[chatKey(agent, session)];
+}
+
+function onWindows(w: WindowsOpen) {
+  if (state.single) return;
+  const elsewhere: Record<string, true> = {};
+  for (const target of w.open) elsewhere[chatKey(target.agent, target.session)] = true;
+  set({ elsewhere });
+}
+
+/** Shows a conversation in a window of its own. */
+export async function openWindow(agent: string, session: string) {
+  try {
+    await api.OpenWindow(agent, session);
+  } catch (e) {
+    fail(e);
+  }
+}
+
 function markRead(key: string) {
   if (!state.unread[key]) return;
   const unread = { ...state.unread };
@@ -638,8 +683,10 @@ export function windowFocused() {
 function turnEnded(agent: string, session: string) {
   const key = chatKey(agent, session);
   const open = state.view === 'agents' && state.agent === agent && state.session === session;
-  if (!open || !looking()) set({ unread: { ...state.unread, [key]: true } });
-  callAttention();
+  if (mine(agent, session)) {
+    if (!open || !looking()) set({ unread: { ...state.unread, [key]: true } });
+    callAttention();
+  }
   // The next message waits a moment: the end of a turn and how it ended can
   // arrive in either order.
   if (state.chats[key]?.queued.length) setTimeout(() => sendQueued(agent, session), 400);
@@ -683,6 +730,18 @@ export function dropQueued(id: string) {
   updateChat(state.agent, state.session, (c) => ({ ...c, queued: c.queued.filter((q) => q.id !== id) }));
 }
 
+/** Moves a waiting message of the open conversation so that it goes out at place `to` (0 is next). */
+export function moveQueued(id: string, to: number) {
+  updateChat(state.agent, state.session, (c) => {
+    const from = c.queued.findIndex((q) => q.id === id);
+    if (from < 0) return c;
+    const rest = c.queued.filter((q) => q.id !== id);
+    const at = Math.max(0, Math.min(rest.length, to));
+    if (at === from) return c;
+    return { ...c, queued: [...rest.slice(0, at), c.queued[from], ...rest.slice(at)] };
+  });
+}
+
 function onSession(u: SessionUpdate) {
   putSession(u.agent, u.session, u.removed);
   if (u.removed && state.agent === u.agent && state.session === u.session.id) set({ session: '' });
@@ -693,7 +752,7 @@ function onChatError(e: ChatError) {
 }
 
 function onPermission(r: PermissionRequest) {
-  if (!chatOf(state, r.agent, r.sessionId).permissions.some((p) => p.id === r.permission.id)) callAttention();
+  if (mine(r.agent, r.sessionId) && !chatOf(state, r.agent, r.sessionId).permissions.some((p) => p.id === r.permission.id)) callAttention();
   updateChat(r.agent, r.sessionId, (c) =>
     c.permissions.some((p) => p.id === r.permission.id) ? c : { ...c, permissions: [...c.permissions, r.permission] },
   );
@@ -704,7 +763,7 @@ function onPermissionResolved(r: PermissionResolved) {
 }
 
 function onQuestion(r: QuestionAsked) {
-  if (!chatOf(state, r.agent, r.sessionId).questions.some((q) => q.id === r.question.id)) callAttention();
+  if (mine(r.agent, r.sessionId) && !chatOf(state, r.agent, r.sessionId).questions.some((q) => q.id === r.question.id)) callAttention();
   updateChat(r.agent, r.sessionId, (c) =>
     c.questions.some((q) => q.id === r.question.id) ? c : { ...c, questions: [...c.questions, r.question] },
   );
@@ -737,6 +796,7 @@ function wire() {
   on<KitStatus>('agent:kit', onKit);
   on<ToolsStatus>('tools:status', putTools);
   on<UpdateState>('update:state', onUpdate);
+  on<WindowsOpen>('windows:changed', onWindows);
 }
 
 let localId = 0;
@@ -1121,14 +1181,21 @@ export async function redoChat() {
   }
 }
 
-export async function forkChat() {
+/**
+ * Copies the open conversation into a new one and opens it: the messages
+ * before `before`, or all that are shown. What `draft` holds waits in the new
+ * one's message box.
+ */
+export async function forkChat(before = '', draft?: Draft) {
   const open = openConversation();
   if (!open) return;
   try {
     await ensureReady(open.agent);
-    const copy = await api.ForkSession(open.agent, open.session);
+    const copy = await api.ForkSession(open.agent, open.session, before);
     putSession(open.agent, copy);
+    if (draft) setDraft(chatKey(open.agent, copy.id), draft);
     openSession(open.agent, copy.id);
+    toast(t('forked'));
   } catch (e) {
     fail(e);
   }

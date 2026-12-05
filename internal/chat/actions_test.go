@@ -199,7 +199,7 @@ func TestForkCopiesAConversation(t *testing.T) {
 	s, _ := f.hub.CreateSession()
 	f.ask(t, s.ID, "hello there")
 
-	copied, err := f.hub.Fork(s.ID)
+	copied, err := f.hub.Fork(s.ID, "")
 	if err != nil || copied.ID == "" || copied.ID == s.ID {
 		t.Fatalf("Fork: %+v, %v", copied, err)
 	}
@@ -214,6 +214,42 @@ func TestForkCopiesAConversation(t *testing.T) {
 	}
 	if list, _ := f.hub.Sessions(); len(list) != 2 {
 		t.Errorf("sessions after a fork: %d", len(list))
+	}
+}
+
+func TestForkFromAMessage(t *testing.T) {
+	f := setup(t)
+	s, _ := f.hub.CreateSession()
+	f.ask(t, s.ID, "first question")
+	f.ask(t, s.ID, "second question")
+	tr, _ := f.hub.Transcript(s.ID)
+	asked := users(tr.Messages)
+
+	// From a message: what came before it, without it.
+	copied, err := f.hub.Fork(s.ID, asked[1].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := f.hub.Transcript(copied.ID); len(got.Messages) != 2 || text(got.Messages[0]) != "first question" {
+		t.Errorf("forked before the second question: %d messages", len(got.Messages))
+	}
+
+	// After an undo, a whole copy leaves out what the undo hid.
+	if _, err := f.hub.Undo(s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if at := f.revertOf(t, s.ID); at != asked[1].ID {
+		t.Fatalf("rolled back to %q", at)
+	}
+	whole, err := f.hub.Fork(s.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := f.hub.Transcript(whole.ID); len(got.Messages) != 2 || len(users(got.Messages)) != 1 {
+		t.Errorf("forked after an undo: %d messages", len(got.Messages))
+	}
+	if tr, _ = f.hub.Transcript(s.ID); len(tr.Messages) != 4 {
+		t.Errorf("the original changed: %d messages", len(tr.Messages))
 	}
 }
 

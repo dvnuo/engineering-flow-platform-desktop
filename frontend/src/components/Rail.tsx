@@ -6,6 +6,8 @@ import { IconChat, IconDownload, IconGrid, IconHelp, IconList, IconPlug, IconSet
  * The first column: what the window shows. Picking the view that is already
  * open folds the list column away, and picking it again brings it back. Apps
  * and tasks are the EFP Portal's: they are offered to a member who signed in.
+ * As on the Portal, what one works with is at the top, and the connectors sit
+ * at the foot with the settings.
  */
 export function Rail() {
   const t = useT();
@@ -31,10 +33,10 @@ export function Rail() {
         </button>
       </div>
       {item('agents', <IconChat size={18} />, t('agents'))}
-      {item('connectors', <IconPlug size={18} />, t('connectors'))}
       {member && item('apps', <IconGrid size={18} />, t('apps'))}
       {member && item('tasks', <IconList size={18} />, t('tasks'))}
       <span className="grow" />
+      {item('connectors', <IconPlug size={18} />, t('connectors'))}
       {update && (update.available || update.required) && (
         <button
           type="button" data-nav="update" className={`rail-btn update${update.required ? ' must' : ''}`}

@@ -108,6 +108,11 @@ body {
   cursor: default;
 }
 
+/* The window has no frame on Windows: at its edges the Wails runtime puts a
+   resize cursor on <html> and resizes on a press. The page's own cursors must
+   give way to it there, or the edge resizes under an arrow. */
+html[style*="resize"] body, html[style*="resize"] body * { cursor: inherit !important; }
+
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; }
@@ -154,6 +159,7 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .app { display: grid; grid-template-columns: var(--rail) var(--pane) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; transition: grid-template-columns 0.18s ease; }
 .app.no-pane { grid-template-columns: var(--rail) 0 minmax(0, 1fr); }
 .app.no-pane .pane { visibility: hidden; border-right: none; }
+.app.single { grid-template-columns: minmax(0, 1fr); }
 
 .splash { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
 .splash-error { color: var(--bad); max-width: 520px; text-align: center; user-select: text; }
@@ -222,6 +228,7 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .session:hover { background: var(--hover); color: var(--text); }
 .session.open { background: var(--active); color: var(--text); }
 .session-title { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-elsewhere { display: inline-flex; flex: 0 0 auto; color: var(--faint); }
 .session-empty { padding: 4px 8px 8px 24px; color: var(--faint); font-size: 12px; }
 .session-rename { width: calc(100% - 16px); margin-left: 16px; padding: 3px 7px; border: 1px solid var(--control); border-radius: 7px; background: var(--surface); outline: none; user-select: text; }
 
@@ -335,8 +342,14 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .file-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 7px; background: var(--sunken); border: 1px solid var(--border); font-size: 12px; margin: 4px 6px 0 0; white-space: nowrap; max-width: 100%; overflow: hidden; }
 .file-chip svg { flex: 0 0 auto; }
 .file-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.file-chip.has-preview { padding-left: 3px; }
-.file-preview { width: 22px; height: 22px; object-fit: cover; border-radius: 4px; flex: 0 0 auto; }
+.file-chip.has-preview { padding: 3px 8px 3px 3px; }
+.file-preview { width: 40px; height: 40px; flex: 0 0 auto; padding: 0; border: none; border-radius: 5px; overflow: hidden; background: var(--sunken); cursor: zoom-in; }
+.file-preview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* A picture attached to a message, shown small; a click opens it at full size. */
+.thumb { display: inline-flex; align-items: center; justify-content: center; margin: 6px 6px 0 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--sunken); overflow: hidden; cursor: zoom-in; max-width: 100%; }
+.thumb img { display: block; max-width: min(240px, 100%); max-height: 180px; object-fit: contain; }
+.thumb.loading { width: 120px; height: 90px; cursor: default; }
+.thumb:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .bubble .file-chip { background: var(--surface); }
 .chip-x { border: none; background: none; padding: 0; display: inline-flex; color: var(--faint); }
 .chip-x:hover { color: var(--text); }
@@ -439,6 +452,13 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .queued-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
 .queued { display: flex; align-items: center; gap: 8px; padding: 3px 4px 3px 10px; border-radius: 10px; background: var(--sunken); border: 1px solid var(--border); font-size: 12.5px; min-width: 0; }
 .queued-tag { flex: 0 0 auto; font-size: 11px; color: var(--faint); }
+.queued.movable { position: relative; padding-left: 2px; cursor: grab; }
+.queued.dragging { opacity: 0.45; }
+.queued.drop-before::before, .queued.drop-after::after { content: ''; position: absolute; left: 6px; right: 6px; height: 2px; border-radius: 1px; background: var(--focus); pointer-events: none; }
+.queued.drop-before::before { top: -4px; }
+.queued.drop-after::after { bottom: -4px; }
+.queued-grip { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 18px; height: 22px; padding: 0; border: none; border-radius: 5px; background: none; color: var(--faint); cursor: grab; }
+.queued-grip:hover, .queued-grip:focus-visible { color: var(--text); background: var(--hover); }
 .queued-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queued-files { display: inline-flex; align-items: center; gap: 3px; color: var(--faint); font-size: 11.5px; flex: 0 0 auto; }
 
@@ -457,6 +477,10 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md p { margin: 0 0 10px; }
+.md img { max-width: 100%; max-height: 420px; border-radius: 8px; cursor: zoom-in; }
+.md img[data-workspace-src]:not([src]) { display: inline-block; min-width: 120px; min-height: 80px; background: var(--sunken); }
+.md img.missing { min-height: 0; min-width: 0; cursor: default; }
+.md a img { cursor: pointer; }
 .md h1, .md h2, .md h3, .md h4 { margin: 18px 0 8px; line-height: 1.35; font-weight: 600; }
 .md h1 { font-size: 19px; }
 .md h2 { font-size: 17px; }
@@ -562,6 +586,13 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .menu-hint { color: var(--faint); font-size: 12px; white-space: nowrap; }
 .menu-heading { padding: 7px 9px 2px; font-size: 11.5px; color: var(--faint); }
 
+/* One picture at full size over the window. */
+.lightbox { position: fixed; inset: 0; z-index: 70; background: rgba(0, 0, 0, 0.82); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: calc(var(--bar) + 40px) 28px 28px; animation: fade 0.12s ease-out; }
+.lightbox-bar { position: absolute; top: var(--bar); left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 20px; color: #f5f5f5; }
+.lightbox-bar .icon-btn { color: #f5f5f5; }
+.lightbox-bar .icon-btn:hover { background: rgba(255, 255, 255, 0.12); }
+.lightbox-name { flex: 1 1 auto; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lightbox-img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); user-select: none; }
 .overlay { position: fixed; inset: 0; z-index: 60; background: var(--scrim); display: flex; align-items: center; justify-content: center; padding: 44px 24px 24px; animation: fade 0.12s ease-out; }
 @keyframes fade { from { opacity: 0; } }
 .modal { width: 100%; max-width: 440px; max-height: 100%; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg); outline: none; }
@@ -617,6 +648,23 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .choice { display: flex; align-items: flex-start; gap: 9px; padding: 8px 11px; border: 1px solid var(--border); border-radius: 9px; cursor: pointer; }
 .choice input { margin-top: 3px; accent-color: var(--primary); }
 .choice:has(input:checked) { border-color: var(--control); background: var(--accent-soft); }
+
+/* Sharing a conversation on the Portal. */
+.share-loading { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+.share-choice { align-items: center; }
+.share-choice input { margin-top: 0; }
+.share-choice-icon { display: inline-flex; color: var(--muted); flex: 0 0 auto; }
+.share-choice-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.share-choice-text small { color: var(--faint); font-size: 12px; line-height: 1.45; }
+.share-choice.off { cursor: default; opacity: 0.6; }
+.share-link { margin-top: 14px; }
+.share-link-row { display: flex; gap: 6px; }
+.share-link-row input { flex: 1 1 auto; min-width: 0; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--control); background: var(--sunken); outline: none; font-size: 12.5px; user-select: text; }
+.share-link-row input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); }
+.share-meta { display: flex; align-items: center; gap: 8px; margin-top: 7px; color: var(--faint); font-size: 12px; }
+.share-error { margin-top: 12px; }
+.btn.danger-text { color: var(--bad); }
+.btn.danger-text:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); }
 
 .tag { padding: 1px 7px; border-radius: 6px; background: var(--hover); font-size: 11.5px; }
 .notes { margin: 14px 0 0; padding: 10px 12px 10px 28px; border-radius: 9px; background: var(--sunken); color: var(--muted); font-size: 12.5px; line-height: 1.55; }
@@ -703,7 +751,7 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border: 1px
    keeps running: without it the app would look stuck. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; }
-  .overlay, .toast, .thread, .page, .home, .msg, .permission, .question, .jump, .work-steps, .tool-body, .reasoning-body, .drop-hint { animation: none !important; }
+  .overlay, .lightbox, .toast, .thread, .page, .home, .msg, .permission, .question, .jump, .work-steps, .tool-body, .reasoning-body, .drop-hint { animation: none !important; }
 }
 
 /* A download under way: a thin bar, the same grey as the controls. */

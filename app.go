@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -49,6 +50,9 @@ type App struct {
 
 	update    *selfupdate.Updater // the app's own builds; see update.go
 	tooOldFor string              // the Portal that refused this version, once it was looked into
+
+	bridgeMu sync.Mutex
+	bridge   atomic.Pointer[bridge] // the windows of one conversation, once one was opened; see bridge.go
 }
 
 // NewApp opens the app's data folder.
@@ -68,6 +72,9 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) shutdown(context.Context) {
+	if b := a.bridge.Load(); b != nil {
+		b.close() // its windows end with it
+	}
 	a.mu.Lock()
 	hubs := a.hubs
 	a.hubs = map[string]*chat.Hub{}
@@ -81,6 +88,9 @@ func (a *App) shutdown(context.Context) {
 func (a *App) emit(event string, payload any) {
 	if a.ctx != nil {
 		runtime.EventsEmit(a.ctx, event, payload)
+	}
+	if b := a.bridge.Load(); b != nil {
+		b.publish(event, payload) // the windows of one conversation hear it too
 	}
 }
 
@@ -232,23 +242,51 @@ func (a *App) seedDemo() {
 
 // PickLor asks the user for lor: lor.exe on Windows, and the program named
 // lor anywhere else, where a program's name has no ending to filter by.
-func (a *App) PickLor() (string, error) {
+func (a *App) PickLor() (string, error) { return pickLor(a.ctx) }
+
+// PickFolder asks the user for a folder, starting at start when it exists.
+func (a *App) PickFolder(title, start string) (string, error) { return pickFolder(a.ctx, title, start) }
+
+// The dialogs belong to the window that asks: the main window, or a window of
+// one conversation (window.go), which runs them itself.
+
+func pickLor(ctx context.Context) (string, error) {
 	if !platform.IsWindows(platform.Name()) {
-		return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: "lor"})
+		return runtime.OpenFileDialog(ctx, runtime.OpenDialogOptions{Title: "lor"})
 	}
-	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+	return runtime.OpenFileDialog(ctx, runtime.OpenDialogOptions{
 		Title:   "lor.exe",
 		Filters: []runtime.FileFilter{{DisplayName: "lor (*.exe)", Pattern: "*.exe"}},
 	})
 }
 
-// PickFolder asks the user for a folder, starting at start when it exists.
-func (a *App) PickFolder(title, start string) (string, error) {
+func pickFolder(ctx context.Context, title, start string) (string, error) {
 	opts := runtime.OpenDialogOptions{Title: title, CanCreateDirectories: true}
 	if info, err := os.Stat(start); err == nil && info.IsDir() {
 		opts.DefaultDirectory = start
 	}
-	return runtime.OpenDirectoryDialog(a.ctx, opts)
+	return runtime.OpenDirectoryDialog(ctx, opts)
+}
+
+func saveText(ctx context.Context, name, text string) (string, error) {
+	path, err := runtime.SaveFileDialog(ctx, runtime.SaveDialogOptions{
+		DefaultFilename: name,
+		Filters:         []runtime.FileFilter{{DisplayName: "Markdown (*.md)", Pattern: "*.md"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	return path, os.WriteFile(path, []byte(text), 0o644)
+}
+
+func pickFiles(ctx context.Context) ([]string, error) {
+	return runtime.OpenMultipleFilesDialog(ctx, runtime.OpenDialogOptions{})
+}
+
+func openExternal(ctx context.Context, url string) {
+	if strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://") {
+		runtime.BrowserOpenURL(ctx, url)
+	}
 }
 
 // --- agents ---
@@ -725,27 +763,19 @@ func (a *App) RedoSession(agent, id string) (bool, error) {
 	return err == nil, err
 }
 
-// ForkSession copies a conversation into a new one.
-func (a *App) ForkSession(agent, id string) (opencode.Session, error) {
+// ForkSession copies a conversation into a new one: the messages before
+// `before`, or all that are shown when it is empty.
+func (a *App) ForkSession(agent, id, before string) (opencode.Session, error) {
 	h, err := a.hub(agent)
 	if err != nil {
 		return opencode.Session{}, err
 	}
-	return h.Fork(id)
+	return h.Fork(id, before)
 }
 
 // SaveText asks where to save a text file, with name as the suggestion, and
 // writes it there. It returns the path, empty when the user cancelled.
-func (a *App) SaveText(name, text string) (string, error) {
-	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		DefaultFilename: name,
-		Filters:         []runtime.FileFilter{{DisplayName: "Markdown (*.md)", Pattern: "*.md"}},
-	})
-	if err != nil || path == "" {
-		return "", err
-	}
-	return path, os.WriteFile(path, []byte(text), 0o644)
-}
+func (a *App) SaveText(name, text string) (string, error) { return saveText(a.ctx, name, text) }
 
 // --- files ---
 
@@ -761,7 +791,7 @@ func (a *App) AttachFiles(agent string) ([]Attachment, error) {
 	if _, ok := a.data().Agent(agent); !ok {
 		return nil, fmt.Errorf("no assistant named %q", agent)
 	}
-	picked, err := runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{})
+	picked, err := pickFiles(a.ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -909,8 +939,4 @@ func (a *App) Attention() {
 }
 
 // OpenExternal opens a web link in the user's browser.
-func (a *App) OpenExternal(url string) {
-	if strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://") {
-		runtime.BrowserOpenURL(a.ctx, url)
-	}
-}
+func (a *App) OpenExternal(url string) { openExternal(a.ctx, url) }
