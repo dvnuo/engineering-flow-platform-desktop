@@ -7,7 +7,7 @@
 //
 // A build is what `wails build` made: for Windows the program,
 // build/bin/efp.exe, which is also the default; for a Mac the app,
-// "build/bin/EFP Desktop.app". The app is a folder, so describe first packs it
+// "build/bin/efp.app". The app is a folder, so describe first packs it
 // into efp-darwin-arm64.zip beside it, and that zip is what is
 // described, published and downloaded. describe and publish take the app or
 // the zip; given the zip, describe describes it as it is. pack does the
@@ -86,7 +86,7 @@ func run(args []string, out io.Writer) error {
 	switch args[0] {
 	case "pack":
 		if len(args) != 2 || !strings.HasSuffix(filepath.Base(args[1]), ".app") {
-			return errors.New("pack needs a Mac's app, such as \"build/bin/EFP Desktop.app\"")
+			return errors.New("pack needs a Mac's app, such as \"build/bin/efp.app\"")
 		}
 		b, err := buildOf(args[1], true)
 		if err != nil {

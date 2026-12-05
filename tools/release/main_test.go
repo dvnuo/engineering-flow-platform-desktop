@@ -176,7 +176,7 @@ func machO(chip string) string {
 // macApp writes an app as `wails build` leaves it.
 func macApp(t *testing.T, dir, program string) string {
 	t.Helper()
-	app := filepath.Join(dir, "EFP Desktop.app")
+	app := filepath.Join(dir, "efp.app")
 	files := map[string]string{"Contents/Info.plist": "<plist/>", "Contents/Resources/iconfile.icns": "icns"}
 	if program != "" {
 		files["Contents/MacOS/efp"] = program
@@ -216,7 +216,7 @@ func TestAMacAppIsPackedAndDescribedForAMac(t *testing.T) {
 		modes[f.Name] = f.Mode().Perm()
 	}
 	reader.Close()
-	if modes["EFP Desktop.app/Contents/MacOS/efp"] != 0o755 || modes["EFP Desktop.app/Contents/Info.plist"] != 0o644 || len(modes) != 7 {
+	if modes["efp.app/Contents/MacOS/efp"] != 0o755 || modes["efp.app/Contents/Info.plist"] != 0o644 || len(modes) != 7 {
 		t.Fatalf("the zip holds %v", modes)
 	}
 

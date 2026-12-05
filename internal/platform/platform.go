@@ -61,7 +61,7 @@ func Executable(program, name string) string {
 }
 
 // AppFile is the file a release of the app itself is for a platform: the
-// program for Windows, and a zip of the app (EFP Desktop.app) for a Mac.
+// program for Windows, and a zip of the app (efp.app) for a Mac.
 func AppFile(name string) string {
 	if IsWindows(name) {
 		return "efp.exe"

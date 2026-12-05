@@ -10,7 +10,8 @@
 // build/bin/efp-darwin-arm64.zip, and its statement,
 // build/bin/efp-darwin-arm64.release.json, published into the same
 // GitHub release. Without that label the job
-// builds for Windows alone, as it always did.
+// builds for Windows alone, as it always did, and tools/mac/release.sh makes
+// the Mac's part of the release by hand, on a Mac.
 //
 // The steps are the ones in the README and run the same on a laptop:
 //   frontend   npm ci, npm run build      the type check and the bundle (frontend/dist)
@@ -307,10 +308,10 @@ pipeline {
                 sh 'go tool wails build -clean -s -m -nosyncgomod -skipbindings -trimpath -nocolour -platform darwin/arm64' + linkFlags()
                 // Signed ad hoc, the whole app: a Mac with Apple silicon runs
                 // nothing that is not signed at all.
-                sh 'codesign --force --deep --sign - "build/bin/EFP Desktop.app"'
-                sh 'codesign --verify --deep --strict "build/bin/EFP Desktop.app"'
+                sh 'codesign --force --deep --sign - "build/bin/efp.app"'
+                sh 'codesign --verify --deep --strict "build/bin/efp.app"'
                 // The app is a folder; what is kept, described and downloaded is a zip of it.
-                sh 'go run ./tools/release pack "build/bin/EFP Desktop.app"'
+                sh 'go run ./tools/release pack "build/bin/efp.app"'
               }
             }
             archiveArtifacts artifacts: 'build/bin/efp-darwin-arm64.zip', fingerprint: true

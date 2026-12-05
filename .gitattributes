@@ -1,0 +1,2 @@
+# Shell scripts run on a Mac or Linux, whatever system checked them out.
+*.sh text eol=lf
