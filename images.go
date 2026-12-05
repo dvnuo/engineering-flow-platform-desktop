@@ -34,6 +34,29 @@ func (a *App) ReadImage(agent, path string) (string, error) {
 	return "data:" + kind + ";base64," + base64.StdEncoding.EncodeToString(data), nil
 }
 
+// ImageStamp says which version of a picture is in the project folder now: its
+// size and when it was written. The page keeps what it read by this, so a
+// picture written anew (an agent that redraws chart.png) is read again.
+func (a *App) ImageStamp(agent, path string) (string, error) {
+	info, ok := a.data().Agent(agent)
+	if !ok {
+		return "", fmt.Errorf("no assistant named %q", agent)
+	}
+	return imageStamp(info.Workspace, path)
+}
+
+func imageStamp(workspace, guest string) (string, error) {
+	full, err := imagePath(workspace, guest)
+	if err != nil {
+		return "", err
+	}
+	st, err := os.Stat(full)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d-%d", st.Size(), st.ModTime().UnixNano()), nil
+}
+
 // hostPath is where a path inside the sandbox's /workspace is on this
 // computer: in the project folder, or "" for a path anywhere else.
 func hostPath(workspace, guest string) string {
@@ -48,12 +71,39 @@ func hostPath(workspace, guest string) string {
 	return full
 }
 
+var errOutside = errors.New("only a picture in the project folder can be shown")
+
+// imagePath is where a picture in the project folder is on this computer,
+// with every link on the way followed: a link in the folder (one an agent
+// made) must not lead to a picture elsewhere on this computer.
+func imagePath(workspace, guest string) (string, error) {
+	full := hostPath(workspace, guest)
+	if full == "" {
+		return "", errOutside
+	}
+	resolved, err := filepath.EvalSymlinks(full)
+	if err != nil {
+		// Not every link can be followed here (Go leaves a Windows junction
+		// be, and a path through one fails): the path as written, checked
+		// above, is opened then, and a file that is not there says so.
+		return full, nil
+	}
+	root, err := filepath.EvalSymlinks(workspace)
+	if err != nil {
+		root = workspace
+	}
+	if !within(root, resolved) {
+		return "", errOutside
+	}
+	return resolved, nil
+}
+
 // readImage reads a raster picture in the project folder: its bytes and its
 // type, as its content says.
 func readImage(workspace, guest string) ([]byte, string, error) {
-	full := hostPath(workspace, guest)
-	if full == "" {
-		return nil, "", errors.New("only a picture in the project folder can be shown")
+	full, err := imagePath(workspace, guest)
+	if err != nil {
+		return nil, "", err
 	}
 	f, err := os.Open(full)
 	if err != nil {

@@ -85,3 +85,52 @@ func TestReadImageRefusesALargePicture(t *testing.T) {
 		t.Fatal("a picture over the limit was read")
 	}
 }
+
+func TestAPictureWrittenAnewHasAnotherStamp(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "chart.png")
+	if err := os.WriteFile(path, pngBytes(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	first, err := imageStamp(root, "/workspace/chart.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := imageStamp(root, "/workspace/chart.png"); again != first {
+		t.Fatalf("the same file, two stamps: %q %q", first, again)
+	}
+	redrawn := append(pngBytes(t), 0)
+	if err := os.WriteFile(path, redrawn, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if second, err := imageStamp(root, "/workspace/chart.png"); err != nil || second == first {
+		t.Fatalf("written anew, the stamp stayed %q (%v)", second, err)
+	}
+	if _, err := imageStamp(root, "/workspace/../chart.png"); err == nil {
+		t.Fatal("a stamp for a file outside the folder")
+	}
+}
+
+func TestALinkOutOfTheProjectFolderIsNotFollowed(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "elsewhere.png")
+	if err := os.WriteFile(outside, pngBytes(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "x.png")); err != nil {
+		t.Skipf("this computer makes no links here: %v", err)
+	}
+	if _, _, err := readImage(root, "/workspace/x.png"); err == nil {
+		t.Fatal("a picture outside the folder was read through a link")
+	}
+	// A link that stays in the folder is followed.
+	if err := os.WriteFile(filepath.Join(root, "real.png"), pngBytes(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "real.png"), filepath.Join(root, "inside.png")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := readImage(root, "/workspace/inside.png"); err != nil {
+		t.Fatalf("a link inside the folder: %v", err)
+	}
+}

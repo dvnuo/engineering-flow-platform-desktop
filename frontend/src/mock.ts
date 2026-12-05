@@ -798,6 +798,9 @@ const mock: Api = {
     await sleep(300);
     shares.delete(session);
   },
+  async ImageStamp(_agent, path) {
+    return pasted.has(path) ? 'pasted' : 'demo';
+  },
   async ReadImage(_agent, path) {
     await sleep(120);
     const kept = pasted.get(path);

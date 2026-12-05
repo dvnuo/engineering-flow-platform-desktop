@@ -480,6 +480,8 @@ export interface Api {
   AttachData(agent: string, name: string, data: string): Promise<Attachment>;
   /** A picture in the agent's project folder, by its path in the sandbox (/workspace/...), as a data: address. */
   ReadImage(agent: string, path: string): Promise<string>;
+  /** Which version of that picture is in the folder now: changes when it is written anew. */
+  ImageStamp(agent: string, path: string): Promise<string>;
   /** Whether a conversation is shared on the Portal, and with whom it may be; needs the sign-in. */
   ShareState(agent: string, session: string): Promise<ShareState>;
   /** Sends the Portal a copy of the conversation as it is now, for that audience; the link stays the same. */

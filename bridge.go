@@ -68,6 +68,7 @@ type bridge struct {
 	srv     *http.Server
 	changed func(WindowsOpen) // told when a window opens or closes
 	start   func(spec windowSpec) (pid int, wait func(), err error)
+	telling sync.Mutex // one list told at a time, so the last told is the latest
 
 	mu      sync.Mutex
 	peers   map[string]*peer // by window id
@@ -187,9 +188,12 @@ func (b *bridge) forget(id string, p *peer) {
 
 // tell says which conversations are open in windows of their own.
 func (b *bridge) tell() {
-	if b.changed != nil {
-		b.changed(b.list())
+	if b.changed == nil {
+		return
 	}
+	b.telling.Lock()
+	defer b.telling.Unlock()
+	b.changed(b.list())
 }
 
 func (b *bridge) list() WindowsOpen {

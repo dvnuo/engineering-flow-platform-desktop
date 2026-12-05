@@ -14,6 +14,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -45,6 +46,10 @@ const (
 	maxTitle         = 255
 	maxAssistantName = 120
 )
+
+// maxBody is the most the copy may weigh as sent: the Portal takes a request
+// of up to its upload limit, 25 MB unless set otherwise.
+var maxBody = 24 << 20
 
 // Copy is what is sent to the Portal.
 type Copy struct {
@@ -144,7 +149,7 @@ func Build(messages []opencode.Message, o Options) (Copy, error) {
 	sent := map[string]bool{}
 	total := 0
 	picture := func(path string) string {
-		if o.ReadImage == nil || len(c.Images) >= MaxImages {
+		if o.ReadImage == nil {
 			return ""
 		}
 		data, err := o.ReadImage(path)
@@ -154,9 +159,9 @@ func Build(messages []opencode.Message, o Options) (Copy, error) {
 		sum := sha256.Sum256(data)
 		id := hex.EncodeToString(sum[:])
 		if sent[id] {
-			return id
+			return id // one already sent is shown again, however many there are
 		}
-		if total+len(data) > MaxImagesTotal {
+		if len(c.Images) >= MaxImages || total+len(data) > MaxImagesTotal {
 			return "" // shown by its name only
 		}
 		total += len(data)
@@ -189,6 +194,41 @@ func Build(messages []opencode.Message, o Options) (Copy, error) {
 	}
 	if len(c.Messages) > MaxMessages {
 		return Copy{}, fmt.Errorf("the conversation is too long to share (more than %d messages)", MaxMessages)
+	}
+	return fit(c)
+}
+
+// fit keeps the copy within one request the Portal takes: the pictures that
+// do not fit after the text are shown by their name only.
+func fit(c Copy) (Copy, error) {
+	text, err := json.Marshal(Copy{Scope: c.Scope, Title: c.Title, Assistant: c.Assistant, Messages: c.Messages})
+	if err != nil {
+		return Copy{}, err
+	}
+	size := len(text)
+	if size > maxBody {
+		return Copy{}, errors.New("the conversation is too large to share")
+	}
+	dropped := map[string]bool{}
+	kept := c.Images[:0]
+	for _, img := range c.Images {
+		n := len(img.FileID) + len(img.Data) + 32 // and the image's JSON around them
+		if size+n > maxBody {
+			dropped[img.FileID] = true
+			continue
+		}
+		size += n
+		kept = append(kept, img)
+	}
+	c.Images = kept
+	if len(dropped) > 0 {
+		for i := range c.Messages {
+			for j := range c.Messages[i].Attachments {
+				if dropped[c.Messages[i].Attachments[j].FileID] {
+					c.Messages[i].Attachments[j].FileID = ""
+				}
+			}
+		}
 	}
 	return c, nil
 }

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -139,5 +140,66 @@ func TestSplitAttachmentsReadsWhatThePageSends(t *testing.T) {
 		if body != c.body || strings.Join(paths, "|") != strings.Join(c.paths, "|") {
 			t.Errorf("%q: %q %q", c.text, body, paths)
 		}
+	}
+}
+
+func TestAPictureSentBeforeIsShownPastTheCount(t *testing.T) {
+	files := map[string][]byte{}
+	var messages []opencode.Message
+	// MaxImages pictures, in messages of as many as one may carry.
+	for i := 0; i < MaxImages; i += maxAttachments {
+		var lines []string
+		for j := i; j < i+maxAttachments && j < MaxImages; j++ {
+			path := fmt.Sprintf("/workspace/p%02d.png", j)
+			files[path] = []byte{byte(j), 1}
+			lines = append(lines, "- "+path)
+		}
+		messages = append(messages, opencode.Message{ID: fmt.Sprintf("m%d", i), Role: "user", Parts: []opencode.Part{
+			text("p", "Look\n\nAttached files:\n"+strings.Join(lines, "\n")),
+		}})
+	}
+	files["/workspace/again.png"] = files["/workspace/p00.png"]
+	files["/workspace/new.png"] = []byte{9, 9, 9, 9}
+	messages = append(messages, opencode.Message{ID: "last", Role: "user", Parts: []opencode.Part{
+		text("p", "And these\n\nAttached files:\n- /workspace/again.png\n- /workspace/new.png"),
+	}})
+	c, err := Build(messages, Options{Scope: ScopeMembers, ReadImage: pictures(files)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Images) != MaxImages {
+		t.Fatalf("%d images", len(c.Images))
+	}
+	got := c.Messages[len(c.Messages)-1].Attachments
+	if got[0].FileID != idOf(files["/workspace/p00.png"]) {
+		t.Fatal("a picture already sent lost its link past the count")
+	}
+	if got[1].FileID != "" {
+		t.Fatal("a new picture past the count was sent")
+	}
+}
+
+func TestTheCopyFitsInOneRequest(t *testing.T) {
+	defer func(was int) { maxBody = was }(maxBody)
+	maxBody = 4 << 10
+	small, large := make([]byte, 1000), make([]byte, 3000)
+	small[0], large[0] = 1, 2
+	messages := []opencode.Message{{ID: "m1", Role: "user", Parts: []opencode.Part{
+		text("p", "Look\n\nAttached files:\n- /workspace/large.png\n- /workspace/small.png"),
+	}}}
+	c, err := Build(messages, Options{Scope: ScopeMembers, ReadImage: pictures(map[string][]byte{
+		"/workspace/large.png": large, "/workspace/small.png": small,
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The large one does not fit after the text; the small one still does.
+	got := c.Messages[0].Attachments
+	if len(c.Images) != 1 || c.Images[0].FileID != idOf(small) || got[0].FileID != "" || got[1].FileID != idOf(small) {
+		t.Fatalf("attachments %+v, %d images", got, len(c.Images))
+	}
+	long := []opencode.Message{{ID: "m1", Role: "user", Parts: []opencode.Part{text("p", strings.Repeat("x", 5<<10))}}}
+	if _, err := Build(long, Options{Scope: ScopeMembers}); err == nil {
+		t.Fatal("a copy whose text alone is over the limit")
 	}
 }

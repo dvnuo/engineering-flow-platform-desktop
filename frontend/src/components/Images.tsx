@@ -12,19 +12,24 @@ const PICTURE = /\.(png|jpe?g|gif|webp|bmp)$/i;
 
 export const isPicture = (name: string) => PICTURE.test(name);
 
-// What was read, by agent and path. A picture is read once; the most recent
-// ones are kept, since each can be large.
+// What was read, by agent, path and the version of the file (its size and when
+// it was written): a picture is read once, and again once it is written anew,
+// as when an agent redraws chart.png. The most recent ones are kept, since
+// each can be large.
 const KEEP = 48;
 const read = new Map<string, Promise<string>>();
 
-export function pictureOf(agent: string, path: string): Promise<string> {
-  const key = `${agent}\n${path}`;
+export async function pictureOf(agent: string, path: string): Promise<string> {
+  const stamp = await api.ImageStamp(agent, path).catch(() => '');
+  const of = `${agent}\n${path}\n`;
+  const key = of + stamp;
   let found = read.get(key);
   if (found) {
     read.delete(key); // to the end: the most recently used
     read.set(key, found);
     return found;
   }
+  for (const old of [...read.keys()]) if (old.startsWith(of)) read.delete(old); // an older version
   found = api.ReadImage(agent, path);
   // One that could not be read is tried again the next time it is shown.
   found.catch(() => read.delete(key));
