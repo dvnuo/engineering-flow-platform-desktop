@@ -44,7 +44,7 @@ func writeApp(t *testing.T, app, version string) {
 func newMacBench(t *testing.T) *bench {
 	t.Helper()
 	b := newBench(t)
-	app := filepath.Join(t.TempDir(), "EFP Desktop.app")
+	app := filepath.Join(t.TempDir(), "efp.app")
 	writeApp(t, app, "0.5.0")
 	b.program = filepath.Join(app, "Contents", "MacOS", "efp")
 	b.updater.Program = b.program
@@ -56,7 +56,7 @@ func newMacBench(t *testing.T) *bench {
 func packedApp(t *testing.T, version string) []byte {
 	t.Helper()
 	dir := t.TempDir()
-	app := filepath.Join(dir, "EFP Desktop.app")
+	app := filepath.Join(dir, "efp.app")
 	writeApp(t, app, version)
 	file := filepath.Join(dir, platform.AppFile(platform.Mac))
 	if err := archive.ZipFolder(app, file); err != nil {
@@ -156,7 +156,7 @@ func TestAMacAsksForItsOwnBuildAndTakesNoOther(t *testing.T) {
 func TestAMacInstallReplacesTheWholeAppAndStartsIt(t *testing.T) {
 	b := newMacBench(t)
 	app := appOf(b.program)
-	if filepath.Base(app) != "EFP Desktop.app" || b.updater.place() != app {
+	if filepath.Base(app) != "efp.app" || b.updater.place() != app {
 		t.Fatalf("the app of %s is %q", b.program, app)
 	}
 	b.offerMac("0.6.0", packedApp(t, "0.6.0"))
@@ -171,7 +171,7 @@ func TestAMacInstallReplacesTheWholeAppAndStartsIt(t *testing.T) {
 		t.Fatalf("the rest of the app was not replaced with it: %q", data)
 	}
 	packed, unpacked, old := besideApp(app)
-	if filepath.Base(packed) != ".EFP Desktop.new.zip" || filepath.Base(unpacked) != ".EFP Desktop.new" || filepath.Base(old) != ".EFP Desktop.old.app" {
+	if filepath.Base(packed) != ".efp.new.zip" || filepath.Base(unpacked) != ".efp.new" || filepath.Base(old) != ".efp.old.app" {
 		t.Fatalf("what is kept beside the app: %s, %s, %s", packed, unpacked, old)
 	}
 	if data, _ := os.ReadFile(filepath.Join(old, "Contents", "MacOS", "efp")); string(data) != macProgram("0.5.0") {
@@ -197,13 +197,18 @@ func TestAMacInstallReplacesTheWholeAppAndStartsIt(t *testing.T) {
 	}
 }
 
-// Builds before 0.10.0 named the program efp-desktop; it is efp since. An
-// installed build of either name takes a build of the other.
+// Builds before 0.10.0 were efp-desktop.exe, and on a Mac EFP Desktop.app
+// with the program efp-desktop; since, they are efp.exe and efp.app with the
+// program efp. An installed build of either name takes a build of the other,
+// and keeps the name it has.
 func TestABuildWhoseProgramIsNamedOtherwiseIsTaken(t *testing.T) {
 	b := newMacBench(t)
-	app := appOf(b.program)
+	app := filepath.Join(filepath.Dir(appOf(b.program)), "EFP Desktop.app")
+	if err := os.Rename(appOf(b.program), app); err != nil {
+		t.Fatal(err)
+	}
 	before := filepath.Join(app, "Contents", "MacOS", "efp-desktop")
-	if err := os.Rename(b.program, before); err != nil {
+	if err := os.Rename(filepath.Join(app, "Contents", "MacOS", "efp"), before); err != nil {
 		t.Fatal(err)
 	}
 	b.program, b.updater.Program = before, before
@@ -220,6 +225,9 @@ func TestABuildWhoseProgramIsNamedOtherwiseIsTaken(t *testing.T) {
 	}
 	if len(b.started) != 1 || b.started[0][0] != now {
 		t.Fatalf("started %v, want %s", b.started, now)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(app), "efp.app")); err == nil {
+		t.Fatal("the new build was put beside the app under its own name instead of in its place")
 	}
 
 	// Windows replaces the program where it is, under the name it has there.
@@ -241,7 +249,7 @@ func TestABuildWhoseProgramIsNamedOtherwiseIsTaken(t *testing.T) {
 	}
 
 	// An app with two programs, neither named as the running one, is not guessed at.
-	two := zipOf(t, map[string]string{"EFP Desktop.app/Contents/MacOS/a": macProgram("0.6.0"), "EFP Desktop.app/Contents/MacOS/b": macProgram("0.6.0")})
+	two := zipOf(t, map[string]string{"efp.app/Contents/MacOS/a": macProgram("0.6.0"), "efp.app/Contents/MacOS/b": macProgram("0.6.0")})
 	m := newMacBench(t)
 	m.offerMac("0.6.0", two)
 	if err := m.updater.Install(context.Background()); err == nil || !strings.Contains(err.Error(), "holds no EFP Desktop") {
@@ -276,8 +284,8 @@ func TestAMacDownloadThatIsNotTheAppChangesNothing(t *testing.T) {
 		"not a zip":                     {[]byte("MZ the Windows program under the Mac's name, 0.6.0"), "not a Mac app"},
 		"a zip without an app":          {zipOf(t, map[string]string{"README.txt": "no app here"}), "holds no app"},
 		"two apps":                      {zipOf(t, map[string]string{"A.app/Contents/MacOS/efp": macProgram("0.6.0"), "B.app/Contents/MacOS/efp": macProgram("0.6.0")}), "more than one app"},
-		"an app without the program":    {zipOf(t, map[string]string{"EFP Desktop.app/Contents/Info.plist": "<plist/>"}), "holds no EFP Desktop"},
-		"a file that leaves the folder": {zipOf(t, map[string]string{"EFP Desktop.app/Contents/MacOS/efp": macProgram("0.6.0"), "../escaped.txt": "x"}), "could not be unpacked"},
+		"an app without the program":    {zipOf(t, map[string]string{"efp.app/Contents/Info.plist": "<plist/>"}), "holds no EFP Desktop"},
+		"a file that leaves the folder": {zipOf(t, map[string]string{"efp.app/Contents/MacOS/efp": macProgram("0.6.0"), "../escaped.txt": "x"}), "could not be unpacked"},
 		"another version than it says":  {packedApp(t, "0.7.0"), `says it is version "0.7.0", not 0.6.0`},
 	}
 	for name, c := range cases {
@@ -317,7 +325,7 @@ func TestAMacAppThatCannotBeReplacedSaysWhy(t *testing.T) {
 	b := newMacBench(t)
 	b.offerMac("0.6.0", packedApp(t, "0.6.0"))
 	// As when the app is run from where the system put a download: nothing can be written beside it.
-	b.updater.Program = filepath.Join(filepath.Dir(appOf(b.program)), "no such folder", "EFP Desktop.app", "Contents", "MacOS", "efp")
+	b.updater.Program = filepath.Join(filepath.Dir(appOf(b.program)), "no such folder", "efp.app", "Contents", "MacOS", "efp")
 	st, err := b.check()
 	if err != nil || st.Available != "0.6.0" || st.Blocked != BlockedFolder {
 		t.Fatalf("an app in a folder that cannot be written to: %+v, %v", st, err)
@@ -331,12 +339,12 @@ func TestAMacAppThatCannotBeReplacedSaysWhy(t *testing.T) {
 
 func TestOnlyAProgramInsideAnAppIsTakenForOne(t *testing.T) {
 	for program, want := range map[string]string{
-		"/Applications/EFP Desktop.app/Contents/MacOS/efp": "/Applications/EFP Desktop.app",
-		"/Users/a/Applications/X.app/Contents/MacOS/x":     "/Users/a/Applications/X.app",
-		"/usr/local/bin/efp":                               "",
-		"/Applications/EFP Desktop.app/Contents/efp":       "",
-		"/opt/EFP Desktop/Contents/MacOS/efp":              "",
-		`C:\Programs\EFP\efp.exe`:                          "",
+		"/Applications/efp.app/Contents/MacOS/efp":     "/Applications/efp.app",
+		"/Users/a/Applications/X.app/Contents/MacOS/x": "/Users/a/Applications/X.app",
+		"/usr/local/bin/efp":                           "",
+		"/Applications/efp.app/Contents/efp":           "",
+		"/opt/EFP Desktop/Contents/MacOS/efp":          "",
+		`C:\Programs\EFP\efp.exe`:                      "",
 	} {
 		if got := filepath.ToSlash(appOf(filepath.FromSlash(program))); got != want {
 			t.Errorf("appOf(%q) = %q, want %q", program, got, want)
@@ -353,7 +361,7 @@ func TestAMacUpdatesFromARealPortal(t *testing.T) {
 	if portal == "" {
 		t.Skip("no Portal was started for this test")
 	}
-	app := filepath.Join(t.TempDir(), "EFP Desktop.app")
+	app := filepath.Join(t.TempDir(), "efp.app")
 	writeApp(t, app, "0.5.0")
 	program := filepath.Join(app, "Contents", "MacOS", "efp")
 	var started [][]string

@@ -11,7 +11,7 @@
 // newer is never installed, so an app is never taken back to an older one.
 //
 // A Windows build is one program, and the program is what is replaced. A Mac
-// build is an app, a folder (EFP Desktop.app); its release is a zip of that
+// build is an app, a folder (efp.app); its release is a zip of that
 // folder, and the folder is what is replaced.
 package selfupdate
 

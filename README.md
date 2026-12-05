@@ -94,14 +94,15 @@ The Mac app is built on a Mac, which also needs Xcode's command line tools
 reached through cgo.
 
 ```
-go tool wails build -platform darwin/arm64                    # -> "build/bin/EFP Desktop.app"
-codesign --force --deep --sign - "build/bin/EFP Desktop.app"  # signed ad hoc
-go run ./tools/release pack "build/bin/EFP Desktop.app"       # -> build/bin/efp-darwin-arm64.zip
+go tool wails build -platform darwin/arm64         # -> build/bin/efp.app
+codesign --force --deep --sign - build/bin/efp.app  # signed ad hoc
+go run ./tools/release pack build/bin/efp.app       # -> build/bin/efp-darwin-arm64.zip
 ```
 
 The zip is what members download and what installed apps update from. The
 Jenkins job runs these steps on a Mac agent when one is named
-(`DESKTOP_MAC_AGENT_LABEL`).
+(`DESKTOP_MAC_AGENT_LABEL`). Without one, `tools/mac/release.sh` runs the
+same steps on a Mac, publishing included (see "A release for a Mac").
 
 The interface alone, in a browser, with a scripted stand-in for the Go side:
 
@@ -374,11 +375,13 @@ rights are needed, as long as the app's own folder can be written to. Where
 it cannot (Program Files, a read-only share), the dialog opens the Portal's
 download instead, and the member puts the new program in place by hand.
 
-**The program's name.** The program is `efp.exe` (on a Mac,
-`EFP Desktop.app/Contents/MacOS/efp`). Builds before 0.10.0 named it
-`efp-desktop`. An update keeps the name the program has where it runs, so a
-program downloaded as `efp-desktop.exe` stays `efp-desktop.exe` and its
-shortcuts keep working; on a Mac the whole app is replaced, program and all.
+**The program's name.** The program is `efp.exe`, and on a Mac the app is
+`efp.app` with the program `Contents/MacOS/efp`; the name shown in the menu
+bar and the window stays EFP Desktop. Builds before 0.10.0 were
+`efp-desktop.exe` and `EFP Desktop.app`. An update keeps the name the program
+or the app has where it runs, so an `efp-desktop.exe` stays `efp-desktop.exe`
+and an `EFP Desktop.app` stays `EFP Desktop.app`, and their shortcuts keep
+working; on a Mac the app's contents are replaced whole.
 
 **From a build before 0.9.0.** Those builds installed only a release signed
 with a key compiled into them, and none was built with one: they show that a
@@ -420,7 +423,7 @@ A Portal can still be built with the two files in its image instead (its
 pulled release is offered before the image's.
 
 **A release for a Mac** is the same release with two more files. On the Mac
-agent, `go run ./tools/release describe "build/bin/EFP Desktop.app"` packs
+agent, `go run ./tools/release describe "build/bin/efp.app"` packs
 the app into `efp-darwin-arm64.zip` and writes
 `efp-darwin-arm64.release.json` beside it. The statement names the
 platform, and a Mac takes no Windows release and Windows no Mac's. `publish` then adds the
@@ -429,19 +432,37 @@ when the Mac comes first). One pull on the Portal takes what the release
 holds for each platform. A release may hold one platform alone: the other
 then stays on the Portal as it was.
 
+**Without a Mac agent in Jenkins**, a release for a Mac is made on any Mac
+with Go, Node.js and Xcode's command line tools, in a checkout of
+`origin/master` at the version to release (the Windows release's, when that
+was published first):
+
+```
+tools/mac/release.sh               # checks, build, ad hoc signature, describe, publish
+tools/mac/release.sh --no-publish  # everything but the publishing
+```
+
+It does what the Jenkins job's Mac stages do and reads the same settings
+from the environment (`DESKTOP_PORTAL_URL`, which must be the Windows
+build's, `DESKTOP_GOPROXY`, `DESKTOP_NPM_REGISTRY` and the rest; `--help`
+lists them). To publish, it asks for the GitHub token before the build starts,
+without showing it, unless `GITHUB_TOKEN` is set, and it publishes only a
+commit on `origin/master` with no uncommitted changes. Then pull the release
+again on the Portal.
+
 ## On a Mac
 
 For a Mac with Apple silicon (`darwin-arm64`), macOS 11 or newer. The app
 does what it does on Windows; this is what differs.
 
 **Getting it.** The Portal's download page (`/desktop/download`) offers
-`efp-darwin-arm64.zip`. Unpack it and move `EFP Desktop.app` to the
+`efp-darwin-arm64.zip`. Unpack it and move `efp.app` to the
 Applications folder, or to another folder of your own. The app is signed ad
 hoc: it carries no Apple Developer ID and is not notarised, so macOS refuses
 it the first time it is opened. Open it once, close the message, then allow
 it under System Settings > Privacy & Security ("Open Anyway"). Where that
-button does not appear, `xattr -dr com.apple.quarantine "/Applications/EFP
-Desktop.app"` in a terminal does the same. Updates the app fetches itself
+button does not appear, `xattr -dr com.apple.quarantine /Applications/efp.app`
+in a terminal does the same. Updates the app fetches itself
 are not asked about again.
 
 **The window** keeps the Mac's own title bar and its three buttons; the page
@@ -475,7 +496,7 @@ app with the proxy named, which wins over the system's settings as on
 Windows:
 
 ```
-HTTPS_PROXY=http://proxy.example:8080 "/Applications/EFP Desktop.app/Contents/MacOS/efp"
+HTTPS_PROXY=http://proxy.example:8080 "/Applications/efp.app/Contents/MacOS/efp"
 ```
 
 **Updates.** The whole app is replaced. The zip is downloaded next to the
