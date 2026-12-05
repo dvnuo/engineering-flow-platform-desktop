@@ -23,6 +23,8 @@
   const idle = () => !one('.send.stop') && !one('.working');
   const nav = (id) => one('.rail [data-nav="' + id + '"]').click();
   const box = () => one('.composer textarea').value;
+  // What a step is there to prove: a run that shows something else has failed.
+  const expect = (ok, what) => { if (!ok) throw new Error('not as expected: ' + what); };
   try {
     await until('the page', () => one('.app'));
     await report('bound methods: ' + Object.keys(window.go.main.App).length);
@@ -59,6 +61,29 @@
     await until('the push turn to end', () => idle() && !one('.permission'));
     await report('after allow: ' + /Pushed the current branch/.test(all('.msg.assistant').pop().innerText));
 
+    // A question from the agent, answered by a click on one of its options.
+    type('开始之前先问我');
+    enter();
+    await until('the question card', () => one('.question .question-option'));
+    const options = all('.question-label').map((e) => e.textContent);
+    await report('question: ' + one('.question-text').innerText.replace(/\s+/g, ' ') + ' | options: ' + options.join(','));
+    expect(options.length === 2 && one('[data-action="question-dismiss"]'), 'a question with its two options and a way to dismiss it');
+    await shot('4b-question');
+    all('.question-option')[1].click();
+    await until('the answered turn to end', () => idle() && !one('.question'));
+    const answered = all('.msg.assistant').pop().innerText.includes(options[1]);
+    await report('after the answer: ' + answered);
+    expect(answered, 'the agent goes on with the option that was picked');
+
+    // A turn that is stopped while it asks takes its question along; the
+    // server says nothing of that, the app notices by itself.
+    type('再问我一次');
+    enter();
+    await until('a second question', () => one('.question .question-option') && one('.send.stop'));
+    one('.send.stop').click();
+    await until('the question to go with the stopped turn', () => idle() && !one('.question'), 30000);
+    await report('question of a stopped turn: gone');
+
     type('/');
     await until('the slash menu', () => all('.slash-item').length > 0);
     await report('slash groups: ' + all('.slash-title').map((e) => e.textContent).join(' | '));
@@ -69,9 +94,10 @@
     await until('the skill turn to end', idle);
     await report('skill reply: ' + /summarize-ticket/.test(all('.msg.assistant').pop().innerText));
 
+    const answersBefore = all('.msg.assistant').length;
     type('write a long answer');
     enter();
-    await until('the answer to start', () => all('.msg.assistant').length >= 4 && one('.send.stop'));
+    await until('the answer to start', () => all('.msg.assistant').length > answersBefore && one('.send.stop'));
     await sleep(600);
     one('.send.stop').click();
     await until('the stopped turn to end', idle);
@@ -115,9 +141,18 @@
     const refusal = all('.msg.assistant').pop().querySelector('blockquote');
     await report('host tool while signed out: ' + (refusal ? refusal.innerText.trim().replace(/\s+/g, ' ').slice(0, 110) : '?'));
 
-    // Connectors: sign in to the Portal (the demo's stand-in), switch Jira on,
-    // which downloads its tool, and ask the agent again.
+    // Connectors. Nobody has signed in: the agent's MCP servers come first and
+    // one of them is open, and the rail has no Apps and no Tasks.
     nav('connectors');
+    await until('the connectors', () => one('[data-connector="portal"]') && one('.panel'));
+    const railOut = all('.rail-btn').map((b) => b.dataset.nav);
+    await report('connectors, signed out: open = ' + one('.panel').dataset.panel + ' | rail: ' + railOut.join(','));
+    expect(/^mcp:/.test(one('.panel').dataset.panel || ''), 'one of the agent\'s MCP servers is open before anyone signs in');
+    expect(!railOut.includes('apps') && !railOut.includes('tasks'), 'no Apps and no Tasks before anyone signs in');
+
+    // Sign in to the Portal (the demo's stand-in), switch Jira on, which
+    // downloads its tool, and ask the agent again.
+    one('[data-connector="portal"]').click();
     await until('the Portal panel', () => one('[data-panel="portal"]'));
     await report('portal: ' + one('.panel-sub').innerText.trim() + ' | rows: ' + all('.nav-row').map((e) => e.innerText.trim()).join(','));
     one('[data-action="portal-sign-in"]').click();
@@ -138,6 +173,20 @@
     const status = await window.go.main.App.ToolsStatus();
     await report('tools status: ' + status.connectors.map((c) => c.id + '=' + c.state).join(' '));
 
+    // What the sign-in adds besides connectors: the member's apps and tasks on the Portal.
+    await report('rail, signed in: ' + all('.rail-btn').map((b) => b.dataset.nav).join(','));
+    nav('apps');
+    await until('the apps', () => one('[data-app]') && one('[data-panel^="app:"]'));
+    await report('apps: ' + all('[data-app]').map((e) => e.innerText.trim()).join(',') + ' | open: ' + one('.panel h1').innerText + ' / ' + one('.panel-sub').innerText.trim()
+      + ' | can be opened: ' + !one('[data-action="app-open"]').disabled);
+    await shot('5e-apps');
+    nav('tasks');
+    await until('the tasks', () => one('[data-task]') && one('[data-panel^="task:"]'));
+    await report('tasks: ' + all('[data-task]').map((e) => e.innerText.trim()).join(',') + ' | open: ' + one('.panel h1').innerText + ' / ' + one('.panel-sub').innerText.trim());
+    await shot('5f-tasks');
+    nav('connectors');
+    await until('the connectors again', () => one('[data-connector^="mcp:"]'));
+
     // The MCP servers of the agent, each with a switch.
     one('[data-connector^="mcp:"]').click();
     await until('the MCP panel', () => one('[data-panel^="mcp:"] .toggle'));
@@ -154,6 +203,30 @@
     click(/关闭|關閉|Close/);
     nav('agents');
     await until('the conversation again', () => one('.thread') && !one('.modal'));
+
+    // Instructions and skills from one of the Portal's assistant types: the
+    // agent's server starts again with them, and its skills are in the slash menu.
+    one('.agent.selected .row-more').click();
+    await until('the agent\'s menu', () => all('.menu [role="menuitem"]').length >= 4);
+    all('.menu [role="menuitem"]')[2].click();
+    const source = await until('the dialog for instructions and skills', () => one('.modal [data-field="kit"]'));
+    await until('what the agent has now', () => one('.modal [data-kit]'));
+    await report('kit sources: ' + [...source.options].map((o) => o.value || 'none').join(','));
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(source, 'type:type-developer');
+    source.dispatchEvent(new Event('change', { bubbles: true }));
+    const apply = () => one('[data-action="kit-apply"]');
+    await until('the save button', () => !apply().disabled);
+    apply().click();
+    await until('the agent to start with them', () => all('.kit-skills li').length > 0 && one('.pill.ready') && !apply().disabled, 180000);
+    await report('kit: ' + one('.kit .facts').innerText.replace(/\s+/g, ' ').slice(0, 220));
+    await shot('5g-kit');
+    click(/关闭|關閉|Close/);
+    await until('the dialog to close', () => !one('.modal'));
+    type('/');
+    await until('the skills in the slash menu', () => all('.slash-name').some((e) => /review-pull-request/.test(e.textContent)));
+    await report('slash menu with them: ' + all('.slash-name').map((e) => e.textContent).join(' '));
+    type('');
+    await until('the slash menu to close', () => all('.slash-item').length === 0);
 
     // Now the tool runs: on this PC, started by the app, with the answer shown in the conversation.
     type('再用本机的工具查一下 Jira');

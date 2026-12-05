@@ -12,12 +12,39 @@ this PC, on its own network, and the agent in the sandbox calls them through
 the app (see "Tools on this PC"). The app keeps itself current from the EFP
 Portal (see "Releases and updates").
 
-Built with Wails v2 (Go) and React (TypeScript). Version 0.6.0 is an early
+Built with Wails v2 (Go) and React (TypeScript). Version 0.7.0 is an early
 version: its tests run end to end against a stand-in for `lor`. Version 0.2.0
 was used on a real Lorica installation, where it creates and starts sandboxes
-itself; what 0.3.0, 0.4.0 and 0.5.0 add has not been tried there yet. The Mac
-build is new in 0.6.0 and was written on Windows: it has not been built or
-run on a Mac (see "On a Mac" and "Not verified yet").
+itself; what 0.3.0 to 0.7.0 add has not been tried there yet. The Mac build
+came with 0.6.0 and was written on Windows: it has not been built or run on a
+Mac (see "On a Mac" and "Not verified yet").
+
+## Who it is for
+
+Two kinds of people use the app, and it asks nothing of the first that only
+the second needs.
+
+**Anyone who works with Lorica** and wants a window instead of the command
+line. Agents, conversations, the MCP servers the platform provides in the
+sandbox, the answers to an agent's questions, and instructions and skills
+from a folder on their own computer all work with no account anywhere. The
+app is downloaded from the Portal's `/desktop/download`, which asks for no
+sign-in, and updates itself without one.
+
+**Members of the EFP Portal**, who sign the app in to it (Connectors > EFP
+Portal; the Portal decides who may). Signed in, the app adds what the member
+has there: their connectors and the tools for them, the Portal's assistant
+types as a source of instructions and skills for an agent, and views of their
+apps and their tasks.
+
+| | Without a sign-in | Signed in to the Portal |
+| --- | --- | --- |
+| Agents, conversations, questions, slash commands | yes | yes |
+| MCP servers of the sandbox | yes | yes |
+| Instructions and skills from a folder on this computer | yes | yes |
+| Instructions and skills from an assistant type | | yes |
+| Connectors of the Portal and their tools on this PC | | yes |
+| Apps and Tasks views | | yes |
 
 ## Build and run
 
@@ -79,46 +106,60 @@ The interface alone, in a browser, with a scripted stand-in for the Go side:
 ```
 cd frontend
 npm install
-npm run dev          # http://localhost:5199  (?lang=en|zh-Hans|zh-Hant-HK, ?theme=light|dark, ?lor=missing, ?empty=1, ?portal=in|none, ?update=1|manual|must)
+npm run dev          # http://localhost:5199
 ```
+
+What the stand-in shows is chosen in the address: `?lang=en|zh-Hans|zh-Hant-HK`,
+`?theme=light|dark`, `?os=mac`, `?lor=missing`, `?empty=1`, `?portal=in|none`,
+`?update=1|manual|must`, `?kit=error|pending`, `?apps=none|off|fail`,
+`?tasks=none|fail`.
 
 ## Trying it without Lorica
 
 On first start, if `lor` is not found, the app offers **Try the demo** (also
 under Settings). In demo mode the app's own executable stands in for `lor`
 and a scripted OpenCode answers, so every screen can be seen: streaming
-replies, tool cards, a permission request ("please commit and push"), an MCP
-lookup ("look up my Jira tickets"), a failed turn ("simulate error"), commands
-and skills (`/`), MCP servers with their switches, and tools on this PC: a
-stand-in Portal inside the app signs the demo in, a connector's switch
-downloads its (stand-in) tool, and "use the tools on this PC to look up Jira"
-makes the agent call it. Demo data is kept apart from real data and nothing
-leaves the machine.
+replies, tool cards, a permission request ("please commit and push"), a
+question from the agent ("ask me before you start"), an MCP lookup ("look up
+my Jira tickets"), a failed turn ("simulate error"), commands and skills
+(`/`), MCP servers with their switches, and what a sign-in to the Portal
+adds: a stand-in Portal inside the app signs the demo in, a connector's
+switch downloads its (stand-in) tool, "use the tools on this PC to look up
+Jira" makes the agent call it, New agent offers two assistant types, and the
+Apps and Tasks views list what the stand-in holds. Demo data is kept apart
+from real data and nothing leaves the machine.
 
 ## The window
 
 Three columns, as in the EFP Portal:
 
-- a rail that picks the view (Agents, Connectors) and holds Help and Settings;
-- the list of that view: the agents with their conversations, or the
-  connectors (the tools on this PC, then the MCP servers of the selected
-  agent). Picking the view that is already open folds this column away;
-- the page the list opens: a conversation, or one connector.
+- a rail that picks the view and holds Help and Settings. The views are
+  Agents and Connectors, and for someone signed in to the Portal also Apps
+  and Tasks;
+- the list of that view: the agents with their conversations, the connectors
+  (the MCP servers of the selected agent, then the EFP Portal and its
+  connectors), the apps, or the tasks. Picking the view that is already open
+  folds this column away;
+- the page the list opens: a conversation, one connector, one app or one
+  task.
 
 ## Connectors
 
 The Connectors view has two groups, and a system such as Jira can be in both.
 
-**Tools on this PC** are the connectors a member has on the EFP Portal: Jira,
-Confluence, Jenkins, Nexus, HEET, AWS, Splunk and PostgreSQL. Each has a
-switch, off to begin with. The next section says how they work.
+**MCP servers** come first: the ones of the selected agent's OpenCode (on
+Lorica, the ones the platform provides inside the sandbox), each with its
+state and a switch. Switching one off disconnects it, so the model no longer
+sees its tools; the app remembers the choice per agent and applies it again
+whenever it starts that agent's OpenCode. The app holds no credentials for
+these: a server that needs sign-in is signed in to where the platform says.
+They need no Portal.
 
-**MCP servers** are the ones of the selected agent's OpenCode (on Lorica, the
-ones the platform provides inside the sandbox), each with its state and a
-switch. Switching one off disconnects it, so the model no longer sees its
-tools; the app remembers the choice per agent and applies it again whenever
-it starts that agent's OpenCode. The app holds no credentials for these: a
-server that needs sign-in is signed in to where the platform says.
+**EFP Portal** is below them. Until someone signs in it is one row, marked
+optional, whose page says what a sign-in adds. Signed in, the row carries the
+member's name and is followed by the connectors they have on the Portal:
+Jira, Confluence, Jenkins, Nexus, HEET, AWS, Splunk and PostgreSQL. Each has
+a switch, off to begin with. The next section says how they work.
 
 ## Tools on this PC
 
@@ -169,6 +210,92 @@ the kubeconfig that `aws-auth` writes are kept in `tools\aws` and
 script included), turned into `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` for
 each tool; when the app itself was started with those variables, they win.
 So does the app when it talks to the Portal.
+
+## Instructions and skills
+
+An agent can be given instructions (what it is told about itself and its
+work) and skills (what `/` lists and the model picks from). They are chosen
+when the agent is made (New agent > Instructions and skills) and changed
+later from the agent's menu (Instructions and skills...). There are two
+sources, and one mechanism behind both.
+
+**A folder on this computer**, for anyone. It is laid out like this, and
+needs only one of the three:
+
+```
+AGENTS.md                  what the agent is told
+instructions/*.md          more of the same, one subject a file
+skills/<name>/SKILL.md     one folder a skill, with whatever the skill needs
+```
+
+The skill folders may also sit at the top of the folder, as they do in a
+skills repository, so a checkout of one can be picked as it is. Names are
+found in any case (`agents.md`, `skill.md`).
+
+**An assistant type of the EFP Portal**, for a member who signed in. The
+Portal lists its assistant types with the sign-in, and hands out a type's
+instructions and skills as a zip in the same layout. The app keeps the
+download in `%APPDATA%\EFP Desktop\tools\kits\<type>` and asks the Portal
+each time the agent starts whether it has a newer one. When the Portal cannot
+be asked (no network, the sign-in ended, the type was withdrawn), the agent
+starts with the copy from last time and the dialog says why.
+
+**What the app does with them.** Each time the agent starts, the app copies
+the source into `<project>\.efp-desktop\kit` and starts the agent's OpenCode
+with a configuration (`.efp-desktop\opencode.json`) that names the
+instruction files and the skills folder. The skills themselves are never
+changed; the copy is, where OpenCode needs it: a skill's file is written as
+`SKILL.md` with a `name` (lower case, digits and dashes, at most 64
+characters) and a `description`, whatever else its front matter holds. A
+skill without front matter, with a name another skill has, or one that
+cannot be copied is left out, and the dialog lists it with the reason. A
+folder with more than 5000 files or 128 MB is refused, so that a home folder
+picked by mistake is not copied into a project. A copy that holds the same
+files already is left untouched; one that was changed in the project folder
+is written again. With
+instructions, the agent also gets a short note of the app's own
+(`.efp-desktop\DESKTOP.md`) that says where it is running and that tools its
+instructions name but its tool list lacks do not exist here: instructions
+written for assistants the Portal hosts are used unchanged.
+
+**When a change takes hold.** OpenCode reads instructions and skills when it
+starts. Saving a source, pressing Update now, or connecting to an agent
+brings the source in again; when it differs from what the agent's OpenCode
+was started with, that OpenCode is started again. A turn that is running is
+not interrupted, and nothing is changed under it: the copy in the project
+folder and the configuration stay as that turn's OpenCode was started with,
+the agent keeps its connection (and a tool it is running on this computer),
+and the dialog says that the agent keeps the earlier set for now. The new
+one takes hold once the turn is over, with Update now or the next time the
+agent starts. Change the files at their source, not in the project folder,
+where they are overwritten.
+
+## Questions
+
+When an agent asks instead of guessing (OpenCode's question tool), the
+question appears above the message box with its options; several questions
+can come at once, and a question may allow several answers or an answer in
+the member's own words. One question with one answer is answered by the
+click. Dismissing a question ends the turn, as it does in OpenCode's own
+interface, and stopping a turn takes its question away with it. A question
+that was waiting while the app was closed is shown again when the app
+connects to the agent.
+
+## Apps and tasks
+
+Two views that a sign-in to the Portal adds. Both are windows onto the
+Portal, and neither starts anything.
+
+**Apps** lists the member's apps on the Portal and the ones shared with
+them. Open opens the app in the browser, where the Portal's own sign-in
+applies; an app that cannot be opened yet says so. The app center itself
+(publishing, sharing, settings) is on the Portal, one click away.
+
+**Tasks** lists the member's tasks on the Portal, newest first, with their
+state, and reads the list again every 20 seconds while it is open. A task
+opens on the Portal, which is where tasks are started and managed. They run
+on the assistants the Portal hosts, not on this computer, and the app
+schedules nothing itself.
 
 ## Releases and updates
 
@@ -232,8 +359,9 @@ is updated. The sign-in and the switches are kept.
 5. On the Portal, an administrator opens Administration > EFP Desktop
    releases (`/desktop/releases`) and pulls the release. The Portal
    downloads the two files with its own token and offers them from then
-   on: its EFP Desktop computers page has the download, and installed apps
-   update. No member needs access to GitHub, and the Portal needs no new
+   on: its download page (`/desktop/download`, open to anyone who can reach
+   the Portal) has the download, and installed apps update. No member needs
+   access to GitHub, and the Portal needs no new
    image. The page also goes back to the release before, which changes
    what a new download gets; an installed app never goes back.
 
@@ -257,7 +385,7 @@ then stays on the Portal as it was.
 For a Mac with Apple silicon (`darwin-arm64`), macOS 11 or newer. The app
 does what it does on Windows; this is what differs.
 
-**Getting it.** The Portal's EFP Desktop computers page offers
+**Getting it.** The Portal's download page (`/desktop/download`) offers
 `efp-desktop-darwin-arm64.zip`. Unpack it and move `EFP Desktop.app` to the
 Applications folder, or to another folder of your own. The app is signed ad
 hoc: it carries no Apple Developer ID and is not notarised, so macOS refuses
@@ -373,9 +501,12 @@ Jira and Confluence can be reached two ways, each with its own switch: the
 MCP servers the platform provides inside the sandbox, and the tools on this
 PC (see "Connectors"). GitHub is not part of this version.
 
-An OpenCode that an earlier version of the app started does not have the
-tools' folder on its PATH. On connecting, the app replaces such a server
-once, when no conversation is busy.
+The app writes down what it started an agent's OpenCode with
+(`.efp-desktop\server.gen`: the way it starts servers, a mark of the
+configuration, and one of the instructions and skills). On connecting, a
+server that was started another way (by an earlier version of the app, which
+did not put the tools' folder on its PATH) or with other instructions and
+skills is replaced, when no conversation is busy.
 
 ## Layout
 
@@ -384,10 +515,11 @@ once, when no conversation is busy.
 | `main.go`, `app.go` | the window and the methods the page can call |
 | `internal/lorica` | running `lor`: list, create, start, stop, remove, exec |
 | `internal/opencode` | OpenCode's HTTP API and event stream, over a `lor exec` runner |
-| `internal/chat` | one hub per agent: connect, sessions, messages, permissions, recovery |
-| `internal/store` | settings, the agent list and cached transcripts |
-| `internal/hosttools` | tools on this PC: the Portal sign-in, downloads, the sandbox's `efp` script, the runner, the proxy, the call log |
-| `tools.go` | what the page can call for them, and the demo's stand-in Portal |
+| `internal/chat` | one hub per agent: connect, sessions, messages, permissions, questions, the agent's instructions and skills, recovery |
+| `internal/kit` | copies instructions and skills from a folder into the project folder, as OpenCode reads them |
+| `internal/store` | settings, the agent list (with each agent's source of instructions and skills) and cached transcripts |
+| `internal/hosttools` | what a sign-in to the Portal brings: the sign-in itself, tools on this PC (downloads, the sandbox's `efp` script, the runner, the proxy, the call log), assistant types, and the lists of apps and tasks |
+| `tools.go`, `work.go` | what the page can call for them, and the demo's stand-in Portal |
 | `internal/selfupdate`, `update.go` | the app's own updates: the check, the signature, the download, the swap and the restart |
 | `internal/version` | the version, in one place |
 | `internal/platform` | what differs between Windows and a Mac in the names of files and of the Portal's addresses |
@@ -462,11 +594,17 @@ cd frontend && npm run typecheck
 The chat tests run a whole conversation (streaming, a permission request, a
 skill, stopping, a failed turn, reconnecting, history while offline, undo and
 redo, compacting, forking, an MCP switch that survives a restart, a tool that
-the agent runs on this PC) against the stand-ins. The `hosttools` tests cover
-the sandbox's script (run by a real `sh` when Git for Windows is installed),
-the runner (time limit, cancelling, a caller that went away, paths under
-`/workspace`), the Windows proxy rules, and the whole of signing in, switching
-on, downloading and handing a tool its settings, against the stand-in Portal.
+the agent runs on this PC, a question answered, dismissed and found again
+after the app was away, an agent started with its instructions and skills
+and started again when they change) against the stand-ins. The `kit` tests
+cover the layouts a folder may have and every refusal. The `hosttools` tests
+cover the sandbox's script (run by a real `sh` when Git for Windows is
+installed), the runner (time limit, cancelling, a caller that went away,
+paths under `/workspace`), the Windows proxy rules, the whole of signing in,
+switching on, downloading and handing a tool its settings, an assistant
+type's download (fetched once, again when it changes, kept when the Portal
+cannot be asked) and the lists of apps and tasks, against the stand-in
+Portal.
 The `selfupdate` tests cover the signature and the version rules, every
 refusal (an older build, another key, a download that was changed, a build
 that says it is another version, a folder that cannot be written to), and one
@@ -599,6 +737,24 @@ Windows build. Not tried, any of it, on a Mac:
   the new app, and an app that macOS runs from a read-only copy;
 - the tools built for a Mac, and third-party ones (the AWS CLI) from a zip.
 
-Not in this version: the EFP kit (instructions, skills and tools mounted
-read-only at `/mnt/efp`; the app already mounts a kit folder if one is set in
-Settings), a files panel, a terminal, and OpenCode's question prompts.
+What 0.7.0 adds (questions, instructions and skills, assistant types, Apps
+and Tasks) was tested against the stand-ins, and the end-to-end check drove
+it in the built Windows app in demo mode: a question answered, another one
+gone with the turn that was stopped, the sign-in, both lists, and an agent
+started again with an assistant type's skills in its slash menu. Not tried:
+
+- on a real Lorica sandbox: whether its OpenCode has the question tool and
+  the `/question` calls (written from OpenCode 1.19.3's source; an OpenCode
+  without them simply never asks), whether it reads `skills.paths` and the
+  instruction files from the shared project folder, and how long a restart
+  of the server takes there. The stand-in drops the question of a stopped
+  turn without a word, as that source does;
+- a real skills repository or a real assistant type of a deployed Portal as
+  the source: the tests use small folders in both layouts;
+- the Portal's side against a deployed Portal: the download page without a
+  sign-in behind the company's sign-in proxy, and the lists of apps and
+  tasks with real ones;
+- any of it on a Mac.
+
+Not in this version: a files panel and a terminal. Connectors are still set
+up on the Portal only, and the app starts no task and publishes no app.

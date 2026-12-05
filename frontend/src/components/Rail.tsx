@@ -1,16 +1,18 @@
 import type { ReactNode } from 'react';
 import { openDialog, setView, togglePane, useStore, useT, type View } from '../store';
-import { IconChat, IconDownload, IconHelp, IconPlug, IconSettings, IconSidebar } from '../icons';
+import { IconChat, IconDownload, IconGrid, IconHelp, IconList, IconPlug, IconSettings, IconSidebar } from '../icons';
 
 /**
  * The first column: what the window shows. Picking the view that is already
- * open folds the list column away, and picking it again brings it back.
+ * open folds the list column away, and picking it again brings it back. Apps
+ * and tasks are the EFP Portal's: they are offered to a member who signed in.
  */
 export function Rail() {
   const t = useT();
   const view = useStore((s) => s.view);
   const pane = useStore((s) => s.pane);
   const update = useStore((s) => s.update);
+  const member = useStore((s) => s.tools?.signedIn === true);
 
   const item = (id: View, icon: ReactNode, label: string) => (
     <button
@@ -30,6 +32,8 @@ export function Rail() {
       </div>
       {item('agents', <IconChat size={18} />, t('agents'))}
       {item('connectors', <IconPlug size={18} />, t('connectors'))}
+      {member && item('apps', <IconGrid size={18} />, t('apps'))}
+      {member && item('tasks', <IconList size={18} />, t('tasks'))}
       <span className="grow" />
       {update && (update.available || update.required) && (
         <button

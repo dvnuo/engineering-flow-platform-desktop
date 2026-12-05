@@ -1,8 +1,9 @@
 // Package fakeportal imitates the part of the EFP Portal that EFP Desktop
 // talks to: the approval of a desktop sign-in, the member's connectors as the
-// tools want them configured, the tools for download, and the app's own
-// builds. The demo mode runs it inside the app, and the tests check the app
-// against it.
+// tools want them configured, the tools for download, the assistant types
+// with their instructions and skills, the lists of the member's apps and
+// tasks, and the app's own builds. The demo mode runs it inside the app, and
+// the tests check the app against it.
 //
 // Nothing here is a credential of a real system: the addresses end in
 // .example and the secrets say that they are made up.
@@ -19,6 +20,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,6 +42,16 @@ type File struct {
 	Raw    []byte // when set, served as it is: an archive made by the caller
 }
 
+// Type is an assistant type on offer. Files is what its kit holds, by the
+// path inside the archive: AGENTS.md, instructions/..., skills/...
+type Type struct {
+	ID          string
+	Name        string
+	Description string
+	Icon        string
+	Files       map[string]string
+}
+
 // Server is a Portal with one member.
 type Server struct {
 	// Deny makes the approval page answer as if the member pressed Cancel.
@@ -55,6 +67,13 @@ type Server struct {
 	// Minimum is the oldest version of the app that is answered; one that is
 	// older, or does not say which it is, gets 426 wherever a sign-in counts.
 	Minimum string
+	// KitProblem, when set, is why no kit can be made: the kits answer 502 with it.
+	KitProblem string
+	// NoApps makes this a Portal whose apps are switched off.
+	NoApps bool
+	// Old makes this a Portal from before assistant types, apps and tasks
+	// were offered to the app: it sends no types and has none of the addresses.
+	Old bool
 
 	mu         sync.Mutex
 	builds     map[string]*build // the app's own builds, by platform; "" is Windows
@@ -63,7 +82,8 @@ type Server struct {
 	connectors []obj
 	files      map[string]File
 	order      []string
-	Downloads  map[string]int // tool -> times fetched
+	types      []Type
+	Downloads  map[string]int // tool -> times fetched; "kit:<id>" for a type's kit
 	mux        *http.ServeMux
 }
 
@@ -117,6 +137,23 @@ func New() *Server {
 			"tools": []string{"aws-auth", "aws", "kubectl"}},
 	}
 
+	s.types = []Type{
+		{ID: "type-developer", Name: "Developer", Description: "Code, reviews and pull requests", Icon: "code", Files: map[string]string{
+			"AGENTS.md":                               "# Developer assistant\n\nYou help a member of the engineering team with their code. Read before you change, and say what you verified.\n",
+			"instructions/review.instructions.md":     "# Reviews\n\nReview a change for correctness first, then for clarity.\n",
+			"instructions/git.instructions.md":        "# Git\n\nCommit small, and never push without being asked.\n",
+			"skills/README.md":                        "# Skills\n",
+			"skills/review-pull-request/skill.md":     "---\nname: review-pull-request\ndescription: Review a pull request and list what should change before it is merged\ntriggers: [review, 评审]\n---\n\n# Review a pull request\n\nFollow checklist.md.\n",
+			"skills/review-pull-request/checklist.md": "- tests\n- naming\n- error handling\n",
+			"skills/write_tests/SKILL.md":             "---\nname: Write Tests\ndescription: Write unit tests for the code the member points at\n---\n\n# Write tests\n",
+		}},
+		{ID: "type-analyst", Name: "Business analyst", Description: "Requirements, stories and roadmaps", Icon: "briefcase", Files: map[string]string{
+			"AGENTS.md": "# Business analyst assistant\n\nYou help a member turn what the business needs into requirements a team can build.\n",
+			"skills/write-product-requirements/skill.md": "---\nname: write-product-requirements\ndescription: Write a product requirements document from notes and interviews\n---\n\n# Write product requirements\n",
+			"skills/break-down-user-stories/skill.md":    "---\nname: break-down-user-stories\ndescription: Break a requirement down into user stories with acceptance criteria\n---\n\n# Break down user stories\n",
+		}},
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /desktop/authorize", s.authorize)
 	mux.HandleFunc("POST /api/desktop/token", s.issue)
@@ -125,8 +162,179 @@ func New() *Server {
 	mux.HandleFunc("GET /api/desktop/tools/{name}", s.download)
 	mux.HandleFunc("GET /api/desktop/release", s.release)
 	mux.HandleFunc("GET /api/desktop/release/{file}", s.program)
+	mux.HandleFunc("GET /api/desktop/kits/{id}", s.kit)
+	mux.HandleFunc("GET /api/desktop/apps", s.apps)
+	mux.HandleFunc("GET /api/desktop/tasks", s.tasks)
+	mux.HandleFunc("GET /", s.page)
 	s.mux = mux
 	return s
+}
+
+// SetType adds an assistant type, or replaces the one with the same id.
+func (s *Server) SetType(t Type) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.types {
+		if s.types[i].ID == t.ID {
+			s.types[i] = t
+			return
+		}
+	}
+	s.types = append(s.types, t)
+}
+
+// RemoveType takes an assistant type off offer.
+func (s *Server) RemoveType(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kept := s.types[:0]
+	for _, t := range s.types {
+		if t.ID != id {
+			kept = append(kept, t)
+		}
+	}
+	s.types = kept
+}
+
+// kitArchive packs a type's files. Names are sorted and dates fixed, so that
+// the archive, and with it the name the Portal gives it, is the same every time.
+func kitArchive(t Type) []byte {
+	names := make([]string, 0, len(t.Files))
+	for name := range t.Files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var buf bytes.Buffer
+	archive := zip.NewWriter(&buf)
+	for _, name := range names {
+		header := &zip.FileHeader{Name: name, Method: zip.Deflate, Modified: time.Unix(1700000000, 0)}
+		header.SetMode(0o644)
+		if out, err := archive.CreateHeader(header); err == nil {
+			_, _ = out.Write([]byte(t.Files[name]))
+		}
+	}
+	_ = archive.Close()
+	return buf.Bytes()
+}
+
+// member answers 404 for an Old Portal, 426 and 401 as the other addresses
+// do, and reports whether the request may go on.
+func (s *Server) member(w http.ResponseWriter, r *http.Request) bool {
+	if s.Old {
+		http.NotFound(w, r)
+		return false
+	}
+	if s.tooOld(w, r) {
+		return false
+	}
+	if _, ok := s.signedIn(r); !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return false
+	}
+	return true
+}
+
+func refuse(w http.ResponseWriter, status int, detail string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(obj{"detail": detail})
+}
+
+func (s *Server) kit(w http.ResponseWriter, r *http.Request) {
+	if !s.member(w, r) {
+		return
+	}
+	id := r.PathValue("id")
+	s.mu.Lock()
+	var found *Type
+	for i := range s.types {
+		if s.types[i].ID == id {
+			found = &s.types[i]
+		}
+	}
+	problem, pace := s.KitProblem, s.Pace
+	var data []byte
+	if found != nil {
+		data = kitArchive(*found)
+	}
+	s.mu.Unlock()
+	switch {
+	case found == nil:
+		refuse(w, http.StatusNotFound, "Not found")
+		return
+	case problem != "":
+		refuse(w, http.StatusBadGateway, problem)
+		return
+	}
+	sum := sha256.Sum256(data)
+	etag := `"` + hex.EncodeToString(sum[:])[:24] + `"`
+	w.Header().Set("ETag", etag)
+	for _, known := range strings.Split(r.Header.Get("If-None-Match"), ",") {
+		if strings.TrimSpace(known) == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+	}
+	s.mu.Lock()
+	s.Downloads["kit:"+id]++
+	s.mu.Unlock()
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	if pace > 0 {
+		time.Sleep(4 * pace) // a moment, so that a person sees it being fetched
+	}
+	_, _ = w.Write(data)
+}
+
+func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
+	if !s.member(w, r) {
+		return
+	}
+	if s.NoApps {
+		writeJSON(w, obj{"enabled": false, "page": "", "apps": []obj{}})
+		return
+	}
+	writeJSON(w, obj{"enabled": true, "page": "/app#/apps", "apps": []obj{
+		{"id": "app-1", "name": "Release dashboard", "description": "What is deployed where, by environment", "owner": "Demo Member",
+			"mine": true, "ready": true, "url": "/demo-apps/release-dashboard/", "page": "/app#/apps/app-1"},
+		{"id": "app-2", "name": "Sprint planner", "description": "", "owner": "Demo Member",
+			"mine": true, "ready": false, "url": "/demo-apps/sprint-planner/", "page": "/app#/apps/app-2"},
+		{"id": "app-3", "name": "Mind map", "description": "Draw a mind map and share it with your group", "owner": "Chan Tai Man",
+			"mine": false, "ready": true, "url": "/demo-apps/mind-map/", "page": "/app#/apps/app-3"},
+	}})
+}
+
+func (s *Server) tasks(w http.ResponseWriter, r *http.Request) {
+	if !s.member(w, r) {
+		return
+	}
+	at := func(ago time.Duration) string { return time.Now().UTC().Add(-ago).Format("2006-01-02T15:04:05Z") }
+	writeJSON(w, obj{"page": "/app#/tasks", "tasks": []obj{
+		{"id": "task-4", "title": "Review the login change", "status": "running", "assistant": "Reviewer",
+			"created": at(6 * time.Minute), "updated": at(40 * time.Second), "page": "/app#/tasks/task-4"},
+		{"id": "task-3", "title": "Summarise this week's incidents", "status": "queued", "assistant": "Ops helper",
+			"created": at(25 * time.Minute), "updated": at(25 * time.Minute), "page": "/app#/tasks/task-3"},
+		{"id": "task-2", "title": "Draft the release notes for 4.2", "status": "done", "assistant": "Writer",
+			"created": at(26 * time.Hour), "updated": at(25 * time.Hour), "page": "/app#/tasks/task-2"},
+		{"id": "task-1", "title": "Migrate the nightly export job", "status": "failed", "assistant": "Reviewer",
+			"created": at(3 * 24 * time.Hour), "updated": at(3*24*time.Hour - 20*time.Minute), "page": "/app#/tasks/task-1"},
+	}})
+}
+
+// page stands for every page of the Portal the app sends a browser to.
+func (s *Server) page(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write([]byte(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>EFP Portal (demo)</title>` +
+		`<meta name="viewport" content="width=device-width, initial-scale=1"><style>` +
+		`body{font:15px/1.6 system-ui,"Segoe UI",sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#fff;color:#212121}` +
+		`main{max-width:28rem;padding:2rem}h1{font-size:1.15rem;margin:0 0 .4rem}p{margin:0;color:#606060}` +
+		`@media(prefers-color-scheme:dark){body{background:#191919;color:#f5f5f5}p{color:#b8b8b8}}</style></head>` +
+		`<body><main><h1>The demo has no Portal behind it</h1><p>With a real EFP Portal this is the page EFP Desktop opened: ` +
+		`an app, a task, or your settings.</p></main></body></html>`))
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
@@ -295,6 +503,13 @@ func (s *Server) profile(w http.ResponseWriter, r *http.Request) {
 	}
 	answer := obj{"user": obj{"username": "demo", "name": "Demo Member"}, "settings_url": "/app/settings",
 		"connectors": s.connectors, "tools": tools}
+	if !s.Old {
+		types := []obj{}
+		for _, t := range s.types {
+			types = append(types, obj{"id": t.ID, "name": t.Name, "description": t.Description, "icon": t.Icon})
+		}
+		answer["assistant_types"] = types
+	}
 	data, _ := json.Marshal(answer)
 	s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")

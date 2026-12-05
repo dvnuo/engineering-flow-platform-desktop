@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, errorText, type Settings } from '../api';
+import { api, errorText, type KitChoice, type Settings } from '../api';
 import { isMac } from '../platform';
 import {
   addAgent, checkForUpdate, deleteSession, installUpdate, openDialog, removeAgent, saveSettings, sessionTitle, updating, useStore, useT,
@@ -9,6 +9,7 @@ import { builtIns } from '../commands';
 import { langForTag, languages } from '../i18n';
 import { IconAlert, IconCheck, IconCopy } from '../icons';
 import { copyText, megabytes, Modal, Spinner } from './Common';
+import { KitDialog, KitPicker, kitValid, noKit } from './Kit';
 import { Mark } from '../brand';
 
 export function DialogHost() {
@@ -18,6 +19,7 @@ export function DialogHost() {
     case 'new-agent': return <NewAgent />;
     case 'adopt': return <Adopt dialog={dialog} />;
     case 'remove-agent': return <RemoveAgent dialog={dialog} />;
+    case 'kit': return <KitDialog dialog={dialog} />;
     case 'delete-session': return <DeleteSession dialog={dialog} />;
     case 'settings': return <SettingsDialog />;
     case 'help': return <Help />;
@@ -51,8 +53,10 @@ function NewAgent() {
   const [error, setError] = useState('');
   const [command, setCommand] = useState('');
   const [copied, setCopied] = useState(false);
+  const [kit, setKit] = useState<KitChoice>(noKit);
+  const [kitProblem, setKitProblem] = useState('');
   const shownName = nameEdited ? name : suggestName(folder);
-  const valid = /^[A-Za-z0-9_-]{1,64}$/.test(shownName) && baseName(folder) !== '' && folder.trim().length > 3;
+  const valid = /^[A-Za-z0-9_-]{1,64}$/.test(shownName) && baseName(folder) !== '' && folder.trim().length > 3 && kitValid(kit);
 
   const browse = async () => {
     try {
@@ -67,8 +71,18 @@ function NewAgent() {
     setBusy(true);
     setError('');
     setCommand('');
+    setKitProblem('');
+    const choice: KitChoice = kit.kind === 'folder' ? { kind: 'folder', folder: (kit.folder ?? '').trim() } : kit;
     try {
-      const view = await api.CreateAgent(shownName, folder.trim());
+      // A source that cannot be used is said where it was chosen, before
+      // anything is made: it has nothing to do with lor.
+      const problem = await api.CheckAgentKit(choice);
+      if (problem) {
+        setKitProblem(problem);
+        setBusy(false);
+        return;
+      }
+      const view = await api.CreateAgent(shownName, folder.trim(), choice);
       await addAgent(view);
       close();
     } catch (e) {
@@ -114,6 +128,13 @@ function NewAgent() {
         />
         <small>{t('agentNameHint')}</small>
       </label>
+      <KitPicker
+        value={kit} disabled={busy} problem={kitProblem}
+        onChange={(c) => {
+          setKit(c);
+          setKitProblem('');
+        }}
+      />
       {error && (
         <div className="callout error">
           <IconAlert size={16} />
@@ -346,16 +367,6 @@ function SettingsDialog() {
             </button>
           </div>
           <small>{t('workspaceRootHint')}</small>
-        </label>
-        <label className="field">
-          <span>{t('kitDir')}</span>
-          <div className="row">
-            <input value={form.kitDir} onChange={(e) => put({ kitDir: e.target.value })} spellCheck={false} />
-            <button type="button" className="btn" onClick={() => void api.PickFolder(t('kitDir'), form.kitDir || form.workspaceRoot).then((p) => p && put({ kitDir: p })).catch(() => undefined)}>
-              {t('browse')}
-            </button>
-          </div>
-          <small>{t('kitDirHint')}</small>
         </label>
       </fieldset>
     </Modal>

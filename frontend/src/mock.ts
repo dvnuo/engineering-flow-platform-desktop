@@ -5,11 +5,14 @@
 // URL switches: ?lor=missing shows the first-run screen, ?empty=1 starts with
 // no agents, ?update=1 offers a newer build of the app (?update=manual: one
 // this build cannot install by itself, ?update=must: this build is too old
-// for the Portal).
+// for the Portal), ?portal=in starts signed in to the Portal (?portal=none:
+// no Portal is set), ?apps=none|off|fail and ?tasks=none|fail change what the
+// Portal's lists hold, ?kit=error|pending shows an agent's instructions and
+// skills in those states.
 
 import type {
-  AgentView, Api, Attachment, Environment, McpServer, Message, Part, Permission, Session, Settings, ToolConnector, ToolsStatus,
-  Transcript, UpdateState,
+  AgentKitView, AgentView, Api, AssistantType, Attachment, Environment, KitChoice, KitStatus, McpServer, Message, Part, Permission,
+  PortalApps, PortalTasks, QuestionRequest, Session, Settings, ToolConnector, ToolsStatus, Transcript, UpdateState,
 } from './api';
 
 type Handler = (payload: unknown) => void;
@@ -25,11 +28,11 @@ const id = (prefix: string) => `${prefix}_${Date.now().toString(16).padStart(12,
 
 let settings: Settings = {
   lorPath: query.get('lor') === 'missing' ? '' : lorAt,
-  workspaceRoot: 'C:\\workspace', kitDir: '', demo: false, language: query.get('lang') ?? '', theme: query.get('theme') ?? '',
+  workspaceRoot: 'C:\\workspace', demo: false, language: query.get('lang') ?? '', theme: query.get('theme') ?? '',
   portalUrl: '',
 };
 
-let appVersion = '0.6.0';
+let appVersion = '0.7.0';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -37,10 +40,12 @@ const environment = (): Environment => ({
   workspaceRoot: settings.demo ? 'C:\\Users\\me\\AppData\\Roaming\\EFP Desktop\\demo\\workspace' : settings.workspaceRoot,
 });
 
+const none: KitChoice = { kind: '' };
+
 let agents: AgentView[] = query.get('empty') ? [] : [
-  { name: 'opencode-lor-work', workspace: 'C:\\workspace\\lor-work', model: '', managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {} },
-  { name: 'opencode-billing-service', workspace: 'C:\\workspace\\billing-service', model: '', managed: true, sandbox: 'stopped', state: 'stopped', detail: '', fields: {} },
-  { name: 'scratch-sandbox', workspace: '', model: '', managed: false, sandbox: 'stopped', state: 'stopped', detail: '', fields: { workspace: 'C:\\workspace\\scratch' } },
+  { name: 'opencode-lor-work', workspace: 'C:\\workspace\\lor-work', model: '', kit: { kind: 'folder', folder: 'C:\\workspace\\team-kit' }, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {} },
+  { name: 'opencode-billing-service', workspace: 'C:\\workspace\\billing-service', model: '', kit: none, managed: true, sandbox: 'stopped', state: 'stopped', detail: '', fields: {} },
+  { name: 'scratch-sandbox', workspace: '', model: '', kit: none, managed: false, sandbox: 'stopped', state: 'stopped', detail: '', fields: { workspace: 'C:\\workspace\\scratch' } },
 ];
 
 interface Conversation {
@@ -50,6 +55,8 @@ interface Conversation {
   stop: boolean;
   waiting: Map<string, (answer: string) => void>;
   permissions: Permission[];
+  asking: Map<string, (answers: string[][] | null) => void>;
+  questions: QuestionRequest[];
 }
 
 const store = new Map<string, Map<string, Conversation>>();
@@ -76,6 +83,7 @@ function seed() {
     };
     conversations(agent).set(sid, {
       session: { id: sid, title, created: at, updated: at }, messages: [user, reply], busy: false, stop: false, waiting: new Map(), permissions: [],
+      asking: new Map(), questions: [],
     });
   };
   make('opencode-lor-work', '登录页在代理后超时的原因', 2 * 3600 * 1000, '登录页在代理后面为什么会超时？',
@@ -130,6 +138,11 @@ async function startAgent(name: string) {
   const a = agents.find((x) => x.name === name);
   if (!a || a.state === 'ready' || a.state === 'starting') return;
   const cold = a.sandbox !== 'running';
+  if (a.kit.kind) {
+    setAgent(name, { state: 'starting', detail: 'kit' });
+    await sleep(700);
+    emit('agent:kit', kitStatus(name));
+  }
   setAgent(name, { state: 'starting', detail: 'sandbox' });
   await sleep(cold ? 2200 : 500);
   setAgent(name, { state: 'starting', detail: 'server', sandbox: 'running' });
@@ -138,7 +151,67 @@ async function startAgent(name: string) {
 }
 
 function transcript(agent: string, c: Conversation): Transcript {
-  return { agent, sessionId: c.session.id, messages: c.messages, busy: c.busy, permissions: c.permissions, live: true };
+  return { agent, sessionId: c.session.id, messages: c.messages, busy: c.busy, permissions: c.permissions, questions: c.questions, live: true };
+}
+
+// --- instructions and skills: a folder of the member's own, or an assistant type of the Portal ---
+
+const assistantTypes: AssistantType[] = [
+  { id: 'type-developer', name: 'Developer', description: 'Code, reviews and pull requests', icon: 'code' },
+  { id: 'type-analyst', name: 'Business analyst', description: 'Requirements, stories and roadmaps', icon: 'briefcase' },
+];
+
+function kitStatus(name: string): KitStatus {
+  const choice = agents.find((a) => a.name === name)?.kit ?? none;
+  const status: KitStatus = { agent: name, agents: false, instructions: [], skills: [], skipped: [], error: '', pending: false };
+  if (choice.kind === 'folder') {
+    Object.assign(status, {
+      agents: true, instructions: ['git.instructions.md', 'review.instructions.md'],
+      skills: [
+        { name: 'review-pull-request', description: 'Review a pull request and list what should change before it is merged' },
+        { name: 'write-tests', description: 'Write unit tests for the code the member points at' },
+      ],
+      skipped: ['old-notes: it does not start with front matter (a block between --- lines)'],
+    });
+  } else if (choice.typeId === 'type-analyst') {
+    Object.assign(status, {
+      agents: true,
+      skills: [
+        { name: 'write-product-requirements', description: 'Write a product requirements document from notes and interviews' },
+        { name: 'break-down-user-stories', description: 'Break a requirement down into user stories with acceptance criteria' },
+      ],
+    });
+  } else if (choice.kind === 'type') {
+    Object.assign(status, {
+      agents: true, instructions: ['git.instructions.md', 'review.instructions.md'],
+      skills: [
+        { name: 'review-pull-request', description: 'Review a pull request and list what should change before it is merged' },
+        { name: 'write-tests', description: 'Write unit tests for the code the member points at' },
+      ],
+    });
+  }
+  if (choice.kind && query.get('kit') === 'error') {
+    status.error = choice.kind === 'folder'
+      ? `open ${choice.folder}: The system cannot find the path specified.`
+      : 'the EFP Portal cannot be reached: dial tcp: lookup portal.demo.example: no such host';
+  }
+  if (choice.kind && query.get('kit') === 'pending') status.pending = true;
+  return status;
+}
+
+const kitView = (name: string): AgentKitView => ({ choice: agents.find((a) => a.name === name)?.kit ?? none, status: kitStatus(name) });
+
+function checkKit(choice: KitChoice): KitChoice {
+  if (choice.kind === 'folder') {
+    if (!/^([A-Za-z]:[\\/]|\/)/.test(choice.folder ?? '')) throw `${choice.folder} is not a folder`;
+    return { kind: 'folder', folder: choice.folder };
+  }
+  if (choice.kind === 'type') {
+    const found = assistantTypes.find((x) => x.id === choice.typeId);
+    if (!found || !portalSignedIn) throw 'the EFP Portal does not offer that assistant type. Sign in to the Portal to see the ones it has';
+    return { kind: 'type', typeId: found.id, typeName: found.name };
+  }
+  return none;
 }
 
 async function turn(agent: string, c: Conversation, text: string, model: string) {
@@ -206,6 +279,45 @@ async function turn(agent: string, c: Conversation, text: string, model: string)
         emit('chat:permission', { agent, sessionId, permission });
       }));
     if (!c.stop) await stream('text', allowed ? '已推送当前分支。\n\n- 改动文件：`src/server.go`、`src/server_test.go`\n- 远端分支：`feature/demo`\n' : '好的，没有推送。改动还留在本地。');
+  } else if (/问我|問我|ask me/i.test(text)) {
+    await stream('reasoning', '动手之前有两件事要先问清楚。');
+    const several = /几个|幾個|several/i.test(text);
+    const request: QuestionRequest = {
+      id: id('que'), sessionId,
+      questions: [
+        {
+          text: 'Which environment should the release notes be written for?', header: 'Environment', custom: true,
+          options: [
+            { label: 'Staging', description: 'What is on staging now, not yet released' },
+            { label: 'Production', description: 'What members can use today' },
+          ],
+        },
+        ...(several ? [{
+          text: 'Which parts should they cover?', header: 'Scope', multiple: true, custom: false,
+          options: [{ label: 'New features' }, { label: 'Fixes' }, { label: 'Breaking changes', description: 'Anything a member has to act on' }],
+        }] : []),
+      ],
+    };
+    const part: Part = { id: id('prt'), type: 'tool', tool: 'question', status: 'running', summary: request.questions[0].text };
+    reply.parts.push(part);
+    push([part]);
+    const answers = await new Promise<string[][] | null>((resolve) => {
+      c.questions.push(request);
+      c.asking.set(request.id, resolve);
+      emit('chat:question', { agent, sessionId, question: request });
+    });
+    c.questions = c.questions.filter((q) => q.id !== request.id);
+    emit('chat:question-resolved', { agent, sessionId, id: request.id });
+    if (answers) {
+      part.status = 'completed';
+      part.output = answers.map((list, i) => `"${request.questions[i].text}"="${list.join(', ')}"`).join(', ');
+      push([part]);
+      if (!c.stop) await stream('text', `好的，按 **${answers.map((list) => list.join('、')).join('；')}** 来写。`);
+    } else {
+      part.status = 'error';
+      part.output = 'The user dismissed this question';
+      push([part]);
+    }
   } else {
     await stream('reasoning', '先看一下项目里有什么，再回答。');
     if (!c.stop) await tool('bash', 'ls -la', 'total 24\n-rw-r--r-- 1 agent agent  812 Dec  3 09:10 README.md\ndrwxr-xr-x 3 agent agent 4096 Dec  3 09:10 src\n');
@@ -218,6 +330,7 @@ async function turn(agent: string, c: Conversation, text: string, model: string)
   reply.completed = Date.now();
   c.busy = false;
   c.permissions = [];
+  c.questions = [];
   if (first) {
     c.session = { ...c.session, title: text.slice(0, 36), updated: Date.now() };
     emit('chat:session', { agent, session: c.session, removed: false });
@@ -256,7 +369,49 @@ const toolsStatus = (): ToolsStatus => ({
   portal: settings.portalUrl || environment().portalDefault, signedIn: portalSignedIn, signingIn: portalSigningIn,
   user: portalSignedIn ? 'Demo Member' : '', error: '', outdated: false, checked: portalSignedIn ? Math.floor(Date.now() / 1000) : 0,
   settingsUrl: 'https://portal.demo.example/app/settings', connectors: portalSignedIn ? toolRows : [],
+  assistantTypes: portalSignedIn ? assistantTypes : [],
 });
+
+// --- what the Portal lists for a member: their apps and tasks ---
+
+const portalAt = 'https://portal.demo.example';
+
+function portalApps(): PortalApps {
+  if (!portalSignedIn) throw 'sign in to the EFP Portal first';
+  const kind = query.get('apps');
+  if (kind === 'fail') throw 'the EFP Portal cannot be reached: dial tcp: lookup portal.demo.example: no such host';
+  if (kind === 'off') return { enabled: false, page: '', apps: [] };
+  return {
+    enabled: true, page: `${portalAt}/app#/apps`,
+    apps: kind === 'none' ? [] : [
+      { id: 'app-1', name: 'Release dashboard', description: 'What is deployed where, by environment', owner: 'Demo Member', mine: true, ready: true,
+        url: `${portalAt}/a/release-dashboard/`, page: `${portalAt}/app#/apps/app-1` },
+      { id: 'app-2', name: 'Sprint planner', description: '', owner: 'Demo Member', mine: true, ready: false,
+        url: `${portalAt}/a/sprint-planner/`, page: `${portalAt}/app#/apps/app-2` },
+      { id: 'app-3', name: 'Mind map', description: 'Draw a mind map and share it with your group', owner: 'Chan Tai Man', mine: false, ready: true,
+        url: `${portalAt}/a/mind-map/`, page: `${portalAt}/app#/apps/app-3` },
+    ],
+  };
+}
+
+function portalTasks(): PortalTasks {
+  if (!portalSignedIn) throw 'sign in to the EFP Portal first';
+  const kind = query.get('tasks');
+  if (kind === 'fail') throw 'this EFP Portal does not offer that to EFP Desktop yet (it answered 404)';
+  const at = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString().replace(/\.\d+Z$/, 'Z');
+  const task = (n: number, title: string, status: string, assistant: string, created: number, updated: number) =>
+    ({ id: `task-${n}`, title, status, assistant, created: at(created), updated: at(updated), page: `${portalAt}/app#/tasks/task-${n}` });
+  return {
+    page: `${portalAt}/app#/tasks`,
+    tasks: kind === 'none' ? [] : [
+      task(5, 'Review the login change', 'running', 'Reviewer', 6, 1),
+      task(4, 'Summarise this week\'s incidents', 'queued', 'Ops helper', 25, 25),
+      task(3, 'Draft the release notes for 4.2', 'done', 'Writer', 26 * 60, 25 * 60),
+      task(2, 'Migrate the nightly export job', 'failed', 'Reviewer', 3 * 24 * 60, 3 * 24 * 60 - 20),
+      task(1, 'Re-index the knowledge base', 'paused_by_admin', 'Ops helper', 5 * 24 * 60, 5 * 24 * 60),
+    ],
+  };
+}
 
 async function mockDownload(id: string) {
   for (let step = 1; step <= 10; step++) {
@@ -273,8 +428,8 @@ async function mockDownload(id: string) {
 
 const offered = query.get('update');
 let update: UpdateState = {
-  version: appVersion, available: offered ? '0.7.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
-  blocked: offered === 'manual' ? 'unsigned' : '', page: 'https://portal.demo.example/desktop/devices', phase: '', progress: 0, error: '',
+  version: appVersion, available: offered ? '0.8.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
+  blocked: offered === 'manual' ? 'unsigned' : '', page: 'https://portal.demo.example/desktop/download', phase: '', progress: 0, error: '',
   checked: Math.floor(Date.now() / 1000),
 };
 
@@ -347,13 +502,47 @@ const mock: Api = {
   async PickFolder(_title, start) { return `${start || 'C:\\workspace'}\\picked-project`; },
   async ListAgents() { return { agents, error: '' }; },
   async CreateCommand(name, workspace) { return `lor run opencode -w ${workspace} --name ${name}`; },
-  async CreateAgent(name, workspace) {
+  async CreateAgent(name, workspace, kit) {
+    const choice = checkKit(kit);
     await sleep(1800);
     if (/fail/.test(name)) throw 'lor run: exit status 1: this command needs an interactive terminal';
-    const view: AgentView = { name, workspace, model: '', managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {} };
+    const view: AgentView = { name, workspace, model: '', kit: choice, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {} };
     agents = [...agents, view];
     void startAgent(name);
     return view;
+  },
+  async CheckAgentKit(kit) {
+    await sleep(150);
+    try {
+      checkKit(kit);
+      return '';
+    } catch (e) {
+      return String(e);
+    }
+  },
+  async AgentKit(name) {
+    await sleep(200);
+    return kitView(name);
+  },
+  async SetAgentKit(name, kit) {
+    const choice = checkKit(kit);
+    await sleep(900);
+    const live = agents.find((a) => a.name === name)?.state === 'ready';
+    agents = agents.map((a) => (a.name === name ? { ...a, kit: choice } : a));
+    if (live) {
+      // A connected agent starts again, so that its server reads the new set.
+      setAgent(name, { state: 'stopped', detail: '' });
+      void startAgent(name);
+    }
+    return kitView(name);
+  },
+  async PortalApps() {
+    await sleep(350);
+    return portalApps();
+  },
+  async PortalTasks() {
+    await sleep(350);
+    return portalTasks();
   },
   async AdoptAgent(name, workspace) {
     await sleep(900);
@@ -372,7 +561,9 @@ const mock: Api = {
   },
   async CreateSession(agent) {
     const session: Session = { id: id('ses'), title: 'New session - ' + new Date().toISOString(), created: Date.now(), updated: Date.now() };
-    conversations(agent).set(session.id, { session, messages: [], busy: false, stop: false, waiting: new Map(), permissions: [] });
+    conversations(agent).set(session.id, {
+      session, messages: [], busy: false, stop: false, waiting: new Map(), permissions: [], asking: new Map(), questions: [],
+    });
     return session;
   },
   async RenameSession(agent, sessionId, title) { find(agent, sessionId).session.title = title; },
@@ -390,6 +581,30 @@ const mock: Api = {
     c.stop = true;
     c.waiting.forEach((answer) => answer('reject'));
     c.waiting.clear();
+    c.asking.forEach((answer) => answer(null));
+    c.asking.clear();
+  },
+  async ReplyQuestion(agent, questionId, answers) {
+    for (const c of conversations(agent).values()) {
+      const answer = c.asking.get(questionId);
+      if (answer) {
+        c.asking.delete(questionId);
+        answer(answers);
+        return;
+      }
+    }
+    throw 'this is no longer waiting for an answer';
+  },
+  async RejectQuestion(agent, questionId) {
+    for (const c of conversations(agent).values()) {
+      const answer = c.asking.get(questionId);
+      if (answer) {
+        c.asking.delete(questionId);
+        answer(null);
+        return;
+      }
+    }
+    throw 'this is no longer waiting for an answer';
   },
   async ReplyPermission(agent, permissionId, response) {
     for (const c of conversations(agent).values()) {
@@ -452,7 +667,7 @@ const mock: Api = {
     const end = c.session.revert ? c.messages.findIndex((m) => m.id === c.session.revert) : c.messages.length;
     conversations(agent).set(session.id, {
       session, messages: structuredClone(c.messages.slice(0, end)).map((m) => ({ ...m, sessionId: session.id })),
-      busy: false, stop: false, waiting: new Map(), permissions: [],
+      busy: false, stop: false, waiting: new Map(), permissions: [], asking: new Map(), questions: [],
     });
     emit('chat:session', { agent, session, removed: false });
     return session;

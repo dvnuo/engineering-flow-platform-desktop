@@ -5,7 +5,6 @@
 export interface Settings {
   lorPath: string;
   workspaceRoot: string;
-  kitDir: string;
   demo: boolean;
   language: string;
   theme: string;
@@ -26,10 +25,46 @@ export interface Environment {
 
 export type ConnState = 'stopped' | 'starting' | 'ready' | 'error';
 
+/** Where an agent's instructions and skills come from. */
+export interface KitChoice {
+  /** '' for none, 'folder' for a folder on this computer, 'type' for an assistant type of the EFP Portal. */
+  kind: '' | 'folder' | 'type';
+  folder?: string;
+  typeId?: string;
+  /** The type's name when it was chosen, to show while signed out. */
+  typeName?: string;
+}
+
+export interface KitSkill {
+  name: string;
+  description: string;
+}
+
+/** What an agent has of instructions and skills. */
+export interface KitStatus {
+  agent: string;
+  /** It has an AGENTS.md. */
+  agents: boolean;
+  instructions: string[];
+  skills: KitSkill[];
+  /** Skills that were left out, and why, a line each. */
+  skipped: string[];
+  /** Why they are not what was asked for. */
+  error: string;
+  /** The running server was started with other ones and was busy: these wait for the next start. */
+  pending: boolean;
+}
+
+export interface AgentKitView {
+  choice: KitChoice;
+  status: KitStatus;
+}
+
 export interface AgentView {
   name: string;
   workspace: string;
   model: string;
+  kit: KitChoice;
   managed: boolean;
   sandbox: string; // running, stopped, unknown, missing
   state: ConnState;
@@ -98,12 +133,37 @@ export interface Permission {
   callId?: string;
 }
 
+export interface QuestionOption {
+  label: string;
+  description?: string;
+}
+
+/** One thing the agent asks in the middle of a turn. */
+export interface Question {
+  text: string;
+  header?: string;
+  options: QuestionOption[];
+  /** Several options may be picked. */
+  multiple?: boolean;
+  /** An answer of the user's own may be typed. */
+  custom: boolean;
+}
+
+/** A turn that waits for the user's answers: one question or a few, answered together. */
+export interface QuestionRequest {
+  id: string;
+  sessionId: string;
+  questions: Question[];
+  callId?: string;
+}
+
 export interface Transcript {
   agent: string;
   sessionId: string;
   messages: Message[];
   busy: boolean;
   permissions: Permission[];
+  questions: QuestionRequest[];
   live: boolean;
 }
 
@@ -140,6 +200,18 @@ export interface PermissionRequest {
 }
 
 export interface PermissionResolved {
+  agent: string;
+  sessionId: string;
+  id: string;
+}
+
+export interface QuestionAsked {
+  agent: string;
+  sessionId: string;
+  question: QuestionRequest;
+}
+
+export interface QuestionResolved {
   agent: string;
   sessionId: string;
   id: string;
@@ -209,6 +281,56 @@ export interface ToolsStatus {
   checked: number;
   settingsUrl: string;
   connectors: ToolConnector[];
+  /** The presets the Portal keeps for kinds of work: instructions and skills to start an agent with. */
+  assistantTypes: AssistantType[];
+}
+
+export interface AssistantType {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+}
+
+/** One app on the Portal the member can open. */
+export interface PortalApp {
+  id: string;
+  name: string;
+  description: string;
+  owner: string;
+  mine: boolean;
+  /** Opening it leads somewhere now. */
+  ready: boolean;
+  /** The app itself. */
+  url: string;
+  /** Its page on the Portal. */
+  page: string;
+}
+
+export interface PortalApps {
+  /** False: this Portal has no apps. */
+  enabled: boolean;
+  /** The Portal's own list. */
+  page: string;
+  apps: PortalApp[];
+}
+
+/** One of the member's tasks on the Portal. */
+export interface PortalTask {
+  id: string;
+  title: string;
+  /** queued, running, done, failed, blocked, stale, cancelled, pending_restart or cancel_failed. */
+  status: string;
+  assistant: string;
+  /** UTC, as the Portal writes a time. */
+  created: string;
+  updated: string;
+  page: string;
+}
+
+export interface PortalTasks {
+  page: string;
+  tasks: PortalTask[];
 }
 
 /** The app's own version, and the newer build the EFP Portal offers. */
@@ -243,7 +365,15 @@ export interface Api {
   PickFolder(title: string, start: string): Promise<string>;
   ListAgents(): Promise<AgentList>;
   CreateCommand(name: string, workspace: string): Promise<string>;
-  CreateAgent(name: string, workspace: string): Promise<AgentView>;
+  CreateAgent(name: string, workspace: string, kit: KitChoice): Promise<AgentView>;
+  /** Why a source of instructions and skills cannot be used for a new agent; empty when it can. */
+  CheckAgentKit(kit: KitChoice): Promise<string>;
+  AgentKit(name: string): Promise<AgentKitView>;
+  /**
+   * Saves where the instructions and skills come from and brings them in; a connected agent starts again for it,
+   * unless it is in the middle of a turn: then it keeps what it has, and the status says the rest waits.
+   */
+  SetAgentKit(name: string, kit: KitChoice): Promise<AgentKitView>;
   AdoptAgent(name: string, workspace: string): Promise<AgentView>;
   StartAgent(name: string): Promise<void>;
   StopAgent(name: string): Promise<void>;
@@ -257,6 +387,9 @@ export interface Api {
   SendMessage(agent: string, sessionId: string, text: string, model: string): Promise<void>;
   Abort(agent: string, sessionId: string): Promise<void>;
   ReplyPermission(agent: string, permissionId: string, response: string): Promise<void>;
+  /** One list of answers per question, in the order they were asked. */
+  ReplyQuestion(agent: string, questionId: string, answers: string[][]): Promise<void>;
+  RejectQuestion(agent: string, questionId: string): Promise<void>;
   ListModels(agent: string): Promise<Models>;
   ListCommands(agent: string): Promise<Command[]>;
   McpStatus(agent: string): Promise<McpServer[]>;
@@ -269,6 +402,10 @@ export interface Api {
   PortalSignOut(): Promise<ToolsStatus>;
   /** Switching on downloads the connector's tools in the background. */
   SetToolConnector(id: string, on: boolean): Promise<ToolsStatus>;
+  /** The member's apps on the Portal; needs the sign-in. */
+  PortalApps(): Promise<PortalApps>;
+  /** The member's own tasks on the Portal; needs the sign-in. */
+  PortalTasks(): Promise<PortalTasks>;
   UpdateState(): Promise<UpdateState>;
   CheckForUpdate(): Promise<UpdateState>;
   /** Downloads the newer build, puts it in place and restarts the app; settles when the app is about to close. */

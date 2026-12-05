@@ -9,10 +9,13 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 type obj = map[string]any
@@ -43,15 +46,26 @@ type Server struct {
 	mu       sync.Mutex
 	sessions map[string]*fsession
 	subs     map[chan []byte]bool
-	waiting  map[string]*ask // permission id -> the turn waiting on it
-	mcpOff   map[string]bool // MCP servers that were disconnected
+	waiting  map[string]*ask   // permission id -> the turn waiting on it
+	asking   map[string]*quest // question id -> the turn waiting on it
+	mcpOff   map[string]bool   // MCP servers that were disconnected
 	seq      int
 	mux      *http.ServeMux
+
+	skillsOnce sync.Once
+	skills     []obj // the skills its configuration names, read when first asked for
 }
 
 type ask struct {
 	info  obj
 	reply chan string
+}
+
+// quest is a question the scripted agent asked. A nil answer on reply means
+// the user dismissed it.
+type quest struct {
+	info  obj
+	reply chan [][]string
 }
 
 // New returns a server with no conversations.
@@ -61,6 +75,7 @@ func New() *Server {
 		sessions: map[string]*fsession{},
 		subs:     map[chan []byte]bool{},
 		waiting:  map[string]*ask{},
+		asking:   map[string]*quest{},
 		mcpOff:   map[string]bool{},
 	}
 	mux := http.NewServeMux()
@@ -80,11 +95,14 @@ func New() *Server {
 	mux.HandleFunc("POST /session/{id}/abort", s.abort)
 	mux.HandleFunc("POST /session/{id}/permissions/{pid}", s.replyPermission)
 	mux.HandleFunc("GET /permission", s.pendingPermissions)
+	mux.HandleFunc("GET /question", s.pendingQuestions)
+	mux.HandleFunc("POST /question/{qid}/reply", s.replyQuestion)
+	mux.HandleFunc("POST /question/{qid}/reject", s.replyQuestion)
 	mux.HandleFunc("GET /provider", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, providers) })
 	mux.HandleFunc("GET /config", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, obj{"model": "google-vertex/gemini-3.7-flash"})
 	})
-	mux.HandleFunc("GET /command", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, commands) })
+	mux.HandleFunc("GET /command", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.commandList()) })
 	mux.HandleFunc("POST /session/{id}/summarize", s.summarize)
 	mux.HandleFunc("POST /session/{id}/revert", s.revert)
 	mux.HandleFunc("POST /session/{id}/unrevert", s.revert)
@@ -119,6 +137,78 @@ var commands = []obj{
 	{"name": "summarize-ticket", "description": "Summarize a Jira ticket and its linked Confluence pages", "source": "skill"},
 	{"name": "init", "description": "Guided AGENTS.md setup", "source": "command"},
 	{"name": "review", "description": "Review the uncommitted changes in this project", "source": "command"},
+}
+
+// commandList is the built-in commands and, after them, the skills the
+// configuration names; a name that is taken is not added twice.
+func (s *Server) commandList() []obj {
+	list := append([]obj{}, commands...)
+	taken := map[string]bool{}
+	for _, c := range list {
+		taken[c["name"].(string)] = true
+	}
+	for _, skill := range s.configuredSkills() {
+		if name := skill["name"].(string); !taken[name] {
+			taken[name] = true
+			list = append(list, skill)
+		}
+	}
+	return list
+}
+
+// configuredSkills reads the skills as OpenCode does, once, when the server
+// starts: the folders under skills.paths of the configuration the app wrote,
+// each skill a folder with a SKILL.md whose front matter names it. A skill
+// added later is not seen until the server is started again.
+func (s *Server) configuredSkills() []obj {
+	s.skillsOnce.Do(func() {
+		if s.HostFolder == "" {
+			return
+		}
+		var config struct {
+			Skills struct {
+				Paths []string `json:"paths"`
+			} `json:"skills"`
+		}
+		data, err := os.ReadFile(filepath.Join(s.HostFolder, "opencode.json"))
+		if err != nil || json.Unmarshal(data, &config) != nil {
+			return
+		}
+		for _, guest := range config.Skills.Paths {
+			rest, ok := strings.CutPrefix(guest, "/workspace/"+filepath.Base(s.HostFolder))
+			if !ok {
+				continue
+			}
+			root := filepath.Join(s.HostFolder, filepath.FromSlash(rest))
+			folders, _ := os.ReadDir(root)
+			for _, folder := range folders {
+				if !folder.IsDir() {
+					continue
+				}
+				files, _ := os.ReadDir(filepath.Join(root, folder.Name()))
+				for _, file := range files {
+					if file.Name() != "SKILL.md" { // the exact spelling, as on the sandbox's file system
+						continue
+					}
+					text, err := os.ReadFile(filepath.Join(root, folder.Name(), file.Name()))
+					if err != nil {
+						continue
+					}
+					var front struct {
+						Name        string `yaml:"name"`
+						Description string `yaml:"description"`
+					}
+					content := strings.ReplaceAll(string(text), "\r\n", "\n")
+					head, _, found := strings.Cut(strings.TrimPrefix(content, "---\n"), "\n---")
+					if !strings.HasPrefix(content, "---\n") || !found || yaml.Unmarshal([]byte(head), &front) != nil || front.Name == "" {
+						continue
+					}
+					s.skills = append(s.skills, obj{"name": front.Name, "description": front.Description, "source": "skill"})
+				}
+			}
+		}
+	})
+	return s.skills
 }
 
 var mcpServers = []string{"mcp-confluence", "mcp-jira"}
@@ -454,6 +544,51 @@ func (s *Server) replyPermission(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, true)
 }
 
+func (s *Server) pendingQuestions(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	list := []obj{}
+	for _, q := range s.asking {
+		list = append(list, q.info)
+	}
+	s.mu.Unlock()
+	sort.Slice(list, func(i, j int) bool { return list[i]["id"].(string) < list[j]["id"].(string) })
+	writeJSON(w, 200, list)
+}
+
+// replyQuestion serves both /reply and /reject.
+func (s *Server) replyQuestion(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Answers [][]string `json:"answers"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	id := r.PathValue("qid")
+	rejected := strings.HasSuffix(r.URL.Path, "/reject")
+	s.mu.Lock()
+	q := s.asking[id]
+	delete(s.asking, id)
+	if q != nil {
+		if rejected {
+			s.publish("question.rejected", obj{"sessionID": q.info["sessionID"], "requestID": id})
+		} else {
+			s.publish("question.replied", obj{"sessionID": q.info["sessionID"], "requestID": id, "answers": body.Answers})
+		}
+	}
+	s.mu.Unlock()
+	if q == nil {
+		writeJSON(w, 404, obj{"name": "NotFoundError", "data": obj{"message": "Question request not found: " + id}})
+		return
+	}
+	if rejected {
+		q.reply <- nil
+	} else {
+		if body.Answers == nil {
+			body.Answers = [][]string{}
+		}
+		q.reply <- body.Answers
+	}
+	writeJSON(w, 200, true)
+}
+
 func (s *Server) abort(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	sess := s.find(w, r)
@@ -513,7 +648,7 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 	name, _ := body["command"].(string)
 	args, _ := body["arguments"].(string)
 	known := false
-	for _, c := range commands {
+	for _, c := range s.commandList() {
 		known = known || c["name"] == name
 	}
 	if !known {

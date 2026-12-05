@@ -1,13 +1,13 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
-import { api, type AgentView, type Message, type Part, type Permission } from '../api';
+import { api, type AgentView, type Message, type Part, type Permission, type QuestionRequest } from '../api';
 import {
-  agentOf, chatOf, connect, dropPending, fail, fillComposer, openDialog, redoChat, replyPermission, resend, sessionTitle,
-  shownMessages, useStore, useT, type Chat, type Pending,
+  agentOf, chatOf, connect, dropPending, fail, fillComposer, openDialog, redoChat, rejectQuestion, replyPermission, replyQuestion,
+  resend, sessionTitle, shownMessages, useStore, useT, type Chat, type Pending,
 } from '../store';
 import { renderMarkdown } from '../markdown';
 import {
   IconAlert, IconArrowDown, IconBox, IconBrain, IconCheck, IconChevron, IconCopy, IconFile, IconFolder, IconGlobe,
-  IconPlug, IconPlus, IconSearch, IconShield, IconTerminal, IconTool, IconX,
+  IconHelp, IconPlug, IconPlus, IconSearch, IconShield, IconTerminal, IconTool, IconX,
 } from '../icons';
 import { Mark, type MarkState } from '../brand';
 import { copyText, Spinner } from './Common';
@@ -59,6 +59,7 @@ export function ChatView() {
           <Thread key={`${agentName}\n${session}`} chat={chat} agent={agent} revert={current?.revert} />
           <div className="dock">
             <div className="column">
+              {chat.questions.map((q) => <QuestionCard key={q.id} request={q} />)}
               {chat.permissions.map((p) => <PermissionCard key={p.id} permission={p} />)}
               <Composer key={`${agentName}\n${session}`} agent={agent} chat={chat} />
             </div>
@@ -246,6 +247,7 @@ function Presence(props: { chat: Chat; lastPart: Part | undefined; agent: AgentV
   if (agent.state === 'starting') label = t(stateLabel(agent));
   else if (chat.retry) label = t('retrying', { reason: chat.retry });
   else if (chat.permissions.length > 0) label = t('permTitle');
+  else if (chat.questions.length > 0) label = t('questionWaiting');
   else if (lastPart?.type === 'tool' && lastPart.status !== 'completed' && lastPart.status !== 'error') {
     label = t('running', { tool: lastPart.tool ?? '' });
   }
@@ -335,6 +337,7 @@ function toolIcon(tool: string) {
   if (/^(grep|glob|list|ls|codesearch)$/.test(name) || name.includes('search')) return <IconSearch size={15} />;
   if (name.includes('fetch') || name.includes('web')) return <IconGlobe size={15} />;
   if (name === 'skill' || name === 'task') return <IconBox size={15} />;
+  if (name === 'question') return <IconHelp size={15} />;
   if (name.includes('mcp') || name.includes('jira') || name.includes('confluence')) return <IconPlug size={15} />;
   return <IconTool size={15} />;
 }
@@ -386,6 +389,107 @@ function PendingView({ pending }: { pending: Pending }) {
           <button type="button" className="link-btn" onClick={() => dropPending(pending.id)}>{t('delete')}</button>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * What the agent asks in the middle of a turn: one question or a few, each
+ * with answers to pick from and, unless the agent ruled it out, room for an
+ * answer of the user's own. A single question with one answer to pick is
+ * answered by the click itself. Dismissing ends the turn.
+ */
+function QuestionCard({ request }: { request: QuestionRequest }) {
+  const t = useT();
+  const [picked, setPicked] = useState<string[][]>(() => request.questions.map(() => []));
+  const [own, setOwn] = useState<string[]>(() => request.questions.map(() => ''));
+  const [sent, setSent] = useState(false);
+  const quick = request.questions.length === 1 && !request.questions[0].multiple;
+  const answers = request.questions.map((_, i) => [...(picked[i] ?? []), ...(own[i]?.trim() ? [own[i].trim()] : [])]);
+  const complete = answers.every((list) => list.length > 0);
+
+  const submit = (list: string[][]) => {
+    setSent(true);
+    void replyQuestion(request.id, list).finally(() => setSent(false));
+  };
+  const dismiss = () => {
+    setSent(true);
+    void rejectQuestion(request.id).finally(() => setSent(false));
+  };
+  const choose = (at: number, label: string) => {
+    if (quick) {
+      submit([[label]]);
+      return;
+    }
+    const several = !!request.questions[at].multiple;
+    setPicked(picked.map((list, i) => {
+      if (i !== at) return list;
+      if (list.includes(label)) return list.filter((x) => x !== label);
+      return several ? [...list, label] : [label];
+    }));
+    // One answer per question: picking one takes the place of what was typed.
+    if (!several) setOwn(own.map((text, i) => (i === at ? '' : text)));
+  };
+  const type = (at: number, text: string) => {
+    setOwn(own.map((old, i) => (i === at ? text : old)));
+    if (!request.questions[at].multiple) setPicked(picked.map((list, i) => (i === at ? [] : list)));
+  };
+
+  return (
+    <div className="question" role="group" aria-label={t('questionTitle')} data-question={request.id}>
+      <div className="question-head">
+        <IconHelp size={16} />
+        <b>{t('questionTitle')}</b>
+      </div>
+      {/* What is asked scrolls; the buttons under it stay in sight. */}
+      <div className="question-body">
+        {request.questions.map((q, at) => (
+          <div key={at} className="question-item">
+            <div className="question-text">
+              {q.header && <span className="tag">{q.header}</span>}
+              <span>{q.text}</span>
+            </div>
+            {q.multiple && q.options.length > 0 && <div className="question-hint">{t('questionMultiple')}</div>}
+            {q.options.length > 0 && (
+              <div className="question-options">
+                {q.options.map((o) => {
+                  const on = (picked[at] ?? []).includes(o.label);
+                  return (
+                    <button
+                      key={o.label} type="button" className={`question-option${on ? ' on' : ''}`} aria-pressed={quick ? undefined : on}
+                      disabled={sent} onClick={() => choose(at, o.label)}
+                    >
+                      {!quick && <span className={`question-mark${q.multiple ? '' : ' one'}`}>{on && <IconCheck size={12} />}</span>}
+                      <span className="question-label">{o.label}</span>
+                      {o.description && <span className="question-desc">{o.description}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {(q.custom || q.options.length === 0) && (
+              <input
+                className="question-own" value={own[at] ?? ''} disabled={sent} spellCheck={false}
+                placeholder={t(q.options.length > 0 ? 'questionOwn' : 'questionType')} aria-label={t('questionOwn')}
+                onChange={(e) => type(at, e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return; // an input method is still composing
+                  if (e.key === 'Enter' && complete) submit(answers);
+                }}
+              />
+            )}
+          </div>
+        ))}
+      </div>
+      <div className="permission-actions">
+        {(!quick || request.questions[0].custom || request.questions[0].options.length === 0) && (
+          <button type="button" className="btn primary" data-action="question-answer" disabled={sent || !complete} onClick={() => submit(answers)}>
+            {t('questionSubmit')}
+          </button>
+        )}
+        <span className="grow" />
+        <button type="button" className="btn ghost" data-action="question-dismiss" disabled={sent} onClick={dismiss}>{t('questionDismiss')}</button>
+      </div>
     </div>
   );
 }

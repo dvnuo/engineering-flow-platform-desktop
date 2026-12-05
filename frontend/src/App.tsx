@@ -5,6 +5,7 @@ import { Mark } from './brand';
 import { Rail } from './components/Rail';
 import { AgentsPane } from './components/Sidebar';
 import { ConnectorsPane, ConnectorsView } from './components/Connectors';
+import { AppsPane, AppsView, TasksPane, TasksView } from './components/Portal';
 import { ChatView, Header } from './components/Chat';
 import { DialogHost, Welcome } from './components/Dialogs';
 import { Toasts } from './components/Common';
@@ -36,18 +37,19 @@ export default function App() {
     );
   }
   const needsLor = !env.lorPath && !env.settings.demo;
-  const connectors = view === 'connectors';
+  const list = view === 'connectors' ? <ConnectorsPane /> : view === 'apps' ? <AppsPane /> : view === 'tasks' ? <TasksPane /> : <AgentsPane />;
+  const page = view === 'connectors' ? <ConnectorsView /> : view === 'apps' ? <AppsView /> : view === 'tasks' ? <TasksView /> : <ChatView />;
   return (
     <div className={`app${pane ? '' : ' no-pane'}`}>
       <Rail />
-      {connectors ? <ConnectorsPane /> : <AgentsPane />}
+      {list}
       <main className="main">
         {needsLor ? (
           <>
             <Header title="" />
             <Welcome />
           </>
-        ) : connectors ? <ConnectorsView /> : <ChatView />}
+        ) : page}
       </main>
       <DialogHost />
       <Toasts />

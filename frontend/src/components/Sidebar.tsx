@@ -6,12 +6,14 @@ import {
   stopAgent, useStore, useT, type SessionsOf,
 } from '../store';
 import type { Key } from '../i18n';
-import { IconEdit, IconFolder, IconMore, IconPlay, IconPlus, IconPower, IconRefresh, IconTrash } from '../icons';
+import { IconBox, IconEdit, IconFolder, IconMore, IconPlay, IconPlus, IconPower, IconRefresh, IconTrash } from '../icons';
 import { Menu, type MenuItem } from './Common';
 
 export function stateLabel(agent: AgentView): Key {
   if (agent.state === 'ready') return 'stateReady';
-  if (agent.state === 'starting') return agent.detail === 'server' ? 'startingServer' : 'startingSandbox';
+  if (agent.state === 'starting') {
+    return agent.detail === 'server' ? 'startingServer' : agent.detail === 'kit' ? 'startingKit' : 'startingSandbox';
+  }
   if (agent.state === 'error') return 'stateError';
   return agent.sandbox === 'missing' ? 'sandboxMissing' : 'stateStopped';
 }
@@ -86,6 +88,7 @@ function AgentItem({ agent, selected }: { agent: AgentView; selected: boolean })
       : { label: agent.state === 'error' ? t('reconnect') : t('start'), icon: <IconPlay size={16} />, onSelect: () => void connect(agent.name),
           disabled: agent.sandbox === 'missing' },
     { label: t('openFolder'), icon: <IconFolder size={16} />, onSelect: () => void api.OpenWorkspace(agent.name).catch(fail) },
+    { label: t('kitMenu'), icon: <IconBox size={16} />, onSelect: () => openDialog({ kind: 'kit', name: agent.name }) },
     { label: t('removeAgent'), icon: <IconTrash size={16} />, danger: true,
       onSelect: () => openDialog({ kind: 'remove-agent', name: agent.name, sandbox: agent.sandbox }) },
   ];

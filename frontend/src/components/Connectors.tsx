@@ -1,10 +1,11 @@
 // The Connectors view: what an agent can reach besides its project folder.
 //
-// Two kinds are listed. Tools on this PC are command-line tools the app itself
-// runs, on the member's own network, with settings read from the EFP Portal;
-// their switches belong to this PC. MCP servers are the ones the agent's
-// OpenCode is configured with (on Lorica, those Vibe-Proxy provides); their
-// switches belong to one agent.
+// Two kinds are listed. MCP servers come first: they are the ones the agent's
+// OpenCode is configured with (on Lorica, those Vibe-Proxy provides), everyone
+// has them, and their switches belong to one agent. The EFP Portal comes
+// second and is optional: a member who signs in gets the connectors they set
+// up there, as command-line tools the app itself runs on the member's own
+// network; those switches belong to this PC.
 
 import { useEffect } from 'react';
 import { api, type AgentView, type McpServer, type ToolConnector, type ToolsStatus } from '../api';
@@ -56,6 +57,20 @@ function useMcp(): { agent: AgentView | undefined; ready: boolean; mcp: McpOf | 
   return { agent, ready: agent?.state === 'ready', mcp };
 }
 
+/**
+ * What is open: what was picked or, until something is, the first thing
+ * there is to show. For a member that is the Portal's page; without a sign-in
+ * it is the agent's first MCP server, since the Portal is not theirs to need.
+ */
+function useOpen(): string {
+  const { ready, mcp } = useMcp();
+  const signedIn = useStore((s) => s.tools?.signedIn === true);
+  const picked = useStore((s) => s.connector);
+  if (picked) return picked;
+  if (signedIn) return PORTAL;
+  return mcpId(ready ? mcp?.list[0]?.name ?? '' : '');
+}
+
 /** The list column of the Connectors view. */
 export function ConnectorsPane() {
   const t = useT();
@@ -63,7 +78,7 @@ export function ConnectorsPane() {
   const agents = useStore((s) => s.agents);
   const tools = useStore((s) => s.tools);
   const busy = useStore((s) => s.toolsBusy);
-  const open = useStore((s) => s.connector);
+  const open = useOpen();
   const managed = agents.filter((a) => a.managed);
   const name = agent?.name ?? '';
   const refresh = () => {
@@ -81,21 +96,6 @@ export function ConnectorsPane() {
         </button>
       </div>
       <div className="side-scroll">
-        <div className="side-label"><span>{t('toolsOnThisPc')}</span></div>
-        <div className={`nav-row${open === PORTAL ? ' open' : ''}`} data-connector={PORTAL} onClick={() => openConnector(PORTAL)}>
-          <span className={`dot ${tools?.signedIn ? 'ready' : tools?.signingIn ? 'starting' : 'stopped'}`} />
-          <span className="agent-name">{t('portal')}</span>
-        </div>
-        {tools?.connectors.map((c) => (
-          <div
-            key={c.id} className={`nav-row${open === toolId(c.id) ? ' open' : ''}`} data-connector={toolId(c.id)}
-            onClick={() => openConnector(toolId(c.id))}
-          >
-            <span className={`dot ${toolDot(c)}`} />
-            <span className="agent-name" title={c.title}>{c.title}</span>
-          </div>
-        ))}
-
         <div className="side-label"><span>{t('mcpServers')}</span></div>
         {managed.length > 1 && agent && (
           <Menu
@@ -115,6 +115,24 @@ export function ConnectorsPane() {
         ))}
         {ready && mcp?.loaded && mcp.list.length === 0 && !mcp.error && <div className="session-empty">{t('connectorsNone')}</div>}
         {!ready && <div className="session-empty">{t('connectorsNeedAgent')}</div>}
+
+        <div className="side-label">
+          <span>{t('portal')}</span>
+          {tools && !tools.signedIn && <span className="side-note">{t('optional')}</span>}
+        </div>
+        <div className={`nav-row${open === PORTAL ? ' open' : ''}`} data-connector={PORTAL} onClick={() => openConnector(PORTAL)}>
+          <span className={`dot ${tools?.signedIn ? 'ready' : tools?.signingIn ? 'starting' : 'stopped'}`} />
+          <span className="agent-name" title={tools?.signedIn ? tools.user : undefined}>{tools?.signedIn ? tools.user || t('portal') : t('portalSignInRow')}</span>
+        </div>
+        {tools?.connectors.map((c) => (
+          <div
+            key={c.id} className={`nav-row${open === toolId(c.id) ? ' open' : ''}`} data-connector={toolId(c.id)}
+            onClick={() => openConnector(toolId(c.id))}
+          >
+            <span className={`dot ${toolDot(c)}`} />
+            <span className="agent-name" title={c.title}>{c.title}</span>
+          </div>
+        ))}
       </div>
     </aside>
   );
@@ -125,7 +143,8 @@ export function ConnectorsView() {
   const t = useT();
   const { agent, ready, mcp } = useMcp();
   const tools = useStore((s) => s.tools);
-  const open = useStore((s) => s.connector);
+  const picked = useStore((s) => s.connector);
+  const open = useOpen();
   const name = agent?.name ?? '';
   const connector = tools?.connectors.find((c) => toolId(c.id) === open);
   const server = mcp?.list.find((s) => mcpId(s.name) === open);
@@ -138,12 +157,12 @@ export function ConnectorsView() {
     if (ready) void loadMcp(name);
   }, [ready, name]);
 
-  // Something is always open: the Portal's own page until something else is picked,
-  // and again when what was open is gone (signed out, or another agent's server).
-  const gone = (open.startsWith('tool:') && tools !== null && !connector) || (isMcp && ready && mcp?.loaded === true && !server);
+  // What was picked may be gone (signed out, or another agent's server): the
+  // view then goes back to showing the first thing there is.
+  const gone = (picked.startsWith('tool:') && tools !== null && !connector) || (picked.startsWith('mcp:') && ready && mcp?.loaded === true && !server);
   useEffect(() => {
-    if (open === '' || gone) openConnector(PORTAL);
-  }, [open, gone]);
+    if (gone) openConnector('');
+  }, [gone]);
 
   return (
     <>
@@ -165,6 +184,7 @@ export function ConnectorsView() {
           {isMcp && ready && mcp?.error && <div className="callout error"><IconAlert size={16} /><div>{mcp.error}</div></div>}
           {isMcp && ready && !mcp?.loaded && <Spinner />}
           {isMcp && ready && server && <McpPanel agent={name} server={server} switching={mcp?.switching === server.name} />}
+          {isMcp && ready && mcp?.loaded && !mcp.error && mcp.list.length === 0 && <div className="notice">{t('connectorsNone')}</div>}
         </div>
       </div>
     </>
@@ -175,6 +195,7 @@ function PortalPanel({ tools }: { tools: ToolsStatus }) {
   const t = useT();
   const busy = useStore((s) => s.toolsBusy);
   const lang = useStore((s) => s.lang);
+  const types = tools.assistantTypes ?? [];
   const status = tools.signedIn ? t('portalSignedInAs', { user: tools.user }) : tools.signingIn ? t('portalWaiting') : t('portalSignedOut');
   return (
     <section className="panel" data-panel="portal">
@@ -197,7 +218,7 @@ function PortalPanel({ tools }: { tools: ToolsStatus }) {
           <button type="button" className="link-btn" onClick={() => openDialog({ kind: 'settings' })}>{t('settings')}</button>
         </div>
       )}
-      <p className="panel-text">{t('portalIntro')}</p>
+      <p className="panel-text" data-note={tools.signedIn ? 'member' : 'optional'}>{t(tools.signedIn ? 'portalIntro' : 'portalOptional')}</p>
       <div className="panel-actions">
         {!tools.signedIn && !tools.signingIn && (
           <button type="button" className="btn primary" data-action="portal-sign-in" disabled={!tools.portal || busy !== ''} onClick={() => void portalSignIn()}>
@@ -221,13 +242,15 @@ function PortalPanel({ tools }: { tools: ToolsStatus }) {
       </div>
       <dl className="facts">
         {tools.portal && (<><dt>{t('portalUrl')}</dt><dd>{tools.portal}</dd></>)}
-        <dt>{t('factRunsOn')}</dt><dd>{t('factRunsOnPc')}</dd>
+        {tools.signedIn && (<><dt>{t('factRunsOn')}</dt><dd>{t('factRunsOnPc')}</dd></>)}
+        {tools.signedIn && types.length > 0 && (<><dt>{t('factTypes')}</dt><dd>{types.map((x) => x.name).join(', ')}</dd></>)}
         {tools.checked > 0 && (
           <><dt>{t('factSynced')}</dt><dd>{new Date(tools.checked * 1000).toLocaleString(lang)}</dd></>
         )}
       </dl>
+      {/* How a member's settings and credentials are handled: said to someone about to sign in, and to one who has. */}
       <ul className="notes">
-        <li>{t('portalNoteReadOnly')}</li>
+        {tools.signedIn && <li>{t('portalNoteReadOnly')}</li>}
         <li>{t('portalNoteSecrets')}</li>
         <li>{t('portalNoteProxy')}</li>
       </ul>

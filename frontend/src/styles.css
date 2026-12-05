@@ -541,3 +541,52 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border: 1px
 .facts dd code + code { margin-left: 6px; }
 .side-label + .session-empty { padding-top: 2px; }
 .panel-text { margin: 14px 0 0; color: var(--muted); line-height: 1.6; }
+
+/* A word beside a label of the list column, and a list with nothing in it. */
+.side-note { margin-left: 6px; padding: 0 7px; border-radius: 20px; background: var(--accent-soft); font-size: 11px; }
+.session-empty.flat { padding: 10px 9px; }
+.side-scroll.padded { padding-top: 4px; }
+
+/* What the agent asks in the middle of a turn: answers to pick from, one to a row. */
+.question { display: flex; flex-direction: column; max-height: min(58vh, 520px); border: 1px solid var(--border-strong); background: var(--surface); border-radius: 12px; padding: 11px 13px; margin-bottom: 8px; box-shadow: var(--shadow); }
+.question-head { flex: 0 0 auto; display: flex; align-items: center; gap: 7px; color: var(--muted); }
+.question-head b { color: var(--text); }
+/* The questions scroll between the head and the buttons, so that the buttons are never pushed out of the window. */
+.question-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0 -13px; padding: 0 13px 4px; }
+.question-item { margin-top: 8px; }
+.question-item + .question-item { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+.question-text { display: flex; align-items: baseline; gap: 8px; font-size: 13.5px; line-height: 1.5; user-select: text; cursor: text; }
+.question-text .tag { flex: 0 0 auto; }
+.question-hint { margin-top: 2px; color: var(--faint); font-size: 12px; }
+.question-options { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
+.question-option { display: flex; align-items: baseline; gap: 9px; width: 100%; padding: 6px 11px; border: 1px solid var(--border); border-radius: 9px; background: none; text-align: left; flex: 0 0 auto; }
+.question-option:hover:not(:disabled) { background: var(--hover); border-color: var(--border-strong); }
+.question-option.on { border-color: var(--control); background: var(--accent-soft); }
+.question-option:disabled { opacity: 0.55; }
+.question-mark { flex: 0 0 auto; align-self: center; display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border: 1px solid var(--control); border-radius: 4px; }
+.question-mark.one { border-radius: 50%; }
+.question-option.on .question-mark { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.question-label { flex: 0 0 auto; max-width: 100%; font-weight: 500; }
+.question-desc { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 12.5px; }
+.question-own { display: block; width: 100%; margin-top: 6px; padding: 6px 10px; border: 1px solid var(--control); border-radius: 9px; background: var(--bg); outline: none; user-select: text; }
+.question-own:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); }
+.question-own::placeholder { color: var(--faint); }
+.question .permission-actions { flex: 0 0 auto; margin-top: 10px; }
+
+/* Where an agent's instructions and skills come from, and what it has of them. */
+.row.below { margin-top: 6px; }
+.field small.bad { color: var(--bad); }
+.kit > * + * { margin-top: 10px; }
+.kit .callout, .kit .notice { margin-bottom: 0; }
+.kit-none { color: var(--muted); }
+.facts.plain { margin-top: 0; padding-top: 0; border-top: none; }
+.kit-skills { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; }
+.kit-skills li { display: contents; }
+.kit-skills span { color: var(--muted); }
+.kit-skipped { padding: 8px 12px; border-radius: 9px; background: var(--sunken); color: var(--muted); font-size: 12.5px; user-select: text; }
+.kit-skipped b { color: var(--text); font-weight: 500; }
+.kit-skipped ul { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+
+/* Under a page's panel: what the page is, and the way to the Portal's own. */
+.page-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 14px 2px 0; color: var(--faint); font-size: 12.5px; }
+.page-callout { margin-bottom: 12px; }

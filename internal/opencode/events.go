@@ -14,6 +14,8 @@ const (
 	KindSessionRemoved     = "session-removed"     //
 	KindPermission         = "permission"          // a request is waiting for an answer
 	KindPermissionResolved = "permission-resolved" //
+	KindQuestion           = "question"            // the agent asks the user something
+	KindQuestionResolved   = "question-resolved"   // answered, or dismissed
 	KindError              = "error"               // a turn failed
 )
 
@@ -25,16 +27,18 @@ type Decoded struct {
 	MessageID    string
 	PartID       string
 	PermissionID string
-	Info         map[string]any // KindMessage: the header, for ApplyInfo
-	Part         Part           // KindPart
-	Visible      bool           // KindPart: false when the UI does not show this part
-	Field        string         // KindDelta: the field the text is appended to
-	Delta        string         // KindDelta
-	Busy         bool           // KindStatus
-	Retry        string         // KindStatus: why the model call is being retried, if it is
-	Session      Session        // KindSession
-	Permission   Permission     // KindPermission
-	Text         string         // KindError
+	Info         map[string]any  // KindMessage: the header, for ApplyInfo
+	Part         Part            // KindPart
+	Visible      bool            // KindPart: false when the UI does not show this part
+	Field        string          // KindDelta: the field the text is appended to
+	Delta        string          // KindDelta
+	Busy         bool            // KindStatus
+	Retry        string          // KindStatus: why the model call is being retried, if it is
+	Session      Session         // KindSession
+	Permission   Permission      // KindPermission
+	Question     QuestionRequest // KindQuestion
+	QuestionID   string          // KindQuestionResolved
+	Text         string          // KindError
 }
 
 // Decode reads one event. OpenCode renamed a few events and fields between
@@ -97,8 +101,14 @@ func Decode(ev Event) Decoded {
 	case "permission.replied":
 		d.Kind = KindPermissionResolved
 		d.PermissionID = str(p, "requestID", "permissionID", "id")
+	case "question.asked":
+		d.Kind, d.Question = KindQuestion, ParseQuestion(p)
+		d.SessionID = d.Question.SessionID
+	case "question.replied", "question.rejected":
+		d.Kind = KindQuestionResolved
+		d.QuestionID = str(p, "requestID", "id")
 	}
-	if d.Kind != "" && d.SessionID == "" && d.Kind != KindPermissionResolved {
+	if d.Kind != "" && d.SessionID == "" && d.Kind != KindPermissionResolved && d.Kind != KindQuestionResolved {
 		return Decoded{}
 	}
 	return d

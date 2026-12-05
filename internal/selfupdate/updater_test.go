@@ -190,7 +190,7 @@ func TestOnlyANewerSignedBuildIsOnOffer(t *testing.T) {
 	if err != nil || st.Available != "" || st.Version != "0.5.0" || st.Checked == 0 || st.Error != "" {
 		t.Fatalf("a Portal without a build: %+v, %v", st, err)
 	}
-	if !strings.HasSuffix(st.Page, "/desktop/devices") {
+	if !strings.HasSuffix(st.Page, "/desktop/download") {
 		t.Fatalf("the page to get a build by hand: %q", st.Page)
 	}
 

@@ -189,6 +189,63 @@ func (r *run) permission(tool, command, callID string) bool {
 	}
 }
 
+// question asks the user through the question tool and waits. answered is
+// false when the user dismissed it, which ends the turn as it does on a real
+// server; going is false when the turn was stopped meanwhile.
+func (r *run) question(questions []obj) (answers [][]string, answered, going bool) {
+	callID := "call_" + strings.TrimPrefix(r.s.idLocked("c"), "c_")
+	input := obj{"questions": questions}
+	start := now()
+	part := r.addPart(obj{"type": "tool", "tool": "question", "callID": callID,
+		"state": obj{"status": "running", "input": input, "time": obj{"start": start}}})
+
+	r.s.mu.Lock()
+	id := r.s.id("que")
+	info := obj{"id": id, "sessionID": r.sessionID, "questions": questions,
+		"tool": obj{"messageID": r.messageID(), "callID": callID}}
+	q := &quest{info: info, reply: make(chan [][]string, 1)}
+	r.s.asking[id] = q
+	r.s.publish("question.asked", info)
+	r.s.mu.Unlock()
+
+	select {
+	case <-r.ctx.Done():
+		// A stopped turn takes its question with it and says nothing of it,
+		// as on a real server: the app has to notice by itself.
+		r.s.mu.Lock()
+		delete(r.s.asking, id)
+		r.s.mu.Unlock()
+		return nil, false, false
+	case answers = <-q.reply:
+	}
+	if answers == nil {
+		r.update(part, func() {
+			part["state"] = obj{"status": "error", "input": input, "error": "The user dismissed this question",
+				"time": obj{"start": start, "end": now()}}
+		})
+		return nil, false, true
+	}
+	var said []string
+	for i, question := range questions {
+		answer := "Unanswered"
+		if i < len(answers) && len(answers[i]) > 0 {
+			answer = strings.Join(answers[i], ", ")
+		}
+		text, _ := question["question"].(string)
+		said = append(said, `"`+text+`"="`+answer+`"`)
+	}
+	title := "Asked " + strconv.Itoa(len(questions)) + " question"
+	if len(questions) != 1 {
+		title += "s"
+	}
+	r.update(part, func() {
+		part["state"] = obj{"status": "completed", "input": input, "title": title,
+			"output":   "User has answered your questions: " + strings.Join(said, ", ") + ". You can now continue with the user's answers in mind.",
+			"metadata": obj{"answers": answers}, "time": obj{"start": start, "end": now()}}
+	})
+	return answers, true, true
+}
+
 func hasCJK(text string) bool {
 	for _, c := range text {
 		if unicode.Is(unicode.Han, c) {
