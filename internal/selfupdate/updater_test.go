@@ -33,56 +33,30 @@ func sumOf(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func TestAReleaseIsWhatTheKeySigned(t *testing.T) {
-	private, public, err := NewKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if again, err := PublicOf(private); err != nil || again != public {
-		t.Fatalf("PublicOf = %q, %v; want %q", again, err, public)
-	}
+func TestADescriptionADownloadCannotBeHeldAgainstIsRefused(t *testing.T) {
 	sum := sumOf([]byte("MZ a build"))
-	signature, err := Sign(private, "", "0.6.0", sum)
-	if err != nil {
-		t.Fatal(err)
-	}
-	good := Release{Version: "0.6.0", Size: 10, SHA256: sum, Signature: signature}
-	if err := good.Verify(public, ""); err != nil {
-		t.Fatalf("the signed release was refused: %v", err)
+	good := Release{Version: "0.6.0", Size: 10, SHA256: sum}
+	if err := good.usableOn(platform.Windows); err != nil {
+		t.Fatalf("a release that can be checked was refused: %v", err)
 	}
 	// The checksum may come in capitals; it is the same checksum.
 	capitals := good
 	capitals.SHA256 = strings.ToUpper(sum)
-	if err := capitals.Verify(public, ""); err != nil {
+	if err := capitals.usableOn(platform.Windows); err != nil {
 		t.Fatalf("the same checksum in capitals was refused: %v", err)
 	}
-
-	_, another, _ := NewKey()
-	changed := map[string]func(*Release){
-		"another version":   func(r *Release) { r.Version = "0.7.0" },
-		"the same, shorter": func(r *Release) { r.Version = "0.6" },
-		"another program":   func(r *Release) { r.SHA256 = sumOf([]byte("MZ another build")) },
-		"no signature":      func(r *Release) { r.Signature = "" },
-		"not a signature":   func(r *Release) { r.Signature = "bm90IGEgc2lnbmF0dXJl" },
-		"not a version":     func(r *Release) { r.Version = "newest" },
-		"not a checksum":    func(r *Release) { r.SHA256 = "abc" },
-	}
-	for name, change := range changed {
+	for name, change := range map[string]func(*Release){
+		"no size":          func(r *Release) { r.Size = 0 },
+		"a size below 0":   func(r *Release) { r.Size = -1 },
+		"a size too large": func(r *Release) { r.Size = maxProgram + 1 },
+		"no checksum":      func(r *Release) { r.SHA256 = "" },
+		"not a checksum":   func(r *Release) { r.SHA256 = "abc" },
+		"a shorter one":    func(r *Release) { r.SHA256 = sum[:62] },
+	} {
 		r := good
 		change(&r)
-		if err := r.Verify(public, ""); !errors.Is(err, ErrNotSigned) {
-			t.Errorf("%s: Verify = %v, want ErrNotSigned", name, err)
-		}
-	}
-	if err := good.Verify(another, ""); !errors.Is(err, ErrNotSigned) {
-		t.Errorf("another key: Verify = %v, want ErrNotSigned", err)
-	}
-	if err := good.Verify("not a key", ""); err == nil || errors.Is(err, ErrNotSigned) {
-		t.Errorf("a key that cannot be read: Verify = %v", err)
-	}
-	for _, bad := range [][3]string{{"not a key", "0.6.0", sum}, {private, "six", sum}, {private, "0.6.0", "abc"}, {public + "A", "0.6.0", sum}} {
-		if _, err := Sign(bad[0], "", bad[1], bad[2]); err == nil {
-			t.Errorf("Sign(%q, %q, …) made a signature", bad[0], bad[1])
+		if err := r.usableOn(platform.Windows); !errors.Is(err, errDescription) {
+			t.Errorf("%s: usableOn = %v, want errDescription", name, err)
 		}
 	}
 }
@@ -100,12 +74,10 @@ func TestVersionsCompareAsNumbers(t *testing.T) {
 	}
 }
 
-// bench is an app in a folder of its own, a Portal, and the key the app was built with.
+// bench is an app in a folder of its own, and a Portal.
 type bench struct {
 	t       *testing.T
 	portal  *fakeportal.Server
-	private string
-	public  string
 	program string
 	updater *Updater
 	started [][]string
@@ -117,11 +89,7 @@ const installed = "MZ the build that is running, 0.5.0"
 
 func newBench(t *testing.T) *bench {
 	t.Helper()
-	private, public, err := NewKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	b := &bench{t: t, portal: fakeportal.New(), private: private, public: public}
+	b := &bench{t: t, portal: fakeportal.New()}
 	server := httptest.NewServer(b.portal)
 	t.Cleanup(server.Close)
 	b.program = filepath.Join(t.TempDir(), "efp-desktop.exe")
@@ -130,7 +98,7 @@ func newBench(t *testing.T) *bench {
 	}
 	b.updater = &Updater{
 		// Windows, whatever system the test runs on: the bench's program is one file.
-		Version: "0.5.0", Key: public, Program: b.program, Platform: platform.Windows,
+		Version: "0.5.0", Program: b.program, Platform: platform.Windows,
 		Portal: func() string { return server.URL },
 		Emit:   func(s State) { b.states = append(b.states, s) },
 		Quit:   func() { b.quit++ },
@@ -149,15 +117,11 @@ func newBench(t *testing.T) *bench {
 	return b
 }
 
-// offer puts a build on the Portal, signed with the bench's key.
+// offer puts a Windows build of a version on the Portal.
 func (b *bench) offer(version string) []byte {
 	b.t.Helper()
 	program := []byte("MZ a newer build, " + version)
-	signature, err := Sign(b.private, "", version, sumOf(program))
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	b.portal.Offer(program, version, signature)
+	b.portal.Offer(program, version)
 	return program
 }
 
@@ -183,7 +147,7 @@ func (b *bench) unchanged() {
 	}
 }
 
-func TestOnlyANewerSignedBuildIsOnOffer(t *testing.T) {
+func TestOnlyANewerBuildIsOnOffer(t *testing.T) {
 	b := newBench(t)
 
 	st, err := b.check()
@@ -197,10 +161,10 @@ func TestOnlyANewerSignedBuildIsOnOffer(t *testing.T) {
 	program := b.offer("0.6.0")
 	st, err = b.check()
 	if err != nil || st.Available != "0.6.0" || st.Size != int64(len(program)) || st.Blocked != "" || st.Required {
-		t.Fatalf("a newer signed build: %+v, %v", st, err)
+		t.Fatalf("a newer build: %+v, %v", st, err)
 	}
 
-	// The same version again, or an older one, however well signed: an app is never taken back.
+	// The same version again, or an older one: an app is never taken back.
 	for _, version := range []string{"0.5.0", "0.5", "0.4.9", "0.4.0"} {
 		b.offer(version)
 		if st, err := b.check(); err != nil || st.Available != "" {
@@ -212,24 +176,13 @@ func TestOnlyANewerSignedBuildIsOnOffer(t *testing.T) {
 	}
 	b.unchanged()
 
-	// A newer build that another key signed is not for this app.
-	stranger, _, _ := NewKey()
-	other := []byte("MZ somebody else's build, 0.9.0")
-	signature, _ := Sign(stranger, "", "0.9.0", sumOf(other))
-	b.portal.Offer(other, "0.9.0", signature)
-	st, err = b.check()
-	if !errors.Is(err, ErrNotSigned) || st.Available != "" || st.Error == "" {
-		t.Fatalf("a build signed with another key: %+v, %v", st, err)
+	// A build the Portal names as newer than it is answers for its own version, and stays out.
+	b.portal.Offer([]byte("MZ a build that is really 0.6.0"), "0.8.0")
+	if st, err := b.check(); err != nil || st.Available != "0.8.0" {
+		t.Fatalf("a build offered as 0.8.0: %+v, %v", st, err)
 	}
-	if err := b.updater.Install(context.Background()); !errors.Is(err, ErrNotSigned) {
+	if err := b.updater.Install(context.Background()); err == nil || !strings.Contains(err.Error(), `version "0.6.0", not 0.8.0`) {
 		t.Fatalf("installing it: %v", err)
-	}
-	// A signature that was made for one version does not carry another.
-	real := b.offer("0.6.0")
-	signature, _ = Sign(b.private, "", "0.6.0", sumOf(real))
-	b.portal.Offer(real, "0.8.0", signature)
-	if st, err := b.check(); !errors.Is(err, ErrNotSigned) || st.Available != "" {
-		t.Fatalf("0.6.0's signature on 0.8.0: %+v, %v", st, err)
 	}
 	b.unchanged()
 
@@ -243,22 +196,8 @@ func TestABuildThatCannotReplaceItselfSaysWhy(t *testing.T) {
 	b := newBench(t)
 	b.offer("0.6.0")
 
-	b.updater.Key = "" // built without a key
-	st, err := b.check()
-	if err != nil || st.Available != "0.6.0" || st.Blocked != BlockedUnsigned {
-		t.Fatalf("a build without a key: %+v, %v", st, err)
-	}
-	if err := b.updater.Install(context.Background()); err == nil {
-		t.Fatal("a build without a key installed something")
-	}
-	b.unchanged()
-	if b.portal.Downloads["efp-desktop"] != 0 {
-		t.Fatal("a build without a key downloaded the program")
-	}
-
-	b.updater.Key = b.public
 	b.updater.Program = filepath.Join(filepath.Dir(b.program), "no such folder", "efp-desktop.exe")
-	st, err = b.check()
+	st, err := b.check()
 	if err != nil || st.Available != "0.6.0" || st.Blocked != BlockedFolder {
 		t.Fatalf("a folder that cannot be written to: %+v, %v", st, err)
 	}
@@ -267,6 +206,30 @@ func TestABuildThatCannotReplaceItselfSaysWhy(t *testing.T) {
 	}
 	b.updater.Program = b.program
 	b.unchanged()
+	if b.portal.Downloads["efp-desktop"] != 0 {
+		t.Fatal("a build that cannot replace itself downloaded the program")
+	}
+}
+
+// The build is taken as the Portal describes it, so it is installed by itself
+// only over a connection nobody on the way can change.
+func TestOnlyAnHTTPSPortalIsInstalledFrom(t *testing.T) {
+	for portal, want := range map[string]bool{
+		"https://portal.example":    true,
+		"https://10.0.0.5:8443/efp": true,
+		"http://127.0.0.1:18741":    true,
+		"http://localhost:8000":     true,
+		"http://[::1]:8000":         true,
+		"http://portal.example":     false,
+		"http://10.0.0.5":           false,
+		"http://127.0.0.1.nip.io":   false,
+		"ftp://portal.example":      false,
+		"not an address at all %zz": false,
+	} {
+		if got := secure(portal); got != want {
+			t.Errorf("secure(%q) = %v, want %v", portal, got, want)
+		}
+	}
 }
 
 func TestThePortalSaysWhenABuildIsTooOld(t *testing.T) {
@@ -358,7 +321,7 @@ func TestInstallPutsTheNewBuildInPlaceAndStartsIt(t *testing.T) {
 	}
 }
 
-func TestADownloadThatIsNotTheSignedBuildIsThrownAway(t *testing.T) {
+func TestADownloadThatIsNotTheDescribedBuildIsThrownAway(t *testing.T) {
 	b := newBench(t)
 	program := b.offer("0.6.0")
 
@@ -462,7 +425,6 @@ const (
 	actEnv    = "SELFUPDATE_TEST_ACT_AS_APP"
 	actSleep  = "SELFUPDATE_TEST_SLEEP"
 	actPortal = "SELFUPDATE_TEST_PORTAL"
-	actKey    = "SELFUPDATE_TEST_KEY"
 	actReport = "SELFUPDATE_TEST_REPORT"
 	stamp     = "\nversion="
 )
@@ -509,7 +471,7 @@ func actAsApp() int {
 		}
 	}
 	note(fmt.Sprintf("running %s %d", version, os.Getpid()))
-	u := &Updater{Version: version, Key: os.Getenv(actKey), Program: self, Portal: func() string { return os.Getenv(actPortal) }}
+	u := &Updater{Version: version, Program: self, Portal: func() string { return os.Getenv(actPortal) }}
 	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], afterUpdate) {
 		u.Tidy()
 		note("tidied")
@@ -545,19 +507,14 @@ func TestARunningProgramReplacesItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	newer := stamped(body, "0.6.0")
-	private, public, _ := NewKey()
-	signature, err := Sign(private, "", "0.6.0", sumOf(newer))
-	if err != nil {
-		t.Fatal(err)
-	}
 	portal := fakeportal.New()
-	portal.Offer(newer, "0.6.0", signature)
+	portal.Offer(newer, "0.6.0")
 	server := httptest.NewServer(portal)
 	defer server.Close()
 
 	report := filepath.Join(dir, "report.txt")
 	app := exec.Command(program)
-	app.Env = append(os.Environ(), actEnv+"=1", actPortal+"="+server.URL, actKey+"="+public, actReport+"="+report)
+	app.Env = append(os.Environ(), actEnv+"=1", actPortal+"="+server.URL, actReport+"="+report)
 	if out, err := app.CombinedOutput(); err != nil {
 		said, _ := os.ReadFile(report)
 		t.Fatalf("the old build ended with %v\n%s\n%s", err, out, said)

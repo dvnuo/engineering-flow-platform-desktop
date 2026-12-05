@@ -69,14 +69,10 @@ func packedApp(t *testing.T, version string) []byte {
 	return data
 }
 
-// offerMac puts a file on the Portal as the Mac build of a version, signed for a Mac.
+// offerMac puts a file on the Portal as the Mac build of a version.
 func (b *bench) offerMac(version string, file []byte) {
 	b.t.Helper()
-	signature, err := Sign(b.private, platform.Mac, version, sumOf(file))
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	b.portal.OfferFor(platform.Mac, file, version, signature)
+	b.portal.OfferFor(platform.Mac, file, version)
 }
 
 // macUnchanged fails unless the running app is still the one that was installed.
@@ -96,28 +92,18 @@ func (b *bench) macUnchanged() {
 	}
 }
 
-func TestAReleaseIsForThePlatformItWasSignedFor(t *testing.T) {
-	private, public, _ := NewKey()
+func TestAReleaseIsForThePlatformItNames(t *testing.T) {
 	sum := sumOf([]byte("PK a Mac build"))
-	forMac, err := Sign(private, platform.Mac, "0.6.0", sum)
-	if err != nil {
-		t.Fatal(err)
-	}
-	forWindows, _ := Sign(private, "", "0.6.0", sum)
-	named, _ := Sign(private, platform.Windows, "0.6.0", sum)
-	if forMac == forWindows || named != forWindows {
-		t.Fatal("a Mac's signature must differ from Windows', and Windows' be the same whether or not it is named")
-	}
-
-	mac := Release{Version: "0.6.0", Platform: platform.Mac, Size: 14, SHA256: sum, Signature: forMac}
-	if err := mac.Verify(public, platform.Mac); err != nil {
+	mac := Release{Version: "0.6.0", Platform: platform.Mac, Size: 14, SHA256: sum}
+	if err := mac.usableOn(platform.Mac); err != nil {
 		t.Fatalf("a Mac refused its own release: %v", err)
 	}
-	windows := Release{Version: "0.6.0", Size: 14, SHA256: sum, Signature: forWindows}
+	// A Windows release may leave its platform out, as it did before there was another.
+	windows := Release{Version: "0.6.0", Size: 14, SHA256: sum}
 	for _, on := range []string{"", platform.Windows} {
 		said := windows
 		said.Platform = on
-		if err := said.Verify(public, platform.Windows); err != nil {
+		if err := said.usableOn(platform.Windows); err != nil {
 			t.Fatalf("Windows refused its own release (platform %q): %v", on, err)
 		}
 	}
@@ -128,20 +114,13 @@ func TestAReleaseIsForThePlatformItWasSignedFor(t *testing.T) {
 	}{
 		"a Mac's release on Windows":              {mac, platform.Windows},
 		"a Windows release on a Mac":              {windows, platform.Mac},
-		"a Windows signature under a Mac's name":  {Release{Version: "0.6.0", Platform: platform.Mac, SHA256: sum, Signature: forWindows}, platform.Mac},
-		"a Mac's signature without the name":      {Release{Version: "0.6.0", SHA256: sum, Signature: forMac}, platform.Mac},
-		"a Mac's signature under Windows' name":   {Release{Version: "0.6.0", Platform: platform.Windows, SHA256: sum, Signature: forMac}, platform.Windows},
 		"another kind of Mac":                     {mac, "darwin-amd64"},
-		"a release named for another kind of Mac": {Release{Version: "0.6.0", Platform: "darwin-amd64", SHA256: sum, Signature: forMac}, platform.Mac},
+		"a release named for another kind of Mac": {Release{Version: "0.6.0", Platform: "darwin-amd64", Size: 14, SHA256: sum}, platform.Mac},
+		"a release named in capitals":             {Release{Version: "0.6.0", Platform: "Darwin-ARM64", Size: 14, SHA256: sum}, platform.Mac},
 	}
 	for name, c := range refused {
-		if err := c.release.Verify(public, c.on); !errors.Is(err, ErrNotSigned) {
-			t.Errorf("%s: Verify = %v, want ErrNotSigned", name, err)
-		}
-	}
-	for _, bad := range []string{"mac", "darwin-arm64\n0.9.0", "Darwin-ARM64", "darwin_arm64"} {
-		if _, err := Sign(private, bad, "0.6.0", sum); err == nil {
-			t.Errorf("Sign made a signature for the platform %q", bad)
+		if err := c.release.usableOn(c.on); !errors.Is(err, ErrOtherPlatform) {
+			t.Errorf("%s: usableOn = %v, want ErrOtherPlatform", name, err)
 		}
 	}
 }
@@ -162,23 +141,14 @@ func TestAMacAsksForItsOwnBuildAndTakesNoOther(t *testing.T) {
 		t.Fatalf("a Mac build offered to a Mac: %+v, %v", st, err)
 	}
 
-	// The same file under the signature a Windows release would carry.
-	windows, _ := Sign(b.private, "", "0.6.0", sumOf(file))
-	b.portal.OfferFor(platform.Mac, file, "0.6.0", windows)
-	if st, err := b.check(); !errors.Is(err, ErrNotSigned) || st.Available != "" {
-		t.Fatalf("a Windows signature on a Mac's build: %+v, %v", st, err)
-	}
-	if err := b.updater.Install(context.Background()); !errors.Is(err, ErrNotSigned) {
-		t.Fatalf("installing it: %v", err)
-	}
-	b.macUnchanged()
-
 	// And the other way round: a Windows app is not handed a Mac's build.
 	w := newBench(t)
-	mac, _ := Sign(w.private, platform.Mac, "0.6.0", sumOf(file))
-	w.portal.Offer(file, "0.6.0", mac)
-	if st, err := w.check(); !errors.Is(err, ErrNotSigned) || st.Available != "" {
-		t.Fatalf("a Mac's signature offered to Windows: %+v, %v", st, err)
+	w.portal.OfferFor(platform.Mac, file, "0.6.0")
+	if st, err := w.check(); err != nil || st.Available != "" {
+		t.Fatalf("a Mac's build offered to Windows: %+v, %v", st, err)
+	}
+	if err := w.updater.Install(context.Background()); err == nil {
+		t.Fatal("a Windows app installed a Mac's build")
 	}
 	w.unchanged()
 }
@@ -323,12 +293,11 @@ func TestOnlyAProgramInsideAnAppIsTakenForOne(t *testing.T) {
 
 // TestAMacUpdatesFromARealPortal runs a Mac's update against the Portal's own
 // code (tools/e2e/portal.py), where a release newer than 0.5.0 was pulled that
-// holds a signed build for a Mac. It is skipped unless EFPD_E2E_PORTAL names
-// the Portal and EFPD_E2E_UPDATE_KEY the public half of the key the release
-// was signed with.
+// holds a build for a Mac. It is skipped unless EFPD_E2E_PORTAL names the
+// Portal.
 func TestAMacUpdatesFromARealPortal(t *testing.T) {
-	portal, key := os.Getenv("EFPD_E2E_PORTAL"), os.Getenv("EFPD_E2E_UPDATE_KEY")
-	if portal == "" || key == "" {
+	portal := os.Getenv("EFPD_E2E_PORTAL")
+	if portal == "" {
 		t.Skip("no Portal was started for this test")
 	}
 	app := filepath.Join(t.TempDir(), "EFP Desktop.app")
@@ -338,7 +307,7 @@ func TestAMacUpdatesFromARealPortal(t *testing.T) {
 	var offered string
 	quit := 0
 	u := &Updater{
-		Version: "0.5.0", Key: key, Program: program, Platform: platform.Mac,
+		Version: "0.5.0", Program: program, Platform: platform.Mac,
 		Portal: func() string { return portal },
 		Emit:   func(State) {},
 		Quit:   func() { quit++ },

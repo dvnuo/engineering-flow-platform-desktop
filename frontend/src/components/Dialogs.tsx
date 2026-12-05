@@ -460,7 +460,7 @@ function UpdateDialog() {
           : t(update.required ? 'updateNone' : 'updateUpToDate')}
       </p>
       {update.required && <div className="callout error"><IconAlert size={16} /><div>{t('updateRequired')}</div></div>}
-      {update.available && update.blocked && <p className="lead after">{t(update.blocked === 'folder' ? 'updateBlockedFolder' : 'updateBlockedUnsigned')}</p>}
+      {update.available && update.blocked && <p className="lead after">{t(update.blocked === 'http' ? 'updateBlockedHttp' : 'updateBlockedFolder')}</p>}
       {canInstall && working && !busy && <p className="lead after">{t('updateWorking')}</p>}
       {busy && (
         <>

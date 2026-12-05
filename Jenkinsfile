@@ -1,23 +1,23 @@
 // Builds EFP Desktop from a clean checkout: the Windows executable,
-// build/bin/efp-desktop.exe, kept with the build, and next to it the signed
-// statement that makes it an update installed apps take
-// (build/bin/efp-desktop.release.json). A build of the release branch whose
-// version is new is published as a GitHub release, which is where the EFP
-// Portal gets it from.
+// build/bin/efp-desktop.exe, kept with the build, and next to it the
+// statement that describes it (build/bin/efp-desktop.release.json): its
+// version, size and SHA-256, which installed apps check an update against. A
+// build of the release branch whose version is new is published as a GitHub
+// release, which is where the EFP Portal gets it from.
 //
 // Where a Mac agent is named (DESKTOP_MAC_AGENT_LABEL), the same checkout is
 // then built there for a Mac with Apple silicon: the app, packed as
 // build/bin/efp-desktop-darwin-arm64.zip, and its statement,
-// build/bin/efp-desktop-darwin-arm64.release.json, signed with the same key
-// and published into the same GitHub release. Without that label the job
+// build/bin/efp-desktop-darwin-arm64.release.json, published into the same
+// GitHub release. Without that label the job
 // builds for Windows alone, as it always did.
 //
 // The steps are the ones in the README and run the same on a laptop:
 //   frontend   npm ci, npm run build      the type check and the bundle (frontend/dist)
 //   checks     go vet, go test            the Go tests run a whole conversation against stand-ins
 //   package    go tool wails build        embeds the bundle, the icon and the version information
-//   release    go run ./tools/release     states which version the executable is, signs that,
-//                                         and attaches the two files to the GitHub release v<version>
+//   describe   go run ./tools/release     states which version the executable is, its size and SHA-256
+//   publish    go run ./tools/release     attaches the two files to the GitHub release v<version>
 //
 // The agent needs Go 1.26 or newer and Node.js 20.19+ or 22.12+ with npm, and
 // nothing else: the Wails build tool is pinned in go.mod (its tool line) and
@@ -50,22 +50,13 @@
 //   DESKTOP_NODE_BIN       the folder that holds node and npm, when they are not on the agent's PATH
 //   DESKTOP_GOPROXY        a Go module proxy, such as an internal Nexus (default: the agent's own setting)
 //   DESKTOP_NPM_REGISTRY   an npm registry, such as an internal Nexus proxy (default: the agent's own setting)
-//   DESKTOP_PORTAL_URL     the EFP Portal the app talks to until a member names another in Settings,
-//                          such as https://portal.example (default: none, and the member types it)
-//   DESKTOP_UPDATE_PUBLIC_KEY
-//                          the public half of the release key, as `go run ./tools/release keygen <file>`
-//                          printed it. It is compiled into the app, which then installs the releases
-//                          the private half signed, and no others (default: none, and the app only
-//                          tells its member that a newer build is on the Portal)
-//   DESKTOP_UPDATE_KEY_CREDENTIAL
-//                          the id of the Jenkins credential, of the kind "Secret text", that holds the
-//                          private half (default: none, and the build is not signed). The key is never
-//                          a property or a parameter: whoever reads it can make every installed app
-//                          run a program
+//   DESKTOP_PORTAL_URL     the EFP Portal the app talks to, and updates itself from, until a member
+//                          names another in Settings, such as https://portal.example (default: none,
+//                          and the member types it)
 //   DESKTOP_GITHUB_CREDENTIAL
 //                          the id of the Jenkins credential, of the kind "Secret text", that holds a
 //                          GitHub token allowed to write this repository's releases (default: none,
-//                          and nothing is published). A token is no property or parameter either
+//                          and nothing is published). A token is never a property or a parameter
 //   DESKTOP_RELEASE_BRANCH the branch whose builds are published (default master)
 //   DESKTOP_RELEASE_REPOSITORY
 //                          the repository the release is made in, as owner/name (default: this one)
@@ -89,8 +80,7 @@
 //
 // Not part of this job: the end-to-end check in tools/smoke, which drives the
 // real window and needs a signed-in desktop, and a code-signing certificate
-// for the executable or an Apple Developer ID for the Mac app (the release
-// key above is the app's own and says nothing to Windows or to a Mac).
+// for the executable or an Apple Developer ID for the Mac app.
 //
 // Not part of this job either: the connectors' tools (jira.exe, aws.zip, ...).
 // The app carries none. It downloads each from the EFP Portal when a member
@@ -99,34 +89,25 @@
 // built with them (the Portal's desktop-tools/README.md), so a new build of
 // a tool reaches every PC without a new build of this app.
 
-// The Portal's address and the public half of the release key are compiled
-// in. Only a plain web address and a key of the form keygen prints are taken,
-// so that nothing else can ride on the command line.
+// The Portal's address is compiled in. Only a plain web address is taken, so
+// that nothing else can ride on the command line.
 def linkFlags() {
-  def flags = []
   def address = (env.DESKTOP_PORTAL_URL ?: '').trim()
-  if (address) {
-    if (!(address ==~ /https?:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/[A-Za-z0-9._~\/-]*)?/)) {
-      error "DESKTOP_PORTAL_URL is not a web address: ${address}"
-    }
-    flags.add("-X main.PortalURL=${address}")
+  if (!address) {
+    return ''
   }
-  def key = (env.DESKTOP_UPDATE_PUBLIC_KEY ?: '').trim()
-  if (key) {
-    if (!(key ==~ /[A-Za-z0-9+\/]{43}=/)) {
-      error 'DESKTOP_UPDATE_PUBLIC_KEY is not a public key as tools/release keygen prints it'
-    }
-    flags.add("-X main.UpdateKey=${key}")
+  if (!(address ==~ /https?:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/[A-Za-z0-9._~\/-]*)?/)) {
+    error "DESKTOP_PORTAL_URL is not a web address: ${address}"
   }
-  return flags ? " -ldflags \"${flags.join(' ')}\"" : ''
+  return " -ldflags \"-X main.PortalURL=${address}\""
 }
 
-// Whether this build is published: a signed build of the release branch,
-// where a token for GitHub is configured. In a multibranch job the branch is
+// Whether this build is published: a build of the release branch, where a
+// token for GitHub is configured. In a multibranch job the branch is
 // BRANCH_NAME; in a job that checks one branch out it is GIT_BRANCH, with the
 // remote's name in front.
 def publishes() {
-  if (!(env.DESKTOP_GITHUB_CREDENTIAL ?: '').trim() || !(env.DESKTOP_UPDATE_KEY_CREDENTIAL ?: '').trim()) {
+  if (!(env.DESKTOP_GITHUB_CREDENTIAL ?: '').trim()) {
     return false
   }
   def built = (env.BRANCH_NAME ?: env.GIT_BRANCH ?: '').trim()
@@ -239,17 +220,11 @@ pipeline {
           }
         }
 
-        stage('Release') {
-          when { expression { (env.DESKTOP_UPDATE_KEY_CREDENTIAL ?: '').trim() } }
+        stage('Describe') {
           steps {
             script {
               withEnv(toolchain()) {
-                // The key is in the tool's environment only, for this one
-                // command. The tool also checks that the public half compiled
-                // into the app above is this key's other half.
-                withCredentials([string(credentialsId: env.DESKTOP_UPDATE_KEY_CREDENTIAL.trim(), variable: 'EFP_DESKTOP_UPDATE_KEY')]) {
-                  run 'go run ./tools/release sign build/bin/efp-desktop.exe'
-                }
+                run 'go run ./tools/release describe build/bin/efp-desktop.exe'
               }
             }
             archiveArtifacts artifacts: 'build/bin/efp-desktop.release.json', fingerprint: true
@@ -262,9 +237,9 @@ pipeline {
             script {
               withEnv(toolchain()) {
                 // The token is in the tool's environment only, for this one
-                // command. The tool publishes what the stage above signed, as
-                // the release of its version, and leaves a version alone that
-                // is published already.
+                // command. The tool publishes what the stage above described,
+                // as the release of its version, and leaves a version alone
+                // that is published already.
                 withCredentials([string(credentialsId: env.DESKTOP_GITHUB_CREDENTIAL.trim(), variable: 'GITHUB_TOKEN')]) {
                   run 'go run ./tools/release publish build/bin/efp-desktop.exe'
                 }
@@ -334,7 +309,7 @@ pipeline {
                 // nothing that is not signed at all.
                 sh 'codesign --force --deep --sign - "build/bin/EFP Desktop.app"'
                 sh 'codesign --verify --deep --strict "build/bin/EFP Desktop.app"'
-                // The app is a folder; what is kept, signed and downloaded is a zip of it.
+                // The app is a folder; what is kept, described and downloaded is a zip of it.
                 sh 'go run ./tools/release pack "build/bin/EFP Desktop.app"'
               }
             }
@@ -342,14 +317,11 @@ pipeline {
           }
         }
 
-        stage('Mac release') {
-          when { expression { (env.DESKTOP_UPDATE_KEY_CREDENTIAL ?: '').trim() } }
+        stage('Mac describe') {
           steps {
             script {
               withEnv(toolchain(true)) {
-                withCredentials([string(credentialsId: env.DESKTOP_UPDATE_KEY_CREDENTIAL.trim(), variable: 'EFP_DESKTOP_UPDATE_KEY')]) {
-                  sh 'go run ./tools/release sign build/bin/efp-desktop-darwin-arm64.zip'
-                }
+                sh 'go run ./tools/release describe build/bin/efp-desktop-darwin-arm64.zip'
               }
             }
             archiveArtifacts artifacts: 'build/bin/efp-desktop-darwin-arm64.release.json', fingerprint: true
