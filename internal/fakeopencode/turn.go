@@ -210,11 +210,10 @@ func (r *run) question(questions []obj) (answers [][]string, answered, going boo
 
 	select {
 	case <-r.ctx.Done():
+		// A stopped turn takes its question with it and says nothing of it,
+		// as on a real server: the app has to notice by itself.
 		r.s.mu.Lock()
-		if r.s.asking[id] != nil {
-			delete(r.s.asking, id)
-			r.s.publish("question.rejected", obj{"sessionID": r.sessionID, "requestID": id})
-		}
+		delete(r.s.asking, id)
 		r.s.mu.Unlock()
 		return nil, false, false
 	case answers = <-q.reply:

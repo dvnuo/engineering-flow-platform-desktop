@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // tree writes files, named with slashes, under a new folder.
@@ -211,10 +212,19 @@ func TestUnchangedKitIsLeftAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mark := filepath.Join(dst, "left-by-the-test")
-	if err := os.WriteFile(mark, nil, 0o644); err != nil {
-		t.Fatal(err)
+	// A file that is written again gets the time of the writing.
+	long := time.Now().Add(-48 * time.Hour).Truncate(time.Second)
+	aged := func() {
+		t.Helper()
+		if err := os.Chtimes(filepath.Join(dst, "AGENTS.md"), long, long); err != nil {
+			t.Fatal(err)
+		}
 	}
+	untouched := func() bool {
+		info, err := os.Stat(filepath.Join(dst, "AGENTS.md"))
+		return err == nil && info.ModTime().Equal(long)
+	}
+	aged()
 	// The skill that could not be used is put right, badly: the kit is the
 	// same, and what is said about the skill is what holds now.
 	if err := os.WriteFile(filepath.Join(src, "skills", "b", "skill.md"), []byte("---\nname: a\n---\n"), 0o644); err != nil {
@@ -227,25 +237,151 @@ func TestUnchangedKitIsLeftAlone(t *testing.T) {
 	if second.Stamp != first.Stamp || len(second.Skipped) != 1 || !strings.Contains(second.Skipped[0], "has the name a") {
 		t.Fatalf("first %+v\nsecond %+v", first, second)
 	}
-	if _, err := os.Stat(mark); err != nil {
+	if !untouched() {
 		t.Fatal("a kit with the same content was written again")
+	}
+	if kept, ok := Read(dst); !ok || !reflect.DeepEqual(kept, second) {
+		t.Errorf("what the project says of its kit: %+v, built %+v", kept, second)
 	}
 	if _, err := os.Stat(dst + ".new"); !os.IsNotExist(err) {
 		t.Error("the folder it was built in is left behind")
 	}
 
+	// Peek says what a build would make, and writes nothing.
 	if err := os.WriteFile(filepath.Join(src, "AGENTS.md"), []byte("two\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	peeked, err := Peek(src, dst)
+	if err != nil || peeked.Stamp == first.Stamp || peeked.Stamp == "" {
+		t.Fatalf("peek at a changed source: %v %+v", err, peeked)
+	}
+	if kept, _ := Read(dst); !untouched() || read(t, dst, "AGENTS.md") != "one\n" || kept.Stamp != first.Stamp {
+		t.Fatal("a look at the source changed the kit")
+	}
+	if _, err := os.Stat(dst + ".new"); !os.IsNotExist(err) {
+		t.Error("the folder it was looked at in is left behind")
+	}
+
 	third, err := Build(src, dst)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if third.Stamp == first.Stamp || read(t, dst, "AGENTS.md") != "two\n" {
+	if third.Stamp != peeked.Stamp || read(t, dst, "AGENTS.md") != "two\n" || untouched() {
 		t.Fatalf("a changed kit was not written: %+v", third)
 	}
-	if _, err := os.Stat(mark); !os.IsNotExist(err) {
-		t.Error("the old kit's files are still there")
+}
+
+// A copy that was changed in the project folder is no longer the kit, whatever
+// it says of itself: the next build puts it right.
+func TestChangedCopyIsPutRight(t *testing.T) {
+	src := tree(t, map[string]string{
+		"AGENTS.md":            "one\n",
+		"skills/a/SKILL.md":    "---\nname: a\ndescription: d\n---\n",
+		"skills/a/kit.json":    "{}\n", // a skill's own file of that name is part of the kit
+		"skills/a/run/tool.sh": "echo run\n",
+	})
+	dst := filepath.Join(t.TempDir(), "kit")
+	first, err := Build(src, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, change := range map[string]func() error{
+		"a file with other content": func() error {
+			return os.WriteFile(filepath.Join(dst, "AGENTS.md"), []byte("someone else's\n"), 0o644)
+		},
+		"a file that is gone": func() error { return os.Remove(filepath.Join(dst, "skills", "a", "run", "tool.sh")) },
+		"a file that was added": func() error {
+			return os.WriteFile(filepath.Join(dst, "skills", "a", "extra.md"), []byte("more\n"), 0o644)
+		},
+		"a skill's own file changed": func() error {
+			return os.WriteFile(filepath.Join(dst, "skills", "a", "kit.json"), []byte("[]\n"), 0o644)
+		},
+	} {
+		if err := change(); err != nil {
+			t.Fatal(err)
+		}
+		again, err := Build(src, dst)
+		if err != nil || again.Stamp != first.Stamp {
+			t.Fatalf("%s: %v %+v", what, err, again)
+		}
+		if read(t, dst, "AGENTS.md") != "one\n" || read(t, dst, "skills/a/run/tool.sh") != "echo run\n" ||
+			read(t, dst, "skills/a/kit.json") != "{}\n" {
+			t.Errorf("%s: the copy was not put right", what)
+		}
+		missing(t, dst, "skills/a/extra.md")
+	}
+	if _, err := os.Stat(dst + ".old"); !os.IsNotExist(err) {
+		t.Error("the copy that was replaced is left behind")
+	}
+
+	// What a build leaves out anyway is no change: a skill that was run may
+	// have left its interpreter's cache beside it, and the kit stays as it is.
+	long := time.Now().Add(-48 * time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(filepath.Join(dst, "AGENTS.md"), long, long); err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(dst, "skills", "a", "run", "__pycache__")
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cache, "tool.cpython-313.pyc"), []byte("compiled"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := Build(src, dst); err != nil || again.Stamp != first.Stamp {
+		t.Fatalf("with a cache left in a skill: %v %+v", err, again)
+	}
+	if info, err := os.Stat(filepath.Join(dst, "AGENTS.md")); err != nil || !info.ModTime().Equal(long) {
+		t.Error("a cache left in a skill had the kit written again")
+	}
+}
+
+// A project that lies inside a skill of its own kit does not get the kit
+// copied into itself.
+func TestProjectInsideItsKit(t *testing.T) {
+	src := tree(t, map[string]string{
+		"skills/a/SKILL.md": "---\nname: a\ndescription: d\n---\n",
+		"skills/a/notes.md": "notes\n",
+	})
+	project := filepath.Join(src, "skills", "a")
+	dst := filepath.Join(project, ".efp-desktop", "kit")
+	for i := 0; i < 3; i++ { // every build would otherwise copy the one before it
+		got, err := Build(src, dst)
+		if err != nil || len(got.Skills) != 1 {
+			t.Fatalf("build %d: %v %+v", i, err, got)
+		}
+	}
+	if read(t, dst, "skills/a/notes.md") != "notes\n" {
+		t.Error("the skill's own file is missing")
+	}
+	missing(t, dst, "skills/a/.efp-desktop")
+}
+
+// A skill that cannot be copied is left out, and the others are there.
+func TestSkillThatCannotBeCopiedIsLeftOut(t *testing.T) {
+	src := tree(t, map[string]string{
+		"skills/good/SKILL.md": "---\nname: good\ndescription: d\n---\n",
+		"skills/good/more.md":  "more\n",
+		"skills/odd/SKILL.md":  "---\nname: odd\ndescription: d\n---\n",
+		"skills/odd/data.txt":  "data\n",
+	})
+	// Something in the way where the skill's folder has to go.
+	fresh := filepath.Join(t.TempDir(), "kit.new")
+	if err := os.MkdirAll(filepath.Join(fresh, "skills"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fresh, "skills", "odd"), []byte("a file, not a folder"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b := &builder{root: fresh, summary: Summary{Instructions: []string{}, Skills: []Skill{}, Skipped: []string{}}}
+	if err := b.read(src); err != nil {
+		t.Fatalf("one skill that cannot be written ended the build: %v", err)
+	}
+	if !reflect.DeepEqual(names(b.summary.Skills), []string{"good"}) || len(b.summary.Skipped) != 1 ||
+		!strings.HasPrefix(b.summary.Skipped[0], "odd: it could not be copied") {
+		t.Fatalf("skills %v, skipped %v", names(b.summary.Skills), b.summary.Skipped)
+	}
+	if b.files != 2 || len(b.sums) != 2 {
+		t.Errorf("what was left out is still counted: %d files, %d sums", b.files, len(b.sums))
 	}
 }
 
@@ -330,5 +466,28 @@ func TestSkillName(t *testing.T) {
 	}
 	if a, b := skillName("中文", "one"), skillName("中文", "two"); a == b || !strings.HasPrefix(a, "skill-") {
 		t.Errorf("names without a usable character: %q %q", a, b)
+	}
+	// A name is a folder on the member's computer: not too long for one, and
+	// not one of the names Windows keeps for itself.
+	if got := skillName(strings.Repeat("long-name-", 40), "seed"); len(got) > maxSkillName || strings.HasSuffix(got, "-") {
+		t.Errorf("a long name: %q (%d)", got, len(got))
+	}
+	for raw, want := range map[string]string{"CON": "skill-con", "nul": "skill-nul", "COM1": "skill-com1", "console": "console"} {
+		if got := skillName(raw, "seed"); got != want {
+			t.Errorf("skillName(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
+// A folder reached through a link is a folder: what the member picked is read.
+func TestSourceThroughALink(t *testing.T) {
+	src := tree(t, map[string]string{"AGENTS.md": "linked\n"})
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(src, link); err != nil {
+		t.Skipf("no links here: %v", err)
+	}
+	dst := filepath.Join(t.TempDir(), "kit")
+	if got, err := Build(link, dst); err != nil || !got.Agents || read(t, dst, "AGENTS.md") != "linked\n" {
+		t.Fatalf("a linked folder: %v %+v", err, got)
 	}
 }

@@ -82,11 +82,14 @@ type builder struct {
 	summary Summary
 }
 
+// errTooMuch ends a build: the folder is not one a kit is made of.
+var errTooMuch = errors.New("the folder holds more than a kit may")
+
 func (b *builder) room(size int64) error {
 	b.files++
 	b.bytes += size
 	if b.files > limitFiles || b.bytes > limitBytes {
-		return fmt.Errorf("the folder holds more than a kit may (%d files, %d MB)", limitFiles, limitBytes>>20)
+		return fmt.Errorf("%w (%d files, %d MB)", errTooMuch, limitFiles, limitBytes>>20)
 	}
 	return nil
 }
@@ -167,15 +170,28 @@ var (
 	spaces      = regexp.MustCompile(`\s+`)
 )
 
+// maxSkillName is the longest name a skill is given: the name is a folder on
+// the member's computer and a slash command in the app.
+const maxSkillName = 64
+
+// Names Windows keeps for its devices: a folder cannot be called one of them.
+var deviceName = regexp.MustCompile(`^(con|prn|aux|nul|com[0-9]|lpt[0-9])$`)
+
 // skillName makes a name OpenCode and a slash command can carry, the way the
 // hosted runtime does: lower case, digits and dashes.
 func skillName(raw, seed string) string {
 	name := strings.ReplaceAll(strings.ToLower(raw), "_", "-")
 	name = notNameChar.ReplaceAllString(spaces.ReplaceAllString(name, "-"), "-")
 	name = strings.Trim(dashes.ReplaceAllString(name, "-"), "-")
+	if len(name) > maxSkillName {
+		name = strings.Trim(name[:maxSkillName], "-")
+	}
 	if name == "" {
 		sum := sha256.Sum256([]byte(seed))
 		name = "skill-" + hex.EncodeToString(sum[:])[:12]
+	}
+	if deviceName.MatchString(name) {
+		name = "skill-" + name
 	}
 	return name
 }
@@ -211,8 +227,11 @@ func quoted(text string) string {
 	return strings.TrimSpace(buf.String())
 }
 
-// Folders of a skill that are nobody's resources.
-var skippedDirs = map[string]bool{".git": true, "__pycache__": true, ".pytest_cache": true, ".mypy_cache": true, "node_modules": true}
+// Folders of a skill that are nobody's resources. The app's own folder is one
+// of them: a project that lies inside a skill would otherwise have the kit
+// copied into itself.
+var skippedDirs = map[string]bool{".git": true, "__pycache__": true, ".pytest_cache": true, ".mypy_cache": true,
+	"node_modules": true, ".efp-desktop": true}
 
 // skill copies one skill folder into the kit, with the file OpenCode reads.
 func (b *builder) skill(dir, folderName string, taken map[string]string) error {
@@ -249,8 +268,21 @@ func (b *builder) skill(dir, folderName string, taken map[string]string) error {
 
 	base := SkillsDir + "/" + name
 	text := "---\nname: " + quoted(name) + "\ndescription: " + quoted(description) + "\n---\n" + body
+	// A skill that cannot be copied is left out whole; the others are not held
+	// up by it. Only a folder that is too much for a kit ends the build.
+	files, size, sums := b.files, b.bytes, len(b.sums)
+	leaveOut := func(err error) error {
+		if errors.Is(err, errTooMuch) {
+			return err
+		}
+		b.files, b.bytes, b.sums = files, size, b.sums[:sums]
+		_ = os.RemoveAll(filepath.Join(b.root, filepath.FromSlash(base)))
+		delete(taken, name)
+		skip("it could not be copied (" + err.Error() + ")")
+		return nil
+	}
 	if err := b.write(base+"/"+SkillFile, []byte(text), 0o644); err != nil {
-		return err
+		return leaveOut(err)
 	}
 	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -276,7 +308,7 @@ func (b *builder) skill(dir, folderName string, taken map[string]string) error {
 		return b.copyFile(base+"/"+filepath.ToSlash(rel), path)
 	})
 	if err != nil {
-		return err
+		return leaveOut(err)
 	}
 	b.summary.Skills = append(b.summary.Skills, Skill{Name: name, Description: description})
 	return nil
@@ -328,51 +360,122 @@ func (b *builder) read(src string) error {
 	return nil
 }
 
-// Build makes dst the kit found in src and says what it holds. A dst that
-// holds the same kit already is left untouched, so a server that is reading
-// it is not disturbed. On an error dst is as it was.
-func Build(src, dst string) (Summary, error) {
-	if !folder(src) {
-		return Summary{}, fmt.Errorf("%s is not a folder", src)
+// stamp names a set of files, each given as "<path>\x00<sha256>".
+func stamp(sums []string) string {
+	sort.Strings(sums)
+	sum := sha256.Sum256([]byte(strings.Join(sums, "\n")))
+	return hex.EncodeToString(sum[:])[:24]
+}
+
+// holds says whether dst holds exactly the files a stamp names: a copy that
+// was changed in the project folder is not the kit any more. What a build
+// leaves out anyway does not count: a skill that was run may have left its
+// interpreter's cache beside it.
+func holds(dst, want string) bool {
+	var sums []string
+	err := filepath.WalkDir(dst, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(dst, path)
+		if d.IsDir() {
+			if rel != "." && skippedDirs[d.Name()] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if rel == summaryFile || d.Name() == ".DS_Store" {
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return errors.New("not a file")
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(data)
+		sums = append(sums, filepath.ToSlash(rel)+"\x00"+hex.EncodeToString(sum[:]))
+		return nil
+	})
+	return err == nil && stamp(sums) == want
+}
+
+// stage reads src into the folder dst.new and says what the kit holds. The
+// caller removes the folder.
+func stage(src, dst string) (fresh string, s Summary, err error) {
+	fresh = dst + ".new"
+	// A folder the member picked may be reached through a link; what lies
+	// inside it is copied only where it is a file or a folder itself.
+	if info, err := os.Stat(src); err != nil || !info.IsDir() {
+		return fresh, Summary{}, fmt.Errorf("%s is not a folder", src)
 	}
-	fresh := dst + ".new"
 	if err := os.RemoveAll(fresh); err != nil {
-		return Summary{}, err
+		return fresh, Summary{}, err
 	}
-	defer os.RemoveAll(fresh)
 	if err := os.MkdirAll(fresh, 0o755); err != nil {
-		return Summary{}, err
+		return fresh, Summary{}, err
 	}
 	b := &builder{root: fresh, summary: Summary{Instructions: []string{}, Skills: []Skill{}, Skipped: []string{}}}
 	if err := b.read(src); err != nil {
-		return Summary{}, err
+		return fresh, Summary{}, err
 	}
 	if b.summary.Empty() {
 		if len(b.summary.Skipped) > 0 {
-			return b.summary, fmt.Errorf("no skill of the folder could be used: %s", strings.Join(b.summary.Skipped, "; "))
+			return fresh, b.summary, fmt.Errorf("no skill of the folder could be used: %s", strings.Join(b.summary.Skipped, "; "))
 		}
-		return b.summary, ErrEmpty
+		return fresh, b.summary, ErrEmpty
 	}
-	sort.Strings(b.sums)
-	sum := sha256.Sum256([]byte(strings.Join(b.sums, "\n")))
-	b.summary.Stamp = hex.EncodeToString(sum[:])[:24]
+	b.summary.Stamp = stamp(b.sums)
+	return fresh, b.summary, nil
+}
 
-	if old, ok := Read(dst); ok && old.Stamp == b.summary.Stamp {
-		// The same files; what was skipped, and why, may read differently now.
-		old.Skipped = b.summary.Skipped
-		return old, nil
+// Build makes dst the kit found in src and says what it holds. A dst that
+// holds the same files already is left untouched, so a server that is reading
+// it is not disturbed; one that says it does and holds something else is
+// written again. On an error dst is as it was.
+func Build(src, dst string) (Summary, error) {
+	fresh, summary, err := stage(src, dst)
+	defer os.RemoveAll(fresh)
+	if err != nil {
+		return summary, err
 	}
-	data, _ := json.MarshalIndent(b.summary, "", "  ")
+	data, _ := json.MarshalIndent(summary, "", "  ")
+	if old, ok := Read(dst); ok && old.Stamp == summary.Stamp && holds(dst, summary.Stamp) {
+		// The same files. What was skipped, and why, may read differently now:
+		// the server does not read that file.
+		if was, _ := os.ReadFile(filepath.Join(dst, summaryFile)); !bytes.Equal(was, data) {
+			_ = os.WriteFile(filepath.Join(dst, summaryFile), data, 0o644)
+		}
+		return summary, nil
+	}
 	if err := os.WriteFile(filepath.Join(fresh, summaryFile), data, 0o644); err != nil {
 		return Summary{}, err
 	}
-	if err := os.RemoveAll(dst); err != nil {
+	// The kit that is there is moved aside whole before the new one takes its
+	// place, and put back if that fails: a folder that is in use is then left
+	// as it was, not half removed.
+	old := dst + ".old"
+	if err := os.RemoveAll(old); err != nil {
+		return Summary{}, err
+	}
+	if err := os.Rename(dst, old); err != nil && !os.IsNotExist(err) {
 		return Summary{}, fmt.Errorf("the kit in the project folder is in use and could not be replaced: %w", err)
 	}
 	if err := os.Rename(fresh, dst); err != nil {
+		_ = os.Rename(old, dst)
 		return Summary{}, err
 	}
-	return b.summary, nil
+	_ = os.RemoveAll(old)
+	return summary, nil
+}
+
+// Peek says what Build would make of src, and leaves dst as it is: for a kit
+// that has to wait because a server is reading the one in dst.
+func Peek(src, dst string) (Summary, error) {
+	fresh, summary, err := stage(src, dst)
+	_ = os.RemoveAll(fresh)
+	return summary, err
 }
 
 // Read says what the kit in dst holds; ok is false when there is none.
@@ -400,5 +503,6 @@ func Read(dst string) (Summary, bool) {
 // Remove takes the kit out of a project folder.
 func Remove(dst string) error {
 	_ = os.RemoveAll(dst + ".new")
+	_ = os.RemoveAll(dst + ".old")
 	return os.RemoveAll(dst)
 }

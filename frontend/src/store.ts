@@ -478,7 +478,10 @@ function onMessage(u: MessageUpdate) {
 }
 
 function onStatus(s: SessionStatus) {
-  updateChat(s.agent, s.sessionId, (c) => ({ ...c, busy: s.busy, retry: s.retry ?? '' }));
+  // A turn that has ended waits for nothing: what it asked goes with it.
+  updateChat(s.agent, s.sessionId, (c) => ({
+    ...c, busy: s.busy, retry: s.retry ?? '', ...(s.busy ? {} : { permissions: [], questions: [] }),
+  }));
 }
 
 function onSession(u: SessionUpdate) {
@@ -586,9 +589,12 @@ export async function resend(p: Pending) {
 }
 
 export async function abort() {
-  if (!state.session) return; // nothing was sent yet: the agent is still starting
+  const { agent, session } = state;
+  if (!session) return; // nothing was sent yet: the agent is still starting
   try {
-    await api.Abort(state.agent, state.session);
+    await api.Abort(agent, session);
+    // A stopped turn takes what it asked along.
+    updateChat(agent, session, (c) => ({ ...c, permissions: [], questions: [] }));
   } catch (e) {
     fail(e);
   }
@@ -688,6 +694,8 @@ function putTools(tools: ToolsStatus) {
   if (!tools.signedIn) {
     patch.apps = noListing;
     patch.tasks = noListing;
+    asked.apps++; // a list still on its way belongs to the sign-in that ended
+    asked.tasks++;
     if (state.view === 'apps' || state.view === 'tasks') {
       patch.view = 'connectors';
       patch.connector = 'portal';
@@ -732,22 +740,30 @@ export async function portalCancelSignIn() {
 
 // --- what a signed-in member sees of the Portal: their apps and tasks ---
 
+// The latest request for each list. An answer to an earlier one is not shown:
+// it was overtaken, or the sign-in it was asked under has ended.
+const asked = { apps: 0, tasks: 0 };
+
 export async function loadApps() {
+  const mine = ++asked.apps;
   set({ apps: { ...state.apps, loading: true } });
   try {
-    set({ apps: { data: await api.PortalApps(), loading: false, error: '' } });
+    const data = await api.PortalApps();
+    if (mine === asked.apps) set({ apps: { data, loading: false, error: '' } });
   } catch (e) {
     // What was read before stays on screen; the reason is shown above it.
-    set({ apps: { data: state.apps.data, loading: false, error: errorText(e) } });
+    if (mine === asked.apps) set({ apps: { data: state.apps.data, loading: false, error: errorText(e) } });
   }
 }
 
 export async function loadTasks() {
+  const mine = ++asked.tasks;
   set({ tasks: { ...state.tasks, loading: true } });
   try {
-    set({ tasks: { data: await api.PortalTasks(), loading: false, error: '' } });
+    const data = await api.PortalTasks();
+    if (mine === asked.tasks) set({ tasks: { data, loading: false, error: '' } });
   } catch (e) {
-    set({ tasks: { data: state.tasks.data, loading: false, error: errorText(e) } });
+    if (mine === asked.tasks) set({ tasks: { data: state.tasks.data, loading: false, error: errorText(e) } });
   }
 }
 
@@ -755,7 +771,8 @@ export async function loadTasks() {
 
 export async function loadKit(agent: string) {
   try {
-    set({ kits: { ...state.kits, [agent]: await api.AgentKit(agent) } });
+    const view = await api.AgentKit(agent);
+    set({ kits: { ...state.kits, [agent]: view } });
   } catch (e) {
     fail(e);
   }

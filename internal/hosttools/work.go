@@ -167,6 +167,11 @@ func (m *Manager) KitFolder(ctx context.Context, id string) (string, error) {
 	if _, err := archive.Unzip(packed, fresh, archive.Limits{Entries: maxKitFiles, Bytes: maxKitBytes}, nil); err != nil {
 		return have(err)
 	}
+	// An archive with nothing in it is no kit, and no reason to give up the
+	// copy from last time.
+	if entries, err := os.ReadDir(fresh); err != nil || len(entries) == 0 {
+		return have(errors.New("the EFP Portal's download for this assistant type holds nothing"))
+	}
 	// The mark goes first and comes back last: a folder without it is fetched again.
 	_ = os.Remove(filepath.Join(base, "etag"))
 	if err := os.RemoveAll(files); err != nil {

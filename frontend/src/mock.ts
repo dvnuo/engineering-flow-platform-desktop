@@ -511,6 +511,15 @@ const mock: Api = {
     void startAgent(name);
     return view;
   },
+  async CheckAgentKit(kit) {
+    await sleep(150);
+    try {
+      checkKit(kit);
+      return '';
+    } catch (e) {
+      return String(e);
+    }
+  },
   async AgentKit(name) {
     await sleep(200);
     return kitView(name);

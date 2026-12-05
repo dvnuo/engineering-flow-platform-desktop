@@ -441,42 +441,46 @@ function QuestionCard({ request }: { request: QuestionRequest }) {
         <IconHelp size={16} />
         <b>{t('questionTitle')}</b>
       </div>
-      {request.questions.map((q, at) => (
-        <div key={at} className="question-item">
-          <div className="question-text">
-            {q.header && <span className="tag">{q.header}</span>}
-            <span>{q.text}</span>
-          </div>
-          {q.multiple && q.options.length > 0 && <div className="question-hint">{t('questionMultiple')}</div>}
-          {q.options.length > 0 && (
-            <div className="question-options">
-              {q.options.map((o) => {
-                const on = (picked[at] ?? []).includes(o.label);
-                return (
-                  <button
-                    key={o.label} type="button" className={`question-option${on ? ' on' : ''}`} aria-pressed={quick ? undefined : on}
-                    disabled={sent} onClick={() => choose(at, o.label)}
-                  >
-                    {!quick && <span className={`question-mark${q.multiple ? '' : ' one'}`}>{on && <IconCheck size={12} />}</span>}
-                    <span className="question-label">{o.label}</span>
-                    {o.description && <span className="question-desc">{o.description}</span>}
-                  </button>
-                );
-              })}
+      {/* What is asked scrolls; the buttons under it stay in sight. */}
+      <div className="question-body">
+        {request.questions.map((q, at) => (
+          <div key={at} className="question-item">
+            <div className="question-text">
+              {q.header && <span className="tag">{q.header}</span>}
+              <span>{q.text}</span>
             </div>
-          )}
-          {(q.custom || q.options.length === 0) && (
-            <input
-              className="question-own" value={own[at] ?? ''} disabled={sent} spellCheck={false}
-              placeholder={t(q.options.length > 0 ? 'questionOwn' : 'questionType')} aria-label={t('questionOwn')}
-              onChange={(e) => type(at, e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing && complete) submit(answers);
-              }}
-            />
-          )}
-        </div>
-      ))}
+            {q.multiple && q.options.length > 0 && <div className="question-hint">{t('questionMultiple')}</div>}
+            {q.options.length > 0 && (
+              <div className="question-options">
+                {q.options.map((o) => {
+                  const on = (picked[at] ?? []).includes(o.label);
+                  return (
+                    <button
+                      key={o.label} type="button" className={`question-option${on ? ' on' : ''}`} aria-pressed={quick ? undefined : on}
+                      disabled={sent} onClick={() => choose(at, o.label)}
+                    >
+                      {!quick && <span className={`question-mark${q.multiple ? '' : ' one'}`}>{on && <IconCheck size={12} />}</span>}
+                      <span className="question-label">{o.label}</span>
+                      {o.description && <span className="question-desc">{o.description}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {(q.custom || q.options.length === 0) && (
+              <input
+                className="question-own" value={own[at] ?? ''} disabled={sent} spellCheck={false}
+                placeholder={t(q.options.length > 0 ? 'questionOwn' : 'questionType')} aria-label={t('questionOwn')}
+                onChange={(e) => type(at, e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return; // an input method is still composing
+                  if (e.key === 'Enter' && complete) submit(answers);
+                }}
+              />
+            )}
+          </div>
+        ))}
+      </div>
       <div className="permission-actions">
         {(!quick || request.questions[0].custom || request.questions[0].options.length === 0) && (
           <button type="button" className="btn primary" data-action="question-answer" disabled={sent || !complete} onClick={() => submit(answers)}>

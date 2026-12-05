@@ -548,15 +548,17 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border: 1px
 .side-scroll.padded { padding-top: 4px; }
 
 /* What the agent asks in the middle of a turn: answers to pick from, one to a row. */
-.question { border: 1px solid var(--border-strong); background: var(--surface); border-radius: 12px; padding: 11px 13px; margin-bottom: 8px; box-shadow: var(--shadow); }
-.question-head { display: flex; align-items: center; gap: 7px; color: var(--muted); }
+.question { display: flex; flex-direction: column; max-height: min(58vh, 520px); border: 1px solid var(--border-strong); background: var(--surface); border-radius: 12px; padding: 11px 13px; margin-bottom: 8px; box-shadow: var(--shadow); }
+.question-head { flex: 0 0 auto; display: flex; align-items: center; gap: 7px; color: var(--muted); }
 .question-head b { color: var(--text); }
+/* The questions scroll between the head and the buttons, so that the buttons are never pushed out of the window. */
+.question-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0 -13px; padding: 0 13px 4px; }
 .question-item { margin-top: 8px; }
 .question-item + .question-item { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
 .question-text { display: flex; align-items: baseline; gap: 8px; font-size: 13.5px; line-height: 1.5; user-select: text; cursor: text; }
 .question-text .tag { flex: 0 0 auto; }
 .question-hint { margin-top: 2px; color: var(--faint); font-size: 12px; }
-.question-options { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; max-height: 38vh; overflow-y: auto; }
+.question-options { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
 .question-option { display: flex; align-items: baseline; gap: 9px; width: 100%; padding: 6px 11px; border: 1px solid var(--border); border-radius: 9px; background: none; text-align: left; flex: 0 0 auto; }
 .question-option:hover:not(:disabled) { background: var(--hover); border-color: var(--border-strong); }
 .question-option.on { border-color: var(--control); background: var(--accent-soft); }
@@ -569,7 +571,7 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border: 1px
 .question-own { display: block; width: 100%; margin-top: 6px; padding: 6px 10px; border: 1px solid var(--control); border-radius: 9px; background: var(--bg); outline: none; user-select: text; }
 .question-own:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); }
 .question-own::placeholder { color: var(--faint); }
-.question .permission-actions { margin-top: 10px; }
+.question .permission-actions { flex: 0 0 auto; margin-top: 10px; }
 
 /* Where an agent's instructions and skills come from, and what it has of them. */
 .row.below { margin-top: 6px; }

@@ -54,6 +54,7 @@ function NewAgent() {
   const [command, setCommand] = useState('');
   const [copied, setCopied] = useState(false);
   const [kit, setKit] = useState<KitChoice>(noKit);
+  const [kitProblem, setKitProblem] = useState('');
   const shownName = nameEdited ? name : suggestName(folder);
   const valid = /^[A-Za-z0-9_-]{1,64}$/.test(shownName) && baseName(folder) !== '' && folder.trim().length > 3 && kitValid(kit);
 
@@ -70,8 +71,18 @@ function NewAgent() {
     setBusy(true);
     setError('');
     setCommand('');
+    setKitProblem('');
+    const choice: KitChoice = kit.kind === 'folder' ? { kind: 'folder', folder: (kit.folder ?? '').trim() } : kit;
     try {
-      const view = await api.CreateAgent(shownName, folder.trim(), kit.kind === 'folder' ? { kind: 'folder', folder: (kit.folder ?? '').trim() } : kit);
+      // A source that cannot be used is said where it was chosen, before
+      // anything is made: it has nothing to do with lor.
+      const problem = await api.CheckAgentKit(choice);
+      if (problem) {
+        setKitProblem(problem);
+        setBusy(false);
+        return;
+      }
+      const view = await api.CreateAgent(shownName, folder.trim(), choice);
       await addAgent(view);
       close();
     } catch (e) {
@@ -117,7 +128,13 @@ function NewAgent() {
         />
         <small>{t('agentNameHint')}</small>
       </label>
-      <KitPicker value={kit} onChange={setKit} disabled={busy} />
+      <KitPicker
+        value={kit} disabled={busy} problem={kitProblem}
+        onChange={(c) => {
+          setKit(c);
+          setKitProblem('');
+        }}
+      />
       {error && (
         <div className="callout error">
           <IconAlert size={16} />

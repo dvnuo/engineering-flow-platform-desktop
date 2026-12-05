@@ -149,6 +149,12 @@ func TestKitFromLastTimeWhenThePortalCannotGiveOne(t *testing.T) {
 	check("the Portal's own problem", says("The skills repository cannot be reached."))
 	d.portal.KitProblem = ""
 
+	// An archive with nothing in it is no kit: the copy stays, and stays the
+	// one the Portal is asked about next time.
+	d.portal.SetType(fakeportal.Type{ID: "type-developer", Name: "Developer", Files: map[string]string{}})
+	check("an archive with nothing in it", says("holds nothing"))
+	d.portal.SetType(fakeportal.Type{ID: "type-developer", Name: "Developer", Files: map[string]string{"AGENTS.md": "new\n"}})
+
 	d.portal.Minimum = "99.0"
 	check("an app too old", func(err error) bool { return errors.Is(err, hosttools.ErrTooOld) })
 	d.portal.Minimum = ""

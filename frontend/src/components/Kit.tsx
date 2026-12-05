@@ -3,9 +3,9 @@
 // member who signed in to the EFP Portal can also start from one of the
 // Portal's assistant types.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, errorText, type KitChoice } from '../api';
-import { agentOf, getState, loadKit, openDialog, saveKit, useStore, useT, type Dialog } from '../store';
+import { agentOf, fail, getState, loadKit, openDialog, saveKit, useStore, useT, type Dialog } from '../store';
 import { IconAlert } from '../icons';
 import { Modal, Spinner } from './Common';
 import { stateLabel } from './Sidebar';
@@ -20,15 +20,25 @@ const tidy = (c: KitChoice): KitChoice => (c.kind === 'folder' ? { kind: 'folder
 const same = (a: KitChoice, b: KitChoice) =>
   a.kind === b.kind && (a.kind !== 'folder' || (a.folder ?? '').trim() === (b.folder ?? '')) && (a.kind !== 'type' || a.typeId === b.typeId);
 
-export function KitPicker({ value, onChange, disabled }: { value: KitChoice; onChange: (c: KitChoice) => void; disabled?: boolean }) {
+/**
+ * The source of an agent's instructions and skills. saved is what the agent
+ * has now; problem is why the choice cannot be used, shown at the field.
+ */
+export function KitPicker({ value, onChange, disabled, saved, problem }: {
+  value: KitChoice; onChange: (c: KitChoice) => void; disabled?: boolean; saved?: KitChoice; problem?: string;
+}) {
   const t = useT();
   const tools = useStore((s) => s.tools);
   const [error, setError] = useState('');
   const offered = tools?.signedIn ? tools.assistantTypes ?? [] : [];
-  // A type chosen earlier stays in the list while signed out, under the name it had.
-  const types = value.kind === 'type' && !offered.some((x) => x.id === value.typeId)
-    ? [...offered, { id: value.typeId ?? '', name: value.typeName || value.typeId || '', description: '', icon: '' }]
-    : offered;
+  // A type chosen earlier stays in the list while signed out, under the name it
+  // had: the one picked now, and the one the agent has, which can be picked again.
+  const types = [...offered];
+  for (const c of [saved, value]) {
+    if (c?.kind === 'type' && c.typeId && !types.some((x) => x.id === c.typeId)) {
+      types.push({ id: c.typeId, name: c.typeName || c.typeId, description: '', icon: '' });
+    }
+  }
   const type = value.kind === 'type' ? types.find((x) => x.id === value.typeId) : undefined;
 
   const pick = (to: string) => {
@@ -77,7 +87,7 @@ export function KitPicker({ value, onChange, disabled }: { value: KitChoice; onC
         </div>
       )}
       <small>{hint}</small>
-      {error && <small className="bad">{error}</small>}
+      {(problem || error) && <small className="bad selectable" data-kit-problem>{problem || error}</small>}
     </div>
   );
 }
@@ -90,10 +100,15 @@ export function KitDialog({ dialog }: { dialog: Extract<Dialog, { kind: 'kit' }>
   const [choice, setChoice] = useState<KitChoice | null>(null); // null until the saved one is known
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const open = useRef(true);
   const close = () => openDialog(null);
 
   useEffect(() => {
+    open.current = true;
     void loadKit(dialog.name);
+    return () => {
+      open.current = false;
+    };
   }, [dialog.name]);
 
   const saved = view?.choice ?? agent?.kit ?? noKit;
@@ -103,10 +118,16 @@ export function KitDialog({ dialog }: { dialog: Extract<Dialog, { kind: 'kit' }>
   const starting = agent?.state === 'starting';
   const nothing = !!status && !status.agents && status.instructions.length === 0 && status.skills.length === 0;
 
+  // Fetching a kit can take minutes. The dialog can be closed meanwhile: the
+  // choice is saved first, and what comes of it is shown when it is opened again.
   const apply = async () => {
     setBusy(true);
     setError('');
     const problem = await saveKit(dialog.name, tidy(current));
+    if (!open.current) {
+      if (problem) fail(problem);
+      return;
+    }
     setError(problem);
     if (!problem) setChoice(getState().kits[dialog.name]?.choice ?? null);
     setBusy(false);
@@ -114,12 +135,12 @@ export function KitDialog({ dialog }: { dialog: Extract<Dialog, { kind: 'kit' }>
 
   return (
     <Modal
-      title={t('kitTitle', { name: dialog.name })} onClose={close} busy={busy} wide
+      title={t('kitTitle', { name: dialog.name })} onClose={close} wide
       footer={
         <>
           {busy && <span className="foot-note"><Spinner /> {t('startingKit')}</span>}
           <span className="grow" />
-          <button type="button" className="btn" onClick={close} disabled={busy}>{t('close')}</button>
+          <button type="button" className="btn" onClick={close}>{t('close')}</button>
           <button
             type="button" className="btn primary" data-action="kit-apply"
             disabled={busy || starting || !view || !kitValid(current) || (!changed && current.kind === '')} onClick={() => void apply()}
@@ -129,7 +150,7 @@ export function KitDialog({ dialog }: { dialog: Extract<Dialog, { kind: 'kit' }>
         </>
       }
     >
-      <KitPicker value={current} onChange={setChoice} disabled={busy} />
+      <KitPicker value={current} onChange={setChoice} disabled={busy} saved={saved} />
       {error && <div className="callout error selectable"><IconAlert size={16} /><div>{error}</div></div>}
 
       <h3>{t('kitHas')}</h3>

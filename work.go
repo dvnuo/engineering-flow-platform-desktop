@@ -91,10 +91,20 @@ func (a *App) AgentKit(name string) (AgentKitView, error) {
 	return a.kitView(agent), nil
 }
 
+// CheckAgentKit says whether a source of instructions and skills can be used,
+// before an agent is made with it: an empty answer means it can.
+func (a *App) CheckAgentKit(choice store.KitChoice) string {
+	if _, err := a.checkKit(choice, store.KitChoice{}); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
 // SetAgentKit changes where an agent's instructions and skills come from and
 // brings them in: at once for an agent that is not connected, and by
-// connecting anew for one that is, which starts its server again unless it is
-// in the middle of a turn. Choosing the same source again fetches it anew.
+// connecting anew for one that is, which starts its server again. An agent in
+// the middle of a turn finishes it with what it has, and the change waits.
+// Choosing the same source again fetches it anew.
 func (a *App) SetAgentKit(name string, choice store.KitChoice) (AgentKitView, error) {
 	st := a.data()
 	agent, ok := st.Agent(name)
@@ -113,11 +123,7 @@ func (a *App) SetAgentKit(name string, choice store.KitChoice) (AgentKitView, er
 	if err != nil {
 		return a.kitView(agent), nil // saved; it is brought in when the agent can be started
 	}
-	if h.Live() {
-		go func() { _ = h.Reconnect() }()
-		return AgentKitView{Choice: choice, Status: h.KitStatus()}, nil
-	}
-	return AgentKitView{Choice: choice, Status: h.SyncKit()}, nil
+	return AgentKitView{Choice: choice, Status: h.ApplyKit()}, nil
 }
 
 // PortalApps lists the member's apps on the Portal, for a signed-in member.

@@ -245,11 +245,14 @@ the source into `<project>\.efp-desktop\kit` and starts the agent's OpenCode
 with a configuration (`.efp-desktop\opencode.json`) that names the
 instruction files and the skills folder. The skills themselves are never
 changed; the copy is, where OpenCode needs it: a skill's file is written as
-`SKILL.md` with a `name` (lower case, digits and dashes) and a `description`,
-whatever else its front matter holds. A skill without front matter, or with
-a name another skill has, is left out, and the dialog lists it with the
-reason. A folder with more than 5000 files or 128 MB is refused, so that a
-home folder picked by mistake is not copied into a project. With
+`SKILL.md` with a `name` (lower case, digits and dashes, at most 64
+characters) and a `description`, whatever else its front matter holds. A
+skill without front matter, with a name another skill has, or one that
+cannot be copied is left out, and the dialog lists it with the reason. A
+folder with more than 5000 files or 128 MB is refused, so that a home folder
+picked by mistake is not copied into a project. A copy that holds the same
+files already is left untouched; one that was changed in the project folder
+is written again. With
 instructions, the agent also gets a short note of the app's own
 (`.efp-desktop\DESKTOP.md`) that says where it is running and that tools its
 instructions name but its tool list lacks do not exist here: instructions
@@ -259,10 +262,13 @@ written for assistants the Portal hosts are used unchanged.
 starts. Saving a source, pressing Update now, or connecting to an agent
 brings the source in again; when it differs from what the agent's OpenCode
 was started with, that OpenCode is started again. A turn that is running is
-not interrupted: the dialog then says that the agent still has the earlier
-set, and the new one takes hold the next time the agent starts. Change the
-files at their source, not in the project folder, where they are
-overwritten.
+not interrupted, and nothing is changed under it: the copy in the project
+folder and the configuration stay as that turn's OpenCode was started with,
+the agent keeps its connection (and a tool it is running on this computer),
+and the dialog says that the agent keeps the earlier set for now. The new
+one takes hold once the turn is over, with Update now or the next time the
+agent starts. Change the files at their source, not in the project folder,
+where they are overwritten.
 
 ## Questions
 
@@ -271,8 +277,9 @@ question appears above the message box with its options; several questions
 can come at once, and a question may allow several answers or an answer in
 the member's own words. One question with one answer is answered by the
 click. Dismissing a question ends the turn, as it does in OpenCode's own
-interface. A question that was waiting while the app was closed is shown
-again when the app connects to the agent.
+interface, and stopping a turn takes its question away with it. A question
+that was waiting while the app was closed is shown again when the app
+connects to the agent.
 
 ## Apps and tasks
 
@@ -495,11 +502,11 @@ MCP servers the platform provides inside the sandbox, and the tools on this
 PC (see "Connectors"). GitHub is not part of this version.
 
 The app writes down what it started an agent's OpenCode with
-(`.efp-desktop\server.gen`: the way it starts servers, and a mark of the
-configuration). On connecting, a server that was started another way (by an
-earlier version of the app, which did not put the tools' folder on its
-PATH) or with other instructions and skills is replaced, when no
-conversation is busy.
+(`.efp-desktop\server.gen`: the way it starts servers, a mark of the
+configuration, and one of the instructions and skills). On connecting, a
+server that was started another way (by an earlier version of the app, which
+did not put the tools' folder on its PATH) or with other instructions and
+skills is replaced, when no conversation is busy.
 
 ## Layout
 
@@ -732,15 +739,16 @@ Windows build. Not tried, any of it, on a Mac:
 
 What 0.7.0 adds (questions, instructions and skills, assistant types, Apps
 and Tasks) was tested against the stand-ins, and the end-to-end check drove
-it in the built Windows app in demo mode: a question answered, the sign-in,
-both lists, and an agent started again with an assistant type's skills in
-its slash menu. Not tried:
+it in the built Windows app in demo mode: a question answered, another one
+gone with the turn that was stopped, the sign-in, both lists, and an agent
+started again with an assistant type's skills in its slash menu. Not tried:
 
 - on a real Lorica sandbox: whether its OpenCode has the question tool and
   the `/question` calls (written from OpenCode 1.19.3's source; an OpenCode
   without them simply never asks), whether it reads `skills.paths` and the
   instruction files from the shared project folder, and how long a restart
-  of the server takes there;
+  of the server takes there. The stand-in drops the question of a stopped
+  turn without a word, as that source does;
 - a real skills repository or a real assistant type of a deployed Portal as
   the source: the tests use small folders in both layouts;
 - the Portal's side against a deployed Portal: the download page without a

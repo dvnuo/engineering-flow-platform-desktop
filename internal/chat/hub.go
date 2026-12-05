@@ -325,10 +325,12 @@ type Hub struct {
 	parents     map[string]string           // subagent session -> the session that started it
 	permissions map[string]pending
 	questions   map[string]asked
+	settled     map[string]bool // requests and questions that wait no longer: a list the server gave before does not bring them back
 	commands    []opencode.Command
 	haveCmds    bool
 	streaming   bool // an event has arrived on this connection
 
+	upMu       sync.Mutex  // one start at a time has the project folder
 	kitMu      sync.Mutex  // one build of the kit at a time
 	kit        kit.Summary // what the project folder holds
 	kitErr     string
@@ -359,6 +361,7 @@ func (h *Hub) reset() {
 	h.parents = map[string]string{}
 	h.permissions = map[string]pending{}
 	h.questions = map[string]asked{}
+	h.settled = map[string]bool{}
 	h.commands, h.haveCmds = nil, false
 	h.streaming = false
 }
@@ -381,7 +384,9 @@ var ErrNotConnected = errors.New("the agent is not connected")
 
 func (h *Hub) setState(ctx context.Context, state, detail string) {
 	h.mu.Lock()
-	if h.ctx != ctx { // an older connection reporting late
+	// An older connection reporting late, or one that was dropped: its last
+	// word was said before it was.
+	if h.ctx != ctx || ctx.Err() != nil {
 		h.mu.Unlock()
 		return
 	}
@@ -481,11 +486,11 @@ func (h *Hub) ownFolder() (string, error) {
 	return dir, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*\n"), 0o644)
 }
 
-// prepareFolder writes what the server is started with into the project
-// folder, and returns a mark of it: a server started with the same mark has
-// all of it already.
-func (h *Hub) prepareFolder(ctx context.Context) (mark string, err error) {
-	dir, err := h.ownFolder()
+// prepareFolder writes into the project folder what an agent needs whatever
+// its server was started with: the app's folder, the commands of its tools
+// and the script that starts the server.
+func (h *Hub) prepareFolder() (dir string, err error) {
+	dir, err = h.ownFolder()
 	if err != nil {
 		return "", err
 	}
@@ -495,13 +500,21 @@ func (h *Hub) prepareFolder(ctx context.Context) (mark string, err error) {
 			_ = os.Remove(path)
 		}
 	}
-	if h.Kit != nil {
-		h.setState(ctx, StateStarting, "kit")
+	if err := h.writeTools(); err != nil {
+		return "", err
 	}
+	if err := os.WriteFile(filepath.Join(dir, "serve.sh"), []byte(serveScript), 0o755); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// bringKit brings the kit in the project folder in line with what the agent
+// was given, writes the server's configuration to go with it, and returns a
+// mark of the two: a server started with the same mark has all of it already.
+// It is not for a server in the middle of a turn, which reads these files.
+func (h *Hub) bringKit(ctx context.Context, dir string) (mark string, err error) {
 	summary := h.syncKit(ctx)
-	if h.Kit != nil {
-		h.setState(ctx, StateStarting, "sandbox")
-	}
 	config := configFor(summary)
 	if err := os.WriteFile(filepath.Join(dir, "opencode.json"), config, 0o644); err != nil {
 		return "", err
@@ -513,17 +526,114 @@ func (h *Hub) prepareFolder(ctx context.Context) (mark string, err error) {
 	} else {
 		_ = os.Remove(filepath.Join(dir, desktopNote))
 	}
-	if err := h.writeTools(); err != nil {
-		return "", err
+	return markOf(config, summary), nil
+}
+
+// markOf names what a server is started with: the app's own part, by its
+// generation, the configuration, and the kit.
+func markOf(config []byte, k kit.Summary) string {
+	sum := sha256.Sum256(config)
+	stamp := k.Stamp
+	if stamp == "" {
+		stamp = "-"
 	}
-	if err := os.WriteFile(filepath.Join(dir, "serve.sh"), []byte(serveScript), 0o755); err != nil {
-		return "", err
+	return serverGen + " " + hex.EncodeToString(sum[:])[:16] + " " + stamp
+}
+
+// kitOf is the kit a mark names; none for a server that was started without
+// one, or by a version of the app that knew of none.
+func kitOf(mark string) string {
+	if fields := strings.Fields(mark); len(fields) >= 3 && fields[2] != "-" {
+		return fields[2]
 	}
-	sum := sha256.Sum256(append(config, summary.Stamp...))
-	return serverGen + " " + hex.EncodeToString(sum[:])[:16], nil
+	return ""
 }
 
 func (h *Hub) kitDir() string { return filepath.Join(h.workspace, FolderName, kit.FolderName) }
+
+// started is the mark of what the running server was started with.
+func (h *Hub) started() string {
+	data, _ := os.ReadFile(h.genFile())
+	return strings.TrimSpace(string(data))
+}
+
+// held says the agent's server is in the middle of a turn. What it was
+// started with stays as it is until the turn is over: the server reads the
+// kit's files as it goes, and stopping it would end the turn.
+func (h *Hub) held(ctx context.Context) bool {
+	c, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if !h.oc.Healthy(c) {
+		return false
+	}
+	busy, err := h.oc.Busy(c)
+	return err != nil || len(busy) > 0
+}
+
+// running says whether the agent's sandbox runs, without starting it.
+func (h *Hub) running(ctx context.Context) bool {
+	look, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	list, err := h.lor.List(look)
+	if err != nil {
+		return false
+	}
+	for _, sb := range list {
+		if sb.Name == h.name {
+			return sb.State != "stopped"
+		}
+	}
+	return false
+}
+
+func (h *Hub) setKitPending(pending bool) {
+	h.mu.Lock()
+	changed := h.kitPending != pending
+	h.kitPending = pending
+	status := h.kitStatusLocked()
+	h.mu.Unlock()
+	if changed {
+		h.emit(EvKit, status)
+	}
+}
+
+// peekKit looks at what the agent was given without bringing it in, for an
+// agent whose server is in the middle of a turn. The kit in the project folder
+// stays, and is what the status shows; the status also says whether another
+// one waits for the server to be started again.
+func (h *Hub) peekKit(ctx context.Context) {
+	h.kitMu.Lock()
+	defer h.kitMu.Unlock()
+	dst := h.kitDir()
+	have, _ := kit.Read(dst)
+	runs := kitOf(h.started())
+	source, problem, waits := "", "", false
+	var err error
+	if h.Kit != nil {
+		source, err = h.Kit(ctx)
+	}
+	switch {
+	case source == "" && err == nil:
+		waits = runs != ""
+	case source == "":
+		problem = err.Error()
+	default:
+		want, buildErr := kit.Peek(source, dst)
+		if buildErr != nil {
+			problem = buildErr.Error()
+			break
+		}
+		waits = want.Stamp != runs
+		if err != nil {
+			problem = err.Error()
+		}
+	}
+	h.mu.Lock()
+	h.kit, h.kitErr, h.kitRead, h.kitPending = have, problem, true, waits
+	status := h.kitStatusLocked()
+	h.mu.Unlock()
+	h.emit(EvKit, status)
+}
 
 // syncKit brings the kit in the project folder in line with what the agent
 // was given, and returns what is there afterwards. A kit that cannot be
@@ -609,8 +719,43 @@ func (h *Hub) KitStatus() KitStatus {
 func (h *Hub) SyncKit() KitStatus {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
+	// Not while the agent is being started: that has the project folder.
+	h.upMu.Lock()
+	defer h.upMu.Unlock()
 	if _, err := h.ownFolder(); err == nil {
-		h.syncKit(ctx)
+		// A turn may still run in a sandbox the app is not connected to.
+		if h.running(ctx) && h.held(ctx) {
+			h.peekKit(ctx)
+		} else {
+			h.syncKit(ctx)
+			h.setKitPending(false)
+		}
+	}
+	return h.KitStatus()
+}
+
+// ApplyKit brings a change of the agent's instructions and skills in. An
+// agent that is not connected has its project folder brought up to date. One
+// that is connected is connected anew, which starts its server again with
+// them; but one in the middle of a turn is left to finish it with what it
+// has, connection and all, and its status says that the change waits.
+func (h *Hub) ApplyKit() KitStatus {
+	h.mu.Lock()
+	state := h.state
+	h.mu.Unlock()
+	switch state {
+	case StateStarting:
+		go func() { _ = h.Reconnect() }()
+	case StateReady:
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+		defer cancel()
+		if h.held(ctx) {
+			h.peekKit(ctx)
+		} else {
+			go func() { _ = h.Reconnect() }()
+		}
+	default:
+		return h.SyncKit()
 	}
 	return h.KitStatus()
 }
@@ -680,7 +825,14 @@ func (h *Hub) retire(ctx context.Context, mark string) (stale bool) {
 }
 
 func (h *Hub) bringUp(ctx context.Context) error {
-	mark, err := h.prepareFolder(ctx)
+	// One start at a time: a start that was dropped is done with the project
+	// folder, and with the mark of what it started, before the next begins.
+	h.upMu.Lock()
+	defer h.upMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	dir, err := h.prepareFolder()
 	if err != nil {
 		return fmt.Errorf("prepare %s in the project folder: %w", FolderName, err)
 	}
@@ -689,35 +841,45 @@ func (h *Hub) bringUp(ctx context.Context) error {
 		return fmt.Errorf("the sandbox does not answer: %w", err)
 	}
 
-	stale := false
-	if h.oc.Healthy(ctx) {
-		stale = h.retire(ctx, mark)
-	}
-	if !h.oc.Healthy(ctx) {
-		stale = false
-		h.setState(ctx, StateStarting, "server")
-		if err := h.launch(ctx); err != nil {
+	if h.held(ctx) {
+		// In the middle of a turn: the server stays, and so do the kit and
+		// the configuration it was started with.
+		h.peekKit(ctx)
+	} else {
+		if h.Kit != nil {
+			h.setState(ctx, StateStarting, "kit")
+		}
+		mark, err := h.bringKit(ctx, dir)
+		if err != nil {
+			return fmt.Errorf("prepare %s in the project folder: %w", FolderName, err)
+		}
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		_ = os.WriteFile(h.genFile(), []byte(mark+"\n"), 0o644)
-		// A server that has just started connects every MCP server its
-		// configuration names; the ones the user switched off go off again.
-		if a, ok := h.store.Agent(h.name); ok {
-			for _, name := range a.McpOff {
-				off, cancel := context.WithTimeout(ctx, 30*time.Second)
-				_ = h.oc.SetMcp(off, name, false)
-				cancel()
+		stale := false
+		if h.oc.Healthy(ctx) {
+			stale = h.retire(ctx, mark)
+		}
+		if !h.oc.Healthy(ctx) {
+			stale = false
+			h.setState(ctx, StateStarting, "server")
+			if err := h.launch(ctx); err != nil {
+				return err
+			}
+			_ = os.WriteFile(h.genFile(), []byte(mark+"\n"), 0o644)
+			// A server that has just started connects every MCP server its
+			// configuration names; the ones the user switched off go off again.
+			if a, ok := h.store.Agent(h.name); ok {
+				for _, name := range a.McpOff {
+					off, cancel := context.WithTimeout(ctx, 30*time.Second)
+					_ = h.oc.SetMcp(off, name, false)
+					cancel()
+				}
 			}
 		}
-	}
-
-	h.mu.Lock()
-	changed := h.kitPending != stale
-	h.kitPending = stale
-	status := h.kitStatusLocked()
-	h.mu.Unlock()
-	if changed {
-		h.emit(EvKit, status)
+		// A server that could not be replaced after all runs with the kit it
+		// was started with.
+		h.setKitPending(stale && kitOf(h.started()) != kitOf(mark))
 	}
 
 	// Not fatal: the event stream and the UI's own requests fill these in.
@@ -989,6 +1151,7 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 			h.emit(EvStatus, SessionStatus{Agent: h.name, SessionID: d.SessionID, Busy: d.Busy, Retry: d.Retry})
 		}
 		if !d.Busy {
+			h.dropWaiting(d.SessionID)
 			go h.refresh(ctx, d.SessionID) // the turn is over: take the server's final word
 		}
 		return
@@ -1022,6 +1185,7 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 	case opencode.KindPermissionResolved:
 		p, ok := h.permissions[d.PermissionID]
 		delete(h.permissions, d.PermissionID)
+		h.settled[d.PermissionID] = true
 		h.mu.Unlock()
 		if ok {
 			h.emit(EvPermissionResolved, PermissionResolved{Agent: h.name, SessionID: p.root, ID: p.ID})
@@ -1047,13 +1211,31 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 	h.mu.Unlock()
 }
 
+// over says a conversation was in a turn when the server was last asked what
+// waits (was) and is in none now: what the server listed for it then belongs
+// to a turn that has ended. The caller holds the lock.
+func (h *Hub) over(root string, was map[string]bool) bool {
+	if !was[root] {
+		return false
+	}
+	s := h.sessions[root]
+	return s == nil || !s.busy
+}
+
 // addPermission records a waiting request and shows it in the right conversation.
 func (h *Hub) addPermission(ctx context.Context, p opencode.Permission) {
+	h.putPermission(ctx, p, nil)
+}
+
+// putPermission is addPermission for a request the server listed when it was
+// asked, while the conversations in was were in a turn.
+func (h *Hub) putPermission(ctx context.Context, p opencode.Permission, was map[string]bool) {
 	if p.ID == "" || p.SessionID == "" {
 		return
 	}
 	h.mu.Lock()
 	_, known := h.permissions[p.ID]
+	known = known || h.settled[p.ID]
 	h.mu.Unlock()
 	if known {
 		return
@@ -1061,11 +1243,11 @@ func (h *Hub) addPermission(ctx context.Context, p opencode.Permission) {
 	h.place(ctx, p.SessionID)
 
 	h.mu.Lock()
-	if _, known := h.permissions[p.ID]; known {
+	root := h.root(p.SessionID)
+	if _, known := h.permissions[p.ID]; known || h.settled[p.ID] || h.over(root, was) {
 		h.mu.Unlock()
 		return
 	}
-	root := h.root(p.SessionID)
 	h.permissions[p.ID] = pending{Permission: p, root: root}
 	if s := h.sess(root); s != nil {
 		s.touched = time.Now()
@@ -1102,11 +1284,18 @@ func (h *Hub) place(ctx context.Context, sessionID string) {
 // addQuestion records a question the agent asks and shows it in the right
 // conversation.
 func (h *Hub) addQuestion(ctx context.Context, q opencode.QuestionRequest) {
+	h.putQuestion(ctx, q, nil)
+}
+
+// putQuestion is addQuestion for a question the server listed when it was
+// asked, while the conversations in was were in a turn.
+func (h *Hub) putQuestion(ctx context.Context, q opencode.QuestionRequest, was map[string]bool) {
 	if q.ID == "" || q.SessionID == "" || len(q.Questions) == 0 {
 		return
 	}
 	h.mu.Lock()
 	_, known := h.questions[q.ID]
+	known = known || h.settled[q.ID]
 	h.mu.Unlock()
 	if known {
 		return
@@ -1114,11 +1303,11 @@ func (h *Hub) addQuestion(ctx context.Context, q opencode.QuestionRequest) {
 	h.place(ctx, q.SessionID)
 
 	h.mu.Lock()
-	if _, known := h.questions[q.ID]; known {
+	root := h.root(q.SessionID)
+	if _, known := h.questions[q.ID]; known || h.settled[q.ID] || h.over(root, was) {
 		h.mu.Unlock()
 		return
 	}
-	root := h.root(q.SessionID)
 	h.questions[q.ID] = asked{QuestionRequest: q, root: root}
 	h.sess(root).touched = time.Now()
 	h.mu.Unlock()
@@ -1130,12 +1319,42 @@ func (h *Hub) dropQuestion(id string) {
 	h.mu.Lock()
 	q, ok := h.questions[id]
 	delete(h.questions, id)
+	h.settled[id] = true
 	if s := h.sessions[q.root]; ok && s != nil {
 		s.touched = time.Now()
 	}
 	h.mu.Unlock()
 	if ok {
 		h.emit(EvQuestionResolved, QuestionResolved{Agent: h.name, SessionID: q.root, ID: id})
+	}
+}
+
+// dropWaiting forgets what a conversation was asked and tells the UI: a turn
+// that has ended, or was stopped, waits for nothing. The server says nothing
+// of a question it drops along with a stopped turn.
+func (h *Hub) dropWaiting(root string) {
+	h.mu.Lock()
+	var requests, questions []string
+	for id, p := range h.permissions {
+		if p.root == root {
+			delete(h.permissions, id)
+			h.settled[id] = true
+			requests = append(requests, id)
+		}
+	}
+	for id, q := range h.questions {
+		if q.root == root {
+			delete(h.questions, id)
+			h.settled[id] = true
+			questions = append(questions, id)
+		}
+	}
+	h.mu.Unlock()
+	for _, id := range requests {
+		h.emit(EvPermissionResolved, PermissionResolved{Agent: h.name, SessionID: root, ID: id})
+	}
+	for _, id := range questions {
+		h.emit(EvQuestionResolved, QuestionResolved{Agent: h.name, SessionID: root, ID: id})
 	}
 }
 
@@ -1354,6 +1573,14 @@ func (h *Hub) reconcileLoop(ctx context.Context) {
 				}
 			}
 		}
+		// The conversations in a turn now: what the server lists for one of
+		// them is not shown if its turn ends before the list is taken in.
+		inTurn := map[string]bool{}
+		for id, s := range h.sessions {
+			if s.busy {
+				inTurn[id] = true
+			}
+		}
 		// The questions known now: one of them that the server no longer lists
 		// was answered or dismissed without this app hearing of it.
 		open := make([]string, 0, len(h.questions))
@@ -1374,13 +1601,13 @@ func (h *Hub) reconcileLoop(ctx context.Context) {
 			continue
 		}
 		for _, p := range waiting {
-			h.addPermission(ctx, p)
+			h.putPermission(ctx, p, inTurn)
 		}
 		if sure {
 			still := map[string]bool{}
 			for _, q := range questions {
 				still[q.ID] = true
-				h.addQuestion(ctx, q)
+				h.putQuestion(ctx, q, inTurn)
 			}
 			for _, id := range open {
 				if !still[id] {
@@ -1408,6 +1635,7 @@ func (h *Hub) settle(sessionID string, turn int) {
 	h.mu.Unlock()
 	if changed {
 		h.emit(EvStatus, SessionStatus{Agent: h.name, SessionID: sessionID})
+		h.dropWaiting(sessionID)
 	}
 }
 
@@ -1760,14 +1988,22 @@ func (h *Hub) Fork(sessionID string) (opencode.Session, error) {
 	return s, nil
 }
 
-// Abort stops the running turn.
+// Abort stops the running turn, and with it whatever the turn was waiting for
+// the member to answer.
 func (h *Hub) Abort(sessionID string) error {
 	ctx, cancel, err := h.request()
 	if err != nil {
 		return err
 	}
 	defer cancel()
-	return h.oc.Abort(ctx, sessionID)
+	if err := h.oc.Abort(ctx, sessionID); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	root := h.root(sessionID)
+	h.mu.Unlock()
+	h.dropWaiting(root)
+	return nil
 }
 
 // ReplyPermission answers a waiting request: once, always or reject.
@@ -1793,6 +2029,7 @@ func (h *Hub) ReplyPermission(permissionID, response string) error {
 	}
 	h.mu.Lock()
 	delete(h.permissions, permissionID)
+	h.settled[permissionID] = true
 	if s := h.sessions[p.root]; s != nil {
 		s.touched = time.Now()
 	}

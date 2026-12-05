@@ -366,8 +366,13 @@ export interface Api {
   ListAgents(): Promise<AgentList>;
   CreateCommand(name: string, workspace: string): Promise<string>;
   CreateAgent(name: string, workspace: string, kit: KitChoice): Promise<AgentView>;
+  /** Why a source of instructions and skills cannot be used for a new agent; empty when it can. */
+  CheckAgentKit(kit: KitChoice): Promise<string>;
   AgentKit(name: string): Promise<AgentKitView>;
-  /** Saves where the instructions and skills come from and brings them in; a connected agent starts again for it. */
+  /**
+   * Saves where the instructions and skills come from and brings them in; a connected agent starts again for it,
+   * unless it is in the middle of a turn: then it keeps what it has, and the status says the rest waits.
+   */
   SetAgentKit(name: string, kit: KitChoice): Promise<AgentKitView>;
   AdoptAgent(name: string, workspace: string): Promise<AgentView>;
   StartAgent(name: string): Promise<void>;

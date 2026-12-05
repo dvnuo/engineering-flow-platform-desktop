@@ -102,15 +102,49 @@ func TestQuestionIsDismissedOrStopped(t *testing.T) {
 	if err := f.hub.Send(s.ID, "ask me again", ""); err != nil {
 		t.Fatal(err)
 	}
+	// The server says nothing of the question of a turn that is stopped: the
+	// app takes it away itself.
 	payload, _ = f.rec.wait(t, from, "a second question", isQuestion)
-	id = payload.(QuestionAsked).Question.ID
+	second := payload.(QuestionAsked).Question
 	if err := f.hub.Abort(s.ID); err != nil {
 		t.Fatal(err)
 	}
-	f.rec.wait(t, from, "the stopped turn's question to go", resolved(id))
+	f.rec.wait(t, from, "the stopped turn's question to go", resolved(second.ID))
 	f.rec.wait(t, from, "the turn to end", idle(s.ID))
 	if tr, _ := f.hub.Transcript(s.ID); len(tr.Questions) != 0 {
 		t.Errorf("a stopped turn left %d questions", len(tr.Questions))
+	}
+	if err := f.hub.ReplyQuestion(second.ID, [][]string{{"Staging"}}); !errors.Is(err, ErrNotWaiting) {
+		t.Errorf("answering the question of a stopped turn: %v", err)
+	}
+	// A list the server gave before the turn was stopped does not bring it back.
+	f.hub.addQuestion(f.hub.ctx, second)
+	if tr, _ := f.hub.Transcript(s.ID); len(tr.Questions) != 0 {
+		t.Errorf("a question that was settled is shown again: %+v", tr.Questions)
+	}
+	// Nor does such a list bring in a question the app had not heard of: the
+	// conversation was in a turn when the server was asked, and is in none now.
+	late := second
+	late.ID = second.ID + "-late"
+	f.hub.putQuestion(f.hub.ctx, late, map[string]bool{s.ID: true})
+	if tr, _ := f.hub.Transcript(s.ID); len(tr.Questions) != 0 {
+		t.Errorf("the question of a turn that has ended is shown: %+v", tr.Questions)
+	}
+
+	// The same when the turn is stopped where this app does not hear of it:
+	// the turn ending is word enough.
+	from = f.rec.count()
+	if err := f.hub.Send(s.ID, "ask me a third time", ""); err != nil {
+		t.Fatal(err)
+	}
+	payload, _ = f.rec.wait(t, from, "a third question", isQuestion)
+	id = payload.(QuestionAsked).Question.ID
+	if err := f.hub.oc.Abort(f.hub.ctx, s.ID); err != nil { // behind the hub's back
+		t.Fatal(err)
+	}
+	f.rec.wait(t, from, "the question of a turn that ended to go", resolved(id))
+	if tr, _ := f.hub.Transcript(s.ID); len(tr.Questions) != 0 {
+		t.Errorf("a turn that ended left %d questions", len(tr.Questions))
 	}
 }
 

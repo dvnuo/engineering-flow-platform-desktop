@@ -198,16 +198,32 @@ func TestAgentStartsWithItsKit(t *testing.T) {
 		t.Fatalf("the skill did not run as a command: %+v", tr.Messages)
 	}
 
-	// The same kit again leaves the files alone.
-	mark := f.own("kit/left-by-the-test")
-	if err := os.WriteFile(mark, nil, 0o644); err != nil {
+	// The same kit again leaves the files alone: one that is written again
+	// gets the time of the writing.
+	long := time.Now().Add(-48 * time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(f.own("kit/AGENTS.md"), long, long); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.hub.Reconnect(); err != nil {
 		t.Fatal(err)
 	}
-	if !exists(mark) {
+	if info, err := os.Stat(f.own("kit/AGENTS.md")); err != nil || !info.ModTime().Equal(long) {
 		t.Error("an unchanged kit was written again")
+	}
+
+	// A copy that was changed in the project folder is put right.
+	extra := f.own("kit/skills/review-pull-request/added-in-the-project.md")
+	if err := os.WriteFile(extra, []byte("not the kit's\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f.own("kit/AGENTS.md"), []byte("# Someone else\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.hub.Reconnect(); err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := os.ReadFile(f.own("kit/AGENTS.md")); string(text) != "# Reviewer\n" || exists(extra) {
+		t.Errorf("the changed copy was kept: AGENTS.md %q, the added file there: %v", text, exists(extra))
 	}
 
 	// Another kit: skills only, so nothing is said about instructions.
@@ -219,7 +235,7 @@ func TestAgentStartsWithItsKit(t *testing.T) {
 	if !reflect.DeepEqual(c.Instructions, []string{hosttools.InstructionsPath}) || c.Skills == nil {
 		t.Errorf("configuration with skills only: %+v", c)
 	}
-	if exists(f.own(desktopNote)) || exists(f.own("kit/AGENTS.md")) || exists(mark) {
+	if exists(f.own(desktopNote)) || exists(f.own("kit/AGENTS.md")) {
 		t.Error("the kit from before is still there")
 	}
 	if got := f.skills(t); !reflect.DeepEqual(got, []string{"deploy-build"}) {
@@ -331,9 +347,10 @@ func TestKitOfAnAgentThatIsNotConnected(t *testing.T) {
 	}
 }
 
-// A server reads its skills when it starts. One that was started with another
-// kit is replaced on connect, unless it is in the middle of a turn: then the
-// new kit waits, and the app says so.
+// A server reads its skills when it starts, and its instructions as it goes.
+// One that was started with another kit is replaced on connect, unless it is
+// in the middle of a turn: then it keeps what it was started with, the files
+// in the project folder too, the new kit waits, and the app says so.
 func TestServerStartedWithAnotherKitIsReplacedWhenIdle(t *testing.T) {
 	f := setup(t)
 	src := &source{}
@@ -350,7 +367,11 @@ func TestServerStartedWithAnotherKitIsReplacedWhenIdle(t *testing.T) {
 
 	// A server that outlives the app's connection, as one in a sandbox does,
 	// started with the kit the agent has now.
-	mark, err := f.hub.prepareFolder(context.Background())
+	dir, err := f.hub.prepareFolder()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mark, err := f.hub.bringKit(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,27 +418,61 @@ func TestServerStartedWithAnotherKitIsReplacedWhenIdle(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.rec.wait(t, 0, "a question", isQuestion)
+	configured, _ := os.ReadFile(f.own("opencode.json"))
 	src.set(deployKit(t), nil)
+	// The server keeps what it was started with, and the app says the rest waits.
+	kept := func(what string, st KitStatus) {
+		t.Helper()
+		if !running() {
+			t.Fatalf("%s: a server in the middle of a turn was stopped", what)
+		}
+		if !st.Pending || !st.Agents || !reflect.DeepEqual(skillNames(st), []string{"review-pull-request"}) || st.Error != "" {
+			t.Fatalf("%s: status while the turn runs: %+v", what, st)
+		}
+		for _, name := range []string{"kit/AGENTS.md", "kit/instructions/git.instructions.md",
+			"kit/skills/review-pull-request/SKILL.md", desktopNote} {
+			if !exists(f.own(name)) {
+				t.Fatalf("%s: %s was taken from under the running server", what, name)
+			}
+		}
+		if exists(f.own("kit/skills/deploy-build")) || exists(f.own("kit.new")) {
+			t.Fatalf("%s: the kit that waits was written", what)
+		}
+		if now, _ := os.ReadFile(f.own("opencode.json")); string(now) != string(configured) {
+			t.Fatalf("%s: the running server's configuration was rewritten:\n%s", what, now)
+		}
+		if data, _ := os.ReadFile(f.hub.genFile()); strings.TrimSpace(string(data)) != mark {
+			t.Fatalf("%s: the marker no longer says what the running server was started with: %q", what, data)
+		}
+	}
+
+	// The change is made in the app: the agent keeps its connection too, so a
+	// tool it is running on this computer is not stopped.
 	from := f.rec.count()
-	if err := f.hub.Reconnect(); err != nil {
-		t.Fatal(err)
-	}
-	if !running() {
-		t.Fatal("a server in the middle of a turn was stopped")
-	}
-	st := f.hub.KitStatus()
-	if !st.Pending || !reflect.DeepEqual(skillNames(st), []string{"deploy-build"}) {
-		t.Fatalf("status while the old server runs: %+v", st)
-	}
-	if got := f.skills(t); !reflect.DeepEqual(got, []string{"review-pull-request"}) {
-		t.Fatalf("the busy server's skills: %v", got)
+	connection := f.hub.ctx
+	kept("applying the change", f.hub.ApplyKit())
+	if f.hub.ctx != connection || f.hub.Status().State != StateReady {
+		t.Fatalf("an agent in the middle of a turn was connected anew: %+v", f.hub.Status())
 	}
 	f.rec.wait(t, from, "the wait to be announced", func(name string, p any) bool {
 		told, ok := p.(KitStatus)
 		return name == EvKit && ok && told.Pending
 	})
-	if data, _ := os.ReadFile(f.hub.genFile()); strings.TrimSpace(string(data)) != mark {
-		t.Fatalf("the marker no longer says what the running server was started with: %q", data)
+	if got := f.skills(t); !reflect.DeepEqual(got, []string{"review-pull-request"}) {
+		t.Fatalf("the busy server's skills: %v", got)
+	}
+
+	// Nor does it change while the app is not connected to the agent, or when
+	// it connects again.
+	f.hub.Disconnect()
+	kept("not connected", f.hub.SyncKit())
+	from = f.rec.count()
+	if err := f.hub.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	kept("connecting again", f.hub.KitStatus())
+	if got := f.skills(t); !reflect.DeepEqual(got, []string{"review-pull-request"}) {
+		t.Fatalf("the busy server's skills: %v", got)
 	}
 
 	// What the turn asked is shown again right after connecting.
@@ -431,16 +486,19 @@ func TestServerStartedWithAnotherKitIsReplacedWhenIdle(t *testing.T) {
 	}
 	f.rec.wait(t, from, "the turn to end", idle(session.ID))
 
-	// Idle now: the next connect starts the server anew, with the new kit.
+	// Idle now: applying the change connects anew, which starts the server
+	// again, with the new kit.
 	from = f.rec.count()
-	if err := f.hub.Reconnect(); err != nil {
-		t.Fatal(err)
-	}
+	f.hub.ApplyKit()
 	select {
 	case <-stopped:
-	case <-time.After(10 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("the server with the old kit is still running")
 	}
+	f.rec.wait(t, from, "the agent to be ready again", func(name string, p any) bool {
+		s, ok := p.(AgentStatus)
+		return name == EvAgent && ok && s.State == StateReady
+	})
 	if st := f.hub.KitStatus(); st.Pending || !reflect.DeepEqual(skillNames(st), []string{"deploy-build"}) {
 		t.Fatalf("status after the restart: %+v", st)
 	}

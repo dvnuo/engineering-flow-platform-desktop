@@ -23,6 +23,8 @@
   const idle = () => !one('.send.stop') && !one('.working');
   const nav = (id) => one('.rail [data-nav="' + id + '"]').click();
   const box = () => one('.composer textarea').value;
+  // What a step is there to prove: a run that shows something else has failed.
+  const expect = (ok, what) => { if (!ok) throw new Error('not as expected: ' + what); };
   try {
     await until('the page', () => one('.app'));
     await report('bound methods: ' + Object.keys(window.go.main.App).length);
@@ -63,11 +65,24 @@
     type('开始之前先问我');
     enter();
     await until('the question card', () => one('.question .question-option'));
-    await report('question: ' + one('.question-text').innerText.replace(/\s+/g, ' ') + ' | options: ' + all('.question-label').map((e) => e.textContent).join(','));
+    const options = all('.question-label').map((e) => e.textContent);
+    await report('question: ' + one('.question-text').innerText.replace(/\s+/g, ' ') + ' | options: ' + options.join(','));
+    expect(options.length === 2 && one('[data-action="question-dismiss"]'), 'a question with its two options and a way to dismiss it');
     await shot('4b-question');
     all('.question-option')[1].click();
     await until('the answered turn to end', () => idle() && !one('.question'));
-    await report('after the answer: ' + /生产|正式環境|Production/.test(all('.msg.assistant').pop().innerText));
+    const answered = all('.msg.assistant').pop().innerText.includes(options[1]);
+    await report('after the answer: ' + answered);
+    expect(answered, 'the agent goes on with the option that was picked');
+
+    // A turn that is stopped while it asks takes its question along; the
+    // server says nothing of that, the app notices by itself.
+    type('再问我一次');
+    enter();
+    await until('a second question', () => one('.question .question-option') && one('.send.stop'));
+    one('.send.stop').click();
+    await until('the question to go with the stopped turn', () => idle() && !one('.question'), 30000);
+    await report('question of a stopped turn: gone');
 
     type('/');
     await until('the slash menu', () => all('.slash-item').length > 0);
@@ -79,9 +94,10 @@
     await until('the skill turn to end', idle);
     await report('skill reply: ' + /summarize-ticket/.test(all('.msg.assistant').pop().innerText));
 
+    const answersBefore = all('.msg.assistant').length;
     type('write a long answer');
     enter();
-    await until('the answer to start', () => all('.msg.assistant').length >= 5 && one('.send.stop'));
+    await until('the answer to start', () => all('.msg.assistant').length > answersBefore && one('.send.stop'));
     await sleep(600);
     one('.send.stop').click();
     await until('the stopped turn to end', idle);
@@ -129,7 +145,10 @@
     // one of them is open, and the rail has no Apps and no Tasks.
     nav('connectors');
     await until('the connectors', () => one('[data-connector="portal"]') && one('.panel'));
-    await report('connectors, signed out: open = ' + one('.panel').dataset.panel + ' | rail: ' + all('.rail-btn').map((b) => b.dataset.nav).join(','));
+    const railOut = all('.rail-btn').map((b) => b.dataset.nav);
+    await report('connectors, signed out: open = ' + one('.panel').dataset.panel + ' | rail: ' + railOut.join(','));
+    expect(/^mcp:/.test(one('.panel').dataset.panel || ''), 'one of the agent\'s MCP servers is open before anyone signs in');
+    expect(!railOut.includes('apps') && !railOut.includes('tasks'), 'no Apps and no Tasks before anyone signs in');
 
     // Sign in to the Portal (the demo's stand-in), switch Jira on, which
     // downloads its tool, and ask the agent again.
