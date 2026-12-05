@@ -363,7 +363,7 @@ export interface UpdateState {
   size: number;
   /** The Portal no longer answers this version. */
   required: boolean;
-  /** Why the app cannot install the build by itself: folder (its folder cannot be written to); empty when it can. */
+  /** Why the app cannot install the build by itself: folder (its folder cannot be written to) or http (the Portal is reached without HTTPS); empty when it can. */
   blocked: string;
   /** Where the member gets a build by hand; empty when no Portal is set. */
   page: string;

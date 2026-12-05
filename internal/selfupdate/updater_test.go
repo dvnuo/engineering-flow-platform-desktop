@@ -211,6 +211,27 @@ func TestABuildThatCannotReplaceItselfSaysWhy(t *testing.T) {
 	}
 }
 
+// The build is taken as the Portal describes it, so it is installed by itself
+// only over a connection nobody on the way can change.
+func TestOnlyAnHTTPSPortalIsInstalledFrom(t *testing.T) {
+	for portal, want := range map[string]bool{
+		"https://portal.example":    true,
+		"https://10.0.0.5:8443/efp": true,
+		"http://127.0.0.1:18741":    true,
+		"http://localhost:8000":     true,
+		"http://[::1]:8000":         true,
+		"http://portal.example":     false,
+		"http://10.0.0.5":           false,
+		"http://127.0.0.1.nip.io":   false,
+		"ftp://portal.example":      false,
+		"not an address at all %zz": false,
+	} {
+		if got := secure(portal); got != want {
+			t.Errorf("secure(%q) = %v, want %v", portal, got, want)
+		}
+	}
+}
+
 func TestThePortalSaysWhenABuildIsTooOld(t *testing.T) {
 	b := newBench(t)
 	b.offer("0.6.0")

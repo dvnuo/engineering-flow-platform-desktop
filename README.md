@@ -360,6 +360,9 @@ for the connectors' tools: builds carry no signature of their own, and what
 the Portal the app talks to offers, over that connection, is what is
 installed. Whoever can change the Portal's files, or the GitHub release an
 administrator pulls there, decides what installed apps run.
+So the app installs a build by itself only from a Portal it reaches over
+HTTPS (or on this computer); with a plain `http://` address it shows the
+newer build and opens the Portal's download page instead.
 
 **The swap.** Windows lets a running program be renamed, not overwritten. The
 running build becomes `efp-desktop.old.exe`, the download

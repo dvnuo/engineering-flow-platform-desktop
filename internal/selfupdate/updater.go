@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -43,10 +44,15 @@ const (
 	maxAppBytes = 2 << 30
 )
 
-// BlockedFolder is why a build cannot put a newer one in its own place: the
-// program's folder cannot be written to. The member then fetches it from the
-// Portal by hand.
-const BlockedFolder = "folder"
+// Why a build cannot put a newer one in its own place; the member then
+// fetches it from the Portal by hand.
+const (
+	BlockedFolder = "folder" // the program's folder cannot be written to
+	// BlockedPlain: the Portal is reached without HTTPS. The build is taken
+	// as the Portal describes it, so the connection to it must be one nobody
+	// on the way can change.
+	BlockedPlain = "http"
+)
 
 // What the updater is doing, as the UI shows it.
 const (
@@ -202,10 +208,13 @@ func (u *Updater) check(ctx context.Context) (State, error) {
 		if Newer(found.Version, u.Version) {
 			if err = found.usableOn(u.runsOn()); err == nil {
 				next.Available, next.Size = found.Version, found.Size
-				if writable(filepath.Dir(u.place())) {
-					offer = found
-				} else {
+				switch {
+				case !secure(portal):
+					next.Blocked = BlockedPlain
+				case !writable(filepath.Dir(u.place())):
 					next.Blocked = BlockedFolder
+				default:
+					offer = found
 				}
 			}
 		}
@@ -265,8 +274,11 @@ func (u *Updater) Install(ctx context.Context) error {
 	offer, portal, blocked := u.offer, u.portal, u.state.Blocked
 	u.mu.Unlock()
 	if offer == nil {
-		if blocked == BlockedFolder {
+		switch blocked {
+		case BlockedFolder:
 			return errors.New("EFP Desktop cannot write to its own folder. Get the new build from the EFP Portal and put it there")
+		case BlockedPlain:
+			return errors.New("the EFP Portal is reached without HTTPS, so EFP Desktop does not update itself from it. Get the new build from the EFP Portal")
 		}
 		return errors.New("there is no newer build of EFP Desktop to install")
 	}
@@ -533,6 +545,24 @@ func beside(program string) (fresh, old string) {
 	ext := filepath.Ext(program)
 	base := strings.TrimSuffix(program, ext)
 	return base + ".new" + ext, base + ".old" + ext
+}
+
+// secure says whether a Portal address is one a build may be installed from
+// by itself: HTTPS, or this computer (the tests and the stand-ins).
+func secure(portal string) bool {
+	u, err := url.Parse(portal)
+	if err != nil {
+		return false
+	}
+	if u.Scheme == "https" {
+		return true
+	}
+	if u.Scheme != "http" {
+		return false
+	}
+	host := u.Hostname()
+	ip := net.ParseIP(host)
+	return host == "localhost" || ip != nil && ip.IsLoopback()
 }
 
 // writable says whether files can be made in a folder. An app that was put

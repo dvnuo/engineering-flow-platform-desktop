@@ -5,8 +5,7 @@
 // URL switches: ?lor=missing shows the first-run screen, ?empty=1 starts with
 // no agents, ?update=1 offers a newer build of the app (?update=manual: one
 // this build cannot install by itself, as when its folder cannot be written
-// to, ?update=must: this build is too old
-// for the Portal), ?portal=in starts signed in to the Portal (?portal=none:
+// to, ?update=must: this build is too old for the Portal), ?portal=in starts signed in to the Portal (?portal=none:
 // no Portal is set), ?apps=none|off|fail and ?tasks=none|fail change what the
 // Portal's lists hold, ?kit=error|pending shows an agent's instructions and
 // skills in those states.
