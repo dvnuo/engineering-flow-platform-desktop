@@ -13,15 +13,6 @@ import (
 	"engineering-flow-platform-desktop/internal/selfupdate"
 )
 
-// UpdateKey is the public half of the key this build takes its own releases
-// from, as `go run ./tools/release keygen` printed it. The pipeline sets it:
-//
-//	-ldflags "-X main.UpdateKey=..."
-//
-// A build without one installs nothing by itself: it tells its member that a
-// newer build is on the Portal, and they fetch it.
-var UpdateKey = ""
-
 // evUpdate carries a selfupdate.State to the UI.
 const evUpdate = "update:state"
 
@@ -43,7 +34,6 @@ func (a *App) updater() *selfupdate.Updater {
 	}
 	a.update = &selfupdate.Updater{
 		Version: Version,
-		Key:     UpdateKey,
 		Program: program,
 		Portal:  a.portalAddress,
 		HTTP:    portalClient(),

@@ -12,10 +12,10 @@ this PC, on its own network, and the agent in the sandbox calls them through
 the app (see "Tools on this PC"). The app keeps itself current from the EFP
 Portal (see "Releases and updates").
 
-Built with Wails v2 (Go) and React (TypeScript). Version 0.8.0 is an early
+Built with Wails v2 (Go) and React (TypeScript). Version 0.9.0 is an early
 version: its tests run end to end against a stand-in for `lor`. Version 0.2.0
 was used on a real Lorica installation, where it creates and starts sandboxes
-itself; what 0.3.0 to 0.8.0 add has not been tried there yet. The Mac build
+itself; what 0.3.0 to 0.9.0 add has not been tried there yet. The Mac build
 came with 0.6.0 and was written on Windows: it has not been built or run on a
 Mac (see "On a Mac" and "Not verified yet").
 
@@ -70,15 +70,15 @@ go vet ./internal/... ./tools/...
 go vet -tags desktop,production .
 go test ./internal/... ./tools/...
 go tool wails build -clean -s -m -nosyncgomod -skipbindings -trimpath -platform windows/amd64
-go run ./tools/release sign          # with the release key; see "Releases and updates"
+go run ./tools/release describe      # the version, size and SHA-256; see "Releases and updates"
 go run ./tools/release publish       # with a GitHub token: the release the Portal pulls
 ```
 
-The EFP Portal a build talks to is set when it is built, and a member can
-name another in Settings. So is the key it takes its own updates from:
+The EFP Portal a build talks to, and updates itself from, is set when it is
+built, and a member can name another in Settings:
 
 ```
-go tool wails build -ldflags "-X main.PortalURL=https://portal.example -X main.UpdateKey=<public half>"
+go tool wails build -ldflags "-X main.PortalURL=https://portal.example"
 ```
 
 The frontend comes first because the app embeds `frontend\dist`. Behind a
@@ -350,22 +350,29 @@ and restart". The app downloads the build, checks it, puts it in its own
 place and starts it. An agent that is working at that moment is interrupted,
 and the dialog says so.
 
-**What is checked** before a download takes the app's place: that the release
-was signed with the key this app was built for, that its version is greater
-than the app's own (an app is never taken back to an older build), that the
-download has the signed size and SHA-256, and that the new program runs on
+**What is checked** before a download takes the app's place: that the build
+on offer is for this kind of computer, that its version is greater than the
+app's own (an app is never taken back to an older build), that the download
+has the size and SHA-256 the Portal stated, and that the new program runs on
 this PC and says it is that version (`efp-desktop.exe --self-check` prints
-the version and ends). The Portal only hands the files on. Whoever can change
-them there can offer an old build again, which is refused, and nothing more.
+the version and ends). The Portal is trusted for the app's builds as it is
+for the connectors' tools: builds carry no signature of their own, and what
+the Portal the app talks to offers, over that connection, is what is
+installed. Whoever can change the Portal's files, or the GitHub release an
+administrator pulls there, decides what installed apps run.
 
 **The swap.** Windows lets a running program be renamed, not overwritten. The
 running build becomes `efp-desktop.old.exe`, the download
 (`efp-desktop.new.exe`) takes its name, the new build is started, waits for
 the old one to end and removes it. Nothing is installed and no administrator
 rights are needed, as long as the app's own folder can be written to. Where
-it cannot (Program Files, a read-only share), and in a build made without a
-key, the dialog opens the Portal's download instead, and the member puts the
-new program in place by hand.
+it cannot (Program Files, a read-only share), the dialog opens the Portal's
+download instead, and the member puts the new program in place by hand.
+
+**From a build before 0.9.0.** Those builds installed only a release signed
+with a key compiled into them, and none was built with one: they show that a
+newer build is on the Portal and open its download page, and the member puts
+the new program in place by hand once. From then on the app updates itself.
 
 **Too old for the Portal.** A Portal can name the oldest version it still
 answers (`EFP_DESKTOP_MINIMUM_VERSION` there; the app says its version in
@@ -376,30 +383,19 @@ is updated. The sign-in and the switches are kept.
 
 **Making a release.**
 
-1. Once: `go run ./tools/release keygen update.key` makes the key pair. The
-   private half goes into the pipeline's credentials and the file is removed;
-   the public half is printed and goes into every build
-   (`-X main.UpdateKey=...`). The Jenkins job takes them from
-   `DESKTOP_UPDATE_KEY_CREDENTIAL` and `DESKTOP_UPDATE_PUBLIC_KEY`. Whoever
-   holds the private half can make every installed app run a program. If it
-   is lost, the apps already installed take no release from a new key: their
-   members have to fetch a build by hand once (a minimum version on the
-   Portal sends them to the download).
-2. Raise the version in `internal/version/version.go` and in `wails.json`; a
+1. Raise the version in `internal/version/version.go` and in `wails.json`; a
    test keeps the two equal. Apps take a release only when its version is
    greater than theirs.
-3. Build. `go run ./tools/release sign` writes `efp-desktop.release.json`
-   next to the executable: the version, the size, the SHA-256 and the
-   signature. It reads the key from `EFP_DESKTOP_UPDATE_KEY`, and fails when
-   the public half the app was built with is not that key's.
-4. Publish. `go run ./tools/release publish` attaches both files to the
+2. Build. `go run ./tools/release describe` writes `efp-desktop.release.json`
+   next to the executable: the version, the size and the SHA-256.
+3. Publish. `go run ./tools/release publish` attaches both files to the
    GitHub release `v<version>` of this repository, which it makes when it
    is not there. It reads a token from `GITHUB_TOKEN` (one that may write
-   the repository's releases), refuses a build that is not signed or whose
-   statement is for another version, and leaves a version alone that is
-   published already. The Jenkins job does this for builds of `master`
-   once `DESKTOP_GITHUB_CREDENTIAL` names the token's credential.
-5. On the Portal, an administrator opens Administration > EFP Desktop
+   the repository's releases), refuses a build whose statement is missing,
+   does not describe it or is for another version, and leaves a version
+   alone that is published already. The Jenkins job does this for builds of
+   `master` once `DESKTOP_GITHUB_CREDENTIAL` names the token's credential.
+4. On the Portal, an administrator opens Administration > EFP Desktop
    releases (`/desktop/releases`) and pulls the release. The Portal
    downloads the two files with its own token and offers them from then
    on: its download page (`/desktop/download`, open to anyone who can reach
@@ -413,11 +409,10 @@ A Portal can still be built with the two files in its image instead (its
 pulled release is offered before the image's.
 
 **A release for a Mac** is the same release with two more files. On the Mac
-agent, `go run ./tools/release sign "build/bin/EFP Desktop.app"` packs the
-app into `efp-desktop-darwin-arm64.zip` and writes
-`efp-desktop-darwin-arm64.release.json` beside it, with the same key; the
-statement names the platform, and the platform is part of what is signed, so
-a Mac takes no Windows release and Windows no Mac's. `publish` then adds the
+agent, `go run ./tools/release describe "build/bin/EFP Desktop.app"` packs
+the app into `efp-desktop-darwin-arm64.zip` and writes
+`efp-desktop-darwin-arm64.release.json` beside it. The statement names the
+platform, and a Mac takes no Windows release and Windows no Mac's. `publish` then adds the
 two files to the release `v<version>` the Windows build made (or makes it,
 when the Mac comes first). One pull on the Portal takes what the release
 holds for each platform. A release may hold one platform alone: the other
@@ -563,11 +558,11 @@ skills is replaced, when no conversation is busy.
 | `internal/store` | settings, the agent list (with each agent's source of instructions and skills) and cached transcripts |
 | `internal/hosttools` | what a sign-in to the Portal brings: the sign-in itself, tools on this PC (downloads, the sandbox's `efp` script, the runner, the proxy, the call log), assistant types, and the lists of apps and tasks |
 | `tools.go`, `work.go` | what the page can call for them, and the demo's stand-in Portal |
-| `internal/selfupdate`, `update.go` | the app's own updates: the check, the signature, the download, the swap and the restart |
+| `internal/selfupdate`, `update.go` | the app's own updates: the check, the download and what is checked of it, the swap and the restart |
 | `internal/version` | the version, in one place |
 | `internal/platform` | what differs between Windows and a Mac in the names of files and of the Portal's addresses |
 | `internal/archive` | unpacking a download and packing a Mac's app, with nothing let out of its folder |
-| `tools/release` | makes the release key, signs a build and publishes it as a GitHub release |
+| `tools/release` | describes a build and publishes it as a GitHub release |
 | `internal/ghrelease` | the calls to GitHub's API that publishing needs, with the standard library alone |
 | `internal/mocklor`, `internal/fakeopencode`, `internal/fakeportal`, `internal/mocktool` | the stand-ins behind demo mode and the tests |
 | `frontend/src` | the interface: `store.ts` (state), `commands.ts` (the app's slash commands), `components/`, `brand.tsx`, `styles.css` |
@@ -649,18 +644,19 @@ switching on, downloading and handing a tool its settings, an assistant
 type's download (fetched once, again when it changes, kept when the Portal
 cannot be asked) and the lists of apps and tasks, against the stand-in
 Portal.
-The `selfupdate` tests cover the signature and the version rules, every
-refusal (an older build, another key, a download that was changed, a build
-that says it is another version, a folder that cannot be written to), and one
+The `selfupdate` tests cover the version rules and what the Portal's
+description of a build must hold, every refusal (an older build, a build for
+another kind of computer, a download that was changed, a build that says it
+is another version, a folder that cannot be written to), and one
 whole update with real programs: the test program, standing in for the app,
 downloads a newer copy of itself, takes its place while it is running, starts
 it, and the new one removes what was left.
 
 The Mac's side is tested on any system as far as it is plain Go: reading the
 proxy settings `scutil` prints, sealing with a key, a Mac's names and
-addresses on the stand-in Portal, a release signed for one platform refused
-by the other, the update of a whole app (download, unpack, check, swap), and
-packing, signing and publishing a Mac's app beside a Windows build. Run on a
+addresses on the stand-in Portal, a release for one platform refused by the
+other, the update of a whole app (download, unpack, check, swap), and
+packing, describing and publishing a Mac's app beside a Windows build. Run on a
 Mac, `go test ./internal/... ./tools/...` also runs what only a Mac can:
 `lor run` in the app's pseudo terminal (the stand-in refuses anything that
 is no terminal) and links inside an archive. Nothing tests the keychain, the
@@ -679,8 +675,7 @@ go test ./internal/hosttools -run TestAgainstARealPortal -v
 ```
 
 `TestAMacUpdatesFromARealPortal` (`internal/selfupdate`) is the same for a
-Mac's update: once a release with a Mac build was pulled on that Portal, and
-with `EFPD_E2E_UPDATE_KEY` set to the public half of the release's key, it
+Mac's update: once a release with a Mac build was pulled on that Portal, it
 asks as a Mac, downloads the zip, checks it and replaces a whole app with it.
 Anywhere but on a Mac it does not run the new program.
 
@@ -695,13 +690,12 @@ The `smoke` tag adds a hook that runs `tools/smoke/drive.js` in the page and
 writes a report; it is never part of a normal build.
 
 An update of the built app is driven the same way. It needs a Portal that
-offers a newer signed build (`tools\e2e\portal.py` serves the Portal's own
-code from a folder its `scripts/prepare-desktop-tools.sh` filled), and a
-smoke build of the older version made for that Portal and that key, in a
-folder of its own:
+offers a newer build (`tools\e2e\portal.py` serves the Portal's own code
+from a folder its `scripts/prepare-desktop-tools.sh` filled), and a smoke
+build of the older version made for that Portal, in a folder of its own:
 
 ```
-go tool wails build -tags smoke -o efp-desktop-smoke.exe -ldflags "-X main.PortalURL=http://127.0.0.1:18741 -X main.UpdateKey=<public half>"
+go tool wails build -tags smoke -o efp-desktop-smoke.exe -ldflags "-X main.PortalURL=http://127.0.0.1:18741"
 powershell -File tools\smoke\run.ps1 -Script tools\smoke\update.js -Exe <folder>\efp-desktop-smoke.exe
 ```
 
@@ -745,8 +739,7 @@ Updates (0.5.0) were tested against the stand-in Portal, and once with two
 real builds against the Portal's own code: 0.5.0 updated itself to a signed
 0.5.1 and restarted, and 0.5.1 left an older signed build alone. Not tried:
 
-- the Jenkins steps that compile the public half in, sign with the
-  credential and publish with the token;
+- the Jenkins steps that describe a build and publish it with the token;
 - publishing to the real GitHub: `tools/release publish` was run against
   the stand-in only, which answers the way GitHub's documentation says;
 - a PC whose policy or antivirus holds back a program that was just
@@ -813,6 +806,12 @@ end-to-end check in the built Windows app in demo mode. Not tried:
   drag from another program) and the taskbar's flash, which the check asks
   for but cannot see;
 - any of it on a Mac, where a window in the background is not marked.
+
+0.9.0 takes the app's own updates without a key of its own: the Portal's
+description of a build (version, size, SHA-256, platform) is what a download
+is checked against. It was tested against the stand-in Portal and GitHub
+only. Not tried: an update from a deployed Portal, and a build before 0.9.0
+pointing its member at the download page there.
 
 Not in this version: a files panel and a terminal. Connectors are still set
 up on the Portal only, and the app starts no task and publishes no app.

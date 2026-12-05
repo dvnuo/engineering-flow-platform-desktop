@@ -568,21 +568,20 @@ func send(w http.ResponseWriter, r *http.Request, data []byte, pace time.Duratio
 
 // build is a build of the app itself on offer.
 type build struct {
-	program   []byte
-	served    []byte // what a download gets; differs from program when tampered with
-	version   string
-	signature string
+	program []byte
+	served  []byte // what a download gets; differs from program when tampered with
+	version string
 }
 
 // Offer puts a Windows build of the app itself on offer, the way a deployment
-// does with what the app's own build made: the program, its version, and that
-// build's signature. The Portal adds the size and the checksum it finds.
-func (s *Server) Offer(program []byte, version, signature string) {
-	s.OfferFor("", program, version, signature)
+// does with what the app's own build made: the program and its version. The
+// Portal adds the size and the checksum it finds.
+func (s *Server) Offer(program []byte, version string) {
+	s.OfferFor("", program, version)
 }
 
 // OfferFor puts a build on offer for a platform: for a Mac, a zip of the app.
-func (s *Server) OfferFor(on string, file []byte, version, signature string) {
+func (s *Server) OfferFor(on string, file []byte, version string) {
 	if platform.IsWindows(on) {
 		on = ""
 	}
@@ -591,7 +590,7 @@ func (s *Server) OfferFor(on string, file []byte, version, signature string) {
 	if s.builds == nil {
 		s.builds = map[string]*build{}
 	}
-	s.builds[on] = &build{program: file, served: file, version: version, signature: signature}
+	s.builds[on] = &build{program: file, served: file, version: version}
 	s.Downloads["efp-desktop"] = 0
 }
 
@@ -629,7 +628,7 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 	}
 	sum := sha256.Sum256(b.program)
 	writeJSON(w, obj{"version": b.version, "size": len(b.program), "sha256": hex.EncodeToString(sum[:]),
-		"signature": b.signature, "minimum": minimum, "platform": named, "url": "/api/desktop/release/" + platform.AppFile(on)})
+		"minimum": minimum, "platform": named, "url": "/api/desktop/release/" + platform.AppFile(on)})
 }
 
 func (s *Server) program(w http.ResponseWriter, r *http.Request) {

@@ -4,7 +4,8 @@
 //
 // URL switches: ?lor=missing shows the first-run screen, ?empty=1 starts with
 // no agents, ?update=1 offers a newer build of the app (?update=manual: one
-// this build cannot install by itself, ?update=must: this build is too old
+// this build cannot install by itself, as when its folder cannot be written
+// to, ?update=must: this build is too old
 // for the Portal), ?portal=in starts signed in to the Portal (?portal=none:
 // no Portal is set), ?apps=none|off|fail and ?tasks=none|fail change what the
 // Portal's lists hold, ?kit=error|pending shows an agent's instructions and
@@ -32,7 +33,7 @@ let settings: Settings = {
   portalUrl: '',
 };
 
-let appVersion = '0.8.0';
+let appVersion = '0.9.0';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -505,8 +506,8 @@ async function mockDownload(id: string) {
 
 const offered = query.get('update');
 let update: UpdateState = {
-  version: appVersion, available: offered ? '0.9.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
-  blocked: offered === 'manual' ? 'unsigned' : '', page: 'https://portal.demo.example/desktop/download', phase: '', progress: 0, error: '',
+  version: appVersion, available: offered ? '0.10.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
+  blocked: offered === 'manual' ? 'folder' : '', page: 'https://portal.demo.example/desktop/download', phase: '', progress: 0, error: '',
   checked: Math.floor(Date.now() / 1000),
 };
 

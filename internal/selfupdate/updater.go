@@ -43,12 +43,10 @@ const (
 	maxAppBytes = 2 << 30
 )
 
-// Why a build cannot put a newer one in its own place; the member then
-// fetches it from the Portal by hand.
-const (
-	BlockedUnsigned = "unsigned" // built without a key: it has nothing to check a release against
-	BlockedFolder   = "folder"   // the program's folder cannot be written to
-)
+// BlockedFolder is why a build cannot put a newer one in its own place: the
+// program's folder cannot be written to. The member then fetches it from the
+// Portal by hand.
+const BlockedFolder = "folder"
 
 // What the updater is doing, as the UI shows it.
 const (
@@ -95,17 +93,14 @@ func Entry(args []string, version string, out io.Writer) bool {
 // Updater checks for a newer build and installs it.
 type Updater struct {
 	Version string // this build
-	// Key is the public half of the key this build takes releases from. A
-	// build without one installs nothing by itself.
-	Key     string
 	Program string // the running program
 	// Platform is what this build runs on, as the Portal names it
 	// (internal/platform). Empty: this computer's.
 	Platform string
 	Portal   func() string // the EFP Portal's address; empty when none is set
-	HTTP    *http.Client
-	Emit    func(State) // something the UI shows changed
-	Quit    func()      // ends this build once the new one was started
+	HTTP     *http.Client
+	Emit     func(State) // something the UI shows changed
+	Quit     func()      // ends this build once the new one was started
 
 	// Probe asks a program which version it is, and Start starts the new
 	// build. The tests replace them; left empty, the program is run.
@@ -205,16 +200,7 @@ func (u *Updater) check(ctx context.Context) (State, error) {
 	if found != nil {
 		next.Required = Newer(found.Minimum, u.Version)
 		if Newer(found.Version, u.Version) {
-			switch {
-			case found.Size <= 0 || found.Size > maxProgram:
-				err = errors.New("the build on offer has a size that cannot be right, and was left alone")
-			case u.Key == "":
-				// Nothing to check it against: the member is told, and fetches it.
-				next.Available, next.Size, next.Blocked = found.Version, found.Size, BlockedUnsigned
-			default:
-				if err = found.Verify(u.Key, u.runsOn()); err != nil {
-					break
-				}
+			if err = found.usableOn(u.runsOn()); err == nil {
 				next.Available, next.Size = found.Version, found.Size
 				if writable(filepath.Dir(u.place())) {
 					offer = found
@@ -279,10 +265,7 @@ func (u *Updater) Install(ctx context.Context) error {
 	offer, portal, blocked := u.offer, u.portal, u.state.Blocked
 	u.mu.Unlock()
 	if offer == nil {
-		switch blocked {
-		case BlockedUnsigned:
-			return errors.New("this build of EFP Desktop cannot update itself. Get the new one from the EFP Portal")
-		case BlockedFolder:
+		if blocked == BlockedFolder {
 			return errors.New("EFP Desktop cannot write to its own folder. Get the new build from the EFP Portal and put it there")
 		}
 		return errors.New("there is no newer build of EFP Desktop to install")
@@ -475,7 +458,7 @@ func onPortal(portal, target, on string) (string, error) {
 }
 
 // download fetches the build to a file and fails unless it is exactly the
-// one that was signed: the size and the SHA-256 checksum.
+// one the Portal described: the size and the SHA-256 checksum.
 func (u *Updater) download(ctx context.Context, r Release, portal, file string) error {
 	address, err := onPortal(portal, r.URL, u.runsOn())
 	if err != nil {
@@ -517,7 +500,7 @@ func (u *Updater) download(ctx context.Context, r Release, portal, file string) 
 		return fmt.Errorf("the download is %d bytes, the release says %d, and it was thrown away", count.done, r.Size)
 	}
 	if got := hex.EncodeToString(sum.Sum(nil)); !strings.EqualFold(got, r.SHA256) {
-		return errors.New("the download is not the build that was signed, and it was thrown away")
+		return errors.New("the download is not the build the EFP Portal described, and it was thrown away")
 	}
 	return nil
 }
