@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -382,6 +383,50 @@ func TestSignInThatEndedOnThePortal(t *testing.T) {
 	// Signing in again brings the switch back as it was.
 	d.signIn()
 	d.waitFor("jira", hosttools.ConnReady)
+}
+
+func TestAPortalThatNoLongerAnswersThisVersionPausesTheTools(t *testing.T) {
+	d := newDesk(t)
+	d.signIn()
+	d.switchOn("jira")
+	before := d.changed
+
+	d.portal.Minimum = "99.0"
+	if err := d.m.Refresh(context.Background()); !errors.Is(err, hosttools.ErrTooOld) {
+		t.Fatalf("refresh from an app that is too old: %v", err)
+	}
+	st := d.m.Status()
+	if !st.SignedIn || !st.Outdated || st.Error == "" || commands(d.m) != "" {
+		t.Fatalf("%+v, commands %q", st, commands(d.m))
+	}
+	if _, err := d.m.Lookup("jira"); err == nil || !strings.Contains(err.Error(), "update EFP Desktop") {
+		t.Fatalf("a tool of an app that is too old: %v", err)
+	}
+	if d.changed == before {
+		t.Fatal("the agents were not told that the commands are gone")
+	}
+	// The sign-in and the switches are kept for the updated app: once the
+	// Portal answers again, everything is as it was.
+	d.portal.Minimum = ""
+	if err := d.m.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if st := d.m.Status(); st.Outdated || st.Error != "" || commands(d.m) != "jira" {
+		t.Fatalf("%+v, commands %q", st, commands(d.m))
+	}
+	if _, err := d.m.Lookup("jira"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Signing in from an app that is too old is refused, and says why.
+	d.m.SignOut()
+	d.portal.Minimum = "99.0"
+	if err := d.m.SignIn(); !errors.Is(err, hosttools.ErrTooOld) {
+		t.Fatalf("sign-in from an app that is too old: %v", err)
+	}
+	if st := d.m.Status(); st.SignedIn {
+		t.Fatalf("%+v", st)
+	}
 }
 
 func TestSignOutAndRefusedSignIn(t *testing.T) {

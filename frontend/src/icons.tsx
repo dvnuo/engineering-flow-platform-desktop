@@ -48,4 +48,5 @@ export const IconBrain = (p: P) => <Icon {...p}><path d="M12 3a7 7 0 0 0-4 12.70
 export const IconShield = (p: P) => <Icon {...p}><path d="M12 3 5 6v5c0 4.500 3 8.300 7 10 4-1.700 7-5.500 7-10V6Z" /><path d="m9.500 12 2 2 3.500-4" /></Icon>;
 export const IconBox = (p: P) => <Icon {...p}><path d="M21 8 12 3 3 8v8l9 5 9-5ZM3 8l9 5 9-5M12 13v8" /></Icon>;
 export const IconChat = (p: P) => <Icon {...p}><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12Z" /></Icon>;
+export const IconDownload = (p: P) => <Icon {...p}><path d="M12 4v11M7.5 10.500l4.500 4.500 4.500-4.500M5 20h14" /></Icon>;
 export const IconHelp = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="9" /><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.700-2.400 2.200-2.400 3.800M12 17h.01" /></Icon>;

@@ -1,11 +1,13 @@
 param(
   [string]$Exe = "$PSScriptRoot\..\..\build\bin\efp-desktop-smoke.exe",
-  [string]$Run = "$env:TEMP\efp-desktop-smoke"
+  [string]$Run = "$env:TEMP\efp-desktop-smoke",
+  [string]$Script = "$PSScriptRoot\drive.js"
 )
 # Runs the smoke build of the app (go tool wails build -tags smoke -o efp-desktop-smoke.exe)
 # in demo mode with its own data folder, lets drive.js use the window as a
 # person would, saves a picture of the window each time the script asks for
 # one, and prints the report. A run that ends in a FAILED line has failed.
+# -Script update.js drives an update of the app itself instead; see that file.
 # Every run starts as a first run: what the last one left in its data folder is dropped.
 foreach ($old in "$Run\appdata", "$Run\shots") {
   if (Test-Path $old) { Remove-Item $old -Recurse -Force -Confirm:$false }
@@ -14,7 +16,7 @@ New-Item -ItemType Directory -Force "$Run\appdata", "$Run\shots" | Out-Null
 $report = "$Run\report.txt"
 if (Test-Path $report) { Remove-Item $report -Confirm:$false }
 $env:APPDATA = "$Run\appdata"
-$env:EFP_DESKTOP_SMOKE_SCRIPT = "$PSScriptRoot\drive.js"
+$env:EFP_DESKTOP_SMOKE_SCRIPT = (Resolve-Path $Script).Path
 $env:EFP_DESKTOP_SMOKE_REPORT = $report
 $proc = Start-Process -FilePath $Exe -PassThru
 $name = [IO.Path]::GetFileNameWithoutExtension($Exe)

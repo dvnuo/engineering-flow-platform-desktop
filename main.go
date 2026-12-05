@@ -15,12 +15,20 @@ import (
 
 	"engineering-flow-platform-desktop/internal/mocklor"
 	"engineering-flow-platform-desktop/internal/mocktool"
+	"engineering-flow-platform-desktop/internal/selfupdate"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
 
 func main() {
+	// Asked which version it is, the app answers and ends: a build that was
+	// just downloaded is asked before it replaces the running one. Started by
+	// the build it replaces, it goes on once that one has ended, since only
+	// one copy of the app runs at a time (update.go).
+	if selfupdate.Entry(os.Args[1:], Version, os.Stdout) {
+		return
+	}
 	// The demo mode runs this same executable in place of the tools and of lor.
 	if name := os.Getenv(mockToolEnv); name != "" {
 		os.Exit(mocktool.Main(name, os.Args[1:], os.Stdout, os.Stderr))

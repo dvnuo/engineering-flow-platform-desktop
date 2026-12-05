@@ -1,7 +1,8 @@
 // Package fakeportal imitates the part of the EFP Portal that EFP Desktop
 // talks to: the approval of a desktop sign-in, the member's connectors as the
-// tools want them configured, and the tools for download. The demo mode runs
-// it inside the app, and the tests check the app against it.
+// tools want them configured, the tools for download, and the app's own
+// builds. The demo mode runs it inside the app, and the tests check the app
+// against it.
 //
 // Nothing here is a credential of a real system: the addresses end in
 // .example and the secrets say that they are made up.
@@ -17,6 +18,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,8 +50,12 @@ type Server struct {
 	// Keep makes a sign-in outlive this server: the demo's Portal starts anew
 	// with the app, and the app's sign-in from the last run should still count.
 	Keep bool
+	// Minimum is the oldest version of the app that is answered; one that is
+	// older, or does not say which it is, gets 426 wherever a sign-in counts.
+	Minimum string
 
 	mu         sync.Mutex
+	build      *build
 	codes      map[string]string // code -> challenge
 	tokens     map[string]bool
 	connectors []obj
@@ -115,6 +121,8 @@ func New() *Server {
 	mux.HandleFunc("DELETE /api/desktop/token", s.revoke)
 	mux.HandleFunc("GET /api/desktop/profile", s.profile)
 	mux.HandleFunc("GET /api/desktop/tools/{name}", s.download)
+	mux.HandleFunc("GET /api/desktop/release", s.release)
+	mux.HandleFunc("GET /api/desktop/release/efp-desktop.exe", s.program)
 	s.mux = mux
 	return s
 }
@@ -178,6 +186,9 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) issue(w http.ResponseWriter, r *http.Request) {
+	if s.tooOld(w, r) {
+		return
+	}
 	var body struct{ Code, Verifier, Name string }
 	if json.NewDecoder(r.Body).Decode(&body) != nil {
 		http.Error(w, `{"detail":"bad request"}`, http.StatusBadRequest)
@@ -247,6 +258,9 @@ func payload(f File) []byte {
 }
 
 func (s *Server) profile(w http.ResponseWriter, r *http.Request) {
+	if s.tooOld(w, r) {
+		return
+	}
 	if _, ok := s.signedIn(r); !ok {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -273,6 +287,9 @@ func (s *Server) profile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) download(w http.ResponseWriter, r *http.Request) {
+	if s.tooOld(w, r) {
+		return
+	}
 	if _, ok := s.signedIn(r); !ok {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -293,6 +310,11 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		data = append([]byte(nil), data...)
 		data[len(data)/2] ^= 0xff
 	}
+	send(w, r, data, pace)
+}
+
+// send writes a download in pieces, with a pause between them when asked.
+func send(w http.ResponseWriter, r *http.Request, data []byte, pace time.Duration) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	const pieces = 12
@@ -312,6 +334,108 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+// build is a build of the app itself on offer.
+type build struct {
+	program   []byte
+	served    []byte // what a download gets; differs from program when tampered with
+	version   string
+	signature string
+}
+
+// Offer puts a build of the app itself on offer, the way a deployment does
+// with what the app's own build made: the program, its version, and that
+// build's signature. The Portal adds the size and the checksum it finds.
+func (s *Server) Offer(program []byte, version, signature string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.build = &build{program: program, served: program, version: version, signature: signature}
+	s.Downloads["efp-desktop"] = 0
+}
+
+// Withdraw takes the app's build off offer.
+func (s *Server) Withdraw() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.build = nil
+}
+
+// Swap makes the download of the app's build another file than the one on
+// offer, as someone who can change the Portal's files could.
+func (s *Server) Swap(served []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.build != nil {
+		s.build.served = served
+	}
+}
+
+// The two addresses of the app's own builds need no sign-in: an app that can
+// no longer sign in must still find the build that can.
+func (s *Server) release(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	b, minimum := s.build, s.Minimum
+	s.mu.Unlock()
+	if b == nil {
+		http.NotFound(w, r)
+		return
+	}
+	sum := sha256.Sum256(b.program)
+	writeJSON(w, obj{"version": b.version, "size": len(b.program), "sha256": hex.EncodeToString(sum[:]),
+		"signature": b.signature, "minimum": minimum, "url": "/api/desktop/release/efp-desktop.exe"})
+}
+
+func (s *Server) program(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	b, pace := s.build, s.Pace
+	if b != nil {
+		s.Downloads["efp-desktop"]++
+	}
+	s.mu.Unlock()
+	if b == nil {
+		http.NotFound(w, r)
+		return
+	}
+	send(w, r, b.served, pace)
+}
+
+var agentVersion = regexp.MustCompile(`\bEFP-Desktop/(\d+(?:\.\d+){1,3})`)
+
+// older says whether version a comes before version b; missing parts count as 0.
+func older(a, b string) bool {
+	left, right := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < 4; i++ {
+		var l, r int
+		if i < len(left) {
+			l, _ = strconv.Atoi(left[i])
+		}
+		if i < len(right) {
+			r, _ = strconv.Atoi(right[i])
+		}
+		if l != r {
+			return l < r
+		}
+	}
+	return false
+}
+
+// tooOld answers 426 to an app older than Minimum, and reports that it did.
+func (s *Server) tooOld(w http.ResponseWriter, r *http.Request) bool {
+	s.mu.Lock()
+	minimum := s.Minimum
+	s.mu.Unlock()
+	if minimum == "" {
+		return false
+	}
+	found := agentVersion.FindStringSubmatch(r.Header.Get("User-Agent"))
+	if found != nil && !older(found[1], minimum) {
+		return false
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusUpgradeRequired)
+	_, _ = w.Write([]byte(`{"detail":"This version of EFP Desktop is too old for this Portal."}`))
+	return true
 }
 
 func writeJSON(w http.ResponseWriter, value any) {

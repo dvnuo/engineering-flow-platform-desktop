@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { openDialog, setView, togglePane, useStore, useT, type View } from '../store';
-import { IconChat, IconHelp, IconPlug, IconSettings, IconSidebar } from '../icons';
+import { IconChat, IconDownload, IconHelp, IconPlug, IconSettings, IconSidebar } from '../icons';
 
 /**
  * The first column: what the window shows. Picking the view that is already
@@ -10,6 +10,7 @@ export function Rail() {
   const t = useT();
   const view = useStore((s) => s.view);
   const pane = useStore((s) => s.pane);
+  const update = useStore((s) => s.update);
 
   const item = (id: View, icon: ReactNode, label: string) => (
     <button
@@ -30,6 +31,15 @@ export function Rail() {
       {item('agents', <IconChat size={18} />, t('agents'))}
       {item('connectors', <IconPlug size={18} />, t('connectors'))}
       <span className="grow" />
+      {update && (update.available || update.required) && (
+        <button
+          type="button" data-nav="update" className={`rail-btn update${update.required ? ' must' : ''}`}
+          title={t('updateNav')} aria-label={t('updateNav')} onClick={() => openDialog({ kind: 'update' })}
+        >
+          <IconDownload size={18} />
+          <span className="rail-dot" />
+        </button>
+      )}
       <button type="button" data-nav="help" className="rail-btn" title={t('help')} aria-label={t('help')} onClick={() => openDialog({ kind: 'help' })}>
         <IconHelp size={18} />
       </button>

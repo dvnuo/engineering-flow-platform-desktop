@@ -204,9 +204,31 @@ export interface ToolsStatus {
   signingIn: boolean;
   user: string;
   error: string;
+  /** The Portal no longer answers this version of the app; the tools wait for the update. */
+  outdated: boolean;
   checked: number;
   settingsUrl: string;
   connectors: ToolConnector[];
+}
+
+/** The app's own version, and the newer build the EFP Portal offers. */
+export interface UpdateState {
+  version: string;
+  /** A newer version on offer; empty when there is none. */
+  available: string;
+  /** What installing it downloads, in bytes. */
+  size: number;
+  /** The Portal no longer answers this version. */
+  required: boolean;
+  /** Why the app cannot install the build by itself: unsigned or folder; empty when it can. */
+  blocked: string;
+  /** Where the member gets a build by hand; empty when no Portal is set. */
+  page: string;
+  /** checking, downloading, installing or restarting; empty when nothing is under way. */
+  phase: string;
+  progress: number;
+  error: string;
+  checked: number;
 }
 
 export interface Attachment {
@@ -247,6 +269,10 @@ export interface Api {
   PortalSignOut(): Promise<ToolsStatus>;
   /** Switching on downloads the connector's tools in the background. */
   SetToolConnector(id: string, on: boolean): Promise<ToolsStatus>;
+  UpdateState(): Promise<UpdateState>;
+  CheckForUpdate(): Promise<UpdateState>;
+  /** Downloads the newer build, puts it in place and restarts the app; settles when the app is about to close. */
+  InstallUpdate(): Promise<UpdateState>;
   CompactSession(agent: string, id: string, model: string): Promise<void>;
   /** The text of the message that was taken back; empty when there was none. */
   UndoSession(agent: string, id: string): Promise<string>;

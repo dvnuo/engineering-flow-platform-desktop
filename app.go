@@ -20,11 +20,13 @@ import (
 	"engineering-flow-platform-desktop/internal/hosttools"
 	"engineering-flow-platform-desktop/internal/lorica"
 	"engineering-flow-platform-desktop/internal/opencode"
+	"engineering-flow-platform-desktop/internal/selfupdate"
 	"engineering-flow-platform-desktop/internal/store"
+	"engineering-flow-platform-desktop/internal/version"
 )
 
 // Version of the app.
-const Version = "0.4.0"
+const Version = version.Number
 
 // mockEnv makes this executable behave as the lor command line; the demo mode
 // uses it in place of Lorica.
@@ -41,6 +43,9 @@ type App struct {
 
 	tools         *hosttools.Manager // the member's connectors and tools; see tools.go
 	demoPortalURL string             // the stand-in Portal of the demo mode, once started
+
+	update    *selfupdate.Updater // the app's own builds; see update.go
+	tooOldFor string              // the Portal that refused this version, once it was looked into
 }
 
 // NewApp opens the app's data folder.
@@ -56,6 +61,7 @@ func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	go a.toolbox() // asks the Portal what there is, so the page has it when opened
 	go a.watchTools(ctx)
+	go a.watchUpdates(ctx)
 }
 
 func (a *App) shutdown(context.Context) {
@@ -187,6 +193,9 @@ func (a *App) SaveSettings(s store.Settings) (Environment, error) {
 		a.shutdown(context.Background())
 	} else if before.PortalURL != s.PortalURL && !s.Demo {
 		a.toolbox().SetPortal(a.portalAddress()) // a sign-in belongs to one Portal: this ends it
+	}
+	if before.PortalURL != s.PortalURL {
+		go a.checkForUpdate() // another Portal may offer another build
 	}
 	if s.Demo {
 		a.seedDemo()

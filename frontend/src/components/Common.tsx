@@ -136,6 +136,12 @@ export function Modal(props: { title: string; onClose: () => void; busy?: boolea
   );
 }
 
+/** A download's size, as people say it. */
+export function megabytes(bytes: number) {
+  const mb = bytes / (1 << 20);
+  return `${mb >= 10 ? Math.round(mb) : Math.max(0.1, Math.round(mb * 10) / 10)} MB`;
+}
+
 export function Toasts() {
   const toasts = useStore((s) => s.toasts);
   return (
