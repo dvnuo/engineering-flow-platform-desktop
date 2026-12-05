@@ -9,6 +9,8 @@ import { builtIns } from '../commands';
 import { langForTag, languages } from '../i18n';
 import { IconAlert, IconCheck, IconChevron, IconCopy } from '../icons';
 import { copyText, megabytes, Modal, Spinner } from './Common';
+import { PictureView } from './Images';
+import { ShareDialog } from './Share';
 import { KitDialog, KitPicker, kitValid, noKit } from './Kit';
 import { Mark } from '../brand';
 
@@ -24,6 +26,8 @@ export function DialogHost() {
     case 'settings': return <SettingsDialog />;
     case 'help': return <Help />;
     case 'update': return <UpdateDialog />;
+    case 'image': return <PictureView src={dialog.src} name={dialog.name} />;
+    case 'share': return <ShareDialog agent={dialog.agent} session={dialog.session} />;
   }
 }
 

@@ -258,10 +258,15 @@ func (c *Client) Unrevert(ctx context.Context, sessionID string) error {
 	return c.Do(ctx, "POST", "/session/"+sessionID+"/unrevert", nil, nil)
 }
 
-// Fork copies a session into a new one.
-func (c *Client) Fork(ctx context.Context, sessionID string) (Session, error) {
+// Fork copies a session into a new one: all of it, or, given a message, the
+// messages before that one.
+func (c *Client) Fork(ctx context.Context, sessionID, messageID string) (Session, error) {
+	body := obj{}
+	if messageID != "" {
+		body["messageID"] = messageID
+	}
 	var out obj
-	if err := c.Do(ctx, "POST", "/session/"+sessionID+"/fork", obj{}, &out); err != nil {
+	if err := c.Do(ctx, "POST", "/session/"+sessionID+"/fork", body, &out); err != nil {
 		return Session{}, err
 	}
 	return ParseSession(out), nil

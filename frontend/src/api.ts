@@ -381,6 +381,35 @@ export interface Attachment {
   preview?: string;
 }
 
+/** Who may open a shared conversation's link: the member's group, every member signed in to the Portal, or anyone. */
+export type ShareScope = 'group' | 'members' | 'anyone';
+
+/** The conversation a window of its own shows. */
+export interface WindowTarget {
+  agent: string;
+  session: string;
+}
+
+/** Which conversations are open in windows of their own, as the main window hears it. */
+export interface WindowsOpen {
+  open: WindowTarget[];
+}
+
+/** How a conversation is shared on the Portal. */
+export interface ShareState {
+  shared: boolean;
+  url?: string;
+  scope?: ShareScope;
+  /** When the link was made and the copy last sent, in UTC as the Portal writes a time. */
+  created?: string;
+  updated?: string;
+  messages?: number;
+  /** The member's group on the Portal. */
+  groupName: string;
+  /** Whether this Portal allows a link for anyone. */
+  anyoneEnabled: boolean;
+}
+
 export interface Api {
   Environment(): Promise<Environment>;
   SaveSettings(s: Settings): Promise<Environment>;
@@ -440,7 +469,8 @@ export interface Api {
   RedoSession(agent: string, id: string): Promise<boolean>;
   /** Takes back a message of the user and what followed it, files included, to send it again; stops a running turn first. */
   RewindSession(agent: string, id: string, messageId: string): Promise<void>;
-  ForkSession(agent: string, id: string): Promise<Session>;
+  /** Copies a conversation into a new one: the messages before `before`, or all that are shown when it is empty. */
+  ForkSession(agent: string, id: string, before: string): Promise<Session>;
   /** The path the text was saved to; empty when the user cancelled. */
   SaveText(name: string, text: string): Promise<string>;
   AttachFiles(agent: string): Promise<Attachment[]>;
@@ -448,19 +478,43 @@ export interface Api {
   AttachPaths(agent: string, paths: string[]): Promise<Attachment[]>;
   /** Something pasted, its content in base64. */
   AttachData(agent: string, name: string, data: string): Promise<Attachment>;
+  /** A picture in the agent's project folder, by its path in the sandbox (/workspace/...), as a data: address. */
+  ReadImage(agent: string, path: string): Promise<string>;
+  /** Whether a conversation is shared on the Portal, and with whom it may be; needs the sign-in. */
+  ShareState(agent: string, session: string): Promise<ShareState>;
+  /** Sends the Portal a copy of the conversation as it is now, for that audience; the link stays the same. */
+  ShareSession(agent: string, session: string, scope: ShareScope): Promise<ShareState>;
+  /** Changes who may open the link; the copy stays as it was. */
+  SetShareScope(agent: string, session: string, scope: ShareScope): Promise<ShareState>;
+  /** Takes the link away; the Portal deletes its copy. */
+  Unshare(agent: string, session: string): Promise<void>;
   /** Asks for the user's eye while the window is behind others (Windows flashes the taskbar button). */
   Attention(): Promise<void>;
   OpenWorkspace(agent: string): Promise<void>;
   OpenExternal(url: string): Promise<void>;
+  /** Shows a conversation in a window of its own, or brings forward the one that shows it. */
+  OpenWindow(agent: string, session: string): Promise<void>;
+}
+
+/**
+ * What the page of a window of one conversation is bound to in place of the
+ * App: the conversation, and a way to the App, which runs in the main
+ * window's process.
+ */
+interface WindowBinding {
+  Opened(): Promise<WindowTarget>;
+  Shows(agent: string, session: string): Promise<void>;
+  Call(method: string, args: unknown[]): Promise<unknown>;
 }
 
 interface Bridge {
-  go?: { main?: { App?: Api } };
+  go?: { main?: { App?: Api; Window?: WindowBinding } };
   runtime?: {
     EventsOn(event: string, handler: (payload: never) => void): () => void;
     WindowMinimise?(): void;
     WindowToggleMaximise?(): void;
     WindowIsMaximised?(): Promise<boolean>;
+    WindowSetTitle?(title: string): void;
     Quit?(): void;
     OnFileDrop?(callback: (x: number, y: number, paths: string[]) => void, useDropTarget: boolean): void;
   };
@@ -479,16 +533,29 @@ export const appWindow = {
   toggleMaximize: () => host.runtime?.WindowToggleMaximise?.(),
   isMaximized: (): Promise<boolean> => host.runtime?.WindowIsMaximised?.() ?? Promise.resolve(false),
   close: () => host.runtime?.Quit?.(),
+  /** What the taskbar and the window switcher call the window. */
+  setTitle: (title: string) => host.runtime?.WindowSetTitle?.(title),
 };
+
+/** Tells the main window which conversation this window of its own went on to. */
+export function windowShows(agent: string, session: string): Promise<void> {
+  return host.go?.main?.Window?.Shows?.(agent, session) ?? Promise.resolve();
+}
+
+/** The conversation this window shows when it is a window of its own; null in the main window. */
+export function windowTarget(): Promise<WindowTarget | null> {
+  return host.go?.main?.Window?.Opened() ?? Promise.resolve(null);
+}
 
 export const api: Api = new Proxy({} as Api, {
   get(_target, method: string) {
     return (...args: unknown[]) => {
       const app = host.go?.main?.App as unknown as Record<string, (...a: unknown[]) => Promise<unknown>> | undefined;
-      if (!app || typeof app[method] !== 'function') {
-        return Promise.reject(new Error(`the app backend has no ${method}`));
-      }
-      return app[method](...args);
+      if (app && typeof app[method] === 'function') return app[method](...args);
+      // A window of one conversation asks the main window's process.
+      const window = host.go?.main?.Window;
+      if (window) return window.Call(method, args);
+      return Promise.reject(new Error(`the app backend has no ${method}`));
     };
   },
 });

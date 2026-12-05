@@ -1,4 +1,6 @@
-param([string]$Name, [string]$Out)
+param([string]$Name, [string]$Out, [int]$Main = 0)
+# A picture of each window of the app: the main window's at $Out, any other's
+# (a conversation in a window of its own) beside it, named after its process.
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @"
 using System; using System.Drawing; using System.Runtime.InteropServices;
 public static class Cap {
@@ -14,5 +16,8 @@ public static class Cap {
   }
 }
 "@
-$p = Get-Process -Name $Name -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-if ($p) { [Cap]::Save($p.MainWindowHandle, $Out) }
+$windows = @(Get-Process -Name $Name -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })
+foreach ($p in $windows) {
+  if ($p.Id -eq $Main -or ($Main -eq 0 -and $p -eq $windows[0])) { [Cap]::Save($p.MainWindowHandle, $Out) }
+  else { [Cap]::Save($p.MainWindowHandle, ($Out -replace '\.png$', "-window-$($p.Id).png")) }
+}

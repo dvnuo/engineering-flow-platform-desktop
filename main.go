@@ -38,6 +38,12 @@ func main() {
 	if os.Getenv(mockEnv) == "1" {
 		os.Exit(mocklor.Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
+	// A window of one conversation is this same program again, started by
+	// the main window (bridge.go).
+	if spec := os.Getenv(windowEnv); spec != "" {
+		_ = os.Unsetenv(windowEnv)
+		os.Exit(runWindow(spec))
+	}
 
 	// A Mac starts an app from the Dock with the system's own folders on its
 	// PATH and no others: lor, and what the tools start, are looked for where

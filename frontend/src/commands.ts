@@ -12,7 +12,7 @@
 
 import type { Key } from './i18n';
 import {
-  chatMarkdown, compactChat, exportChat, forkChat, newChat, openDialog, redoChat, renameChat, setView, toast, undoChat,
+  chatMarkdown, compactChat, exportChat, forkChat, getState, newChat, openDialog, redoChat, renameChat, setView, toast, undoChat,
 } from './store';
 
 export interface BuiltIn {
@@ -22,6 +22,8 @@ export interface BuiltIn {
   /** Shown after the name when the command takes text, e.g. a title. */
   takes?: Key;
   run(args: string, tell: (key: Key) => string): void | Promise<void>;
+  /** Only in the main window: what it opens is not in a window of one conversation. */
+  mainOnly?: true;
 }
 
 async function copyTranscript(tell: (key: Key) => string) {
@@ -44,7 +46,7 @@ export const builtIns: BuiltIn[] = [
   { name: 'rename', about: 'cmdRename', takes: 'cmdRenameTakes', run: (args) => renameChat(args) },
   { name: 'export', about: 'cmdExport', run: () => exportChat() },
   { name: 'copy', about: 'cmdCopy', run: (_args, tell) => copyTranscript(tell) },
-  { name: 'mcps', aliases: ['mcp', 'status'], about: 'cmdMcps', run: () => setView('connectors') },
+  { name: 'mcps', aliases: ['mcp', 'status'], about: 'cmdMcps', run: () => setView('connectors'), mainOnly: true },
   { name: 'help', about: 'cmdHelp', run: () => openDialog({ kind: 'help' }) },
 ];
 
@@ -53,6 +55,6 @@ export function builtInFor(text: string): { command: BuiltIn; args: string } | n
   const match = /^\/([\w.:-]+)(?:\s+([\s\S]*))?$/.exec(text.trim());
   if (!match) return null;
   const name = match[1].toLowerCase();
-  const command = builtIns.find((c) => c.name === name || c.aliases?.includes(name));
+  const command = builtIns.find((c) => (c.name === name || c.aliases?.includes(name)) && !(c.mainOnly && getState().single));
   return command ? { command, args: (match[2] ?? '').trim() } : null;
 }

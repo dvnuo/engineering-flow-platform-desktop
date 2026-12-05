@@ -12,7 +12,8 @@
 
 import type {
   AgentKitView, AgentView, Api, AssistantType, Attachment, Environment, KitChoice, KitStatus, McpServer, Message, Part, Permission,
-  PortalApps, PortalTasks, QuestionRequest, Session, Settings, ToolConnector, ToolsStatus, Transcript, UpdateState,
+  PortalApps, PortalTasks, QuestionRequest, Session, Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState,
+  WindowTarget,
 } from './api';
 
 type Handler = (payload: unknown) => void;
@@ -32,7 +33,7 @@ let settings: Settings = {
   portalUrl: '',
 };
 
-let appVersion = '0.10.0';
+let appVersion = '0.11.0';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -505,7 +506,7 @@ async function mockDownload(id: string) {
 
 const offered = query.get('update');
 let update: UpdateState = {
-  version: appVersion, available: offered ? '0.11.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
+  version: appVersion, available: offered ? '0.12.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
   blocked: offered === 'manual' ? 'folder' : '', page: 'https://portal.demo.example/desktop/download', phase: '', progress: 0, error: '',
   checked: Math.floor(Date.now() / 1000),
 };
@@ -738,10 +739,11 @@ const mock: Api = {
     emit('chat:session', { agent, session: c.session, removed: false });
     return true;
   },
-  async ForkSession(agent, sessionId) {
+  async ForkSession(agent, sessionId, before) {
     const c = find(agent, sessionId);
     const session: Session = { id: id('ses'), title: `${c.session.title} (fork)`, created: Date.now(), updated: Date.now() };
-    const end = c.session.revert ? c.messages.findIndex((m) => m.id === c.session.revert) : c.messages.length;
+    const upTo = before || c.session.revert;
+    const end = upTo ? c.messages.findIndex((m) => m.id === upTo) : c.messages.length;
     conversations(agent).set(session.id, {
       session, messages: structuredClone(c.messages.slice(0, end)).map((m) => ({ ...m, sessionId: session.id })),
       busy: false, stop: false, waiting: new Map(), permissions: [], asking: new Map(), questions: [],
@@ -768,7 +770,40 @@ const mock: Api = {
     await sleep(150);
     if (data.length > 25 * (1 << 20) * 1.4) throw 'what was pasted is larger than 25 MB; attach it as a file instead';
     const saved = name === 'image.png' ? `screenshot-${new Date().toISOString().slice(0, 19).replace(/\D/g, '')}.png` : name;
+    const kind = pictureType(data);
+    if (kind) pasted.set(`/workspace/uploads/${saved}`, `data:${kind};base64,${data}`);
     return { name: saved, path: `/workspace/uploads/${saved}` };
+  },
+  async ShareState(_agent, session) {
+    await sleep(250);
+    if (!portalSignedIn) throw 'sign in to the EFP Portal first';
+    return shareOf(session);
+  },
+  async ShareSession(_agent, session, scope) {
+    await sleep(700);
+    if (!portalSignedIn) throw 'sign in to the EFP Portal first';
+    const now = new Date().toISOString();
+    const kept = shares.get(session);
+    shares.set(session, { url: kept?.url ?? `https://portal.demo.example/share/${Math.random().toString(36).slice(2, 14)}`, scope, created: kept?.created ?? now, updated: now });
+    return shareOf(session);
+  },
+  async SetShareScope(_agent, session, scope) {
+    await sleep(300);
+    const kept = shares.get(session);
+    if (!kept) throw 'the EFP Portal answered 404: This conversation is not shared';
+    kept.scope = scope;
+    return shareOf(session);
+  },
+  async Unshare(_agent, session) {
+    await sleep(300);
+    shares.delete(session);
+  },
+  async ReadImage(_agent, path) {
+    await sleep(120);
+    const kept = pasted.get(path);
+    if (kept) return kept;
+    if (!/^\/workspace\/.+\.(png|jpe?g|gif|webp|bmp)$/i.test(path)) throw 'that is not a picture that can be shown';
+    return placeholderPicture(path.split('/').pop() ?? path);
   },
   async Attention() {
     attentions++;
@@ -789,13 +824,89 @@ const mock: Api = {
   },
   async OpenWorkspace() { /* nothing to open in a browser */ },
   async OpenExternal(url) { window.open(url, '_blank', 'noreferrer'); },
+  // A window of one conversation is a browser tab here, with a demo of its
+  // own: it finds the conversation by its title.
+  async OpenWindow(agent, sessionId) {
+    const c = find(agent, sessionId);
+    const open = windowsOpen.find((w) => w.target.agent === agent && w.target.session === sessionId && !w.tab.closed);
+    if (open) {
+      open.tab.focus();
+      return;
+    }
+    const url = new URL(location.href);
+    url.searchParams.set('window', agent);
+    url.searchParams.set('title', c.session.title);
+    const tab = window.open(url.toString(), '_blank');
+    if (!tab) throw 'the browser did not open the window';
+    windowsOpen.push({ target: { agent, session: sessionId }, tab });
+    tellWindows();
+  },
 };
+
+const windowsOpen: Array<{ target: WindowTarget; tab: Window }> = [];
+
+function tellWindows() {
+  emit('windows:changed', { open: windowsOpen.map((w) => w.target) });
+}
+
+setInterval(() => {
+  const before = windowsOpen.length;
+  for (let i = windowsOpen.length - 1; i >= 0; i--) if (windowsOpen[i].tab.closed) windowsOpen.splice(i, 1);
+  if (windowsOpen.length !== before) tellWindows();
+}, 1000);
 
 let attentions = 0;
 
+// Conversations shared on the demo's Portal, by their id.
+const shares = new Map<string, { url: string; scope: ShareScope; created: string; updated: string }>();
+
+function shareOf(session: string): ShareState {
+  const kept = shares.get(session);
+  return { shared: !!kept, ...kept, messages: kept ? 6 : undefined, groupName: 'Demo team', anyoneEnabled: query.get('anyone') !== 'off' };
+}
+
+// Pictures pasted in the demo, by their path; any other picture is drawn.
+const pasted = new Map<string, string>();
+
+function pictureType(base64: string): string {
+  if (base64.startsWith('iVBOR')) return 'image/png';
+  if (base64.startsWith('/9j/')) return 'image/jpeg';
+  if (base64.startsWith('R0lG')) return 'image/gif';
+  if (base64.startsWith('UklGR')) return 'image/webp';
+  return '';
+}
+
+function placeholderPicture(name: string): string {
+  const canvas = document.createElement('canvas');
+  canvas.width = 960;
+  canvas.height = 600;
+  const g = canvas.getContext('2d')!;
+  const fill = g.createLinearGradient(0, 0, 960, 600);
+  fill.addColorStop(0, '#dfe8f3');
+  fill.addColorStop(1, '#f4efe6');
+  g.fillStyle = fill;
+  g.fillRect(0, 0, 960, 600);
+  g.strokeStyle = '#9aa7b6';
+  g.lineWidth = 6;
+  g.beginPath();
+  g.moveTo(80, 480);
+  [[240, 360], [400, 400], [560, 220], [720, 280], [880, 120]].forEach(([x, y]) => g.lineTo(x, y));
+  g.stroke();
+  g.fillStyle = '#212121';
+  g.font = '600 34px system-ui, sans-serif';
+  g.fillText(name, 80, 90);
+  return canvas.toDataURL('image/png');
+}
+
 export function installMock() {
+  const single = query.get('window');
+  const opened = async (): Promise<WindowTarget> => ({
+    agent: single ?? '',
+    session: [...conversations(single ?? '').values()].find((c) => c.session.title === query.get('title'))?.session.id ?? '',
+  });
+  const call = (method: string, args: unknown[]) => (mock as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>)[method](...args);
   Object.assign(window, {
-    go: { main: { App: mock } },
+    go: { main: { App: mock, ...(single ? { Window: { Opened: opened, Shows: async () => undefined, Call: call } } : {}) } },
     runtime: {
       EventsOn(event: string, handler: Handler) {
         let set = handlers.get(event);

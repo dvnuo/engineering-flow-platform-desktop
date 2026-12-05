@@ -76,6 +76,33 @@ md.renderer.rules.link_open = (tokens, index, options, env, self) => {
   return linkOpen(tokens, index, options, env, self);
 };
 
+// A picture in the project folder, as /workspace/... or a path relative to it,
+// is not something the page can load: it is drawn without an address and the
+// chat view reads it through Go (data-workspace-src). Web addresses are left
+// as they are.
+const image = md.renderer.rules.image!;
+md.renderer.rules.image = (tokens, index, options, env, self) => {
+  const token = tokens[index];
+  const guest = workspacePath(String(token.attrGet('src') ?? ''));
+  if (!guest) return image(tokens, index, options, env, self);
+  const alt = self.renderInlineAsText(token.children ?? [], options, env);
+  return `<img data-workspace-src="${escapeHtml(guest)}" alt="${escapeHtml(alt)}">`;
+};
+
+/** The path in the sandbox a picture's address names, or '' when it is not one in the project folder. */
+export function workspacePath(src: string): string {
+  let path = src.trim();
+  try {
+    path = decodeURI(path); // markdown-it percent-encodes what is not ASCII
+  } catch {
+    return '';
+  }
+  if (path.startsWith('/workspace/')) return path;
+  // Anything with a scheme (https:, data:), an absolute path elsewhere, or an anchor is not.
+  if (!path || /^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith('/') || path.startsWith('#') || path.startsWith('\\')) return '';
+  return `/workspace/${path.replace(/^(\.\/)+/, '')}`;
+}
+
 const cache = new Map<string, string>();
 
 export function renderMarkdown(source: string): string {

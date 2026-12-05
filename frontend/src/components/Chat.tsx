@@ -1,15 +1,17 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent } from 'react';
-import { api, type AgentView, type Attachment, type Message, type Part, type Permission, type QuestionRequest } from '../api';
+import { api, type AgentView, type Attachment, type Message, type Part, type Permission, type QuestionRequest, type Session } from '../api';
 import {
-  abort, agentOf, chatOf, connect, dropPending, fail, getState, openDialog, redoChat, rejectQuestion, replyPermission,
+  abort, agentOf, chatOf, connect, dropPending, fail, forkChat, getState, openDialog, openWindow, redoChat, rejectQuestion, replyPermission,
   replyQuestion, resend, resendFrom, send, sessionTitle, shownMessages, splitAttachments, useStore, useT, type Chat, type Pending,
 } from '../store';
 import {
-  IconAlert, IconArrowDown, IconCheck, IconCopy, IconEdit, IconFile, IconFolder, IconHelp, IconPlus, IconRefresh, IconShield,
+  IconAlert, IconArrowDown, IconCheck, IconCopy, IconEdit, IconFolder, IconFork, IconHelp, IconPlus, IconRefresh, IconShare, IconShield,
+  IconWindow,
 } from '../icons';
 import { Mark, type MarkState } from '../brand';
 import { copyText, Spinner } from './Common';
 import { Composer } from './Composer';
+import { Attached, FileChip } from './Images';
 import { stateLabel } from './Sidebar';
 import { DiffView, Markdown, Reasoning, TodoCard, ToolRow, useToolLabel, WorkGroup } from './Tools';
 
@@ -36,7 +38,7 @@ export function ChatView() {
 
   return (
     <>
-      <Header title={title} agent={agent} />
+      <Header title={title} agent={agent} session={current} />
       {fresh ? (
         <div className="home">
           <div className="home-inner">
@@ -68,8 +70,11 @@ export function ChatView() {
   );
 }
 
-export function Header({ title, agent }: { title: string; agent?: AgentView }) {
+export function Header({ title, agent, session }: { title: string; agent?: AgentView; session?: Session }) {
   const t = useT();
+  // Sharing is the Portal's: it is offered to a member signed in to it.
+  const member = useStore((s) => s.tools?.signedIn === true);
+  const single = useStore((s) => s.single !== null);
   return (
     <header className="topbar">
       <div className="topbar-title" title={title}>{title}</div>
@@ -84,6 +89,22 @@ export function Header({ title, agent }: { title: string; agent?: AgentView }) {
           {(agent.state === 'stopped' || agent.state === 'error') && agent.sandbox !== 'missing' && (
             <button type="button" className="btn small" onClick={() => void connect(agent.name)}>
               {agent.state === 'error' ? t('reconnect') : agent.sandbox === 'running' ? t('connect') : t('start')}
+            </button>
+          )}
+          {member && session && (
+            <button
+              type="button" className="icon-btn" title={t('shareMenu')} data-action="share"
+              onClick={() => openDialog({ kind: 'share', agent: agent.name, session })}
+            >
+              <IconShare />
+            </button>
+          )}
+          {session && !single && (
+            <button
+              type="button" className="icon-btn" title={t('openWindow')} data-action="open-window"
+              onClick={() => void openWindow(agent.name, session.id)}
+            >
+              <IconWindow />
             </button>
           )}
           <button type="button" className="icon-btn" title={t('openFolder')} onClick={() => void api.OpenWorkspace(agent.name).catch(fail)}>
@@ -257,7 +278,10 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
     if (link) {
       e.preventDefault();
       void api.OpenExternal(link.href);
+      return;
     }
+    const picture = target.closest<HTMLImageElement>('.md img');
+    if (picture?.currentSrc) openDialog({ kind: 'image', src: picture.currentSrc, name: picture.alt });
   };
 
   // After /undo the messages from the rolled-back one on are kept by the
@@ -266,6 +290,10 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   const undone = chat.messages.slice(shown.length).filter((m) => m.role === 'user').length;
   const turns = turnsOf(shown);
   const editable = agent.sandbox !== 'missing';
+  // A copy from a reply holds its turn and ends before what came next: the
+  // next message, shown or undone; none when the turn is the last.
+  const place = new Map(chat.messages.map((m, i) => [m.id, i]));
+  const after = (m: Message | undefined) => (m ? chat.messages[(place.get(m.id) ?? chat.messages.length) + 1]?.id ?? '' : '');
   const last = shown[shown.length - 1];
   const lastPart = last && last.role !== 'user' ? last.parts[last.parts.length - 1] : undefined;
   const writing = chat.busy && lastPart?.type === 'text' && !!lastPart.text && !last.completed;
@@ -292,6 +320,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
               <TurnView
                 key={turn.key} user={turn.user} replies={turn.replies} live={chat.busy && latest}
                 again={latest && !chat.busy && editable && chat.pending.length === 0} editable={editable}
+                forkAt={editable ? after(turn.replies[turn.replies.length - 1]) : null}
               />
             );
           })}
@@ -449,27 +478,35 @@ function piecesOf(replies: Message[]): Piece[] {
 const sameList = (a: Message[], b: Message[]) => a.length === b.length && a.every((m, i) => m === b[i]);
 
 const TurnView = memo(
-  function TurnView(props: { user?: Message; replies: Message[]; live: boolean; again: boolean; editable: boolean }) {
+  function TurnView(props: { user?: Message; replies: Message[]; live: boolean; again: boolean; editable: boolean; forkAt: string | null }) {
     return (
       <>
         {props.user && <UserMessage message={props.user} editable={props.editable} />}
-        {props.replies.length > 0 && <Reply user={props.user} replies={props.replies} live={props.live} again={props.again} />}
+        {props.replies.length > 0 && (
+          <Reply user={props.user} replies={props.replies} live={props.live} again={props.again} forkAt={props.forkAt} />
+        )}
       </>
     );
   },
-  (a, b) => a.user === b.user && sameList(a.replies, b.replies) && a.live === b.live && a.again === b.again && a.editable === b.editable,
+  (a, b) => a.user === b.user && sameList(a.replies, b.replies) && a.live === b.live && a.again === b.again &&
+    a.editable === b.editable && a.forkAt === b.forkAt,
 );
 
 const textOf = (m: Message, join: string) => m.parts.filter((p) => p.type === 'text').map((p) => p.text ?? '').join(join);
 
 function UserMessage({ message, editable }: { message: Message; editable: boolean }) {
   const t = useT();
+  const agent = useStore((s) => s.agent);
   const [editing, setEditing] = useState(false);
   const [copied, setCopied] = useState(false);
   const { body, files } = splitAttachments(textOf(message, '\n'));
   const own = message.parts.filter((p) => p.type === 'file');
   if (editing) {
-    return <EditBox initial={body} files={files} onClose={() => setEditing(false)} onSend={(text) => resendFrom(message.id, text, files)} />;
+    return (
+      <EditBox
+        agent={agent} initial={body} files={files} onClose={() => setEditing(false)} onSend={(text) => resendFrom(message.id, text, files)}
+      />
+    );
   }
   return (
     <div className="msg user">
@@ -477,7 +514,7 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
         {body}
         {(files.length > 0 || own.length > 0) && (
           <div className="bubble-files">
-            {files.map((f) => <FileChip key={f.path} name={f.name} title={f.path} />)}
+            {files.map((f) => <Attached key={f.path} agent={agent} name={f.name} path={f.path} />)}
             {own.map((f) => <FileChip key={f.id} name={f.text ?? ''} />)}
           </div>
         )}
@@ -498,17 +535,21 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
             <IconEdit size={15} />
           </button>
         )}
+        {editable && (
+          <button
+            type="button" className="icon-btn sm" title={t('forkMessage')} data-action="message-fork"
+            onClick={() => void forkChat(message.id, { text: body, files })}
+          >
+            <IconFork size={15} />
+          </button>
+        )}
       </div>
     </div>
   );
 }
 
-function FileChip({ name, title }: { name: string; title?: string }) {
-  return <span className="file-chip" title={title}><IconFile size={14} /><span className="file-name">{name}</span></span>;
-}
-
 /** A message of the user, open to be changed and sent again. */
-function EditBox(props: { initial: string; files: Attachment[]; onClose: () => void; onSend: (text: string) => Promise<boolean> }) {
+function EditBox(props: { agent: string; initial: string; files: Attachment[]; onClose: () => void; onSend: (text: string) => Promise<boolean> }) {
   const t = useT();
   const [text, setText] = useState(props.initial);
   const [sending, setSending] = useState(false);
@@ -552,7 +593,7 @@ function EditBox(props: { initial: string; files: Attachment[]; onClose: () => v
           }}
         />
         {props.files.length > 0 && (
-          <div className="bubble-files">{props.files.map((f) => <FileChip key={f.path} name={f.name} title={f.path} />)}</div>
+          <div className="bubble-files">{props.files.map((f) => <Attached key={f.path} agent={props.agent} name={f.name} path={f.path} />)}</div>
         )}
         <div className="edit-foot">
           <span className="edit-hint">{t('editHint')}</span>
@@ -574,7 +615,8 @@ function duration(t: ReturnType<typeof useT>, seconds: number) {
 }
 
 /** The replies to one message of the user, drawn as one. */
-function Reply({ user, replies, live, again }: { user?: Message; replies: Message[]; live: boolean; again: boolean }) {
+function Reply(props: { user?: Message; replies: Message[]; live: boolean; again: boolean; forkAt: string | null }) {
+  const { user, replies, live, again, forkAt } = props;
   const t = useT();
   const models = useStore((s) => s.models[s.agent]);
   const [copied, setCopied] = useState(false);
@@ -632,7 +674,7 @@ function Reply({ user, replies, live, again }: { user?: Message; replies: Messag
         }
         return null;
       })}
-      {!live && (text || again) && (
+      {!live && (text || again || forkAt !== null) && (
         <div className="msg-foot">
           {text && (
             <button
@@ -650,6 +692,11 @@ function Reply({ user, replies, live, again }: { user?: Message; replies: Messag
               <IconRefresh size={15} />
             </button>
           )}
+          {forkAt !== null && (
+            <button type="button" className="icon-btn sm" title={t('forkReply')} data-action="reply-fork" onClick={() => void forkChat(forkAt)}>
+              <IconFork size={15} />
+            </button>
+          )}
           {meta && <span className="msg-meta" title={usage || undefined}>{meta}</span>}
         </div>
       )}
@@ -659,12 +706,15 @@ function Reply({ user, replies, live, again }: { user?: Message; replies: Messag
 
 function PendingView({ pending }: { pending: Pending }) {
   const t = useT();
+  const agent = useStore((s) => s.agent);
   const { body, files } = splitAttachments(pending.text);
   return (
     <div className="msg user pending">
       <div className={`bubble${pending.error ? ' failed' : ' sending'}`}>
         {body}
-        {files.length > 0 && <div className="bubble-files">{files.map((f) => <FileChip key={f.path} name={f.name} title={f.path} />)}</div>}
+        {files.length > 0 && (
+          <div className="bubble-files">{files.map((f) => <Attached key={f.path} agent={agent} name={f.name} path={f.path} />)}</div>
+        )}
       </div>
       {pending.error && (
         <div className="send-error">

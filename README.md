@@ -14,10 +14,10 @@ this PC, on its own network, and the agent in the sandbox calls them through
 the app (see "Tools on this PC"). The app keeps itself current from the EFP
 Portal (see "Releases and updates").
 
-Built with Wails v2 (Go) and React (TypeScript). Version 0.10.0 is an early
+Built with Wails v2 (Go) and React (TypeScript). Version 0.11.0 is an early
 version: its tests run end to end against a stand-in for `lor`. Version 0.2.0
 was used on a real Lorica installation, where it creates and starts sandboxes
-itself; what 0.3.0 to 0.10.0 add has not been tried there yet. The Mac build
+itself; what 0.3.0 to 0.11.0 add has not been tried there yet. The Mac build
 came with 0.6.0 and was written on Windows: it has not been built or run on a
 Mac (see "On a Mac" and "Not verified yet").
 
@@ -136,9 +136,9 @@ from real data and nothing leaves the machine.
 
 Three columns, as in the EFP Portal:
 
-- a rail that picks the view and holds Help and Settings. The views are
-  Agents and Connectors, and for someone signed in to the Portal also Apps
-  and Tasks;
+- a rail that picks the view. At its top are Agents and, for someone signed
+  in to the Portal, Apps and Tasks; at its foot, as on the Portal,
+  Connectors, then Help and Settings;
 - the list of that view: the agents with their conversations, the connectors
   (the MCP servers of the selected agent, then the EFP Portal and its
   connectors), the apps, or the tasks. Picking the view that is already open
@@ -150,6 +150,19 @@ The list of conversations has a search over their titles (`Ctrl+K`), and a
 conversation's row shows what it is doing: working, waiting for an answer,
 or done with a reply not read yet.
 
+**A window of its own.** A conversation opens in a window of its own, from
+its menu in the list or the button at the top of the conversation, so that
+several can be worked in side by side. Such a window shows the conversation
+and nothing else. Wails draws one window per program, so it is this same
+program started again (`window.go`): it holds nothing of its own and asks
+the main window for everything over a connection on 127.0.0.1 that only it
+has the key to, and hears what happens the same way (`bridge.go`), so both
+windows show the conversation as it goes. The list marks a conversation that
+is open in a window of its own; that window, not the main one, flashes the
+taskbar when its turn ends or it asks something. Opened again, the window
+comes forward. A fork or a new conversation made in that window stays in
+it. Closing the main window closes them all.
+
 ## Conversations
 
 What the app does around a conversation, in the manner of the chat apps
@@ -159,7 +172,9 @@ people know:
   message box, are attached to the message (a pasted picture is saved in the
   project folder's `uploads`). With the box empty, `↑` brings back the last
   message. A message written while a turn runs waits for it and goes out when
-  it ends; stopping the turn hands it back to the box.
+  it ends; stopping the turn hands it back to the box. Several waiting
+  messages go out in the order shown, which can be changed by dragging them,
+  or with `↑` `↓` on a message's grip.
 - **The messages.** A message of the member can be copied, or changed and
   sent again, which takes back what followed it (OpenCode's revert). The last
   reply can be written again. The new message goes to the top of the window
@@ -167,6 +182,24 @@ people know:
   the view to the end. Text comes in evenly rather than in the chunks the
   stream delivers, and what appears or opens comes in with a short motion
   (none with animation effects turned off in Windows).
+- **Pictures.** A picture attached to a message or pasted into it shows as a
+  small picture in the message, and so does a picture a reply shows from the
+  project folder; a click opens it full size. Only pictures inside the project
+  folder are shown.
+- **Fork.** Under a reply, Fork copies the conversation up to that reply into
+  a new one. On a message of the member, it copies what came before the
+  message and puts the message in the new conversation's box, to change and
+  send there. `/fork` copies the whole conversation, without what an undo
+  took back (OpenCode's fork, at a message).
+- **Sharing.** A member signed in to the Portal can share a conversation,
+  from its menu in the list or the button at its top, as conversations are
+  shared on the Portal: a read-only copy goes to the Portal and is opened at
+  a link in a browser by the member's group, by every member of the Portal,
+  or by anyone with the link where the Portal allows that. The copy holds the
+  messages, each step as one line and the attached pictures; the model's
+  reasoning and what the tools printed stay on this PC. Sharing again brings
+  the copy up to date, and the audience can be changed or the copy taken
+  back. Without a sign-in to the Portal there is no sharing.
 - **The work.** The steps of a turn (one call of the model each, and the
   tools they run) show as they happen and fold into one line once the turn
   ends. A tool row says what it did in words, with its input and output when
@@ -583,6 +616,8 @@ skills is replaced, when no conversation is busy.
 | Path | What it is |
 | --- | --- |
 | `main.go`, `app.go` | the window and the methods the page can call |
+| `bridge.go`, `window.go` | a conversation in a window of its own: the main window's bridge, and the second process that draws the window |
+| `images.go`, `share.go`, `internal/share` | pictures from the project folder, and the copy of a conversation shared on the Portal |
 | `internal/lorica` | running `lor`: list, create, start, stop, remove, exec |
 | `internal/opencode` | OpenCode's HTTP API and event stream, over a `lor exec` runner |
 | `internal/chat` | one hub per agent: connect, sessions, messages, permissions, questions, the agent's instructions and skills, recovery |
@@ -721,6 +756,10 @@ powershell -File tools\smoke\run.ps1
 The `smoke` tag adds a hook that runs `tools/smoke/drive.js` in the page and
 writes a report; it is never part of a normal build.
 
+`-Script tools\smoke\window.js` drives a conversation forked and opened in a
+window of its own: it checks that the window starts, hears the main window's
+conversation and closes with it, and takes a picture of each window.
+
 An update of the built app is driven the same way. It needs a Portal that
 offers a newer build (`tools\e2e\portal.py` serves the Portal's own code
 from a folder its `scripts/prepare-desktop-tools.sh` filled), and a smoke
@@ -848,6 +887,22 @@ pointing its member at the download page there.
 0.10.0 names the program `efp` and calls an agent an assistant in the
 interface. An update from a build named `efp-desktop` was tested against the
 stand-in Portal only, on a Mac not at all.
+
+0.11.0 adds pictures in the conversation, sharing on the Portal, Fork from a
+message, the order of waiting messages and windows of one conversation, and
+gives the window's edges the resize pointer on Windows. These were tried in
+the browser against the scripted stand-in, sharing against the stand-in
+Portal and the Portal's tests, and the windows in the built Windows app in
+demo mode (`tools\smoke\window.js`). Not tried:
+
+- sharing with a deployed Portal, its sign-in in front of the shared page;
+- a fork at a message with a real OpenCode (the call is the one the EFP
+  runtime makes, `messageID` in the body);
+- the resize pointer, which a picture of the window does not show;
+- dragging waiting messages with a real mouse in the built app (the browser
+  check sends the drag's events);
+- windows of one conversation on a Mac, where each would be a program of its
+  own in the Dock.
 
 Not in this version: a files panel and a terminal. Connectors are still set
 up on the Portal only, and the app starts no task and publishes no app.

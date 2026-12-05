@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import { errorText, onFileDrop } from './api';
-import { attachDropped, boot, getState, newChat, openDialog, setDragging, setView, togglePane, useStore, useT, windowFocused } from './store';
+import { appWindow, errorText, onFileDrop } from './api';
+import {
+  attachDropped, boot, getState, newChat, openDialog, sessionTitle, setDragging, setView, togglePane, useStore, useT, windowFocused,
+} from './store';
 import { isMac } from './platform';
 import { Mark } from './brand';
 import { Rail } from './components/Rail';
@@ -21,6 +23,7 @@ export default function App() {
   const env = useStore((s) => s.env);
   const pane = useStore((s) => s.pane);
   const view = useStore((s) => s.view);
+  const single = useStore((s) => s.single !== null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -72,6 +75,21 @@ export default function App() {
     );
   }
   const needsLor = !env.lorPath && !env.settings.demo;
+  if (single) {
+    // A window of one conversation: the conversation, and nothing to pick another.
+    return (
+      <div className="app single">
+        <WindowTitle />
+        <main className="main">
+          <ChatView />
+          <DropHint />
+        </main>
+        <DialogHost />
+        <Toasts />
+        <WindowControls />
+      </div>
+    );
+  }
   const list = view === 'connectors' ? <ConnectorsPane /> : view === 'apps' ? <AppsPane /> : view === 'tasks' ? <TasksPane /> : <AgentsPane />;
   const page = view === 'connectors' ? <ConnectorsView /> : view === 'apps' ? <AppsView /> : view === 'tasks' ? <TasksView /> : <ChatView />;
   return (
@@ -102,7 +120,7 @@ export default function App() {
 function shortcut(e: KeyboardEvent) {
   if (!(isMac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || e.isComposing) return;
   const s = getState();
-  if (!s.booted) return;
+  if (!s.booted || s.single) return;
   const key = e.key.toLowerCase();
   if (key === ',') {
     e.preventDefault();
@@ -117,6 +135,21 @@ function shortcut(e: KeyboardEvent) {
     setView('agents'); // which shows the list column, if it was folded
     requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[data-search]')?.focus());
   }
+}
+
+/** A window of one conversation is called after it in the taskbar and the window switcher. */
+function WindowTitle() {
+  const t = useT();
+  const title = useStore((s) => {
+    const open = s.sessions[s.agent]?.list.find((x) => x.id === s.session);
+    return open ? sessionTitle(open, t('untitled')) : '';
+  });
+  useEffect(() => {
+    const name = title ? `${title} – EFP Desktop` : 'EFP Desktop';
+    document.title = name;
+    appWindow.setTitle(name);
+  }, [title]);
+  return null;
 }
 
 /** Over the conversation while files are dragged onto the window. */

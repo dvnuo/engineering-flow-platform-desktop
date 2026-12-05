@@ -1,0 +1,140 @@
+// Pictures in a conversation: the ones attached to a message and the ones a
+// reply shows from the project folder. They are read through Go, by their
+// path in the sandbox, and shown small; a click opens one at full size.
+
+import { useEffect, useRef, useState } from 'react';
+import { api } from '../api';
+import { openDialog, useT } from '../store';
+import { IconFile, IconX } from '../icons';
+
+/** Names of the pictures that are shown, not only named: raster formats, never SVG. */
+const PICTURE = /\.(png|jpe?g|gif|webp|bmp)$/i;
+
+export const isPicture = (name: string) => PICTURE.test(name);
+
+// What was read, by agent and path. A picture is read once; the most recent
+// ones are kept, since each can be large.
+const KEEP = 48;
+const read = new Map<string, Promise<string>>();
+
+export function pictureOf(agent: string, path: string): Promise<string> {
+  const key = `${agent}\n${path}`;
+  let found = read.get(key);
+  if (found) {
+    read.delete(key); // to the end: the most recently used
+    read.set(key, found);
+    return found;
+  }
+  found = api.ReadImage(agent, path);
+  // One that could not be read is tried again the next time it is shown.
+  found.catch(() => read.delete(key));
+  read.set(key, found);
+  while (read.size > KEEP) read.delete(read.keys().next().value as string);
+  return found;
+}
+
+/** A picture's data: address once it is read; null while it is being read, '' when it cannot be. */
+function usePicture(agent: string, path: string, given?: string): string | null {
+  const [src, setSrc] = useState<string | null>(given ?? null);
+  useEffect(() => {
+    if (given || !path) {
+      setSrc(given ?? '');
+      return;
+    }
+    let live = true;
+    setSrc(null);
+    pictureOf(agent, path).then(
+      (data) => live && setSrc(data),
+      () => live && setSrc(''),
+    );
+    return () => {
+      live = false;
+    };
+  }, [agent, path, given]);
+  return src;
+}
+
+export function FileChip({ name, title }: { name: string; title?: string }) {
+  return <span className="file-chip" title={title}><IconFile size={14} /><span className="file-name">{name}</span></span>;
+}
+
+/** A file of a message: a picture shown small, which opens at full size, or the file's name. */
+export function Attached({ agent, name, path }: { agent: string; name: string; path: string }) {
+  if (!isPicture(name)) return <FileChip name={name} title={path} />;
+  return <Thumb agent={agent} name={name} path={path} />;
+}
+
+function Thumb({ agent, name, path }: { agent: string; name: string; path: string }) {
+  const t = useT();
+  const src = usePicture(agent, path);
+  if (src === '') return <FileChip name={name} title={path} />;
+  return (
+    <button
+      type="button" className={`thumb${src ? '' : ' loading'}`} title={`${name}\n${t('imageOpen')}`} aria-label={name}
+      disabled={!src} onClick={() => src && openDialog({ kind: 'image', src, name })}
+    >
+      {src && <img src={src} alt="" draggable={false} />}
+    </button>
+  );
+}
+
+/** A file of the message being written: a picture shows itself small and opens at full size. */
+export function ComposerFile(props: { agent: string; name: string; path: string; preview?: string; onRemove: () => void }) {
+  const t = useT();
+  const { agent, name, path, preview } = props;
+  const src = usePicture(agent, isPicture(name) || preview ? path : '', preview);
+  return (
+    <span className={`file-chip${src ? ' has-preview' : ''}`} title={path}>
+      {src ? (
+        <button type="button" className="file-preview" title={t('imageOpen')} aria-label={name} onClick={() => openDialog({ kind: 'image', src, name })}>
+          <img src={src} alt="" draggable={false} />
+        </button>
+      ) : <IconFile size={14} />}
+      <span className="file-name">{name}</span>
+      <button type="button" className="chip-x" aria-label={t('delete')} onClick={props.onRemove}>
+        <IconX size={12} />
+      </button>
+    </span>
+  );
+}
+
+/** Pictures of the project folder that a reply's text shows: they are read and put in place. */
+export function showPictures(root: HTMLElement | null, agent: string) {
+  root?.querySelectorAll<HTMLImageElement>('img[data-workspace-src]').forEach((img) => {
+    const path = img.dataset.workspaceSrc ?? '';
+    if (!path || img.dataset.shown === path) return;
+    img.dataset.shown = path;
+    pictureOf(agent, path).then(
+      (src) => {
+        if (img.dataset.shown === path) img.src = src;
+      },
+      () => img.classList.add('missing'),
+    );
+  });
+}
+
+/** One picture at full size, over the window. Escape, the close button and a click beside it close it. */
+export function PictureView({ src, name }: { src: string; name: string }) {
+  const t = useT();
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    close.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') openDialog(null);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+  return (
+    <div className="lightbox" role="dialog" aria-modal="true" aria-label={name || t('image')} onMouseDown={(e) => e.target === e.currentTarget && openDialog(null)}>
+      <div className="overlay-drag" />
+      <div className="lightbox-bar">
+        <span className="lightbox-name" title={name}>{name}</span>
+        <button ref={close} type="button" className="icon-btn" aria-label={t('close')} title={t('close')} onClick={() => openDialog(null)}>
+          <IconX />
+        </button>
+      </div>
+      <img className="lightbox-img" src={src} alt={name} draggable={false} />
+    </div>
+  );
+}
