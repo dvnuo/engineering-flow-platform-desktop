@@ -119,8 +119,10 @@ export function parseDiff(text: string): { lines: DiffLine[]; add: number; del: 
   let newNo = 0;
   let numbered = false;
   let header = true; // before a file's first hunk, --- and +++ name the file
-  for (const raw of text.replace(/\r/g, '').split('\n')) {
-    if (/^(Index: |diff --git |={6,})/.test(raw)) {
+  const rows = text.replace(/\r/g, '').split('\n');
+  for (const [i, raw] of rows.entries()) {
+    // Another file's header; in `diff -u` nothing else comes before it.
+    if (/^(Index: |diff --git |={6,})/.test(raw) || (/^--- /.test(raw) && /^\+\+\+ /.test(rows[i + 1] ?? ''))) {
       header = true;
       continue;
     }
@@ -456,6 +458,9 @@ export function WorkGroup({ parts, active, stale }: { parts: Part[]; active: boo
   const visible = open ?? active;
   const tools = parts.filter((p) => p.type === 'tool');
   const failed = tools.filter((p) => p.status === 'error').length;
+  // The run is drawn again with every word of a reply; its changes are read
+  // again only when one of its tools has moved on.
+  const changed = tools.map((p) => `${p.id}:${p.status}:${p.diff?.length ?? 0}:${p.input?.length ?? 0}`).join(' ');
   const change = useMemo(() => {
     let add = 0;
     let del = 0;
@@ -467,7 +472,7 @@ export function WorkGroup({ parts, active, stale }: { parts: Part[]; active: boo
       del += stat.del;
     }
     return { add, del };
-  }, [parts]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [changed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const last = parts[parts.length - 1];
   let headline = tools.length ? stepsText(t, tools.length) : t('reasoning');

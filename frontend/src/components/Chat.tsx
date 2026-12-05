@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent } from 'react';
 import { api, type AgentView, type Attachment, type Message, type Part, type Permission, type QuestionRequest } from '../api';
 import {
   abort, agentOf, chatOf, connect, dropPending, fail, getState, openDialog, redoChat, rejectQuestion, replyPermission,
@@ -492,7 +492,8 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
         >
           {copied ? <IconCheck size={15} /> : <IconCopy size={15} />}
         </button>
-        {editable && (
+        {/* Files the message carries itself could not go with it again. */}
+        {editable && own.length === 0 && (
           <button type="button" className="icon-btn sm" title={t('editMessage')} data-action="message-edit" onClick={() => setEditing(true)}>
             <IconEdit size={15} />
           </button>
@@ -644,7 +645,7 @@ function Reply({ user, replies, live, again }: { user?: Message; replies: Messag
               {copied ? <IconCheck size={15} /> : <IconCopy size={15} />}
             </button>
           )}
-          {again && user && (
+          {again && user && !user.parts.some((p) => p.type === 'file') && (
             <button type="button" className="icon-btn sm" title={t('regenerate')} data-action="regenerate" onClick={regenerate}>
               <IconRefresh size={15} />
             </button>
@@ -721,7 +722,11 @@ function QuestionCard({ request }: { request: QuestionRequest }) {
   };
 
   return (
-    <div ref={card} className="question" role="group" aria-label={t('questionTitle')} data-question={request.id}>
+    <div
+      ref={card} className="question" role="group" aria-label={t('questionTitle')} data-question={request.id}
+      // Escape leaves a question waiting; dismissing it is a button.
+      onKeyDown={(e) => cardKeys(e, () => (e.target as HTMLElement).blur())}
+    >
       <div className="question-head">
         <IconHelp size={16} />
         <b>{t('questionTitle')}</b>
@@ -792,6 +797,26 @@ function useClaim(first: () => HTMLElement | null | undefined, id: string) {
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
+/**
+ * The keys of a card that waits for the user. Typing that was meant for the
+ * message box goes there, not to a button of the card that took the keys (a
+ * space would press it, and the Enter after it answer). Escape stays with the
+ * card: it does not stop the turn, as it does elsewhere in the conversation.
+ */
+function cardKeys(e: KeyEvent<HTMLElement>, escape: () => void) {
+  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    escape();
+    return;
+  }
+  const target = e.target as HTMLElement;
+  if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+  // Moved before the key is taken in, the text lands in the box.
+  document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus({ preventScroll: true });
+}
+
 function PermissionCard({ permission }: { permission: Permission }) {
   const t = useT();
   const [sent, setSent] = useState('');
@@ -806,12 +831,8 @@ function PermissionCard({ permission }: { permission: Permission }) {
   return (
     <div
       className="permission" role="alertdialog" aria-label={t('permTitle')}
-      onKeyDown={(e) => {
-        // Enter answers with the button that has the keys; Escape says no.
-        if (e.key !== 'Escape' || sent) return;
-        e.preventDefault();
-        answer('reject');
-      }}
+      // Enter answers with the button that has the keys; Escape says no.
+      onKeyDown={(e) => cardKeys(e, () => !sent && answer('reject'))}
     >
       <div className="permission-head">
         <IconShield size={16} />

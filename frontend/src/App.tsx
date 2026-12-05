@@ -114,7 +114,7 @@ function shortcut(e: KeyboardEvent) {
   if (key === 'b') togglePane();
   else if (key === 'n') newChat();
   else {
-    setView('agents');
+    setView('agents'); // which shows the list column, if it was folded
     requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[data-search]')?.focus());
   }
 }

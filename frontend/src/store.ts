@@ -802,7 +802,7 @@ export async function resend(p: Pending) {
  */
 export async function resendFrom(messageId: string, text: string, files: Attachment[]): Promise<boolean> {
   const { agent, session } = state;
-  if (!agent || !session || !text.trim()) return false;
+  if (!agent || !session || (!text.trim() && files.length === 0)) return false;
   try {
     await ensureReady(agent);
     await api.RewindSession(agent, session, messageId);

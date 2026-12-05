@@ -138,7 +138,11 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
     }
     if (!canSend) return;
     const message = text;
-    const attached = files;
+    // A pasted picture's preview is the page's own and goes no further.
+    const attached = files.map(({ preview, ...file }) => {
+      if (preview) URL.revokeObjectURL(preview);
+      return file;
+    });
     setDraft(key, emptyDraft);
     // While a turn runs, the message waits for it to end.
     if (chat.busy) queueMessage(message, attached);
