@@ -6,15 +6,15 @@
 //	go run ./tools/release publish [build]     attach the build and its statement to a GitHub release
 //
 // A build is what `wails build` made: for Windows the program,
-// build/bin/efp-desktop.exe, which is also the default; for a Mac the app,
+// build/bin/efp.exe, which is also the default; for a Mac the app,
 // "build/bin/EFP Desktop.app". The app is a folder, so describe first packs it
-// into efp-desktop-darwin-arm64.zip beside it, and that zip is what is
+// into efp-darwin-arm64.zip beside it, and that zip is what is
 // described, published and downloaded. describe and publish take the app or
 // the zip; given the zip, describe describes it as it is. pack does the
 // packing alone, for a build that is kept without a statement.
 //
-// describe writes the statement next to the build: efp-desktop.release.json
-// for Windows, efp-desktop-darwin-arm64.release.json for a Mac. It holds the
+// describe writes the statement next to the build: efp.release.json
+// for Windows, efp-darwin-arm64.release.json for a Mac. It holds the
 // version (internal/version, the same source the build was made from), the
 // file's size and SHA-256 and, for a Mac, the platform: a build is an update
 // for the kind of computer it was made for. The file and its statement go to
@@ -58,7 +58,7 @@ import (
 )
 
 const (
-	builtAt = "build/bin/efp-desktop.exe"
+	builtAt = "build/bin/efp.exe"
 
 	tokenEnv  = "GITHUB_TOKEN"
 	repoEnv   = "DESKTOP_RELEASE_REPOSITORY"
@@ -120,7 +120,7 @@ func (b build) platformName() string {
 	return b.on
 }
 
-var macZip = regexp.MustCompile(`^efp-desktop-(darwin-[a-z0-9]+)\.zip$`)
+var macZip = regexp.MustCompile(`^efp-(darwin-[a-z0-9]+)\.zip$`)
 
 // buildOf says what a path names: a Windows program, a Mac app, or the zip a
 // Mac app was packed into. The app itself is packed only when pack says so,

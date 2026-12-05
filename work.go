@@ -86,7 +86,7 @@ func (a *App) kitView(agent store.Agent) AgentKitView {
 func (a *App) AgentKit(name string) (AgentKitView, error) {
 	agent, ok := a.data().Agent(name)
 	if !ok {
-		return AgentKitView{}, fmt.Errorf("no agent named %q", name)
+		return AgentKitView{}, fmt.Errorf("no assistant named %q", name)
 	}
 	return a.kitView(agent), nil
 }
@@ -109,7 +109,7 @@ func (a *App) SetAgentKit(name string, choice store.KitChoice) (AgentKitView, er
 	st := a.data()
 	agent, ok := st.Agent(name)
 	if !ok {
-		return AgentKitView{}, fmt.Errorf("no agent named %q", name)
+		return AgentKitView{}, fmt.Errorf("no assistant named %q", name)
 	}
 	choice, err := a.checkKit(choice, agent.Kit)
 	if err != nil {

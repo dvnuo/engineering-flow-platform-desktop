@@ -68,9 +68,9 @@ func (r *run) play(text string) string {
 			choice = strings.Join(answers[0], say("、", "、", ", "))
 		}
 		r.stream("text", say(
-			"好，按 **"+choice+"** 来写。\n\n> 这是演示模式的预设回答；真实的 Agent 会带着你的选择继续工作。\n",
-			"好，按 **"+choice+"** 來寫。\n\n> 這是示範模式的預設回答；真實的 Agent 會帶着你的選擇繼續工作。\n",
-			"Right, **"+choice+"** it is.\n\n> This is a scripted answer of the demo mode; a real agent goes on with your choice in mind.\n"))
+			"好，按 **"+choice+"** 来写。\n\n> 这是演示模式的预设回答；真实的助手会带着你的选择继续工作。\n",
+			"好，按 **"+choice+"** 來寫。\n\n> 這是示範模式的預設回答；真實的助手會帶着你的選擇繼續工作。\n",
+			"Right, **"+choice+"** it is.\n\n> This is a scripted answer of the demo mode; a real assistant goes on with your choice in mind.\n"))
 
 	case mentions(text, "push", "commit", "推送", "提交", "许可", "許可", "permission"):
 		command := "git push origin HEAD"
@@ -132,9 +132,9 @@ func (r *run) play(text string) string {
 				"total 24\ndrwxr-xr-x 5 agent agent 4096 Dec  3 09:12 .\n-rw-r--r-- 1 agent agent  812 Dec  3 09:10 README.md\ndrwxr-xr-x 3 agent agent 4096 Dec  3 09:10 src\n", nil) &&
 			r.tool("read", obj{"filePath": "/workspace/README.md"}, "README.md", "# Demo project\n\nA small service used by the demo mode.\n", nil) &&
 			r.stream("text", say(
-				"这是演示模式的预设回答。你问的是：**"+topic+"**\n\n## 我做了什么\n\n- 列出了项目目录\n- 读了 `README.md`\n\n## 示例代码\n\n```go\nfunc Health(w http.ResponseWriter, r *http.Request) {\n\tw.WriteHeader(http.StatusOK)\n\tfmt.Fprintln(w, \"ok\")\n}\n```\n\n可以试试这些说法，看不同的界面效果：\n\n1. “帮我**提交**并推送” — 会弹出许可请求\n2. “查一下 **Jira** 工单” — 走 MCP 工具并返回表格\n3. “**模拟错误**” — 看出错时的提示\n4. “动手前先**问我**” — Agent 会向你提问\n5. 输入 `/` — 选择技能\n",
-				"這是示範模式的預設回答。你問的是：**"+topic+"**\n\n## 我做了甚麼\n\n- 列出了項目目錄\n- 讀了 `README.md`\n\n## 範例程式碼\n\n```go\nfunc Health(w http.ResponseWriter, r *http.Request) {\n\tw.WriteHeader(http.StatusOK)\n\tfmt.Fprintln(w, \"ok\")\n}\n```\n\n可以試試以下說法，看看介面的其他部分：\n\n1. 「幫我**提交**並推送」會彈出許可請求\n2. 「查一下 **Jira** 工單」會使用 MCP 工具並傳回表格\n3. 「**模擬錯誤**」可以看到出錯時的提示\n4. 「動手前先**問我**」Agent 會向你提問\n5. 輸入 `/` 選擇技能\n",
-				"This is a scripted answer of the demo mode. You asked: **"+topic+"**\n\n## What I did\n\n- Listed the project folder\n- Read `README.md`\n\n## Sample code\n\n```go\nfunc Health(w http.ResponseWriter, r *http.Request) {\n\tw.WriteHeader(http.StatusOK)\n\tfmt.Fprintln(w, \"ok\")\n}\n```\n\nTry these to see other parts of the interface:\n\n1. \"**commit** and push this\" asks for permission\n2. \"look up the **Jira** tickets\" uses an MCP tool and answers with a table\n3. \"**simulate error**\" shows a failed turn\n4. \"**ask me** before you start\" has the agent ask you a question\n5. Type `/` to pick a skill\n"))
+				"这是演示模式的预设回答。你问的是：**"+topic+"**\n\n## 我做了什么\n\n- 列出了项目目录\n- 读了 `README.md`\n\n## 示例代码\n\n```go\nfunc Health(w http.ResponseWriter, r *http.Request) {\n\tw.WriteHeader(http.StatusOK)\n\tfmt.Fprintln(w, \"ok\")\n}\n```\n\n可以试试这些说法，看不同的界面效果：\n\n1. “帮我**提交**并推送” — 会弹出许可请求\n2. “查一下 **Jira** 工单” — 走 MCP 工具并返回表格\n3. “**模拟错误**” — 看出错时的提示\n4. “动手前先**问我**” — 助手会向你提问\n5. 输入 `/` — 选择技能\n",
+				"這是示範模式的預設回答。你問的是：**"+topic+"**\n\n## 我做了甚麼\n\n- 列出了項目目錄\n- 讀了 `README.md`\n\n## 範例程式碼\n\n```go\nfunc Health(w http.ResponseWriter, r *http.Request) {\n\tw.WriteHeader(http.StatusOK)\n\tfmt.Fprintln(w, \"ok\")\n}\n```\n\n可以試試以下說法，看看介面的其他部分：\n\n1. 「幫我**提交**並推送」會彈出許可請求\n2. 「查一下 **Jira** 工單」會使用 MCP 工具並傳回表格\n3. 「**模擬錯誤**」可以看到出錯時的提示\n4. 「動手前先**問我**」助手會向你提問\n5. 輸入 `/` 選擇技能\n",
+				"This is a scripted answer of the demo mode. You asked: **"+topic+"**\n\n## What I did\n\n- Listed the project folder\n- Read `README.md`\n\n## Sample code\n\n```go\nfunc Health(w http.ResponseWriter, r *http.Request) {\n\tw.WriteHeader(http.StatusOK)\n\tfmt.Fprintln(w, \"ok\")\n}\n```\n\nTry these to see other parts of the interface:\n\n1. \"**commit** and push this\" asks for permission\n2. \"look up the **Jira** tickets\" uses an MCP tool and answers with a table\n3. \"**simulate error**\" shows a failed turn\n4. \"**ask me** before you start\" has the assistant ask you a question\n5. Type `/` to pick a skill\n"))
 	}
 	return ""
 }

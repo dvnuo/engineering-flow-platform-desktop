@@ -92,7 +92,7 @@ func newBench(t *testing.T) *bench {
 	b := &bench{t: t, portal: fakeportal.New()}
 	server := httptest.NewServer(b.portal)
 	t.Cleanup(server.Close)
-	b.program = filepath.Join(t.TempDir(), "efp-desktop.exe")
+	b.program = filepath.Join(t.TempDir(), "efp.exe")
 	if err := os.WriteFile(b.program, []byte(installed), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestABuildThatCannotReplaceItselfSaysWhy(t *testing.T) {
 	b := newBench(t)
 	b.offer("0.6.0")
 
-	b.updater.Program = filepath.Join(filepath.Dir(b.program), "no such folder", "efp-desktop.exe")
+	b.updater.Program = filepath.Join(filepath.Dir(b.program), "no such folder", "efp.exe")
 	st, err := b.check()
 	if err != nil || st.Available != "0.6.0" || st.Blocked != BlockedFolder {
 		t.Fatalf("a folder that cannot be written to: %+v, %v", st, err)
@@ -206,7 +206,7 @@ func TestABuildThatCannotReplaceItselfSaysWhy(t *testing.T) {
 	}
 	b.updater.Program = b.program
 	b.unchanged()
-	if b.portal.Downloads["efp-desktop"] != 0 {
+	if b.portal.Downloads["app"] != 0 {
 		t.Fatal("a build that cannot replace itself downloaded the program")
 	}
 }
@@ -281,7 +281,7 @@ func TestInstallPutsTheNewBuildInPlaceAndStartsIt(t *testing.T) {
 		t.Fatalf("the program in place is %q", data)
 	}
 	fresh, old := beside(b.program)
-	if filepath.Base(fresh) != "efp-desktop.new.exe" || filepath.Base(old) != "efp-desktop.old.exe" {
+	if filepath.Base(fresh) != "efp.new.exe" || filepath.Base(old) != "efp.old.exe" {
 		t.Fatalf("the files beside the program: %s, %s", fresh, old)
 	}
 	if data, _ := os.ReadFile(old); string(data) != installed {
@@ -297,8 +297,8 @@ func TestInstallPutsTheNewBuildInPlaceAndStartsIt(t *testing.T) {
 	if b.quit != 1 {
 		t.Fatalf("the old build was asked to end %d times", b.quit)
 	}
-	if b.portal.Downloads["efp-desktop"] != 1 {
-		t.Fatalf("downloaded %d times", b.portal.Downloads["efp-desktop"])
+	if b.portal.Downloads["app"] != 1 {
+		t.Fatalf("downloaded %d times", b.portal.Downloads["app"])
 	}
 	// The UI saw it happen: the download with its progress, then the restart.
 	var phases []string
@@ -370,8 +370,8 @@ func TestABuildThatDoesNotAnswerForItsVersionIsLeftOut(t *testing.T) {
 
 func TestAnAddressOffThePortalIsRefused(t *testing.T) {
 	for target, want := range map[string]string{
-		"":                                     "https://portal.example/efp/api/desktop/release/efp-desktop.exe",
-		"/api/desktop/release/efp-desktop.exe": "https://portal.example/efp/api/desktop/release/efp-desktop.exe",
+		"":                                     "https://portal.example/efp/api/desktop/release/efp.exe",
+		"/api/desktop/release/efp.exe":         "https://portal.example/efp/api/desktop/release/efp.exe",
 		"https://portal.example/elsewhere.exe": "https://portal.example/elsewhere.exe",
 		"https://other.example/efp.exe":        "",
 		"http://portal.example/efp.exe":        "",
@@ -502,7 +502,7 @@ func TestARunningProgramReplacesItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	program := filepath.Join(dir, "efp-desktop"+filepath.Ext(self))
+	program := filepath.Join(dir, "efp"+filepath.Ext(self))
 	if err := os.WriteFile(program, stamped(body, "0.5.0"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -549,7 +549,7 @@ func TestARunningProgramReplacesItself(t *testing.T) {
 	if len(names) != 2 {
 		t.Fatalf("left in the folder: %v", names)
 	}
-	if portal.Downloads["efp-desktop"] != 1 {
-		t.Fatalf("downloaded %d times", portal.Downloads["efp-desktop"])
+	if portal.Downloads["app"] != 1 {
+		t.Fatalf("downloaded %d times", portal.Downloads["app"])
 	}
 }

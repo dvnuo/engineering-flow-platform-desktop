@@ -320,8 +320,8 @@ func (u *Updater) installApp(ctx context.Context, r Release, portal, app string)
 	if err != nil {
 		return fmt.Errorf("the new build could not be unpacked and was left out: %w", err)
 	}
-	program := filepath.Join(fresh, "Contents", "MacOS", filepath.Base(u.Program))
-	if info, err := os.Stat(program); err != nil || info.IsDir() {
+	program := programIn(fresh, filepath.Base(u.Program))
+	if program == "" {
 		return errors.New("the download holds no EFP Desktop, and it was thrown away")
 	}
 	probe := u.Probe
@@ -343,7 +343,7 @@ func (u *Updater) installApp(ctx context.Context, r Release, portal, app string)
 	if start == nil {
 		start = startProgram
 	}
-	if err := start(u.Program, afterUpdate+strconv.Itoa(os.Getpid())); err != nil {
+	if err := start(filepath.Join(app, "Contents", "MacOS", filepath.Base(program)), afterUpdate+strconv.Itoa(os.Getpid())); err != nil {
 		// Back to how it was: this build goes on running from its own place.
 		_ = os.Rename(app, fresh)
 		_ = os.Rename(old, app)
@@ -353,6 +353,31 @@ func (u *Updater) installApp(ctx context.Context, r Release, portal, app string)
 		u.Quit()
 	}
 	return nil
+}
+
+// programIn finds the program in a Mac app: the one with the running
+// program's name or, in a build whose program is named otherwise, the one
+// program there is. It is empty when there is none to tell.
+func programIn(app, name string) string {
+	folder := filepath.Join(app, "Contents", "MacOS")
+	if info, err := os.Lstat(filepath.Join(folder, name)); err == nil && info.Mode().IsRegular() {
+		return filepath.Join(folder, name)
+	}
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return ""
+	}
+	found := ""
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() {
+			continue
+		}
+		if found != "" {
+			return "" // more than one, and none of them named as this one
+		}
+		found = filepath.Join(folder, entry.Name())
+	}
+	return found
 }
 
 // besideApp names what an update keeps next to a Mac app for a moment: the

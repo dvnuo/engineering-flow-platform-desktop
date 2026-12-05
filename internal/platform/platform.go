@@ -64,15 +64,15 @@ func Executable(program, name string) string {
 // program for Windows, and a zip of the app (EFP Desktop.app) for a Mac.
 func AppFile(name string) string {
 	if IsWindows(name) {
-		return "efp-desktop.exe"
+		return "efp.exe"
 	}
-	return "efp-desktop-" + name + ".zip"
+	return "efp-" + name + ".zip"
 }
 
 // StatementFile is the file a build writes about AppFile, next to it.
 func StatementFile(name string) string {
 	if IsWindows(name) {
-		return "efp-desktop.release.json"
+		return "efp.release.json"
 	}
-	return "efp-desktop-" + name + ".release.json"
+	return "efp-" + name + ".release.json"
 }

@@ -5,6 +5,8 @@ OpenCode agents that run in Lorica
 sandboxes. Lorica has only a command line (`lor`); this app puts a chat window
 on top of it: pick or create an agent (a sandbox bound to a project folder),
 talk to it, watch its tools run, approve what policy says needs approval.
+The interface calls an agent an assistant (助手), as the EFP Portal does; this
+README and the code say agent. The program is `efp.exe` (`efp` on a Mac).
 
 The connectors' command-line tools (jira, confluence, jenkins, ...) do not run
 in the sandbox, whose network cannot reach most of those systems: they run on
@@ -12,10 +14,10 @@ this PC, on its own network, and the agent in the sandbox calls them through
 the app (see "Tools on this PC"). The app keeps itself current from the EFP
 Portal (see "Releases and updates").
 
-Built with Wails v2 (Go) and React (TypeScript). Version 0.9.0 is an early
+Built with Wails v2 (Go) and React (TypeScript). Version 0.10.0 is an early
 version: its tests run end to end against a stand-in for `lor`. Version 0.2.0
 was used on a real Lorica installation, where it creates and starts sandboxes
-itself; what 0.3.0 to 0.9.0 add has not been tried there yet. The Mac build
+itself; what 0.3.0 to 0.10.0 add has not been tried there yet. The Mac build
 came with 0.6.0 and was written on Windows: it has not been built or run on a
 Mac (see "On a Mac" and "Not verified yet").
 
@@ -53,7 +55,7 @@ build tool is pinned in `go.mod` and runs as `go tool wails`, so there is
 nothing else to install, and no C compiler is needed.
 
 ```
-go tool wails build      # -> build\bin\efp-desktop.exe
+go tool wails build      # -> build\bin\efp.exe
 go tool wails dev        # the app with live reload
 ```
 
@@ -94,7 +96,7 @@ reached through cgo.
 ```
 go tool wails build -platform darwin/arm64                    # -> "build/bin/EFP Desktop.app"
 codesign --force --deep --sign - "build/bin/EFP Desktop.app"  # signed ad hoc
-go run ./tools/release pack "build/bin/EFP Desktop.app"       # -> build/bin/efp-desktop-darwin-arm64.zip
+go run ./tools/release pack "build/bin/EFP Desktop.app"       # -> build/bin/efp-darwin-arm64.zip
 ```
 
 The zip is what members download and what installed apps update from. The
@@ -354,7 +356,7 @@ and the dialog says so.
 on offer is for this kind of computer, that its version is greater than the
 app's own (an app is never taken back to an older build), that the download
 has the size and SHA-256 the Portal stated, and that the new program runs on
-this PC and says it is that version (`efp-desktop.exe --self-check` prints
+this PC and says it is that version (`efp.exe --self-check` prints
 the version and ends). The Portal is trusted for the app's builds as it is
 for the connectors' tools: builds carry no signature of their own, and what
 the Portal the app talks to offers, over that connection, is what is
@@ -365,12 +367,18 @@ HTTPS (or on this computer); with a plain `http://` address it shows the
 newer build and opens the Portal's download page instead.
 
 **The swap.** Windows lets a running program be renamed, not overwritten. The
-running build becomes `efp-desktop.old.exe`, the download
-(`efp-desktop.new.exe`) takes its name, the new build is started, waits for
+running build becomes `efp.old.exe`, the download
+(`efp.new.exe`) takes its name, the new build is started, waits for
 the old one to end and removes it. Nothing is installed and no administrator
 rights are needed, as long as the app's own folder can be written to. Where
 it cannot (Program Files, a read-only share), the dialog opens the Portal's
 download instead, and the member puts the new program in place by hand.
+
+**The program's name.** The program is `efp.exe` (on a Mac,
+`EFP Desktop.app/Contents/MacOS/efp`). Builds before 0.10.0 named it
+`efp-desktop`. An update keeps the name the program has where it runs, so a
+program downloaded as `efp-desktop.exe` stays `efp-desktop.exe` and its
+shortcuts keep working; on a Mac the whole app is replaced, program and all.
 
 **From a build before 0.9.0.** Those builds installed only a release signed
 with a key compiled into them, and none was built with one: they show that a
@@ -389,7 +397,7 @@ is updated. The sign-in and the switches are kept.
 1. Raise the version in `internal/version/version.go` and in `wails.json`; a
    test keeps the two equal. Apps take a release only when its version is
    greater than theirs.
-2. Build. `go run ./tools/release describe` writes `efp-desktop.release.json`
+2. Build. `go run ./tools/release describe` writes `efp.release.json`
    next to the executable: the version, the size and the SHA-256.
 3. Publish. `go run ./tools/release publish` attaches both files to the
    GitHub release `v<version>` of this repository, which it makes when it
@@ -413,8 +421,8 @@ pulled release is offered before the image's.
 
 **A release for a Mac** is the same release with two more files. On the Mac
 agent, `go run ./tools/release describe "build/bin/EFP Desktop.app"` packs
-the app into `efp-desktop-darwin-arm64.zip` and writes
-`efp-desktop-darwin-arm64.release.json` beside it. The statement names the
+the app into `efp-darwin-arm64.zip` and writes
+`efp-darwin-arm64.release.json` beside it. The statement names the
 platform, and a Mac takes no Windows release and Windows no Mac's. `publish` then adds the
 two files to the release `v<version>` the Windows build made (or makes it,
 when the Mac comes first). One pull on the Portal takes what the release
@@ -427,7 +435,7 @@ For a Mac with Apple silicon (`darwin-arm64`), macOS 11 or newer. The app
 does what it does on Windows; this is what differs.
 
 **Getting it.** The Portal's download page (`/desktop/download`) offers
-`efp-desktop-darwin-arm64.zip`. Unpack it and move `EFP Desktop.app` to the
+`efp-darwin-arm64.zip`. Unpack it and move `EFP Desktop.app` to the
 Applications folder, or to another folder of your own. The app is signed ad
 hoc: it carries no Apple Developer ID and is not notarised, so macOS refuses
 it the first time it is opened. Open it once, close the message, then allow
@@ -467,12 +475,12 @@ app with the proxy named, which wins over the system's settings as on
 Windows:
 
 ```
-HTTPS_PROXY=http://proxy.example:8080 "/Applications/EFP Desktop.app/Contents/MacOS/efp-desktop"
+HTTPS_PROXY=http://proxy.example:8080 "/Applications/EFP Desktop.app/Contents/MacOS/efp"
 ```
 
 **Updates.** The whole app is replaced. The zip is downloaded next to the
 app and unpacked there, the new app is asked for its version
-(`Contents/MacOS/efp-desktop --self-check`), the running app is moved aside,
+(`Contents/MacOS/efp --self-check`), the running app is moved aside,
 the new one takes its name and is opened, and it removes what was left. The
 folder the app is in must be one the member can write to. An app opened
 straight from the Downloads folder may be run by macOS from a read-only copy
@@ -685,7 +693,7 @@ Anywhere but on a Mac it does not run the new program.
 The end-to-end check drives the real window:
 
 ```
-go tool wails build -tags smoke -o efp-desktop-smoke.exe
+go tool wails build -tags smoke -o efp-smoke.exe
 powershell -File tools\smoke\run.ps1
 ```
 
@@ -698,8 +706,8 @@ from a folder its `scripts/prepare-desktop-tools.sh` filled), and a smoke
 build of the older version made for that Portal, in a folder of its own:
 
 ```
-go tool wails build -tags smoke -o efp-desktop-smoke.exe -ldflags "-X main.PortalURL=http://127.0.0.1:18741"
-powershell -File tools\smoke\run.ps1 -Script tools\smoke\update.js -Exe <folder>\efp-desktop-smoke.exe
+go tool wails build -tags smoke -o efp-smoke.exe -ldflags "-X main.PortalURL=http://127.0.0.1:18741"
+powershell -File tools\smoke\run.ps1 -Script tools\smoke\update.js -Exe <folder>\efp-smoke.exe
 ```
 
 The report ends with the newer version running and nothing newer on offer.
@@ -815,6 +823,10 @@ description of a build (version, size, SHA-256, platform) is what a download
 is checked against. It was tested against the stand-in Portal and GitHub
 only. Not tried: an update from a deployed Portal, and a build before 0.9.0
 pointing its member at the download page there.
+
+0.10.0 names the program `efp` and calls an agent an assistant in the
+interface. An update from a build named `efp-desktop` was tested against the
+stand-in Portal only, on a Mac not at all.
 
 Not in this version: a files panel and a terminal. Connectors are still set
 up on the Portal only, and the app starts no task and publishes no app.
