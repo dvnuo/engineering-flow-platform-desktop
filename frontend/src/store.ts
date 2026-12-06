@@ -660,6 +660,10 @@ export async function setEffort(agent: string, effort: string) {
  */
 export function effortCommand(args: string) {
   const agent = state.agent;
+  if (!state.models[agent]) {
+    toast(t('effortLoading'));
+    return;
+  }
   const model = modelOf(state, agent);
   const levels = model?.variants ?? [];
   if (!model || levels.length === 0) {
