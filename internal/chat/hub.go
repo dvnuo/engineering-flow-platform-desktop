@@ -51,7 +51,7 @@ const (
 
 // Where the app's folder and the server are, as the sandbox sees them.
 const (
-	FolderName = ".efp-desktop"
+	FolderName = ".spark"
 	guestDir   = "/workspace/" + FolderName
 	serverURL  = "http://127.0.0.1:4096"
 )
@@ -60,8 +60,8 @@ const (
 const serveScript = `#!/bin/bash
 # Written by Spark; rewritten on every start.
 cd /workspace || exit 1
-home=/workspace/.efp-desktop
-echo $$ > /tmp/efp-desktop-serve.pid 2>/dev/null
+home=/workspace/.spark
+echo $$ > /tmp/spark-serve.pid 2>/dev/null
 
 # The commands that reach the tools Spark runs on the member's PC. Where
 # the shared folder does not let a file be run, copies inside the sandbox are
@@ -69,8 +69,8 @@ echo $$ > /tmp/efp-desktop-serve.pid 2>/dev/null
 # and "efp <tool>" works in the meantime.
 bin=$home/bin
 if [ -f "$bin/efp" ] && [ ! -x "$bin/efp" ]; then
-  mkdir -p /tmp/efp-desktop-bin && cp "$bin"/* /tmp/efp-desktop-bin/ 2>/dev/null &&
-    chmod +x /tmp/efp-desktop-bin/* && bin=/tmp/efp-desktop-bin
+  mkdir -p /tmp/spark-bin && cp "$bin"/* /tmp/spark-bin/ 2>/dev/null &&
+    chmod +x /tmp/spark-bin/* && bin=/tmp/spark-bin
 fi
 export PATH="$bin:$PATH"
 
@@ -109,11 +109,11 @@ Portal hosts. Where they differ from this note, this note is right.
 
 - /workspace is the member's project folder: their own files, shared with this
   sandbox. Work on them directly.
-- Your instructions and skills are in /workspace/.efp-desktop/kit. Read them
+- Your instructions and skills are in /workspace/.spark/kit. Read them
   there and do not change them: the folder is rewritten when the agent starts.
 - The tools you have are the ones in your tool list: the sandbox's own (the
   shell, the file tools, the MCP servers it offers) and the commands listed in
-  /workspace/.efp-desktop/TOOLS.md. A tool your instructions name that is not
+  /workspace/.spark/TOOLS.md. A tool your instructions name that is not
   in your tool list does not exist here, such as a bridge to the member's
   browser, files or terminal, or the Portal's tools for tasks, workflows and
   delegation. When a task needs one, say so; do not try to call it.
@@ -146,7 +146,7 @@ type KitStatus struct {
 // retireScript stops the running server: the one serveScript started, by the
 // process id it wrote down; one from before that, by its command line. The
 // bracket keeps the pattern from matching this script's own command line.
-const retireScript = `pid=$(cat /tmp/efp-desktop-serve.pid 2>/dev/null)
+const retireScript = `pid=$(cat /tmp/spark-serve.pid 2>/dev/null)
 if [ -n "$pid" ] && kill "$pid" 2>/dev/null; then exit 0; fi
 pkill -f 'serve --hostname 127.0.0.1 --port 409[6]' 2>/dev/null
 exit 0

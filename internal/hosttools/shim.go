@@ -9,7 +9,7 @@
 // machine, on the member's own network, and writes the output and the exit
 // code back.
 //
-// A request is a folder <project>/.efp-desktop/host/<id>:
+// A request is a folder <project>/.spark/host/<id>:
 //
 //	argv    the tool and its arguments, each ended by a NUL byte   (sandbox)
 //	cwd     the directory the command was run in                   (sandbox)
@@ -33,7 +33,7 @@ import (
 	"strings"
 )
 
-// Names inside the app's folder in the project, <project>/.efp-desktop.
+// Names inside the app's folder in the project, <project>/.spark.
 const (
 	RequestsDir = "host"     // requests and answers
 	BinDir      = "bin"      // the commands the sandbox runs
@@ -42,7 +42,7 @@ const (
 )
 
 // guestFolder is the app's folder as the sandbox sees it.
-const guestFolder = "/workspace/.efp-desktop"
+const guestFolder = "/workspace/.spark"
 
 // InstructionsPath is the file, as the sandbox sees it, that tells the agent
 // which tools it can run.

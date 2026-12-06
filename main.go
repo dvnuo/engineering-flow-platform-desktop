@@ -84,7 +84,7 @@ func main() {
 		OnShutdown:  app.shutdown,
 		Bind:        []interface{}{app},
 		SingleInstanceLock: &options.SingleInstanceLock{
-			UniqueId: "engineering-flow-platform-desktop-7c1f5a0e",
+			UniqueId: "engineering-flow-platform-spark-7c1f5a0e",
 			OnSecondInstanceLaunch: func(options.SecondInstanceData) {
 				if app.ctx != nil {
 					runtime.WindowUnminimise(app.ctx)

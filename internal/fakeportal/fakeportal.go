@@ -664,7 +664,7 @@ func (s *Server) program(w http.ResponseWriter, r *http.Request) {
 	send(w, r, b.served, pace)
 }
 
-var agentVersion = regexp.MustCompile(`\bEFP-Desktop/(\d+(?:\.\d+){1,3})`)
+var agentVersion = regexp.MustCompile(`\bSpark/(\d+(?:\.\d+){1,3})`)
 
 // older says whether version a comes before version b; missing parts count as 0.
 func older(a, b string) bool {

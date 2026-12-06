@@ -86,7 +86,7 @@ func newRig(t *testing.T) *rig {
 	if real, err := filepath.EvalSymlinks(workspace); err == nil {
 		workspace = real
 	}
-	g := &rig{t: t, workspace: workspace, folder: filepath.Join(workspace, ".efp-desktop"), done: make(chan struct{})}
+	g := &rig{t: t, workspace: workspace, folder: filepath.Join(workspace, ".spark"), done: make(chan struct{})}
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -396,7 +396,7 @@ func TestStopsToolNobodyWaitsFor(t *testing.T) {
 }
 
 func TestWriteCommands(t *testing.T) {
-	folder := filepath.Join(t.TempDir(), ".efp-desktop")
+	folder := filepath.Join(t.TempDir(), ".spark")
 	commands := []Command{
 		{Name: "jira", About: "Jira issues, searches and comments"},
 		{Name: "aws", ViaEntry: true, About: "the AWS command line"},

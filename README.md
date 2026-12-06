@@ -14,10 +14,10 @@ this PC, on its own network, and the agent in the sandbox calls them through
 the app (see "Tools on this PC"). The app keeps itself current from the EFP
 Portal (see "Releases and updates").
 
-Built with Wails v2 (Go) and React (TypeScript). Version 0.13.0 is an early
+Built with Wails v2 (Go) and React (TypeScript). Version 0.14.0 is an early
 version: its tests run end to end against a stand-in for `lor`. Version 0.2.0
 was used on a real Lorica installation, where it creates and starts sandboxes
-itself; what 0.3.0 to 0.13.0 add has not been tried there yet. The Mac build
+itself; what 0.3.0 to 0.14.0 add has not been tried there yet. The Mac build
 came with 0.6.0 and was written on Windows: it has not been built or run on a
 Mac (see "On a Mac" and "Not verified yet").
 
@@ -274,28 +274,28 @@ apart, and the list of tools to download. The app asks again when it starts,
 every 15 minutes, and when Refresh is pressed in the Connectors view.
 
 **Switching a connector on** downloads its tools from the Portal (size and
-SHA-256 checked) into `%LocalAppData%\EFP Desktop\tools\<tool>\<build>`.
+SHA-256 checked) into `%LocalAppData%\Spark\tools\<tool>\<build>`.
 Nothing is downloaded before that, and nothing is bundled with the app. A
 tool the Portal rebuilt is fetched again; the old build keeps working until
 the new one is there. The switches are per PC, for all agents.
 
 **How the agent calls a tool.** The app writes a small script, `efp`, into
-`<project>\.efp-desktop\bin` (and the same script under each tool's name) and
+`<project>\.spark\bin` (and the same script under each tool's name) and
 puts that folder on the PATH of the agent's OpenCode, with a short
-instruction file (`.efp-desktop\TOOLS.md`) that lists the commands. In the
+instruction file (`.spark\TOOLS.md`) that lists the commands. In the
 sandbox `jira issue get ABC-1 --json` (or `efp jira ...`; `aws` only as
 `efp aws ...`, so the name stays free for the sandbox) writes the arguments
-to a folder under `.efp-desktop\host`; the app, which watches that folder,
+to a folder under `.spark\host`; the app, which watches that folder,
 runs the real program on this PC and writes back what it printed and its
 exit code. There is no question before a tool runs: a connector that is
 switched on may be used. Exit codes of the app's own: 124 the tool ran over
 30 minutes, 126 refused (not signed in, connector off, unknown tool), 130
-cancelled. Every call is one line in `%APPDATA%\EFP Desktop\logs\tools.log`
+cancelled. Every call is one line in `%APPDATA%\Spark\logs\tools.log`
 (arguments, exit code, duration; never output).
 
 **Credentials** stay on this PC and never enter the sandbox. The sign-in and
 what the Portal sent are kept encrypted for this Windows account (DPAPI) in
-`%APPDATA%\EFP Desktop\tools`. A tool gets a configuration file without
+`%APPDATA%\Spark\tools`. A tool gets a configuration file without
 credentials (`tools\config\<connector>.yaml`, read-only) and the credentials
 in its environment, and only those of its own connector. AWS credentials and
 the kubeconfig that `aws-auth` writes are kept in `tools\aws` and
@@ -354,14 +354,14 @@ found in any case (`agents.md`, `skill.md`).
 **An assistant type of the EFP Portal**, for a member who signed in. The
 Portal lists its assistant types with the sign-in, and hands out a type's
 instructions and skills as a zip in the same layout. The app keeps the
-download in `%APPDATA%\EFP Desktop\tools\kits\<type>` and asks the Portal
+download in `%APPDATA%\Spark\tools\kits\<type>` and asks the Portal
 each time the agent starts whether it has a newer one. When the Portal cannot
 be asked (no network, the sign-in ended, the type was withdrawn), the agent
 starts with the copy from last time and the dialog says why.
 
 **What the app does with them.** Each time the agent starts, the app copies
-the source into `<project>\.efp-desktop\kit` and starts the agent's OpenCode
-with a configuration (`.efp-desktop\opencode.json`) that names the
+the source into `<project>\.spark\kit` and starts the agent's OpenCode
+with a configuration (`.spark\opencode.json`) that names the
 instruction files and the skills folder. The skills themselves are never
 changed; the copy is, where OpenCode needs it: a skill's file is written as
 `SKILL.md` with a `name` (lower case, digits and dashes, at most 64
@@ -373,7 +373,7 @@ picked by mistake is not copied into a project. A copy that holds the same
 files already is left untouched; one that was changed in the project folder
 is written again. With
 instructions, the agent also gets a short note of the app's own
-(`.efp-desktop\DESKTOP.md`) that says where it is running and that tools its
+(`.spark\DESKTOP.md`) that says where it is running and that tools its
 instructions name but its tool list lacks do not exist here: instructions
 written for assistants the Portal hosts are used unchanged.
 
@@ -450,14 +450,9 @@ download instead, and the member puts the new program in place by hand.
 
 **The program's name.** The program is `Spark.exe`, and on a Mac the app is
 `Spark.app` with the program `Contents/MacOS/Spark`; the menu bar and the
-window say Spark. Until 0.13 the app was EFP Desktop: builds from 0.10.0 were
-`efp.exe` and `efp.app`, and builds before it `efp-desktop.exe` and
-`EFP Desktop.app`. An update keeps the name the program or the app has where
-it runs, so an `efp.exe` stays `efp.exe` (and shows Spark once updated), and
-its shortcuts keep working; on a Mac the app's contents are replaced whole. A
-member who wants the new name downloads Spark from the Portal once and removes
-the old program. The app's folders keep the name `EFP Desktop` (see "Layout"),
-so settings, the sign-in and history carry over either way.
+window say Spark. An update puts the new build where the running one is,
+under the name it has there, so a renamed program or app and its shortcuts
+keep working; on a Mac the app's contents are replaced whole.
 
 **From a build before 0.9.0.** Those builds installed only a release signed
 with a key compiled into them, and none was built with one: they show that a
@@ -466,7 +461,7 @@ the new program in place by hand once. From then on the app updates itself.
 
 **Too old for the Portal.** A Portal can name the oldest version it still
 answers (`EFP_DESKTOP_MINIMUM_VERSION` there; the app says its version in
-`User-Agent: EFP-Desktop/<version>`). An older app is refused when it signs
+`User-Agent: Spark/<version>`). An older app is refused when it signs
 in or asks for its connectors. It then shows the update without being asked,
 keeps a red mark on the rail, and its tools on this PC are paused until it
 is updated. The sign-in and the switches are kept.
@@ -552,14 +547,14 @@ terminal), as on Windows. The app assumes that `lor` on a Mac takes the
 commands it takes on Windows.
 
 **Files.** Settings, the agent list and cached history are in
-`~/Library/Application Support/EFP Desktop`; downloaded tools are in
-`~/Library/Caches/EFP Desktop/tools`, and are fetched again when macOS
+`~/Library/Application Support/Spark`; downloaded tools are in
+`~/Library/Caches/Spark/tools`, and are fetched again when macOS
 clears that folder. The Portal sends a Mac its own builds of the tools (the
 app says `platform=darwin-arm64` when it asks); a tool that is one program
 has no `.exe` in its name.
 
 **Credentials.** The sign-in and what the Portal sent are encrypted
-(AES-256-GCM) with a key the login keychain keeps (service `efp-desktop`,
+(AES-256-GCM) with a key the login keychain keeps (service `com.efp.spark`,
 account `data-key`), read and written through `/usr/bin/security`. When the
 keychain refuses, the sign-in is not kept, and the member signs in again
 after a restart.
@@ -638,7 +633,7 @@ The host cannot reach ports inside a sandbox, so everything goes through
 - the app starts `opencode serve` inside the sandbox, bound to 127.0.0.1;
 - each request is one `lor exec <sandbox> -- curl ...` to that server;
 - one long-lived `curl` on `/event` carries the live stream;
-- request bodies are passed as files in `<project>\.efp-desktop\` (the project
+- request bodies are passed as files in `<project>\.spark\` (the project
   folder is shared with the sandbox as `/workspace`); that folder ignores
   itself in git;
 - if the stream is quiet or never arrives, the app asks for the state instead,
@@ -650,7 +645,7 @@ PC (see "Connectors"). GitHub is reached through the tools on this PC only
 (`gh`, see "Tools on this PC").
 
 The app writes down what it started an agent's OpenCode with
-(`.efp-desktop\server.gen`: the way it starts servers, a mark of the
+(`.spark\server.gen`: the way it starts servers, a mark of the
 configuration, and one of the instructions and skills). On connecting, a
 server that was started another way (by an earlier version of the app, which
 did not put the tools' folder on its PATH) or with other instructions and
@@ -682,9 +677,9 @@ skills is replaced, when no conversation is busy.
 | `tools/smoke`, `smoke.go` | the end-to-end check of the built app |
 | `tools/e2e` | a script that serves the EFP Portal's own code for `TestAgainstARealPortal`, and a stand-in GitHub (`internal/fakegithub`) on two local ports, to try a release from publishing to the update |
 
-Settings, the agent list and cached history are in `%APPDATA%\EFP Desktop`
+Settings, the agent list and cached history are in `%APPDATA%\Spark`
 (demo data in its `demo` folder); the downloaded tools are in
-`%LocalAppData%\EFP Desktop\tools`. For a Mac's folders see "On a Mac".
+`%LocalAppData%\Spark\tools`. For a Mac's folders see "On a Mac".
 Removing an agent from the app does not delete its sandbox unless asked to.
 
 What the app expects of the EFP Portal is written down in the Portal's
@@ -1027,13 +1022,15 @@ asked for and offers the new file names (`Spark.exe`, `Spark.release.json`,
 without this change cannot pull 0.14.0. The look is the Spark A08 package's:
 the flame in place of the `>_` mark, with a state for what the agent does,
 the wordmark and "Powered by Engineering Flow Platform" on the start screen,
-and new icons. What the app keeps under its old name, so that an update
-loses nothing: its folders (`EFP Desktop`), the Keychain item and bundle
-identifier on a Mac, the guard that lets one copy run, `EFP-Desktop/<version>`
-in `User-Agent` (the Portal reads it), and in the sandbox the `efp` command
-and the `.efp-desktop` folder. It was tried in the Go tests, the built app on
-Windows and the browser against the scripted stand-in. Not tried: the icons
-and the flame on a Mac.
+and new icons. No old name is kept, since no build had been released: the
+folders are `Spark` (what an earlier build kept in `EFP Desktop` is not
+carried over), the Keychain item and the bundle identifier on a Mac are
+`com.efp.spark`, the app says `Spark/<version>` in `User-Agent` (a Portal
+reads it, and needs the matching change), and the app's folder in the
+project is `.spark`. The `efp` command in the sandbox is the EFP platform's
+and keeps its name. It was tried in the Go tests, the built app on Windows
+and the browser against the scripted stand-in. Not tried: the icons and the
+flame on a Mac.
 
 Not in this version: a files panel and a terminal. Connectors are still set
 up on the Portal only, and the app starts no task and publishes no app.

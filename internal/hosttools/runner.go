@@ -46,7 +46,7 @@ type Record struct {
 // Runner answers the requests of one agent.
 type Runner struct {
 	Agent     string
-	Folder    string // the app's folder in the project, <project>/.efp-desktop
+	Folder    string // the app's folder in the project, <project>/.spark
 	Workspace string // the project folder, which the sandbox sees as /workspace
 
 	// Lookup says how to start a tool. Its error is what the agent is told,

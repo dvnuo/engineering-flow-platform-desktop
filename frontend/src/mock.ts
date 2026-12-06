@@ -39,7 +39,7 @@ let appVersion = '0.14.0';
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
   lorVersion: settings.lorPath || settings.demo ? 'lor 0.28.0 (mock)' : '', lorError: settings.lorPath || settings.demo ? '' : 'lor was not found',
-  workspaceRoot: settings.demo ? 'C:\\Users\\me\\AppData\\Roaming\\EFP Desktop\\demo\\workspace' : settings.workspaceRoot,
+  workspaceRoot: settings.demo ? 'C:\\Users\\me\\AppData\\Roaming\\Spark\\demo\\workspace' : settings.workspaceRoot,
 });
 
 const none: KitChoice = { kind: '' };

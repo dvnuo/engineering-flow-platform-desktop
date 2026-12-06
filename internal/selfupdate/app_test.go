@@ -197,18 +197,15 @@ func TestAMacInstallReplacesTheWholeAppAndStartsIt(t *testing.T) {
 	}
 }
 
-// Builds before 0.10.0 were efp-desktop.exe, and on a Mac EFP Desktop.app
-// with the program efp-desktop; from 0.10.0 to 0.13 efp.exe and efp.app with
-// the program efp; since 0.14 Spark.exe and Spark.app with the program Spark.
-// An installed build of any name takes a build of another, and keeps the
-// name it has.
+// An installed app or program that has another name than a build has (the
+// member renamed it, say) takes the build, and keeps the name it has.
 func TestABuildWhoseProgramIsNamedOtherwiseIsTaken(t *testing.T) {
 	b := newMacBench(t)
-	app := filepath.Join(filepath.Dir(appOf(b.program)), "EFP Desktop.app")
+	app := filepath.Join(filepath.Dir(appOf(b.program)), "Work.app")
 	if err := os.Rename(appOf(b.program), app); err != nil {
 		t.Fatal(err)
 	}
-	before := filepath.Join(app, "Contents", "MacOS", "efp-desktop")
+	before := filepath.Join(app, "Contents", "MacOS", "work")
 	if err := os.Rename(filepath.Join(app, "Contents", "MacOS", "Spark"), before); err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +230,7 @@ func TestABuildWhoseProgramIsNamedOtherwiseIsTaken(t *testing.T) {
 
 	// Windows replaces the program where it is, under the name it has there.
 	w := newBench(t)
-	old := filepath.Join(filepath.Dir(w.program), "efp-desktop.exe")
+	old := filepath.Join(filepath.Dir(w.program), "work.exe")
 	if err := os.Rename(w.program, old); err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +341,7 @@ func TestOnlyAProgramInsideAnAppIsTakenForOne(t *testing.T) {
 		"/Users/a/Applications/X.app/Contents/MacOS/x": "/Users/a/Applications/X.app",
 		"/usr/local/bin/efp":                           "",
 		"/Applications/Spark.app/Contents/efp":         "",
-		"/opt/EFP Desktop/Contents/MacOS/Spark":        "",
+		"/opt/Spark/Contents/MacOS/Spark":              "",
 		`C:\Programs\EFP\Spark.exe`:                    "",
 	} {
 		if got := filepath.ToSlash(appOf(filepath.FromSlash(program))); got != want {
