@@ -1183,8 +1183,10 @@ included. Not tried: a real sandbox's files and a Mac (WKWebView's PDF
 viewer and the frame's sandbox).
 
 0.17.1 makes the Windows icon transparent: the taskbar, the Start menu and
-Explorer show the flame without its white tile. It was looked at in the
-built app's taskbar on Windows 10.
+Explorer show the flame without its white tile. A button pinned to the
+taskbar or a shortcut can keep the old picture after an update until Windows
+refreshes its icon cache (a sign-out does). It was looked at in the built
+app's taskbar on Windows 10.
 
 Not in this version: a files panel and a terminal. The app starts no task
 and publishes no app.
