@@ -3,7 +3,7 @@
 // diagram. A page and a picture are served as blob: addresses, as Spark's
 // loopback server would serve them.
 
-import type { Preview, PreviewKind } from './api';
+import type { FileEntry, FileList, Preview, PreviewKind } from './api';
 
 interface DemoFile {
   kind: PreviewKind;
@@ -84,6 +84,24 @@ export function demoPreviewFile(path: string): Preview {
   if (file.mime) Object.assign(shown, serve(file.text ?? '', file.mime));
   else Object.assign(shown, { text: file.text, language: file.language, sheets: file.sheets, data: file.data });
   return shown;
+}
+
+/** A folder of the demo project, as the Files tab lists it: folders first. */
+export function demoFolder(path: string): FileList {
+  const folder = path.replace(/\/$/, '') || '/workspace';
+  const all = [...files.keys(), '/workspace/README.md', '/workspace/package.json', '/workspace/docs/'];
+  const seen = new Map<string, FileEntry>();
+  for (const file of all) {
+    if (!file.startsWith(`${folder}/`)) continue;
+    const [name, ...rest] = file.slice(folder.length + 1).split('/');
+    if (!name || seen.has(name)) continue;
+    const dir = rest.length > 0;
+    const known = files.get(`${folder}/${name}`);
+    seen.set(name, { name, path: `${folder}/${name}`, dir, size: dir ? 0 : (known?.text ?? known?.data ?? '').length || 1_200, modified: Date.now() - 3_600_000 });
+  }
+  if (seen.size === 0 && folder !== '/workspace' && !all.some((f) => f.startsWith(`${folder}/`))) throw `${folder} is not in the project folder (any more)`;
+  const entries = [...seen.values()].sort((a, b) => (a.dir !== b.dir ? (a.dir ? -1 : 1) : a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1));
+  return { path: folder, entries, more: false };
 }
 
 export function demoPreviewPage(kind: 'html' | 'svg', content: string): Preview {

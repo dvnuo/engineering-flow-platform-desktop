@@ -1,13 +1,14 @@
 import type { ReactNode } from 'react';
 import { openDialog, setView, togglePane, useStore, useT, type View } from '../store';
-import { IconChat, IconDownload, IconGrid, IconHelp, IconList, IconPlug, IconSettings, IconSidebar } from '../icons';
+import { IconChat, IconDownload, IconGrid, IconList, IconPlug, IconSettings, IconSidebar } from '../icons';
 
 /**
  * The first column: what the window shows. Picking the view that is already
  * open folds the list column away, and picking it again brings it back. Apps
  * and tasks are the EFP Portal's: they are offered to a member who signed in.
  * As on the Portal, what one works with is at the top, and the connectors sit
- * at the foot with the settings.
+ * at the foot with the settings. Help (keys and commands) is in the settings
+ * and behind /help.
  */
 export function Rail() {
   const t = useT();
@@ -46,9 +47,6 @@ export function Rail() {
           <span className="rail-dot" />
         </button>
       )}
-      <button type="button" data-nav="help" className="rail-btn" title={t('help')} aria-label={t('help')} onClick={() => openDialog({ kind: 'help' })}>
-        <IconHelp size={18} />
-      </button>
       <button type="button" data-nav="settings" className="rail-btn" title={t('settings')} aria-label={t('settings')} onClick={() => openDialog({ kind: 'settings' })}>
         <IconSettings size={18} />
       </button>

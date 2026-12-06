@@ -2,17 +2,18 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent 
 import { api, type AgentView, type Attachment, type Message, type Part, type Permission, type QuestionRequest, type Session } from '../api';
 import {
   abort, agentOf, chatOf, connect, dropPending, effortLabel, fail, forkChat, getState, openDialog, openWindow, redoChat, rejectQuestion, replyPermission,
-  replyQuestion, resend, resendFrom, send, sessionTitle, shownMessages, splitAttachments, useStore, useT, type Chat, type Pending,
+  replyQuestion, resend, resendFrom, send, sessionTitle, shownMessages, splitAttachments, togglePanel, useStore, useT, type Chat, type Pending,
 } from '../store';
 import {
-  IconAlert, IconArrowDown, IconCheck, IconCopy, IconEdit, IconFolder, IconFork, IconHelp, IconPlus, IconRefresh, IconShare, IconShield,
-  IconWindow,
+  IconAlert, IconArrowDown, IconCheck, IconCopy, IconEdit, IconFiles, IconFolder, IconFork, IconHelp, IconPlus, IconRefresh, IconShare, IconShield,
+  IconTerminal, IconWindow,
 } from '../icons';
 import { Mark, type MarkState } from '../brand';
 import { copyText, Spinner } from './Common';
 import { Composer } from './Composer';
 import { Attached, FileChip } from './Images';
-import { PreviewPanel, previewClick } from './Preview';
+import { SidePanel } from './Panel';
+import { previewClick } from './Preview';
 import { stateLabel } from './Sidebar';
 import { DiffView, Markdown, Reasoning, TodoCard, ToolRow, useToolLabel, WorkGroup } from './Tools';
 
@@ -70,7 +71,7 @@ export function ChatView() {
             </>
           )}
         </div>
-        <PreviewPanel />
+        <SidePanel agent={agent} />
       </div>
     </>
   );
@@ -81,6 +82,7 @@ export function Header({ title, agent, session }: { title: string; agent?: Agent
   // Sharing is the Portal's: it is offered to a member signed in to it.
   const member = useStore((s) => s.tools?.signedIn === true);
   const single = useStore((s) => s.single !== null);
+  const panel = useStore((s) => s.panel);
   return (
     <header className="topbar">
       <div className="topbar-title" title={title}>{title}</div>
@@ -113,6 +115,18 @@ export function Header({ title, agent, session }: { title: string; agent?: Agent
               <IconWindow />
             </button>
           )}
+          <button
+            type="button" className={`icon-btn${panel === 'files' ? ' on' : ''}`} title={t('filesButton')} aria-pressed={panel === 'files'}
+            data-action="files" onClick={() => togglePanel('files')}
+          >
+            <IconFiles />
+          </button>
+          <button
+            type="button" className={`icon-btn${panel === 'terminal' ? ' on' : ''}`} title={t('terminalButton')} aria-pressed={panel === 'terminal'}
+            data-action="terminal" onClick={() => togglePanel('terminal')}
+          >
+            <IconTerminal />
+          </button>
           <button type="button" className="icon-btn" title={t('openFolder')} onClick={() => void api.OpenWorkspace(agent.name).catch(fail)}>
             <IconFolder />
           </button>

@@ -126,8 +126,12 @@ export interface State {
   single: WindowTarget | null;
   elsewhere: Record<string, true>; // conversations open in windows of their own, by chatKey; the main window's
   order: Record<string, string[]>; // by agent: the order the member dragged its conversations into; none is by latest activity
-  preview: PreviewState | null; // what the panel beside the conversation shows
+  panel: Panel | null; // the tab the panel beside the conversation shows; null when it is closed
+  preview: PreviewState | null; // what its Preview tab shows
 }
+
+/** The tabs of the panel beside the conversation. */
+export type Panel = 'files' | 'preview' | 'terminal';
 
 /** What the preview panel is asked to show: a file of a project folder, or a block of a reply. */
 export type PreviewSource =
@@ -158,7 +162,7 @@ let state: State = {
   sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, tools: null, toolsBusy: '', update: null,
   kits: {}, apps: noListing, running: null, opening: '', icons: {}, tasks: noListing,
   view: 'agents', connector: '', app: '', task: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,
-  dialog: null, toasts: [], pane: true, single: null, elsewhere: {}, order: {}, preview: null,
+  dialog: null, toasts: [], pane: true, single: null, elsewhere: {}, order: {}, panel: null, preview: null,
 };
 
 const listeners = new Set<() => void>();
@@ -235,20 +239,46 @@ export function openDialog(dialog: Dialog | null) {
   set({ dialog });
 }
 
-// --- the preview panel ---
+// --- the panel beside the conversation: files, preview, terminal ---
+
+/** Shows the panel on that tab. */
+export function openPanel(panel: Panel) {
+  set({ panel });
+}
+
+/** Shows the panel on that tab, or closes it when it shows that tab already. */
+export function togglePanel(panel: Panel) {
+  if (state.panel === panel) closePanel();
+  else set({ panel });
+}
+
+/** Closes the panel; what the Preview tab showed goes with it. The terminal keeps running. */
+export function closePanel() {
+  previewAsked++;
+  const id = state.preview?.shown?.id;
+  if (id) void api.PreviewEnd(id).catch(() => undefined);
+  set({ panel: null, preview: null });
+}
 
 let previewAsked = 0;
 
 const sameSource = (a: PreviewSource | undefined, b: PreviewSource) => JSON.stringify(a) === JSON.stringify(b);
 
-/** Shows a file or a block of a reply in the panel beside the conversation; the same file again is read anew. */
-export async function showPreview(source: PreviewSource) {
+/**
+ * Shows a file or a block of a reply in the Preview tab, and brings the tab
+ * forward unless reveal is false (a file read anew because it changed); the
+ * same file again is read anew.
+ */
+export async function showPreview(source: PreviewSource, reveal = true) {
   const mine = ++previewAsked;
   const before = state.preview;
   const again = sameSource(before?.source, source);
   // Another file leaves the panel at once; the same one stays shown until its new version is read.
   if (!again && before?.shown?.id) void api.PreviewEnd(before.shown.id).catch(() => undefined);
-  set({ preview: { source, shown: again ? before?.shown ?? null : null, error: '', loading: true, stamp: before?.stamp ?? '' } });
+  set({
+    panel: reveal ? 'preview' : state.panel,
+    preview: { source, shown: again ? before?.shown ?? null : null, error: '', loading: true, stamp: before?.stamp ?? '' },
+  });
   try {
     let shown: Preview;
     if (source.kind === 'file') shown = await api.PreviewFile(source.agent, source.path);
@@ -265,13 +295,6 @@ export async function showPreview(source: PreviewSource) {
     if (mine === previewAsked) set({ preview: { source, shown: null, error: errorText(e), loading: false, stamp } });
   }
   if (again && before?.shown?.id) void api.PreviewEnd(before.shown.id).catch(() => undefined);
-}
-
-export function closePreview() {
-  previewAsked++;
-  const id = state.preview?.shown?.id;
-  if (id) void api.PreviewEnd(id).catch(() => undefined);
-  set({ preview: null });
 }
 
 export function togglePane() {
