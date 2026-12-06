@@ -184,9 +184,12 @@ people know:
   it ends; stopping the turn hands it back to the box.
 - **Model and thinking effort.** Below the box, one button names the model
   and the thinking level picked, as in Claude Code. Its menu lists the
-  models in use: the platform's default, the one picked and the last five
-  picked on this computer; the others are under **More models**, by
-  provider, and one picked there joins the list. **Thinking effort**, for a
+  platform's default, the newest model of each family and the one picked;
+  the older ones are under **More models**, by provider. A family and its
+  newest model are OpenCode's (`family` and `release_date` in
+  `GET /provider`, from models.dev), by provider; a model without a family
+  gets one from its id without its numbers (`gemini-3.7-flash` is a
+  `gemini-flash`). **Thinking effort**, for a
   model that has levels, opens the levels OpenCode lists for it (its
   variants: for example off, low, medium, high, extra high, max), so the
   choice differs from model to model. Each assistant keeps its own model and
@@ -1061,10 +1064,15 @@ Portal or from a folder (see "Apps" and `docs/APPS.md`).
 0.15.1 puts the model and the thinking level in one button, without the
 arrows, as Claude Code does: the level is a submenu of the model menu, and
 the menu shows the models in use, with the others under **More models**.
-The models picked lately are kept on this computer, by the main window,
-which hears the picks of the other windows too. It was tried in the browser
-against the scripted stand-in (pointer and keyboard, light and dark, the
-three languages), and the built app runs `effort.js` with its window.
+It was tried in the browser against the scripted stand-in (pointer and
+keyboard, light and dark, the three languages), and the built app runs
+`effort.js` with its window.
+
+0.15.2 lists the newest model of each family in the model menu, as
+OpenCode tells them apart, instead of the models picked lately; the older
+ones are under **More models**. It was tried in the Go tests, in the browser
+against the scripted stand-in, which now lists older models too, and in the
+built app. Not tried: the families a real sandbox's models list.
 
 Not in this version: a files panel and a terminal. Connectors are still set
 up on the Portal only, and the app starts no task and publishes no app.

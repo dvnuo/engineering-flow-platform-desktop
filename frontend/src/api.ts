@@ -256,6 +256,8 @@ export interface Model {
   providerName: string;
   /** Its thinking levels (OpenCode's variants), from least to most thinking; empty when it has no such choice. */
   variants: string[];
+  /** The newest model of its family at its provider: the menu shows these, the others under "More models". */
+  latest: boolean;
 }
 
 export interface Models {
