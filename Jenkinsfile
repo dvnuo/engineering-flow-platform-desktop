@@ -1,14 +1,14 @@
-// Builds EFP Desktop from a clean checkout: the Windows executable,
-// build/bin/efp.exe, kept with the build, and next to it the
-// statement that describes it (build/bin/efp.release.json): its
+// Builds Spark from a clean checkout: the Windows executable,
+// build/bin/Spark.exe, kept with the build, and next to it the
+// statement that describes it (build/bin/Spark.release.json): its
 // version, size and SHA-256, which installed apps check an update against. A
 // build of the release branch whose version is new is published as a GitHub
 // release, which is where the EFP Portal gets it from.
 //
 // Where a Mac agent is named (DESKTOP_MAC_AGENT_LABEL), the same checkout is
 // then built there for a Mac with Apple silicon: the app, packed as
-// build/bin/efp-darwin-arm64.zip, and its statement,
-// build/bin/efp-darwin-arm64.release.json, published into the same
+// build/bin/Spark-darwin-arm64.zip, and its statement,
+// build/bin/Spark-darwin-arm64.release.json, published into the same
 // GitHub release. Without that label the job
 // builds for Windows alone, as it always did, and tools/mac/release.sh makes
 // the Mac's part of the release by hand, on a Mac.
@@ -159,7 +159,7 @@ pipeline {
   }
 
   stages {
-    stage('EFP Desktop') {
+    stage('Spark') {
       agent { label "${env.DESKTOP_AGENT_LABEL ?: 'windows'}" }
       stages {
         stage('Toolchain') {
@@ -217,7 +217,7 @@ pipeline {
                 run 'go tool wails build -clean -s -m -nosyncgomod -skipbindings -trimpath -nocolour -platform windows/amd64' + linkFlags()
               }
             }
-            archiveArtifacts artifacts: 'build/bin/efp.exe', fingerprint: true
+            archiveArtifacts artifacts: 'build/bin/Spark.exe', fingerprint: true
           }
         }
 
@@ -225,10 +225,10 @@ pipeline {
           steps {
             script {
               withEnv(toolchain()) {
-                run 'go run ./tools/release describe build/bin/efp.exe'
+                run 'go run ./tools/release describe build/bin/Spark.exe'
               }
             }
-            archiveArtifacts artifacts: 'build/bin/efp.release.json', fingerprint: true
+            archiveArtifacts artifacts: 'build/bin/Spark.release.json', fingerprint: true
           }
         }
 
@@ -242,7 +242,7 @@ pipeline {
                 // as the release of its version, and leaves a version alone
                 // that is published already.
                 withCredentials([string(credentialsId: env.DESKTOP_GITHUB_CREDENTIAL.trim(), variable: 'GITHUB_TOKEN')]) {
-                  run 'go run ./tools/release publish build/bin/efp.exe'
+                  run 'go run ./tools/release publish build/bin/Spark.exe'
                 }
               }
             }
@@ -254,7 +254,7 @@ pipeline {
     // The same steps on a Mac, for a Mac. They come after the Windows build,
     // so that a Mac agent that is away holds nothing back; its two files join
     // the release the stage above made.
-    stage('EFP Desktop for a Mac') {
+    stage('Spark for a Mac') {
       when {
         beforeAgent true
         expression { (env.DESKTOP_MAC_AGENT_LABEL ?: '').trim() }
@@ -306,15 +306,18 @@ pipeline {
             script {
               withEnv(toolchain(true)) {
                 sh 'go tool wails build -clean -s -m -nosyncgomod -skipbindings -trimpath -nocolour -platform darwin/arm64' + linkFlags()
+                // The brand package's own Mac icon, in place of the one Wails
+                // makes from build/appicon.png.
+                sh 'cp build/darwin/Spark.icns build/bin/Spark.app/Contents/Resources/iconfile.icns'
                 // Signed ad hoc, the whole app: a Mac with Apple silicon runs
                 // nothing that is not signed at all.
-                sh 'codesign --force --deep --sign - "build/bin/efp.app"'
-                sh 'codesign --verify --deep --strict "build/bin/efp.app"'
+                sh 'codesign --force --deep --sign - "build/bin/Spark.app"'
+                sh 'codesign --verify --deep --strict "build/bin/Spark.app"'
                 // The app is a folder; what is kept, described and downloaded is a zip of it.
-                sh 'go run ./tools/release pack "build/bin/efp.app"'
+                sh 'go run ./tools/release pack "build/bin/Spark.app"'
               }
             }
-            archiveArtifacts artifacts: 'build/bin/efp-darwin-arm64.zip', fingerprint: true
+            archiveArtifacts artifacts: 'build/bin/Spark-darwin-arm64.zip', fingerprint: true
           }
         }
 
@@ -322,10 +325,10 @@ pipeline {
           steps {
             script {
               withEnv(toolchain(true)) {
-                sh 'go run ./tools/release describe build/bin/efp-darwin-arm64.zip'
+                sh 'go run ./tools/release describe build/bin/Spark-darwin-arm64.zip'
               }
             }
-            archiveArtifacts artifacts: 'build/bin/efp-darwin-arm64.release.json', fingerprint: true
+            archiveArtifacts artifacts: 'build/bin/Spark-darwin-arm64.release.json', fingerprint: true
           }
         }
 
@@ -335,7 +338,7 @@ pipeline {
             script {
               withEnv(toolchain(true)) {
                 withCredentials([string(credentialsId: env.DESKTOP_GITHUB_CREDENTIAL.trim(), variable: 'GITHUB_TOKEN')]) {
-                  sh 'go run ./tools/release publish build/bin/efp-darwin-arm64.zip'
+                  sh 'go run ./tools/release publish build/bin/Spark-darwin-arm64.zip'
                 }
               }
             }

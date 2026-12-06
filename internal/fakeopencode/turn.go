@@ -7,7 +7,7 @@ import (
 	"time"
 	"unicode"
 
-	"engineering-flow-platform-desktop/internal/hosttools"
+	"engineering-flow-platform-spark/internal/hosttools"
 )
 
 // run is one scripted turn: the assistant message being written.
@@ -125,7 +125,7 @@ func (r *run) tool(name string, input obj, title, output string, ask func(callID
 	return true
 }
 
-// hostTool runs one of the tools EFP Desktop carries out on the member's PC,
+// hostTool runs one of the tools Spark carries out on the member's PC,
 // the way the sandbox's commands ask for it, and shows it as a shell call.
 // It returns what the tool printed and whether it succeeded.
 func (r *run) hostTool(description string, argv ...string) (output string, succeeded, going bool) {
@@ -142,7 +142,7 @@ func (r *run) hostTool(description string, argv ...string) (output string, succe
 		part["state"] = obj{"status": "running", "input": input, "title": command, "time": obj{"start": start}}
 	})
 	exit := 127
-	output = "efp: EFP Desktop is not answering."
+	output = "efp: Spark is not answering."
 	if r.s.HostFolder != "" {
 		ctx, cancel := context.WithTimeout(r.ctx, time.Minute)
 		answer, err := hosttools.Call(ctx, r.s.HostFolder, argv, "/workspace", nil)

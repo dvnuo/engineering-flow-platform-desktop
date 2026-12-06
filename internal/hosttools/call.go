@@ -23,7 +23,7 @@ type Answer struct {
 
 // ErrNoAnswer says nothing picked the request up: the app is not running, or
 // the agent is not connected.
-var ErrNoAnswer = errors.New("EFP Desktop is not answering")
+var ErrNoAnswer = errors.New("Spark is not answering")
 
 // Call asks for a tool the way the sandbox's command does, and waits for the
 // answer. It is that command in Go: the stand-in sandbox of the demo mode and

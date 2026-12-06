@@ -20,7 +20,7 @@ import (
 	"regexp"
 	"strings"
 
-	"engineering-flow-platform-desktop/internal/opencode"
+	"engineering-flow-platform-spark/internal/opencode"
 )
 
 // The audiences a link may have, as the Portal names them.

@@ -1,4 +1,4 @@
-module engineering-flow-platform-desktop
+module engineering-flow-platform-spark
 
 go 1.26.0
 

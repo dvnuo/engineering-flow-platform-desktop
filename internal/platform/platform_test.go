@@ -10,7 +10,7 @@ func TestWindowsNamesAndAddressesAreWhatTheyWere(t *testing.T) {
 		if got := WithQuery("/api/desktop/profile", name); got != "/api/desktop/profile" {
 			t.Errorf("%q: the address became %s", name, got)
 		}
-		if Executable("jira", name) != "jira.exe" || AppFile(name) != "efp.exe" || StatementFile(name) != "efp.release.json" {
+		if Executable("jira", name) != "jira.exe" || AppFile(name) != "Spark.exe" || StatementFile(name) != "Spark.release.json" {
 			t.Errorf("%q: %s, %s, %s", name, Executable("jira", name), AppFile(name), StatementFile(name))
 		}
 	}
@@ -29,7 +29,7 @@ func TestAMacSaysWhichItIsAndItsFilesCarryItsName(t *testing.T) {
 	if Executable("jira", Mac) != "jira" {
 		t.Errorf("a Mac's program is named %s", Executable("jira", Mac))
 	}
-	if AppFile(Mac) != "efp-darwin-arm64.zip" || StatementFile(Mac) != "efp-darwin-arm64.release.json" {
+	if AppFile(Mac) != "Spark-darwin-arm64.zip" || StatementFile(Mac) != "Spark-darwin-arm64.release.json" {
 		t.Errorf("a Mac's release is %s with %s", AppFile(Mac), StatementFile(Mac))
 	}
 }

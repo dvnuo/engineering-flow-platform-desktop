@@ -69,13 +69,13 @@ func keyFromKeychain(create bool) ([]byte, error) {
 	if found {
 		key, err := hex.DecodeString(stored)
 		if err != nil || len(key) != 32 {
-			return nil, errors.New("the keychain item of EFP Desktop is not a key this app made")
+			return nil, errors.New("the keychain item of Spark is not a key this app made")
 		}
 		dataKey.key = key
 		return key, nil
 	}
 	if !create {
-		return nil, errors.New("the keychain holds no key of EFP Desktop")
+		return nil, errors.New("the keychain holds no key of Spark")
 	}
 	key := make32()
 	if key == nil {

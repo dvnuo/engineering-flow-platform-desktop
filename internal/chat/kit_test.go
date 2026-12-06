@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"engineering-flow-platform-desktop/internal/hosttools"
-	"engineering-flow-platform-desktop/internal/kit"
+	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/kit"
 )
 
 // kitTree writes a folder an agent's instructions and skills are read from.

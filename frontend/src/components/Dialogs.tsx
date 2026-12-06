@@ -539,7 +539,7 @@ export function Welcome() {
   return (
     <div className="home">
       <div className="home-inner narrow">
-        <div className="home-mark"><Mark size={40} state="idle" /></div>
+        <div className="home-mark"><Mark size={48} state="wink" /></div>
         <h1>{t('welcomeTitle')}</h1>
         <p className="home-sub">{t('welcomeBody')}</p>
         <div className="row center">

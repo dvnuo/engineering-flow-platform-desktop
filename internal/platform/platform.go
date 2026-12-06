@@ -61,18 +61,18 @@ func Executable(program, name string) string {
 }
 
 // AppFile is the file a release of the app itself is for a platform: the
-// program for Windows, and a zip of the app (efp.app) for a Mac.
+// program for Windows, and a zip of the app (Spark.app) for a Mac.
 func AppFile(name string) string {
 	if IsWindows(name) {
-		return "efp.exe"
+		return "Spark.exe"
 	}
-	return "efp-" + name + ".zip"
+	return "Spark-" + name + ".zip"
 }
 
 // StatementFile is the file a build writes about AppFile, next to it.
 func StatementFile(name string) string {
 	if IsWindows(name) {
-		return "efp.release.json"
+		return "Spark.release.json"
 	}
-	return "efp-" + name + ".release.json"
+	return "Spark-" + name + ".release.json"
 }

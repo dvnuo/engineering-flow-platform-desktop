@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"engineering-flow-platform-desktop/internal/fakeopencode"
+	"engineering-flow-platform-spark/internal/fakeopencode"
 )
 
 type sandbox struct {

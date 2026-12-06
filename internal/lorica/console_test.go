@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"engineering-flow-platform-desktop/internal/lorica"
-	"engineering-flow-platform-desktop/internal/mocklor"
+	"engineering-flow-platform-spark/internal/lorica"
+	"engineering-flow-platform-spark/internal/mocklor"
 )
 
 // The test binary doubles as the lor executable: started with this variable

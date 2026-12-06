@@ -10,8 +10,8 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
-	"engineering-flow-platform-desktop/internal/fakeportal"
-	"engineering-flow-platform-desktop/internal/hosttools"
+	"engineering-flow-platform-spark/internal/fakeportal"
+	"engineering-flow-platform-spark/internal/hosttools"
 )
 
 // PortalURL is the EFP Portal this build talks to until the member names

@@ -9,8 +9,8 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
-	"engineering-flow-platform-desktop/internal/hosttools"
-	"engineering-flow-platform-desktop/internal/selfupdate"
+	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/selfupdate"
 )
 
 // evUpdate carries a selfupdate.State to the UI.

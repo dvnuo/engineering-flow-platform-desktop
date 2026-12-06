@@ -14,7 +14,7 @@ import (
 	"net/http"
 	"os"
 
-	"engineering-flow-platform-desktop/internal/fakegithub"
+	"engineering-flow-platform-spark/internal/fakegithub"
 )
 
 func main() {

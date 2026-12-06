@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"engineering-flow-platform-desktop/internal/chat"
-	"engineering-flow-platform-desktop/internal/store"
+	"engineering-flow-platform-spark/internal/chat"
+	"engineering-flow-platform-spark/internal/store"
 )
 
 // A model or thinking level picked in a window of one conversation is told to

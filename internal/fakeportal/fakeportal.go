@@ -1,4 +1,4 @@
-// Package fakeportal imitates the part of the EFP Portal that EFP Desktop
+// Package fakeportal imitates the part of the EFP Portal that Spark
 // talks to: the approval of a desktop sign-in, the member's connectors as the
 // tools want them configured, the tools for download, the assistant types
 // with their instructions and skills, the lists of the member's apps and
@@ -27,7 +27,7 @@ import (
 	"sync"
 	"time"
 
-	"engineering-flow-platform-desktop/internal/platform"
+	"engineering-flow-platform-spark/internal/platform"
 )
 
 type obj = map[string]any
@@ -109,7 +109,7 @@ func New() *Server {
 		{Name: "kubectl", About: "the Kubernetes command line"},
 	} {
 		// Stand-ins for programs: text of a size that takes a moment to fetch.
-		f.Data = bytes.Repeat([]byte("EFP Desktop demo stand-in for "+f.Name+".\n"), 6000)
+		f.Data = bytes.Repeat([]byte("Spark demo stand-in for "+f.Name+".\n"), 6000)
 		s.SetFile(f)
 	}
 	instance := func(name, address string, secret string) obj {
@@ -346,7 +346,7 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 		`body{font:15px/1.6 system-ui,"Segoe UI",sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#fff;color:#212121}` +
 		`main{max-width:28rem;padding:2rem}h1{font-size:1.15rem;margin:0 0 .4rem}p{margin:0;color:#606060}` +
 		`@media(prefers-color-scheme:dark){body{background:#191919;color:#f5f5f5}p{color:#b8b8b8}}</style></head>` +
-		`<body><main><h1>The demo has no Portal behind it</h1><p>With a real EFP Portal this is the page EFP Desktop opened: ` +
+		`<body><main><h1>The demo has no Portal behind it</h1><p>With a real EFP Portal this is the page Spark opened: ` +
 		`an app, a task, a shared conversation, or your settings.</p></main></body></html>`))
 }
 
@@ -698,7 +698,7 @@ func (s *Server) tooOld(w http.ResponseWriter, r *http.Request) bool {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusUpgradeRequired)
-	_, _ = w.Write([]byte(`{"detail":"This version of EFP Desktop is too old for this Portal."}`))
+	_, _ = w.Write([]byte(`{"detail":"This version of Spark is too old for this Portal."}`))
 	return true
 }
 

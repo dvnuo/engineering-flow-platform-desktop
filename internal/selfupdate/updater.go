@@ -20,8 +20,8 @@ import (
 	"sync"
 	"time"
 
-	"engineering-flow-platform-desktop/internal/archive"
-	"engineering-flow-platform-desktop/internal/platform"
+	"engineering-flow-platform-spark/internal/archive"
+	"engineering-flow-platform-spark/internal/platform"
 )
 
 const (
@@ -276,11 +276,11 @@ func (u *Updater) Install(ctx context.Context) error {
 	if offer == nil {
 		switch blocked {
 		case BlockedFolder:
-			return errors.New("EFP Desktop cannot write to its own folder. Get the new build from the EFP Portal and put it there")
+			return errors.New("Spark cannot write to its own folder. Get the new build from the EFP Portal and put it there")
 		case BlockedPlain:
-			return errors.New("the EFP Portal is reached without HTTPS, so EFP Desktop does not update itself from it. Get the new build from the EFP Portal")
+			return errors.New("the EFP Portal is reached without HTTPS, so Spark does not update itself from it. Get the new build from the EFP Portal")
 		}
-		return errors.New("there is no newer build of EFP Desktop to install")
+		return errors.New("there is no newer build of Spark to install")
 	}
 	var err error
 	if app := appOf(u.Program); app != "" {
@@ -322,7 +322,7 @@ func (u *Updater) installApp(ctx context.Context, r Release, portal, app string)
 	}
 	program := programIn(fresh, filepath.Base(u.Program))
 	if program == "" {
-		return errors.New("the download holds no EFP Desktop, and it was thrown away")
+		return errors.New("the download holds no Spark, and it was thrown away")
 	}
 	probe := u.Probe
 	if probe == nil {

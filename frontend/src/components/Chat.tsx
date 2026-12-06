@@ -42,7 +42,7 @@ export function ChatView() {
       {fresh ? (
         <div className="home">
           <div className="home-inner">
-            <div className="home-mark"><Mark size={40} state={agent.state === 'starting' ? 'thinking' : 'idle'} /></div>
+            <div className="home-mark"><Mark size={48} state={agent.state === 'starting' ? 'thinking' : agent.state === 'stopped' ? 'sleep' : 'idle'} /></div>
             <h1>{t('greeting')}</h1>
             <p className="home-sub">{t('greetingSub', { agent: agent.name, folder: agent.workspace })}</p>
             <Composer key={`${agentName}\n`} agent={agent} chat={chat} session="" />
@@ -123,7 +123,7 @@ function NoAgent() {
   return (
     <div className="home">
       <div className="home-inner narrow">
-        <div className="home-mark"><Mark size={40} state="idle" /></div>
+        <div className="home-mark"><Mark size={48} state="idle" /></div>
         <h1>{t('noAgentsTitle')}</h1>
         <p className="home-sub">{t('noAgentsBody')}</p>
         <button type="button" className="btn primary" disabled={!usable} onClick={() => openDialog({ kind: 'new-agent' })}>
@@ -299,6 +299,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   const writing = chat.busy && lastPart?.type === 'text' && !!lastPart.text && !last.completed;
   const failed = chat.error && !(last && last.role !== 'user' && last.error);
   const wentWrong = !!chat.error || !!(last && last.role !== 'user' && last.error);
+  const stopped = !chat.error && !!last && last.role !== 'user' && last.error === 'aborted';
 
   return (
     <div className="thread-wrap">
@@ -338,7 +339,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
           {chat.questions.map((q) => <QuestionCard key={q.id} request={q} />)}
           {chat.permissions.map((p) => <PermissionCard key={p.id} permission={p} />)}
           {(chat.busy || shown.length > 0) && (
-            <Presence chat={chat} lastPart={lastPart} agent={agent} quiet={writing} wentWrong={wentWrong} sent={chat.pending.length > 0} />
+            <Presence chat={chat} lastPart={lastPart} agent={agent} quiet={writing} wentWrong={wentWrong} stopped={stopped} />
           )}
         </div>
         <div ref={room} className="room" aria-hidden="true" />
@@ -352,54 +353,58 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   );
 }
 
-/**
- * When the latest turn was seen to begin. A new conversation gets its id just
- * after its first message goes out, which rebuilds the thread; the wink is
- * carried over that.
- */
-let turnBegan = 0;
-const WINK = 520;
+/** How long the flame shows a turn that ended well before it rests, in milliseconds. */
+const DONE_FOR = 1600;
+
+/** OpenCode's tools that only read: the flame focuses while one runs, and runs for the others. */
+const READING_TOOLS = new Set(['read', 'grep', 'glob', 'list', 'ls', 'webfetch', 'websearch', 'codesearch', 'todoread']);
 
 /**
- * The mark at the end of a conversation. It winks when a request goes out,
- * thinks while the model or a tool works, nods once when the turn ends well,
- * and otherwise rests. A turn that failed or was stopped leaves it still; the
- * reason is in the thread above it.
+ * The flame at the end of a conversation (brand.tsx has the states). While a
+ * turn runs it thinks, focuses on a tool that reads, runs with one that does
+ * something, and waits on a permission or a question. A turn that ends well
+ * gets a moment of done; one that failed shows the error. Then the flame
+ * stands still: only the conversation at work moves.
  */
-function Presence(props: { chat: Chat; lastPart: Part | undefined; agent: AgentView; quiet: boolean; wentWrong: boolean; sent: boolean }) {
+function Presence(props: { chat: Chat; lastPart: Part | undefined; agent: AgentView; quiet: boolean; wentWrong: boolean; stopped: boolean }) {
   const t = useT();
   const toolLabel = useToolLabel();
   const { chat, lastPart, agent } = props;
-  // Opened on a turn that is already running, it goes straight to thinking.
-  const [motion, setMotion] = useState<MarkState>(() => {
-    if (!chat.busy) return 'still';
-    return props.sent || Date.now() - turnBegan < WINK ? 'wink' : 'thinking';
-  });
+  const [ended, setEnded] = useState(false); // a turn ended well a moment ago
   const was = useRef(chat.busy);
-
-  useEffect(() => {
-    if (chat.busy && props.sent) turnBegan = Date.now();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (was.current === chat.busy) return;
     was.current = chat.busy;
-    if (chat.busy) turnBegan = Date.now();
-    setMotion(chat.busy ? 'wink' : props.wentWrong ? 'still' : 'success');
+    if (chat.busy || props.wentWrong) {
+      setEnded(false);
+      return;
+    }
+    setEnded(true);
+    const timer = setTimeout(() => setEnded(false), DONE_FOR);
+    return () => clearTimeout(timer);
   }, [chat.busy]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const toolRunning = lastPart?.type === 'tool' && lastPart.status !== 'completed' && lastPart.status !== 'error';
   let label = t('thinking');
+  let state: MarkState = 'thinking';
   if (agent.state === 'starting') label = t(stateLabel(agent));
   else if (chat.retry) label = t('retrying', { reason: chat.retry });
-  else if (chat.permissions.length > 0) label = t('permTitle');
-  else if (chat.questions.length > 0) label = t('questionWaiting');
-  else if (lastPart?.type === 'tool' && lastPart.status !== 'completed' && lastPart.status !== 'error') {
+  else if (chat.permissions.length > 0) {
+    label = t('permTitle');
+    state = 'waiting';
+  } else if (chat.questions.length > 0) {
+    label = t('questionWaiting');
+    state = 'waiting';
+  } else if (toolRunning) {
     label = t('running', { tool: toolLabel(lastPart.tool ?? '') });
+    state = READING_TOOLS.has((lastPart.tool ?? '').toLowerCase()) ? 'focus' : 'running';
   }
+  if (!chat.busy) state = ended ? 'done' : props.wentWrong && !props.stopped ? 'error' : 'idle';
   return (
     // Not a div: the last message keeps its own row of actions in view (:last-of-type).
-    <footer className={`presence${chat.busy ? ' working' : ''}`}>
-      <Mark size={20} state={motion} onDone={() => setMotion(was.current ? 'thinking' : 'still')} />
+    <footer className={`presence${chat.busy || ended ? ' working' : ''}`}>
+      <Mark size={20} state={state} still={!chat.busy && !ended} />
       {/* While the reply is being written the text itself shows the work. */}
       {chat.busy && !props.quiet && <span>{label}</span>}
     </footer>

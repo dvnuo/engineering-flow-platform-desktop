@@ -1,4 +1,4 @@
-# EFP Desktop
+# Spark
 
 A desktop app, for Windows and for a Mac with Apple silicon, for working with
 OpenCode agents that run in Lorica
@@ -6,7 +6,7 @@ sandboxes. Lorica has only a command line (`lor`); this app puts a chat window
 on top of it: pick or create an agent (a sandbox bound to a project folder),
 talk to it, watch its tools run, approve what policy says needs approval.
 The interface calls an agent an assistant (助手), as the EFP Portal does; this
-README and the code say agent. The program is `efp.exe` (`efp` on a Mac).
+README and the code say agent. The program is `Spark.exe` (`Spark.app` on a Mac).
 
 The connectors' command-line tools (jira, confluence, jenkins, ...) do not run
 in the sandbox, whose network cannot reach most of those systems: they run on
@@ -55,7 +55,7 @@ build tool is pinned in `go.mod` and runs as `go tool wails`, so there is
 nothing else to install, and no C compiler is needed.
 
 ```
-go tool wails build      # -> build\bin\efp.exe
+go tool wails build      # -> build\bin\Spark.exe
 go tool wails dev        # the app with live reload
 ```
 
@@ -94,9 +94,9 @@ The Mac app is built on a Mac, which also needs Xcode's command line tools
 reached through cgo.
 
 ```
-go tool wails build -platform darwin/arm64         # -> build/bin/efp.app
-codesign --force --deep --sign - build/bin/efp.app  # signed ad hoc
-go run ./tools/release pack build/bin/efp.app       # -> build/bin/efp-darwin-arm64.zip
+go tool wails build -platform darwin/arm64         # -> build/bin/Spark.app
+codesign --force --deep --sign - build/bin/Spark.app  # signed ad hoc
+go run ./tools/release pack build/bin/Spark.app       # -> build/bin/Spark-darwin-arm64.zip
 ```
 
 The zip is what members download and what installed apps update from. The
@@ -263,7 +263,7 @@ the app opens the Portal's approval page in the browser, the member presses
 Allow there, and the Portal sends the browser back to a port the app opened
 on this PC (127.0.0.1) with a code, which the app trades for a sign-in
 together with a secret that never left it (PKCE). Sign out there, or remove
-the PC on the Portal (account menu > EFP Desktop computers).
+the PC on the Portal (account menu > Spark computers).
 
 **What comes from the Portal.** The member's connectors, as their assistants
 on the Portal get them: their own values where they customized a connector,
@@ -430,7 +430,7 @@ and the dialog says so.
 on offer is for this kind of computer, that its version is greater than the
 app's own (an app is never taken back to an older build), that the download
 has the size and SHA-256 the Portal stated, and that the new program runs on
-this PC and says it is that version (`efp.exe --self-check` prints
+this PC and says it is that version (`Spark.exe --self-check` prints
 the version and ends). The Portal is trusted for the app's builds as it is
 for the connectors' tools: builds carry no signature of their own, and what
 the Portal the app talks to offers, over that connection, is what is
@@ -441,20 +441,23 @@ HTTPS (or on this computer); with a plain `http://` address it shows the
 newer build and opens the Portal's download page instead.
 
 **The swap.** Windows lets a running program be renamed, not overwritten. The
-running build becomes `efp.old.exe`, the download
-(`efp.new.exe`) takes its name, the new build is started, waits for
+running build becomes `Spark.old.exe`, the download
+(`Spark.new.exe`) takes its name, the new build is started, waits for
 the old one to end and removes it. Nothing is installed and no administrator
 rights are needed, as long as the app's own folder can be written to. Where
 it cannot (Program Files, a read-only share), the dialog opens the Portal's
 download instead, and the member puts the new program in place by hand.
 
-**The program's name.** The program is `efp.exe`, and on a Mac the app is
-`efp.app` with the program `Contents/MacOS/efp`; the name shown in the menu
-bar and the window stays EFP Desktop. Builds before 0.10.0 were
-`efp-desktop.exe` and `EFP Desktop.app`. An update keeps the name the program
-or the app has where it runs, so an `efp-desktop.exe` stays `efp-desktop.exe`
-and an `EFP Desktop.app` stays `EFP Desktop.app`, and their shortcuts keep
-working; on a Mac the app's contents are replaced whole.
+**The program's name.** The program is `Spark.exe`, and on a Mac the app is
+`Spark.app` with the program `Contents/MacOS/Spark`; the menu bar and the
+window say Spark. Until 0.13 the app was EFP Desktop: builds from 0.10.0 were
+`efp.exe` and `efp.app`, and builds before it `efp-desktop.exe` and
+`EFP Desktop.app`. An update keeps the name the program or the app has where
+it runs, so an `efp.exe` stays `efp.exe` (and shows Spark once updated), and
+its shortcuts keep working; on a Mac the app's contents are replaced whole. A
+member who wants the new name downloads Spark from the Portal once and removes
+the old program. The app's folders keep the name `EFP Desktop` (see "Layout"),
+so settings, the sign-in and history carry over either way.
 
 **From a build before 0.9.0.** Those builds installed only a release signed
 with a key compiled into them, and none was built with one: they show that a
@@ -473,7 +476,7 @@ is updated. The sign-in and the switches are kept.
 1. Raise the version in `internal/version/version.go` and in `wails.json`; a
    test keeps the two equal. Apps take a release only when its version is
    greater than theirs.
-2. Build. `go run ./tools/release describe` writes `efp.release.json`
+2. Build. `go run ./tools/release describe` writes `Spark.release.json`
    next to the executable: the version, the size and the SHA-256.
 3. Publish. `go run ./tools/release publish` attaches both files to the
    GitHub release `v<version>` of this repository, which it makes when it
@@ -482,7 +485,7 @@ is updated. The sign-in and the switches are kept.
    does not describe it or is for another version, and leaves a version
    alone that is published already. The Jenkins job does this for builds of
    `master` once `DESKTOP_GITHUB_CREDENTIAL` names the token's credential.
-4. On the Portal, an administrator opens Administration > EFP Desktop
+4. On the Portal, an administrator opens Administration > Spark
    releases (`/desktop/releases`) and pulls the release. The Portal
    downloads the two files with its own token and offers them from then
    on: its download page (`/desktop/download`, open to anyone who can reach
@@ -496,9 +499,9 @@ A Portal can still be built with the two files in its image instead (its
 pulled release is offered before the image's.
 
 **A release for a Mac** is the same release with two more files. On the Mac
-agent, `go run ./tools/release describe "build/bin/efp.app"` packs
-the app into `efp-darwin-arm64.zip` and writes
-`efp-darwin-arm64.release.json` beside it. The statement names the
+agent, `go run ./tools/release describe "build/bin/Spark.app"` packs
+the app into `Spark-darwin-arm64.zip` and writes
+`Spark-darwin-arm64.release.json` beside it. The statement names the
 platform, and a Mac takes no Windows release and Windows no Mac's. `publish` then adds the
 two files to the release `v<version>` the Windows build made (or makes it,
 when the Mac comes first). One pull on the Portal takes what the release
@@ -529,12 +532,12 @@ For a Mac with Apple silicon (`darwin-arm64`), macOS 11 or newer. The app
 does what it does on Windows; this is what differs.
 
 **Getting it.** The Portal's download page (`/desktop/download`) offers
-`efp-darwin-arm64.zip`. Unpack it and move `efp.app` to the
+`Spark-darwin-arm64.zip`. Unpack it and move `Spark.app` to the
 Applications folder, or to another folder of your own. The app is signed ad
 hoc: it carries no Apple Developer ID and is not notarised, so macOS refuses
 it the first time it is opened. Open it once, close the message, then allow
 it under System Settings > Privacy & Security ("Open Anyway"). Where that
-button does not appear, `xattr -dr com.apple.quarantine /Applications/efp.app`
+button does not appear, `xattr -dr com.apple.quarantine /Applications/Spark.app`
 in a terminal does the same. Updates the app fetches itself
 are not asked about again.
 
@@ -569,12 +572,12 @@ app with the proxy named, which wins over the system's settings as on
 Windows:
 
 ```
-HTTPS_PROXY=http://proxy.example:8080 "/Applications/efp.app/Contents/MacOS/efp"
+HTTPS_PROXY=http://proxy.example:8080 "/Applications/Spark.app/Contents/MacOS/Spark"
 ```
 
 **Updates.** The whole app is replaced. The zip is downloaded next to the
 app and unpacked there, the new app is asked for its version
-(`Contents/MacOS/efp --self-check`), the running app is moved aside,
+(`Contents/MacOS/Spark --self-check`), the running app is moved aside,
 the new one takes its name and is opened, and it removes what was left. The
 folder the app is in must be one the member can write to. An app opened
 straight from the Downloads folder may be run by macOS from a read-only copy
@@ -675,7 +678,7 @@ skills is replaced, when no conversation is busy.
 | `internal/ghrelease` | the calls to GitHub's API that publishing needs, with the standard library alone |
 | `internal/mocklor`, `internal/fakeopencode`, `internal/fakeportal`, `internal/mocktool` | the stand-ins behind demo mode and the tests |
 | `frontend/src` | the interface: `store.ts` (state), `commands.ts` (the app's slash commands), `components/`, `brand.tsx`, `styles.css` |
-| `brand/EFP-Desktop` | the files of the brand package the app is made from |
+| `brand/Spark` | where the app's icons, flame and wordmark come from, in the Spark A08 brand package |
 | `tools/smoke`, `smoke.go` | the end-to-end check of the built app |
 | `tools/e2e` | a script that serves the EFP Portal's own code for `TestAgainstARealPortal`, and a stand-in GitHub (`internal/fakegithub`) on two local ports, to try a release from publishing to the update |
 
@@ -690,29 +693,46 @@ contract as a stand-in.
 
 ## Look
 
-The look follows the EFP Desktop 1.0 brand package. `brand/EFP-Desktop` holds
-the files of it the app is made from, and the package's `README.md`; the rest
-of the package (the icons of other systems, the tray icons, the dark tiles,
-the guide) is not in this repository. From `Theme/theme.css` come the colours of the
-light and the dark theme (black, white and greys), the corner radii (8 px
-buttons, 12 px cards, 16 px message box) and the 224 px list column. The
-lists and controls are one step smaller than the package's 14 px body, and
-rows are lower than its 36 px controls: the app is a dense tool. What is
-read at length, the messages and the message box, is 15 px in a column of
-at most 768 px. Colour is kept for the state of an agent, errors and code.
+Spark's flame, wordmark and icons come from the Spark A08 brand package
+(v2); `brand/Spark/README.md` says which of its files the app uses and where
+each went, and the rest of the package (the PNG sizes, the 90 standalone
+animations, the lockups) is not in this repository. The colours, corner radii
+and the 224 px list column are the ones the app had before: black, white and
+greys, light and dark, 8 px buttons, 12 px cards, 16 px message box. The flame
+is the one colourful thing in the window. The lists and controls are one step
+smaller than a 14 px body and rows are low: the app is a dense tool. What is
+read at length, the messages and the message box, is 15 px in a column of at
+most 768 px. Colour is otherwise kept for the state of an agent, errors and
+code.
 
-The mark is a prompt, `>_`, drawn without a tile inside the window
-(`frontend/src/brand.tsx`); the still mark is the drawing of
-`Logo/mark-light.svg`. Its four motions are the package's own files
-(`Motion/*-light.svg`, copied to `frontend/src/assets/motion`), used as the package
-says: idle while the app waits for input (the opening screens), a wink when a
-message goes out, thinking while the model or a tool works, a nod when the
-turn ends well, and the still mark after a failed or stopped turn. While the
-app starts, the mark winks every 2.2 seconds over the product's name, the
-tagline "Think it. Build it." (in English in every language) and "Starting…"
-(the mark is still, with the reason, when the start fails). With
-animation effects turned off in Windows the mark is always still; the text
-beside it still says what is going on.
+The flame is the package's own web component, `<efp-flame>`
+(`frontend/src/assets/spark/efp-flame.js`, used through
+`frontend/src/brand.tsx`). It draws every state in one element, so no
+animation file is shipped. Its states follow what the agent does:
+
+| State | When |
+| --- | --- |
+| idle | waiting for the member (the opening screens) |
+| wink | now and then while the app starts, and on the first-run welcome |
+| thinking | a request went out, the model works, the agent starts |
+| focus | a tool that reads (read, grep, glob, list, web fetch) runs |
+| running | any other tool runs, the tools on this PC among them |
+| waiting | a permission or a question is open |
+| done | the turn ended well, for a moment |
+| error | the turn failed, or the app could not start |
+| sleep | the agent is stopped |
+
+A turn that was stopped goes back to idle. The flame at the end of a
+conversation moves only while its turn runs (and for the moment of done);
+then it stands faint and still, so only the conversation at work moves. With
+animation effects turned off, or the window hidden, the component draws the
+state's pose and stops. The text beside a flame always says the state.
+
+While the app starts, the flame winks now and then over the wordmark, the
+tagline "Think it. Build it." and "Starting…", with "Powered by Engineering
+Flow Platform" at the foot of the window; the tagline and the foot are in
+English in every language. When the start fails the flame shows the error
+and the reason is under it.
 
 The app starts in the theme and language it had when last used (kept in
 `localStorage`), so the start screen is not light for a member who works
@@ -723,9 +743,11 @@ title bar: the window is moved by it, a double click on it maximises, and the
 minimise, maximise and close buttons in its right corner are drawn by the
 page (`frontend/src/components/Window.tsx`).
 
-The Windows icon is the package's light tile: `Windows/EFP-light.ico` copied
-to `build/windows/icon.ico`, and `Windows/EFP-light-1024.png` to
-`build/appicon.png`.
+The icons are the package's: `Desktop/Spark.ico` is `build/windows/icon.ico`;
+`Desktop/Mac.png` is `build/appicon.png`, from which Wails makes a Mac icon,
+and the Mac build then puts the package's `Desktop/Spark.icns`
+(`build/darwin/Spark.icns`) in its place (`tools/mac/release.sh`, the
+Jenkinsfile).
 
 ## Languages
 
@@ -997,6 +1019,21 @@ run and removed after it, and without git (see "Tools on this PC"). The
 Portal offers `gh` once its administrator gives the build the GitHub CLI's
 published zip. It was tried in the Go tests against the stand-in Portal and
 a stand-in program; the real `gh` was tried by hand (see "Not verified yet").
+
+0.14.0 renames the app Spark. The program is `Spark.exe` and the Mac app
+`Spark.app`, the window, menus and messages say Spark, and the Portal is
+asked for and offers the new file names (`Spark.exe`, `Spark.release.json`,
+`Spark-darwin-arm64.zip`, `Spark-darwin-arm64.release.json`); a Portal
+without this change cannot pull 0.14.0. The look is the Spark A08 package's:
+the flame in place of the `>_` mark, with a state for what the agent does,
+the wordmark and "Powered by Engineering Flow Platform" on the start screen,
+and new icons. What the app keeps under its old name, so that an update
+loses nothing: its folders (`EFP Desktop`), the Keychain item and bundle
+identifier on a Mac, the guard that lets one copy run, `EFP-Desktop/<version>`
+in `User-Agent` (the Portal reads it), and in the sandbox the `efp` command
+and the `.efp-desktop` folder. It was tried in the Go tests, the built app on
+Windows and the browser against the scripted stand-in. Not tried: the icons
+and the flame on a Mac.
 
 Not in this version: a files panel and a terminal. Connectors are still set
 up on the Portal only, and the app starts no task and publishes no app.

@@ -4,7 +4,7 @@ import {
   attachDropped, boot, getState, newChat, openDialog, sessionTitle, setDragging, setView, togglePane, useStore, useT, windowFocused,
 } from './store';
 import { isMac } from './platform';
-import { Mark, reducedMotion } from './brand';
+import { Mark, Wordmark, reducedMotion } from './brand';
 import { Rail } from './components/Rail';
 import { AgentsPane } from './components/Sidebar';
 import { ConnectorsPane, ConnectorsView } from './components/Connectors';
@@ -15,27 +15,31 @@ import { Toasts } from './components/Common';
 import { WindowControls } from './components/Window';
 
 /**
- * When the mark winks while the app starts, in milliseconds (a wink lasts
- * 0.52 s). The first comes once the screen has faded in, so a start quicker
- * than that shows the mark at rest rather than half closed.
+ * When the flame winks while the app starts, in milliseconds. The first wink
+ * comes once the screen has faded in, so a start quicker than that shows the
+ * flame at rest.
  */
 const FIRST_WINK = 400;
-const WINK_EVERY = 2200;
+const WINK_LASTS = 900;
+const WINK_EVERY = 2600;
 
 /**
- * What shows while the app starts: the mark winking now and then, the
- * product's name and tagline under it, and under them what is going on (or
- * why it could not start). With animation effects turned off the mark stays
- * still.
+ * What shows while the app starts: the flame, winking now and then, the name
+ * and the tagline under it, and under them what is going on (or why it could
+ * not start, with the flame showing the error). The platform it belongs to is
+ * named at the foot. With animation effects turned off the flame stands still.
  */
 function Splash({ error }: { error: string }) {
   const t = useT();
-  const [round, setRound] = useState(0); // 0: at rest; each round after it, a wink
+  const [winking, setWinking] = useState(false);
   useEffect(() => {
     if (error || reducedMotion()) return;
-    let timer = setTimeout(function next() {
-      setRound((r) => r + 1);
-      timer = setTimeout(next, WINK_EVERY);
+    let timer = setTimeout(function wink() {
+      setWinking(true);
+      timer = setTimeout(() => {
+        setWinking(false);
+        timer = setTimeout(wink, WINK_EVERY - WINK_LASTS);
+      }, WINK_LASTS);
     }, FIRST_WINK);
     return () => clearTimeout(timer);
   }, [error]);
@@ -43,13 +47,13 @@ function Splash({ error }: { error: string }) {
     <div className="splash">
       <div className="drag-top" />
       <div className="splash-body">
-        {/* A new mark each round: its motion starts over. */}
-        <Mark key={round} size={64} state={error || round === 0 ? 'still' : 'wink'} />
-        <div className="splash-name">Engineering Flow Platform Desktop</div>
-        {/* The tagline is the brand's, in English in every language. */}
+        <Mark size={72} state={error ? 'error' : winking ? 'wink' : 'idle'} />
+        <Wordmark className="splash-name" />
+        {/* The tagline and the foot are the brand's, in English in every language. */}
         <div className="splash-tagline" lang="en">Think it. Build it.</div>
         {error ? <p className="splash-error">{error}</p> : <div className="splash-status" role="status">{t('starting')}</div>}
       </div>
+      <div className="splash-foot" lang="en">Powered by Engineering Flow Platform</div>
       <WindowControls />
     </div>
   );
@@ -177,7 +181,7 @@ function WindowTitle() {
     return open ? sessionTitle(open, t('untitled')) : '';
   });
   useEffect(() => {
-    const name = title ? `${title} – EFP Desktop` : 'EFP Desktop';
+    const name = title ? `${title} – Spark` : 'Spark';
     document.title = name;
     appWindow.setTitle(name);
   }, [title]);

@@ -19,14 +19,14 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
-	"engineering-flow-platform-desktop/internal/chat"
-	"engineering-flow-platform-desktop/internal/hosttools"
-	"engineering-flow-platform-desktop/internal/lorica"
-	"engineering-flow-platform-desktop/internal/opencode"
-	"engineering-flow-platform-desktop/internal/platform"
-	"engineering-flow-platform-desktop/internal/selfupdate"
-	"engineering-flow-platform-desktop/internal/store"
-	"engineering-flow-platform-desktop/internal/version"
+	"engineering-flow-platform-spark/internal/chat"
+	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/lorica"
+	"engineering-flow-platform-spark/internal/opencode"
+	"engineering-flow-platform-spark/internal/platform"
+	"engineering-flow-platform-spark/internal/selfupdate"
+	"engineering-flow-platform-spark/internal/store"
+	"engineering-flow-platform-spark/internal/version"
 )
 
 // Version of the app.
@@ -224,7 +224,7 @@ func (a *App) seedDemo() {
 	}
 	readme := filepath.Join(workspace, "README.md")
 	if _, err := os.Stat(readme); err != nil {
-		_ = os.WriteFile(readme, []byte("# Demo project\n\nA folder for trying EFP Desktop without Lorica.\n"), 0o644)
+		_ = os.WriteFile(readme, []byte("# Demo project\n\nA folder for trying Spark without Lorica.\n"), 0o644)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

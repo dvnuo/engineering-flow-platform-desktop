@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"engineering-flow-platform-desktop/internal/fakeportal"
-	"engineering-flow-platform-desktop/internal/platform"
+	"engineering-flow-platform-spark/internal/fakeportal"
+	"engineering-flow-platform-spark/internal/platform"
 )
 
 // The test program doubles as the app in TestARunningProgramReplacesItself.
@@ -92,7 +92,7 @@ func newBench(t *testing.T) *bench {
 	b := &bench{t: t, portal: fakeportal.New()}
 	server := httptest.NewServer(b.portal)
 	t.Cleanup(server.Close)
-	b.program = filepath.Join(t.TempDir(), "efp.exe")
+	b.program = filepath.Join(t.TempDir(), "Spark.exe")
 	if err := os.WriteFile(b.program, []byte(installed), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestABuildThatCannotReplaceItselfSaysWhy(t *testing.T) {
 	b := newBench(t)
 	b.offer("0.6.0")
 
-	b.updater.Program = filepath.Join(filepath.Dir(b.program), "no such folder", "efp.exe")
+	b.updater.Program = filepath.Join(filepath.Dir(b.program), "no such folder", "Spark.exe")
 	st, err := b.check()
 	if err != nil || st.Available != "0.6.0" || st.Blocked != BlockedFolder {
 		t.Fatalf("a folder that cannot be written to: %+v, %v", st, err)
@@ -281,7 +281,7 @@ func TestInstallPutsTheNewBuildInPlaceAndStartsIt(t *testing.T) {
 		t.Fatalf("the program in place is %q", data)
 	}
 	fresh, old := beside(b.program)
-	if filepath.Base(fresh) != "efp.new.exe" || filepath.Base(old) != "efp.old.exe" {
+	if filepath.Base(fresh) != "Spark.new.exe" || filepath.Base(old) != "Spark.old.exe" {
 		t.Fatalf("the files beside the program: %s, %s", fresh, old)
 	}
 	if data, _ := os.ReadFile(old); string(data) != installed {
@@ -351,7 +351,7 @@ func TestABuildThatDoesNotAnswerForItsVersionIsLeftOut(t *testing.T) {
 	}
 	b.unchanged()
 
-	for _, said := range []string{"0.5.0", "0.7.0", "", "EFP Desktop"} {
+	for _, said := range []string{"0.5.0", "0.7.0", "", "Spark"} {
 		b.updater.Probe = func(context.Context, string) (string, error) { return said, nil }
 		if err := b.updater.Install(context.Background()); err == nil {
 			t.Fatalf("a build that says it is %q was installed as 0.6.0", said)
@@ -370,12 +370,12 @@ func TestABuildThatDoesNotAnswerForItsVersionIsLeftOut(t *testing.T) {
 
 func TestAnAddressOffThePortalIsRefused(t *testing.T) {
 	for target, want := range map[string]string{
-		"":                                     "https://portal.example/efp/api/desktop/release/efp.exe",
-		"/api/desktop/release/efp.exe":         "https://portal.example/efp/api/desktop/release/efp.exe",
+		"":                                     "https://portal.example/efp/api/desktop/release/Spark.exe",
+		"/api/desktop/release/Spark.exe":       "https://portal.example/efp/api/desktop/release/Spark.exe",
 		"https://portal.example/elsewhere.exe": "https://portal.example/elsewhere.exe",
-		"https://other.example/efp.exe":        "",
-		"http://portal.example/efp.exe":        "",
-		"//other.example/efp.exe":              "",
+		"https://other.example/Spark.exe":      "",
+		"http://portal.example/Spark.exe":      "",
+		"//other.example/Spark.exe":            "",
 	} {
 		got, err := onPortal("https://portal.example/efp", target, "")
 		if (err != nil) != (want == "") || got != want {

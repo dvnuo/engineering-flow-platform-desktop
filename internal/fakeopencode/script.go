@@ -93,9 +93,9 @@ func (r *run) play(text string) string {
 		}
 
 	case mentions(text, "本机", "本機", "this pc", "my pc", "efp jira"):
-		if !r.stream("reasoning", say("Jira 在成员的网络里，沙盒连不上；用 EFP Desktop 在成员电脑上运行的 jira 工具。",
-			"Jira 在成員的網絡裏，沙盒連不上；使用 EFP Desktop 在成員電腦上執行的 jira 工具。",
-			"Jira sits on the member's network, which the sandbox cannot reach: use the jira tool that EFP Desktop runs on the member's PC.")) {
+		if !r.stream("reasoning", say("Jira 在成员的网络里，沙盒连不上；用 Spark 在成员电脑上运行的 jira 工具。",
+			"Jira 在成員的網絡裏，沙盒連不上；使用 Spark 在成員電腦上執行的 jira 工具。",
+			"Jira sits on the member's network, which the sandbox cannot reach: use the jira tool that Spark runs on the member's PC.")) {
 			break
 		}
 		output, succeeded, going := r.hostTool("List open issues with the jira tool on the member's PC",
@@ -110,9 +110,9 @@ func (r *run) play(text string) string {
 		default:
 			reason := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(output), "efp:"))
 			r.stream("text", say(
-				"jira 工具没有运行：\n\n> "+reason+"\n\n请在 EFP Desktop 左侧的“连接器”里登录 Portal 并打开 Jira，然后再让我试一次。\n",
-				"jira 工具沒有執行：\n\n> "+reason+"\n\n請在 EFP Desktop 左側的「連接器」登入 Portal 並開啟 Jira，然後再讓我試一次。\n",
-				"The jira tool did not run:\n\n> "+reason+"\n\nSign in to the Portal and switch Jira on under Connectors in EFP Desktop, then ask me again.\n"))
+				"jira 工具没有运行：\n\n> "+reason+"\n\n请在 Spark 左侧的“连接器”里登录 Portal 并打开 Jira，然后再让我试一次。\n",
+				"jira 工具沒有執行：\n\n> "+reason+"\n\n請在 Spark 左側的「連接器」登入 Portal 並開啟 Jira，然後再讓我試一次。\n",
+				"The jira tool did not run:\n\n> "+reason+"\n\nSign in to the Portal and switch Jira on under Connectors in Spark, then ask me again.\n"))
 		}
 
 	case mentions(text, "jira", "confluence", "工单", "工單", "ticket"):

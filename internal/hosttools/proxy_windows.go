@@ -94,7 +94,7 @@ func askWinHTTP(cfg sysProxy, target string) (string, bool) {
 	if procWinHTTPOpen.Find() != nil || procProxyForURL.Find() != nil {
 		return "", false
 	}
-	agent, _ := windows.UTF16PtrFromString("EFP Desktop")
+	agent, _ := windows.UTF16PtrFromString("Spark")
 	session, _, _ := procWinHTTPOpen.Call(uintptr(unsafe.Pointer(agent)), uintptr(winhttpNoProxy), 0, 0, 0)
 	if session == 0 {
 		return "", false

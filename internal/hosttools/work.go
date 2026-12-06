@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"engineering-flow-platform-desktop/internal/archive"
+	"engineering-flow-platform-spark/internal/archive"
 )
 
 // What a signed-in member gets from the Portal besides connectors and tools:
@@ -110,7 +110,7 @@ func (m *Manager) KitFolder(ctx context.Context, id string) (string, error) {
 	s := m.sess
 	m.mu.Unlock()
 	if s.Token == "" {
-		return have(errors.New("EFP Desktop is not signed in to the EFP Portal, which is where an assistant type's instructions and skills come from"))
+		return have(errors.New("Spark is not signed in to the EFP Portal, which is where an assistant type's instructions and skills come from"))
 	}
 	ask, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
@@ -259,7 +259,7 @@ func (m *Manager) read(ctx context.Context, path string, out any) (portal string
 	case errors.Is(err, ErrSignedOut), errors.Is(err, ErrTooOld):
 		_ = m.Refresh(ctx) // the same answer there, which is where the app takes note of it
 	case errors.Is(err, ErrNoSupport):
-		err = errors.New("this EFP Portal does not offer that to EFP Desktop yet (it answered 404)")
+		err = errors.New("this EFP Portal does not offer that to Spark yet (it answered 404)")
 	}
 	return s.Portal, err
 }

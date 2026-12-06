@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"engineering-flow-platform-desktop/internal/fakeportal"
-	"engineering-flow-platform-desktop/internal/hosttools"
-	"engineering-flow-platform-desktop/internal/platform"
+	"engineering-flow-platform-spark/internal/fakeportal"
+	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/platform"
 )
 
 // The test binary stands in for the tools: see TestMain in runner_test.go.
@@ -487,7 +487,7 @@ func TestAPortalThatNoLongerAnswersThisVersionPausesTheTools(t *testing.T) {
 	if !st.SignedIn || !st.Outdated || st.Error == "" || commands(d.m) != "" {
 		t.Fatalf("%+v, commands %q", st, commands(d.m))
 	}
-	if _, err := d.m.Lookup("jira"); err == nil || !strings.Contains(err.Error(), "update EFP Desktop") {
+	if _, err := d.m.Lookup("jira"); err == nil || !strings.Contains(err.Error(), "update Spark") {
 		t.Fatalf("a tool of an app that is too old: %v", err)
 	}
 	if d.changed == before {

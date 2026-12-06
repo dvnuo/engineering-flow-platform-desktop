@@ -96,7 +96,7 @@ func newRig(t *testing.T) *rig {
 		Poll: 20 * time.Millisecond, Linger: 3 * time.Second, // longer than the caller's own pauses between looks
 		Lookup: func(tool string) (Launch, error) {
 			if tool != "echo" {
-				return Launch{}, fmt.Errorf("%s is switched off. The member can switch it on in EFP Desktop, under Connectors", tool)
+				return Launch{}, fmt.Errorf("%s is switched off. The member can switch it on in Spark, under Connectors", tool)
 			}
 			return Launch{Path: self, Env: append(os.Environ(), helperEnv+"=1", "TOOL_SECRET=s3cret")}, nil
 		},
