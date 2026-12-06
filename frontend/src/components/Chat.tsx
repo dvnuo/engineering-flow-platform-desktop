@@ -400,11 +400,14 @@ function Presence(props: { chat: Chat; lastPart: Part | undefined; agent: AgentV
     label = t('running', { tool: toolLabel(lastPart.tool ?? '') });
     state = READING_TOOLS.has((lastPart.tool ?? '').toLowerCase()) ? 'focus' : 'running';
   }
-  if (!chat.busy) state = ended ? 'done' : props.wentWrong && !props.stopped ? 'error' : 'idle';
+  // What went wrong outranks the moment of done: the error, or the stop, may
+  // be heard of just after the turn ended.
+  const celebrating = ended && !props.wentWrong;
+  if (!chat.busy) state = celebrating ? 'done' : props.wentWrong && !props.stopped ? 'error' : 'idle';
   return (
     // Not a div: the last message keeps its own row of actions in view (:last-of-type).
-    <footer className={`presence${chat.busy || ended ? ' working' : ''}`}>
-      <Mark size={20} state={state} still={!chat.busy && !ended} />
+    <footer className={`presence${chat.busy || celebrating ? ' working' : ''}`}>
+      <Mark size={20} state={state} still={!chat.busy && !celebrating} />
       {/* While the reply is being written the text itself shows the work. */}
       {chat.busy && !props.quiet && <span>{label}</span>}
     </footer>
