@@ -188,9 +188,9 @@ people know:
   choice differs from model to model. Each assistant keeps its own model and
   level, whichever window picks them: a pick shows at once in the main window
   and in every window of one conversation. The level stays when the model
-  changes; a model without it gets the
-  nearest lower level that still thinks, and its default when it has none,
-  which the menu says. `/effort` shows or changes it, as in Claude Code.
+  changes; a model without it gets the nearest lower level that still thinks,
+  and its default when it has none, which the menu says. `/effort` shows or
+  changes it, as in Claude Code.
 - **The messages.** A message of the member can be copied, or changed and
   sent again, which takes back what followed it (OpenCode's revert). The last
   reply can be written again. The new message goes to the top of the window

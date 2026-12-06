@@ -52,11 +52,14 @@
     const fromWindow = await until('the level the window picked', () => level() !== first && level(), 60000);
     const items = await levels();
     expect(items[items.length - 1].classList.contains('checked'), 'the highest level is checked here');
-    const ownPick = items[2].querySelector('.menu-label').textContent;
+    // Another level that thinks: neither the default nor the window's pick.
+    const other = items.slice(1).find((item) => !item.classList.contains('checked'));
+    expect(other, 'the model has a second level to pick');
+    const ownPick = other.querySelector('.menu-label').textContent;
     await report('shows the window\'s pick: ' + fromWindow);
 
     // 2. This window picks another; the window waits for it.
-    items[2].click();
+    other.click();
     await until('the own pick', () => level() === ownPick, 5000);
     await report('picked: ' + ownPick);
 

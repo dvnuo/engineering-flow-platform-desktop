@@ -53,6 +53,8 @@ type App struct {
 
 	bridgeMu sync.Mutex
 	bridge   atomic.Pointer[bridge] // the windows of one conversation, once one was opened; see bridge.go
+
+	choiceMu sync.Mutex // picks of a model or level are stored and told in one order
 }
 
 // NewApp opens the app's data folder.
@@ -590,7 +592,11 @@ func (a *App) SetAgentEffort(name, effort string) error {
 }
 
 // setChoice stores a change of an agent's model or level and tells the pages.
+// Pages are told in the order the picks were stored, so the last one they
+// hear is the one kept.
 func (a *App) setChoice(name string, change func(*store.Agent), told AgentChoice) error {
+	a.choiceMu.Lock()
+	defer a.choiceMu.Unlock()
 	_, ok, err := a.data().UpdateAgent(name, change)
 	if !ok && err == nil {
 		err = fmt.Errorf("no assistant named %q", name)

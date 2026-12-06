@@ -455,10 +455,27 @@ export async function saveSettings(settings: Settings): Promise<boolean> {
 
 // --- agents ---
 
+// The model or level last picked for each agent, in this window or another,
+// numbered in the order heard. Reading the list goes through lor and takes a
+// while: a pick heard meanwhile is newer than what the list says, and stays.
+let choices = 0;
+const lastChoice = new Map<string, { at: number; patch: Partial<AgentView> }>();
+
+function choose(name: string, patch: Partial<AgentView>) {
+  choices++;
+  lastChoice.set(name, { at: choices, patch: { ...lastChoice.get(name)?.patch, ...patch } });
+  patchAgent(name, patch);
+}
+
 export async function refreshAgents() {
+  const asked = choices;
   try {
     const list = await api.ListAgents();
-    set({ agents: list.agents, agentsError: list.error });
+    const agents = list.agents.map((a) => {
+      const c = lastChoice.get(a.name);
+      return c && c.at > asked ? { ...a, ...c.patch } : a;
+    });
+    set({ agents, agentsError: list.error });
   } catch (e) {
     set({ agentsError: errorText(e) });
   }
@@ -589,7 +606,7 @@ async function loadMenus(agent: string) {
 }
 
 export async function setModel(agent: string, model: string) {
-  patchAgent(agent, { model });
+  choose(agent, { model });
   try {
     await api.SetAgentModel(agent, model);
   } catch (e) {
@@ -645,7 +662,7 @@ export function effortOf(s: State, agent: string): string {
 }
 
 export async function setEffort(agent: string, effort: string) {
-  patchAgent(agent, { effort });
+  choose(agent, { effort });
   try {
     await api.SetAgentEffort(agent, effort);
   } catch (e) {
@@ -967,7 +984,7 @@ function onAgentChoice(c: AgentChoice) {
   const patch: Partial<AgentView> = {};
   if (c.model !== undefined) patch.model = c.model;
   if (c.effort !== undefined) patch.effort = c.effort;
-  patchAgent(c.name, patch);
+  choose(c.name, patch);
 }
 
 function onKit(status: KitStatus) {
