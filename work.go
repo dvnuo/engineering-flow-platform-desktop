@@ -115,10 +115,16 @@ func (a *App) SetAgentKit(name string, choice store.KitChoice) (AgentKitView, er
 	if err != nil {
 		return a.kitView(agent), err
 	}
-	agent.Kit = choice
-	if err := st.PutAgent(agent); err != nil {
+	// Only the kit is written, so a model or level picked meanwhile stays.
+	stored, ok, err := st.UpdateAgent(name, func(agent *store.Agent) { agent.Kit = choice })
+	if !ok && err == nil {
+		err = fmt.Errorf("no assistant named %q", name)
+	}
+	if err != nil {
+		agent.Kit = choice
 		return a.kitView(agent), err
 	}
+	agent = stored
 	h, err := a.hub(name)
 	if err != nil {
 		return a.kitView(agent), nil // saved; it is brought in when the agent can be started

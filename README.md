@@ -14,10 +14,10 @@ this PC, on its own network, and the agent in the sandbox calls them through
 the app (see "Tools on this PC"). The app keeps itself current from the EFP
 Portal (see "Releases and updates").
 
-Built with Wails v2 (Go) and React (TypeScript). Version 0.12.0 is an early
+Built with Wails v2 (Go) and React (TypeScript). Version 0.12.1 is an early
 version: its tests run end to end against a stand-in for `lor`. Version 0.2.0
 was used on a real Lorica installation, where it creates and starts sandboxes
-itself; what 0.3.0 to 0.12.0 add has not been tried there yet. The Mac build
+itself; what 0.3.0 to 0.12.1 add has not been tried there yet. The Mac build
 came with 0.6.0 and was written on Windows: it has not been built or run on a
 Mac (see "On a Mac" and "Not verified yet").
 
@@ -186,9 +186,11 @@ people know:
   model that has them, its thinking levels: the ones OpenCode lists for it
   (its variants: for example off, low, medium, high, extra high, max), so the
   choice differs from model to model. Each assistant keeps its own model and
-  level. The level stays when the model changes; a model without it gets the
-  nearest lower level that still thinks, and its default when it has none,
-  which the menu says. `/effort` shows or changes it, as in Claude Code.
+  level, whichever window picks them: a pick shows at once in the main window
+  and in every window of one conversation. The level stays when the model
+  changes; a model without it gets the nearest lower level that still thinks,
+  and its default when it has none, which the menu says. `/effort` shows or
+  changes it, as in Claude Code.
 - **The messages.** A message of the member can be copied, or changed and
   sent again, which takes back what followed it (OpenCode's revert). The last
   reply can be written again. The new message goes to the top of the window
@@ -782,6 +784,12 @@ writes a report; it is never part of a normal build.
 window of its own: it checks that the window starts, hears the main window's
 conversation and closes with it, and takes a picture of each window.
 
+`-WindowScript` runs a script in each window of one conversation too, which
+reports into the same file. With `-Script tools\smoke\effort.js -WindowScript
+tools\smoke\effort-window.js` the window picks a thinking level and the main
+window must show it, the main window picks another and the window must show
+that, and the window goes back to the default.
+
 An update of the built app is driven the same way. It needs a Portal that
 offers a newer build (`tools\e2e\portal.py` serves the Portal's own code
 from a folder its `scripts/prepare-desktop-tools.sh` filled), and a smoke
@@ -943,6 +951,13 @@ tried in the Go tests against the scripted OpenCode, which lists variants and
 records the level on both messages as OpenCode does, and in the browser
 against the scripted stand-in. Not tried: the levels a real sandbox's models
 list, and a reply's thinking with a real model.
+
+0.12.1 shows a model or thinking level picked in a window of one
+conversation in the main window too, and the other way round: the main
+window's process keeps the pick and tells every window. It was tried in the
+Go tests through the windows' bridge, in the built app with a main window and
+a window of one conversation picking in turn (`effort.js`), and in the browser
+against the scripted stand-in, whose tabs share a pick.
 
 Not in this version: a files panel and a terminal. Connectors are still set
 up on the Portal only, and the app starts no task and publishes no app.

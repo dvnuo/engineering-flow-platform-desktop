@@ -2199,13 +2199,13 @@ func (h *Hub) SetMcp(name string, on bool) ([]opencode.McpServer, error) {
 	if err := h.oc.SetMcp(ctx, name, on); err != nil {
 		return []opencode.McpServer{}, err
 	}
-	if a, ok := h.store.Agent(h.name); ok {
+	// Only the switch is written, so a model or level picked meanwhile stays.
+	_, _, _ = h.store.UpdateAgent(h.name, func(a *store.Agent) {
 		a.McpOff = slices.DeleteFunc(a.McpOff, func(n string) bool { return n == name })
 		if !on {
 			a.McpOff = append(a.McpOff, name)
 		}
-		_ = h.store.PutAgent(a)
-	}
+	})
 	return h.oc.Mcp(ctx)
 }
 

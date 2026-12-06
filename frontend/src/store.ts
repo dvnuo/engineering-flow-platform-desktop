@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from 'react';
 import {
   api, on, errorText, windowShows, windowTarget,
-  type AgentKitView, type AgentStatus, type AgentView, type Attachment, type ChatError, type Command, type Environment,
+  type AgentChoice, type AgentKitView, type AgentStatus, type AgentView, type Attachment, type ChatError, type Command, type Environment,
   type KitChoice, type KitStatus, type McpServer, type Message, type MessageUpdate, type Model, type Models, type Part, type Permission,
   type PermissionRequest, type PermissionResolved, type PortalApps, type PortalTasks, type QuestionAsked, type QuestionRequest,
   type QuestionResolved, type Session, type SessionStatus, type SessionUpdate, type Settings, type ToolsStatus, type Transcript,
@@ -455,10 +455,27 @@ export async function saveSettings(settings: Settings): Promise<boolean> {
 
 // --- agents ---
 
+// The model or level last picked for each agent, in this window or another,
+// numbered in the order heard. Reading the list goes through lor and takes a
+// while: a pick heard meanwhile is newer than what the list says, and stays.
+let choices = 0;
+const lastChoice = new Map<string, { at: number; patch: Partial<AgentView> }>();
+
+function choose(name: string, patch: Partial<AgentView>) {
+  choices++;
+  lastChoice.set(name, { at: choices, patch: { ...lastChoice.get(name)?.patch, ...patch } });
+  patchAgent(name, patch);
+}
+
 export async function refreshAgents() {
+  const asked = choices;
   try {
     const list = await api.ListAgents();
-    set({ agents: list.agents, agentsError: list.error });
+    const agents = list.agents.map((a) => {
+      const c = lastChoice.get(a.name);
+      return c && c.at > asked ? { ...a, ...c.patch } : a;
+    });
+    set({ agents, agentsError: list.error });
   } catch (e) {
     set({ agentsError: errorText(e) });
   }
@@ -589,7 +606,7 @@ async function loadMenus(agent: string) {
 }
 
 export async function setModel(agent: string, model: string) {
-  patchAgent(agent, { model });
+  choose(agent, { model });
   try {
     await api.SetAgentModel(agent, model);
   } catch (e) {
@@ -645,7 +662,7 @@ export function effortOf(s: State, agent: string): string {
 }
 
 export async function setEffort(agent: string, effort: string) {
-  patchAgent(agent, { effort });
+  choose(agent, { effort });
   try {
     await api.SetAgentEffort(agent, effort);
   } catch (e) {
@@ -962,6 +979,14 @@ function onQuestionResolved(r: QuestionResolved) {
   updateChat(r.agent, r.sessionId, (c) => ({ ...c, questions: c.questions.filter((q) => q.id !== r.id) }));
 }
 
+/** A model or thinking level picked in any window: every window shows it and sends with it. */
+function onAgentChoice(c: AgentChoice) {
+  const patch: Partial<AgentView> = {};
+  if (c.model !== undefined) patch.model = c.model;
+  if (c.effort !== undefined) patch.effort = c.effort;
+  choose(c.name, patch);
+}
+
 function onKit(status: KitStatus) {
   const choice = state.kits[status.agent]?.choice ?? agentOf(state, status.agent)?.kit ?? { kind: '' };
   set({ kits: { ...state.kits, [status.agent]: { choice, status } } });
@@ -973,6 +998,7 @@ function wire() {
   if (wired) return;
   wired = true;
   on<AgentStatus>('agent:status', onAgentStatus);
+  on<AgentChoice>('agent:choice', onAgentChoice);
   on<MessageUpdate>('chat:message', onMessage);
   on<Transcript>('chat:snapshot', applyTranscript);
   on<SessionStatus>('chat:status', onStatus);

@@ -158,6 +158,24 @@ func (s *Store) PutAgent(agent Agent) error {
 	return s.write("agents.json", append(agents, agent))
 }
 
+// UpdateAgent changes one managed agent in place and returns it as stored.
+// The read and the write are one step, so two windows changing different
+// things of the same agent at once both keep their change. ok is false when
+// there is no such agent.
+func (s *Store) UpdateAgent(name string, change func(*Agent)) (agent Agent, ok bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	agents := []Agent{}
+	_ = s.read("agents.json", &agents)
+	for i := range agents {
+		if agents[i].Name == name {
+			change(&agents[i])
+			return agents[i], true, s.write("agents.json", agents)
+		}
+	}
+	return Agent{}, false, nil
+}
+
 // RemoveAgent forgets an agent. Its cached conversations stay on disk.
 func (s *Store) RemoveAgent(name string) error {
 	s.mu.Lock()
