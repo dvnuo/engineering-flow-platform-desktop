@@ -533,7 +533,7 @@ func ParseModels(raw any, fallback string) Models {
 				name = mid
 			}
 			// The newest of each family so far, by the provider.
-			this := release{mid, str(model, "release_date")}
+			this := release{id: mid, date: str(model, "release_date"), beta: str(model, "status") == "beta"}
 			key := pid + "\x00" + familyOf(mid, str(model, "family"))
 			if at, ok := newest[key]; !ok || this.after(seen[at]) {
 				newest[key] = len(models.Items)
@@ -558,14 +558,25 @@ func ParseModels(raw any, fallback string) Models {
 
 // release is what tells a newer model of a family from an older one, as
 // OpenCode itself does: the later release_date (YYYY-MM-DD), then the
-// greater id, read with its numbers as numbers.
-type release struct{ id, date string }
+// greater id, read with its numbers as numbers. A beta model is the newest
+// only of a family that has nothing else (OpenCode already leaves out alpha
+// and deprecated ones).
+type release struct {
+	id, date string
+	beta     bool
+}
 
 func (r release) after(o release) bool {
+	if r.beta != o.beta {
+		return !r.beta
+	}
 	if r.date != o.date {
 		return r.date > o.date
 	}
-	return naturalLess(o.id, r.id)
+	if naturalLess(o.id, r.id) || naturalLess(r.id, o.id) {
+		return naturalLess(o.id, r.id)
+	}
+	return r.id > o.id // a-2 and a-02: the same whichever is met first
 }
 
 // familyOf is the family OpenCode gives a model (from models.dev), else one

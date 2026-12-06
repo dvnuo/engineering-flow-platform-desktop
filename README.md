@@ -1064,9 +1064,9 @@ Portal or from a folder (see "Apps" and `docs/APPS.md`).
 0.15.1 puts the model and the thinking level in one button, without the
 arrows, as Claude Code does: the level is a submenu of the model menu, and
 the menu shows the models in use, with the others under **More models**.
-It was tried in the browser
-against the scripted stand-in (pointer and keyboard, light and dark, the
-three languages), and the built app runs `effort.js` with its window.
+It was tried in the browser against the scripted stand-in (pointer and
+keyboard, light and dark, the three languages), and the built app runs
+`effort.js` with its window.
 
 0.15.2 lists the newest model of each family in the model menu, as
 OpenCode tells them apart, instead of the models picked lately; the older

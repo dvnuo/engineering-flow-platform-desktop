@@ -162,7 +162,11 @@ func TestParseModelsLatestOfEachFamily(t *testing.T) {
 	    "gemini-3.5-flash":{"family":"gemini-flash","release_date":"2026-03-01"},
 	    "gemini-3.5-flash-lite":{"family":"gemini-flash-lite","release_date":"2026-03-01"},
 	    "gemini-3.7-pro":{"family":"gemini-pro","release_date":"2026-09-01"},
-	    "gemini-3.5-pro":{"family":"gemini-pro","release_date":"2026-03-01"}}},
+	    "gemini-3.5-pro":{"family":"gemini-pro","release_date":"2026-03-01"},
+	    "gemini-3.8-pro-preview":{"family":"gemini-pro","release_date":"2026-11-01","status":"beta"},
+	    "gemini-4-ultra-preview":{"family":"gemini-ultra","release_date":"2026-11-01","status":"beta"},
+	    "m-02":{"family":"m","release_date":"2026-01-01"},
+	    "m-2":{"family":"m","release_date":"2026-01-01"}}},
 	  {"id":"c","name":"C","models":{
 	    "auto":{},
 	    "gpt-5.5":{"release_date":"2026-08-01"},
@@ -180,8 +184,9 @@ func TestParseModelsLatestOfEachFamily(t *testing.T) {
 	}
 	sort.Strings(latest)
 	// Without a family, one is read from the id; without a date, the greater
-	// version is the newer; a family is the provider's own.
-	want := "c/auto,c/gpt-5.10-mini,c/gpt-5.5,c/o3,g/gemini-3.5-flash-lite,g/gemini-3.7-flash,g/gemini-3.7-pro,v/gemini-3.5-flash"
+	// version is the newer; a beta is the newest only when alone; a family is
+	// the provider's own; a tie is decided the same way each time.
+	want := "c/auto,c/gpt-5.10-mini,c/gpt-5.5,c/o3,g/gemini-3.5-flash-lite,g/gemini-3.7-flash,g/gemini-3.7-pro,g/gemini-4-ultra-preview,g/m-2,v/gemini-3.5-flash"
 	if got := strings.Join(latest, ","); got != want {
 		t.Fatalf("latest:\n got %s\nwant %s", got, want)
 	}
