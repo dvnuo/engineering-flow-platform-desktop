@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 import type { AgentView, Session } from '../api';
 import { api } from '../api';
 import {
-  chatKey, connect, fail, newChat, openDialog, openSession, openWindow, refreshAgents, renameSession, selectAgent, sessionTitle,
-  stopAgent, useStore, useT, type Chat, type SessionsOf,
+  chatKey, connect, fail, inOrder, moveSession, newChat, openDialog, openSession, openWindow, orderByTime, refreshAgents, renameSession,
+  selectAgent, sessionTitle, stopAgent, useStore, useT, type Chat, type SessionsOf,
 } from '../store';
 import type { Key } from '../i18n';
 import {
@@ -63,7 +63,8 @@ export function AgentsPane() {
   const usable = !!env && (!!env.lorPath || env.settings.demo);
   const [query, setQuery] = useState('');
   const sessions = useStore((s) => s.sessions[s.agent]);
-  const found = query.trim() ? matching(sessions?.list ?? [], query) : [];
+  const kept = useStore((s) => s.order[s.agent]);
+  const found = query.trim() ? matching(inOrder(sessions?.list ?? [], kept), query) : [];
 
   return (
     <aside className="pane">
@@ -180,6 +181,14 @@ function groupOf(updated: number, now: number): Key {
   return 'earlier';
 }
 
+const sessionType = 'application/x-efp-session';
+
+/**
+ * An agent's conversations: by their latest activity under Today, Yesterday
+ * and so on, until the member drags one to another place. From then on the
+ * list is in the member's order (new ones on top) until they ask for the
+ * order by time again.
+ */
 function SessionList({ agent, sessions, query }: { agent: string; sessions: SessionsOf | undefined; query: string }) {
   const t = useT();
   const open = useStore((s) => s.session);
@@ -187,33 +196,87 @@ function SessionList({ agent, sessions, query }: { agent: string; sessions: Sess
   const unread = useStore((s) => s.unread);
   const elsewhere = useStore((s) => s.elsewhere);
   const member = useStore((s) => s.tools?.signedIn === true);
+  const kept = useStore((s) => s.order[agent]);
   const [renaming, setRenaming] = useState('');
+  const [dragged, setDragged] = useState('');
+  const [slot, setSlot] = useState(-1); // where the dragged one would land: before row `slot`, or after the last
   if (!sessions?.loaded) return null;
   if (sessions.list.length === 0) return <div className="session-empty">{t('noSessions')}</div>;
-  const list = query.trim() ? matching(sessions.list, query) : sessions.list;
+  const all = inOrder(sessions.list, kept);
+  const searching = query.trim() !== '';
+  const list = searching ? matching(all, query) : all;
   if (list.length === 0) return <div className="session-empty">{t('searchNone')}</div>;
+
+  // Only the whole list can be put in another order, not what a search found.
+  const movable = !searching && list.length > 1;
+  const from = list.findIndex((s) => s.id === dragged);
+  const over = (e: DragEvent<HTMLDivElement>, i: number) => {
+    if (!dragged || !e.dataTransfer.types.includes(sessionType)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const box = e.currentTarget.getBoundingClientRect();
+    setSlot(e.clientY > box.top + box.height / 2 ? i + 1 : i);
+  };
+  const end = () => {
+    setDragged('');
+    setSlot(-1);
+  };
+  const drop = (e: DragEvent<HTMLDivElement>) => {
+    if (!dragged || from < 0 || slot < 0) return end();
+    e.preventDefault();
+    moveSession(agent, dragged, slot > from ? slot - 1 : slot);
+    end();
+  };
+  // A slot right before or after the dragged row would leave it where it is.
+  const shows = (s: number) => dragged !== '' && slot === s && s !== from && s !== from + 1;
 
   const now = Date.now();
   const groups: Array<{ key: Key; list: Session[] }> = [];
-  for (const s of list) {
-    const key = groupOf(s.updated, now);
-    const last = groups[groups.length - 1];
-    if (last && last.key === key) last.list.push(s);
-    else groups.push({ key, list: [s] });
+  if (kept) groups.push({ key: 'orderOwn', list });
+  else {
+    for (const s of list) {
+      const key = groupOf(s.updated, now);
+      const last = groups[groups.length - 1];
+      if (last && last.key === key) last.list.push(s);
+      else groups.push({ key, list: [s] });
+    }
   }
+  const index = new Map(list.map((s, i) => [s.id, i]));
   return (
-    <div className="sessions">
+    <div className="sessions" onDragLeave={(e) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSlot(-1);
+    }}>
       {groups.map((group) => (
         <div key={group.key}>
-          <div className="session-group">{t(group.key)}</div>
-          {group.list.map((s) =>
-            renaming === s.id ? (
+          {kept ? (
+            <div className="session-group own">
+              <span>{t('orderOwn')}</span>
+              <button type="button" className="link-btn" title={t('orderByTimeHint')} onClick={() => orderByTime(agent)}>{t('orderByTime')}</button>
+            </div>
+          ) : (
+            <div className="session-group">{t(group.key)}</div>
+          )}
+          {group.list.map((s) => {
+            const i = index.get(s.id) ?? 0;
+            return renaming === s.id ? (
               <RenameBox key={s.id} initial={sessionTitle(s, '')} onDone={(title) => {
                 setRenaming('');
                 if (title !== null) void renameSession(agent, s, title);
               }} />
             ) : (
-              <div key={s.id} className={`session${open === s.id ? ' open' : ''}`} onClick={() => openSession(agent, s.id)}>
+              <div
+                key={s.id} draggable={movable}
+                className={`session${open === s.id ? ' open' : ''}${s.id === dragged ? ' dragging' : ''}${shows(i) ? ' drop-before' : ''}${i === list.length - 1 && shows(i + 1) ? ' drop-after' : ''}`}
+                onClick={() => openSession(agent, s.id)}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(sessionType, s.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                  setDragged(s.id);
+                }}
+                onDragOver={(e) => over(e, i)}
+                onDrop={drop}
+                onDragEnd={end}
+              >
                 <span className="session-title">{sessionTitle(s, t('untitled'))}</span>
                 {elsewhere[chatKey(agent, s.id)] && (
                   <span className="session-elsewhere" title={t('inOwnWindow')}><IconWindow size={13} /></span>
@@ -232,8 +295,8 @@ function SessionList({ agent, sessions, query }: { agent: string; sessions: Sess
                   <IconMore size={16} />
                 </Menu>
               </div>
-            ),
-          )}
+            );
+          })}
         </div>
       ))}
     </div>

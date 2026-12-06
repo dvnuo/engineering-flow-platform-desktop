@@ -14,10 +14,10 @@ this PC, on its own network, and the agent in the sandbox calls them through
 the app (see "Tools on this PC"). The app keeps itself current from the EFP
 Portal (see "Releases and updates").
 
-Built with Wails v2 (Go) and React (TypeScript). Version 0.11.0 is an early
+Built with Wails v2 (Go) and React (TypeScript). Version 0.11.1 is an early
 version: its tests run end to end against a stand-in for `lor`. Version 0.2.0
 was used on a real Lorica installation, where it creates and starts sandboxes
-itself; what 0.3.0 to 0.11.0 add has not been tried there yet. The Mac build
+itself; what 0.3.0 to 0.11.1 add has not been tried there yet. The Mac build
 came with 0.6.0 and was written on Windows: it has not been built or run on a
 Mac (see "On a Mac" and "Not verified yet").
 
@@ -150,6 +150,13 @@ The list of conversations has a search over their titles (`Ctrl+K`), and a
 conversation's row shows what it is doing: working, waiting for an answer,
 or done with a reply not read yet.
 
+The list shows the latest first, under Today, Yesterday and so on, until a
+conversation is dragged to another place in it. From then on that
+assistant's list keeps the member's order: a reply does not move a
+conversation, and a new one comes on top. *Sort by time* at its top goes back
+to the latest first. The order is kept on this computer (the app's
+`localStorage`), one for each assistant.
+
 **A window of its own.** A conversation opens in a window of its own, from
 its menu in the list or the button at the top of the conversation, so that
 several can be worked in side by side. Such a window shows the conversation
@@ -172,9 +179,7 @@ people know:
   message box, are attached to the message (a pasted picture is saved in the
   project folder's `uploads`). With the box empty, `↑` brings back the last
   message. A message written while a turn runs waits for it and goes out when
-  it ends; stopping the turn hands it back to the box. Several waiting
-  messages go out in the order shown, which can be changed by dragging them,
-  or with `↑` `↓` on a message's grip.
+  it ends; stopping the turn hands it back to the box.
 - **The messages.** A message of the member can be copied, or changed and
   sent again, which takes back what followed it (OpenCode's revert). The last
   reply can be written again. The new message goes to the top of the window
@@ -889,7 +894,7 @@ interface. An update from a build named `efp-desktop` was tested against the
 stand-in Portal only, on a Mac not at all.
 
 0.11.0 adds pictures in the conversation, sharing on the Portal, Fork from a
-message, the order of waiting messages and windows of one conversation, and
+message, an order for waiting messages and windows of one conversation, and
 gives the window's edges the resize pointer on Windows. These were tried in
 the browser against the scripted stand-in, sharing against the stand-in
 Portal and the Portal's tests, and the windows in the built Windows app in
@@ -899,10 +904,14 @@ demo mode (`tools\smoke\window.js`). Not tried:
 - a fork at a message with a real OpenCode (the call is the one the EFP
   runtime makes, `messageID` in the body);
 - the resize pointer, which a picture of the window does not show;
-- dragging waiting messages with a real mouse in the built app (the browser
-  check sends the drag's events);
 - windows of one conversation on a Mac, where each would be a program of its
   own in the Dock.
+
+0.11.1 takes back the order of waiting messages, which was the wrong reading
+of what was asked, and lets the member drag conversations in the list into
+an order of their own instead. It was tried in the browser against the
+scripted stand-in; not tried: dragging with a real mouse in the built app
+(the browser check sends the drag's events).
 
 Not in this version: a files panel and a terminal. Connectors are still set
 up on the Portal only, and the app starts no task and publishes no app.

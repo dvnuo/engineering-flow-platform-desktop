@@ -1,97 +1,16 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { api, type AgentView, type Attachment, type Command } from '../api';
 import {
-  abort, attachPasted, chatKey, dropQueued, emptyDraft, fail, getState, moveQueued, queueMessage, send, setDraft, setModel, splitAttachments,
-  useStore, useT, type Chat, type Queued,
+  abort, attachPasted, chatKey, dropQueued, emptyDraft, fail, getState, queueMessage, send, setDraft, setModel, splitAttachments,
+  useStore, useT, type Chat,
 } from '../store';
 import { builtInFor, builtIns, type BuiltIn } from '../commands';
 import type { Key } from '../i18n';
-import { IconArrowUp, IconChevronDown, IconClip, IconFile, IconGrip, IconStop, IconX } from '../icons';
+import { IconArrowUp, IconChevronDown, IconClip, IconFile, IconStop, IconX } from '../icons';
 import { Menu, type MenuItem } from './Common';
 import { ComposerFile } from './Images';
 
 const noCommands: Command[] = [];
-
-const queuedType = 'application/x-efp-queued';
-
-/**
- * The messages waiting for the running turn to end, the next one first. With
- * more than one, they can be put in another order: dragged by the row, or
- * moved with the arrow keys on the grip.
- */
-function QueuedList({ queued }: { queued: Queued[] }) {
-  const t = useT();
-  const [dragged, setDragged] = useState('');
-  const [slot, setSlot] = useState(-1); // where the dragged one would land: before row `slot`, or after the last
-  const movable = queued.length > 1;
-  const from = queued.findIndex((q) => q.id === dragged);
-
-  const over = (e: DragEvent<HTMLDivElement>, i: number) => {
-    if (!dragged || !e.dataTransfer.types.includes(queuedType)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    const box = e.currentTarget.getBoundingClientRect();
-    setSlot(e.clientY > box.top + box.height / 2 ? i + 1 : i);
-  };
-  const end = () => {
-    setDragged('');
-    setSlot(-1);
-  };
-  const drop = (e: DragEvent<HTMLDivElement>) => {
-    if (!dragged || from < 0 || slot < 0) return end();
-    e.preventDefault();
-    moveQueued(dragged, slot > from ? slot - 1 : slot);
-    end();
-  };
-  // A slot right before or after the dragged row would leave it where it is.
-  const shows = (s: number) => dragged !== '' && slot === s && s !== from && s !== from + 1;
-
-  return (
-    <div className="queued-list" aria-label={t('queuedTitle')} onDragLeave={(e) => {
-      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSlot(-1);
-    }}>
-      {queued.map((q, i) => (
-        <div
-          key={q.id} title={q.text} draggable={movable}
-          className={`queued${movable ? ' movable' : ''}${q.id === dragged ? ' dragging' : ''}${shows(i) ? ' drop-before' : ''}${i === queued.length - 1 && shows(i + 1) ? ' drop-after' : ''}`}
-          onDragStart={(e) => {
-            e.dataTransfer.setData(queuedType, q.id);
-            e.dataTransfer.effectAllowed = 'move';
-            setDragged(q.id);
-          }}
-          onDragOver={(e) => over(e, i)}
-          onDrop={drop}
-          onDragEnd={end}
-        >
-          {movable && (
-            <button
-              type="button" className="queued-grip" title={t('queuedMove')} aria-label={t('queuedMove')}
-              onKeyDown={(e) => {
-                const step = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
-                if (!step) return;
-                e.preventDefault();
-                moveQueued(q.id, i + step);
-                const grip = e.currentTarget;
-                // The row moves; the grip that moved with it keeps the focus.
-                requestAnimationFrame(() => {
-                  const list = grip.closest('.queued-list');
-                  const rows = list ? Array.from(list.querySelectorAll<HTMLButtonElement>('.queued-grip')) : [];
-                  rows[Math.max(0, Math.min(rows.length - 1, i + step))]?.focus();
-                });
-              }}
-            >
-              <IconGrip size={13} />
-            </button>
-          )}
-          <span className="queued-tag">{t('queuedTag')}</span>
-          <span className="queued-text">{q.text || q.files.map((f) => f.name).join(', ')}</span>
-          {q.files.length > 0 && q.text && <span className="queued-files"><IconFile size={13} />{q.files.length}</span>}
-          <button type="button" className="icon-btn sm" title={t('queuedDrop')} onClick={() => dropQueued(q.id)}><IconX size={13} /></button>
-        </div>
-      ))}
-    </div>
-  );
-}
 
 /** One line of the slash menu: a command the app carries out, or one the server runs. */
 interface Entry {
@@ -355,7 +274,18 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
           ))}
         </div>
       )}
-      {chat.queued.length > 0 && <QueuedList queued={chat.queued} />}
+      {chat.queued.length > 0 && (
+        <div className="queued-list" aria-label={t('queuedTitle')}>
+          {chat.queued.map((q) => (
+            <div key={q.id} className="queued" title={q.text}>
+              <span className="queued-tag">{t('queuedTag')}</span>
+              <span className="queued-text">{q.text || q.files.map((f) => f.name).join(', ')}</span>
+              {q.files.length > 0 && q.text && <span className="queued-files"><IconFile size={13} />{q.files.length}</span>}
+              <button type="button" className="icon-btn sm" title={t('queuedDrop')} onClick={() => dropQueued(q.id)}><IconX size={13} /></button>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="composer">
         {files.length > 0 && (
           <div className="attachments">
