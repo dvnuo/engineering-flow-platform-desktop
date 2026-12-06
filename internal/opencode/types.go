@@ -34,7 +34,11 @@ type Message struct {
 	Error     string  `json:"error,omitempty"`
 	Cost      float64 `json:"cost,omitempty"`
 	Tokens    int64   `json:"tokens,omitempty"`
-	Parts     []Part  `json:"parts"`
+	// Context is how much of the model's context window the conversation
+	// filled with this reply: what was sent, cached or not, and what came
+	// back. After a compaction it is the summary that now stands for it.
+	Context int64  `json:"context,omitempty"`
+	Parts   []Part `json:"parts"`
 }
 
 // Part is a piece of a message: text, reasoning, a tool call or a file.
@@ -122,6 +126,8 @@ type Model struct {
 	// Latest is set on the newest model of its family at its provider: the
 	// menu shows these and keeps the others under "More models".
 	Latest bool `json:"latest"`
+	// Context is the model's context window in tokens; 0 when unknown.
+	Context int64 `json:"context,omitempty"`
 }
 
 // Models is the model menu.
@@ -264,6 +270,12 @@ func ApplyInfo(msg *Message, info obj) {
 	}
 	if tk := asObj(info["tokens"]); tk != nil {
 		msg.Tokens = int64(num(tk, "input") + num(tk, "output") + num(tk, "reasoning"))
+		// As OpenCode's own interface counts it.
+		cache := asObj(tk["cache"])
+		msg.Context = msg.Tokens + int64(num(cache, "read")+num(cache, "write"))
+		if summary, _ := info["summary"].(bool); summary {
+			msg.Context = int64(num(tk, "output"))
+		}
 	}
 }
 
@@ -540,7 +552,7 @@ func ParseModels(raw any, fallback string) Models {
 			}
 			seen = append(seen, this)
 			models.Items = append(models.Items, Model{ID: pid + "/" + mid, Name: name, Provider: pid, ProviderName: pname,
-				Variants: variantsOf(model)})
+				Variants: variantsOf(model), Context: int64(num(asObj(model["limit"]), "context"))})
 		}
 	}
 	for _, at := range newest {

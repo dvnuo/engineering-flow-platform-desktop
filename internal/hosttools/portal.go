@@ -137,6 +137,21 @@ func portalRequest(ctx context.Context, s session, method, target string, body i
 	return req, nil
 }
 
+// Refusal is the Portal's answer of an error status, with its own words when
+// it gave any.
+type Refusal struct {
+	Code   int
+	Status string // as "422 Unprocessable Entity"
+	Detail string
+}
+
+func (r *Refusal) Error() string {
+	if r.Detail != "" {
+		return fmt.Sprintf("the EFP Portal answered %s: %s", r.Status, r.Detail)
+	}
+	return fmt.Sprintf("the EFP Portal answered %s", r.Status)
+}
+
 // call sends a request and reads a JSON answer into out.
 func call(client *http.Client, req *http.Request, out any) error {
 	resp, err := client.Do(req)
@@ -156,15 +171,16 @@ func call(client *http.Client, req *http.Request, out any) error {
 	case resp.StatusCode == http.StatusNotFound:
 		return ErrNoSupport
 	case resp.StatusCode < 200 || resp.StatusCode > 299:
+		refused := &Refusal{Code: resp.StatusCode, Status: resp.Status}
 		var problem struct {
 			Detail any `json:"detail"`
 		}
 		if json.Unmarshal(data, &problem) == nil {
-			if text, ok := problem.Detail.(string); ok && text != "" {
-				return fmt.Errorf("the EFP Portal answered %s: %s", resp.Status, text)
+			if text, ok := problem.Detail.(string); ok {
+				refused.Detail = text
 			}
 		}
-		return fmt.Errorf("the EFP Portal answered %s", resp.Status)
+		return refused
 	}
 	if out == nil {
 		return nil

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -858,30 +859,183 @@ func (a *App) AttachFiles(agent string) ([]Attachment, error) {
 	return a.AttachPaths(agent, picked)
 }
 
-// AttachPaths does what AttachFiles does for files the user dropped on the
-// window. A folder can be given only from inside the project folder.
+// AttachFolder lets the user pick a folder, titling the dialog with title, and
+// puts it where the agent can read it as AttachPaths does. It returns nothing
+// when the user cancelled.
+func (a *App) AttachFolder(agent, title string) ([]Attachment, error) {
+	if _, ok := a.data().Agent(agent); !ok {
+		return nil, fmt.Errorf("no assistant named %q", agent)
+	}
+	folder, err := pickFolder(a.ctx, title, "")
+	if err != nil || folder == "" {
+		return []Attachment{}, err
+	}
+	return a.AttachPaths(agent, []string{folder})
+}
+
+// AttachPaths does what AttachFiles does for files and folders the user
+// dropped on the window or picked: one inside the project folder is named by
+// its path there, one outside is copied into the project's uploads folder.
+// A folder's path ends in a slash, which tells the agent and the page what it
+// is.
 func (a *App) AttachPaths(agent string, paths []string) ([]Attachment, error) {
 	info, ok := a.data().Agent(agent)
 	if !ok {
 		return nil, fmt.Errorf("no assistant named %q", agent)
 	}
+	uploads := filepath.Join(info.Workspace, "uploads")
 	out := []Attachment{}
 	for _, path := range paths {
-		if within(info.Workspace, path) {
-			rel, _ := filepath.Rel(info.Workspace, path)
-			out = append(out, Attachment{Name: filepath.Base(path), Path: "/workspace/" + filepath.ToSlash(rel)})
-			continue
-		}
-		if st, err := os.Stat(path); err == nil && st.IsDir() {
-			return out, fmt.Errorf("%s is a folder outside the project folder; only files can be attached from there", filepath.Base(path))
-		}
-		name, err := copyInto(filepath.Join(info.Workspace, "uploads"), path)
+		path = filepath.Clean(path)
+		st, err := os.Stat(path)
 		if err != nil {
 			return out, err
 		}
-		out = append(out, Attachment{Name: name, Path: "/workspace/uploads/" + name})
+		slash := ""
+		if st.IsDir() {
+			slash = "/"
+		}
+		if within(info.Workspace, path) {
+			rel, _ := filepath.Rel(info.Workspace, path)
+			inside := "/workspace"
+			if rel != "." {
+				inside += "/" + filepath.ToSlash(rel)
+			}
+			out = append(out, Attachment{Name: filepath.Base(path), Path: inside + slash})
+			continue
+		}
+		var name string
+		if st.IsDir() {
+			name, err = copyFolderInto(uploads, path)
+		} else {
+			name, err = copyInto(uploads, path)
+		}
+		if err != nil {
+			return out, err
+		}
+		out = append(out, Attachment{Name: name, Path: "/workspace/uploads/" + name + slash})
 	}
 	return out, nil
+}
+
+// The most a folder copied into a project may hold. What a copy leaves out
+// does not count. Tests lower them.
+var (
+	maxFolderBytes int64 = 500 << 20
+	maxFolderItems       = 20000
+)
+
+// leftOut are what a folder copy leaves out: large, and made again from the rest.
+var leftOut = map[string]bool{".git": true, "node_modules": true}
+
+// copyFolderInto copies the folder source into dir under a name that is not
+// taken yet. It leaves out .git, node_modules, links and anything else that
+// is neither a file nor a folder, and it refuses a folder over the limits
+// before it copies anything.
+func copyFolderInto(dir, source string) (string, error) {
+	if real, err := filepath.EvalSymlinks(source); err == nil {
+		source = real
+	}
+	base := filepath.Base(source)
+	if filepath.Dir(source) == source {
+		return "", errors.New("a whole drive cannot be attached; choose a folder on it")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	if real, err := filepath.EvalSymlinks(dir); err == nil && within(source, real) {
+		return "", fmt.Errorf("%s holds the project folder, so it cannot be copied into it", base)
+	}
+	if err := walkCopy(source, func(string, fs.DirEntry) error { return nil }); err != nil {
+		return "", fmt.Errorf("%s: %w", base, err)
+	}
+	name := ""
+	for n := 1; n < 1000 && name == ""; n++ {
+		try := base
+		if n > 1 {
+			try = fmt.Sprintf("%s-%d", base, n)
+		}
+		err := os.Mkdir(filepath.Join(dir, try), 0o755)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		name = try
+	}
+	if name == "" {
+		return "", fmt.Errorf("too many folders named %s", base)
+	}
+	target := filepath.Join(dir, name)
+	err := walkCopy(source, func(rel string, d fs.DirEntry) error {
+		if d.IsDir() {
+			return os.Mkdir(filepath.Join(target, rel), 0o755)
+		}
+		return copyFile(filepath.Join(source, rel), filepath.Join(target, rel))
+	})
+	if err != nil {
+		_ = os.RemoveAll(target)
+		return "", fmt.Errorf("%s: %w", base, err)
+	}
+	return name, nil
+}
+
+// walkCopy visits what copyFolderInto copies, by its path relative to source
+// and a folder before what it holds. It stops with an error once the folder
+// is over the limits.
+func walkCopy(source string, visit func(rel string, d fs.DirEntry) error) error {
+	items, size := 0, int64(0)
+	return filepath.WalkDir(source, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if path == source {
+			return nil
+		}
+		// A link, a junction or a device is not followed, nor copied.
+		if leftOut[d.Name()] || (d.Type() != 0 && d.Type() != fs.ModeDir) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if items++; items > maxFolderItems {
+			return fmt.Errorf("it holds more than %d files and folders, not counting .git and node_modules; choose a smaller folder", maxFolderItems)
+		}
+		if !d.IsDir() {
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			if size += info.Size(); size > maxFolderBytes {
+				return fmt.Errorf("it is larger than %d MB, not counting .git and node_modules; choose a smaller folder", maxFolderBytes>>20)
+			}
+		}
+		rel, err := filepath.Rel(source, path)
+		if err != nil {
+			return err
+		}
+		return visit(rel, d)
+	})
+}
+
+// copyFile copies a file to a new path.
+func copyFile(from, to string) error {
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	return err
 }
 
 // maxPasted is the most AttachData takes: what is pasted passes through the

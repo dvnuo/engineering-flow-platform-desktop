@@ -16,6 +16,7 @@ import {
 import type { Key } from '../i18n';
 import { IconAlert, IconChevronDown, IconPlug, IconRefresh } from '../icons';
 import { megabytes, Menu, Spinner } from './Common';
+import { ConnectorSettings } from './ConnectorForm';
 import { Header } from './Chat';
 
 const PORTAL = 'portal';
@@ -313,7 +314,7 @@ function PortalPanel({ tools }: { tools: ToolsStatus }) {
       </dl>
       {/* How a member's settings and credentials are handled: said to someone about to sign in, and to one who has. */}
       <ul className="notes">
-        {tools.signedIn && <li>{t('portalNoteReadOnly')}</li>}
+        {tools.signedIn && <li>{t('portalNoteEdit')}</li>}
         <li>{t('portalNoteSecrets')}</li>
         <li>{t('portalNoteProxy')}</li>
       </ul>
@@ -325,7 +326,6 @@ function PortalPanel({ tools }: { tools: ToolsStatus }) {
 function ToolPanel({ connector: c }: { connector: ToolConnector }) {
   const t = useT();
   const busy = useStore((s) => s.toolsBusy) === c.id;
-  const settingsUrl = useStore((s) => s.tools?.settingsUrl ?? '');
   const canSwitch = c.state !== 'unavailable' && c.state !== 'not_set_up';
   const state = t(`toolState_${c.state}` as Key, { percent: String(Math.round(c.progress * 100)) });
   const commands = c.tools.filter((x) => x.command);
@@ -360,12 +360,6 @@ function ToolPanel({ connector: c }: { connector: ToolConnector }) {
           </div>
         </div>
       )}
-      {c.state === 'not_set_up' && (
-        <div className="notice">
-          <span>{t('toolState_not_set_up')}</span>
-          {settingsUrl && <button type="button" className="link-btn" onClick={() => void api.OpenExternal(settingsUrl)}>{t('portalOpenSettings')}</button>}
-        </div>
-      )}
       {c.about && <p className="panel-text">{c.about}</p>}
       <dl className="facts">
         {commands.length > 0 && (<><dt>{t('factCommands')}</dt><dd>{commands.map((x) => <code key={x.name} title={x.about}>{x.command}</code>)}</dd></>)}
@@ -377,6 +371,8 @@ function ToolPanel({ connector: c }: { connector: ToolConnector }) {
         <li>{t('toolNoteSwitch')}</li>
         <li>{t('toolNoteAll')}</li>
       </ul>
+      {/* Its settings, changed here and stored on the Portal. */}
+      <ConnectorSettings id={c.id} />
     </section>
   );
 }

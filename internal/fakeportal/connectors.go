@@ -1,0 +1,357 @@
+package fakeportal
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+)
+
+// The member changes their connectors from the app (the Portal's
+// docs/DESKTOP_CONTRACT.md, section 13). The stand-in has forms for Jira, its
+// own; Confluence, which follows the group's Default connectors until the
+// member makes it theirs; HEET; and Nexus, not set up yet. The other
+// connectors answer 404, as a connector the Portal does not let the app
+// change, so the app's way back to the Portal page is shown too.
+
+type formState struct {
+	values obj
+	rows   map[string][]obj
+}
+
+type connectorForm struct {
+	managed bool
+	mode    string // system: the group's values; custom: the member's own
+	items   []obj  // the layout, without values
+	ids     map[string][]string
+	own     formState
+	group   formState
+}
+
+func field(kind, name, label string, more ...any) obj {
+	f := obj{"kind": kind, "name": name, "label": label}
+	for i := 0; i+1 < len(more); i += 2 {
+		f[more[i].(string)] = more[i+1]
+	}
+	return f
+}
+
+func instanceRows(name, product, placeholder string) obj {
+	return obj{"kind": "rows", "name": name, "title": "Instance", "add": "+ Add " + product + " Instance", "fields": []obj{
+		field("toggle", "enabled", "Enabled"),
+		field("text", "name", "Name"),
+		field("text", "url", "URL", "placeholder", placeholder),
+		field("text", "username", "Email"),
+		field("secret", "token", "API token"),
+	}}
+}
+
+func copyState(st formState) formState {
+	out := formState{values: obj{}, rows: map[string][]obj{}}
+	for k, v := range st.values {
+		out.values[k] = v
+	}
+	for k, rows := range st.rows {
+		for _, row := range rows {
+			c := obj{}
+			for f, v := range row {
+				c[f] = v
+			}
+			out.rows[k] = append(out.rows[k], c)
+		}
+	}
+	return out
+}
+
+func newForms() map[string]*connectorForm {
+	return map[string]*connectorForm{
+		"jira": {
+			managed: true, mode: "custom",
+			items: []obj{field("toggle", "jira_enabled", "Enabled"), instanceRows("jira", "Jira", "https://yourcompany.atlassian.net")},
+			ids:   map[string][]string{"jira": {"name", "url"}},
+			own: formState{values: obj{"jira_enabled": true}, rows: map[string][]obj{"jira": {
+				{"enabled": true, "name": "main", "url": "https://jira.demo.example", "username": "demo@demo.example", "token": "made-up-jira-token"},
+			}}},
+		},
+		"confluence": {
+			managed: true, mode: "system",
+			items: []obj{field("toggle", "confluence_enabled", "Enabled"), instanceRows("confluence", "Confluence", "https://yourcompany.atlassian.net/wiki")},
+			ids:   map[string][]string{"confluence": {"name", "url"}},
+			group: formState{values: obj{"confluence_enabled": true}, rows: map[string][]obj{"confluence": {
+				{"enabled": true, "name": "wiki", "url": "https://wiki.demo.example", "username": "", "token": "made-up-confluence-token"},
+			}}},
+		},
+		"heet": {
+			managed: true, mode: "custom",
+			items: []obj{field("toggle", "heet_enabled", "Enabled"), field("secret", "heet_token", "HEET token")},
+			own:   formState{values: obj{"heet_enabled": true, "heet_token": "made-up-heet-token"}},
+		},
+		"nexus": {
+			mode: "custom",
+			items: []obj{
+				field("toggle", "nexus_enabled", "Enabled"),
+				field("text", "nexus_default_instance", "Default instance", "placeholder", "Name of the instance used when a command names none"),
+				field("note", "", "Applies to every instance below."),
+				{"kind": "rows", "name": "nexus", "title": "Instance", "add": "+ Add Nexus Instance", "fields": []obj{
+					field("toggle", "enabled", "Enabled"),
+					field("text", "name", "Name"),
+					field("text", "url", "URL", "placeholder", "https://nexus.example.com"),
+					field("text", "username", "Username"),
+					field("secret", "password", "Password"),
+					field("number", "timeout", "Timeout (seconds)", "min", 1, "max", 600),
+					field("select", "verify", "Verify TLS", "options", []obj{{"value": "yes", "label": "Yes"}, {"value": "no", "label": "No"}}),
+				}},
+			},
+			ids: map[string][]string{"nexus": {"name", "url"}},
+			own: formState{values: obj{"nexus_enabled": false, "nexus_default_instance": ""}, rows: map[string][]obj{}},
+		},
+	}
+}
+
+func (f *connectorForm) current() formState {
+	if f.managed && f.mode == "system" {
+		return f.group
+	}
+	return f.own
+}
+
+func (f *connectorForm) editable() bool { return !f.managed || f.mode == "custom" }
+
+func secretField(fields []obj, name string) bool {
+	for _, fl := range fields {
+		if fl["name"] == name {
+			return fl["kind"] == "secret"
+		}
+	}
+	return false
+}
+
+func (s *Server) describeForm(id string, f *connectorForm) obj {
+	st, own := f.current(), f.editable()
+	items := []obj{}
+	for _, item := range f.items {
+		out := obj{}
+		for k, v := range item {
+			out[k] = v
+		}
+		switch item["kind"] {
+		case "rows":
+			fields := item["fields"].([]obj)
+			rows := []obj{}
+			for _, row := range st.rows[item["name"].(string)] {
+				key, values := obj{}, obj{}
+				for _, id := range f.ids[item["name"].(string)] {
+					key[id] = row[id]
+				}
+				for _, fl := range fields {
+					name := fl["name"].(string)
+					v, ok := row[name]
+					if !ok || (!own && fl["kind"] == "secret") {
+						v = ""
+						if fl["kind"] == "toggle" {
+							v = false
+						}
+					}
+					values[name] = v
+				}
+				rows = append(rows, obj{"key": key, "values": values})
+			}
+			out["rows"] = rows
+		case "note", "heading":
+			delete(out, "name")
+		default:
+			v := st.values[item["name"].(string)]
+			if item["kind"] == "secret" && !own {
+				v = ""
+			}
+			if v == nil {
+				v = ""
+				if item["kind"] == "toggle" {
+					v = false
+				}
+			}
+			out["value"] = v
+		}
+		items = append(items, out)
+	}
+	title := id
+	for _, c := range s.connectors {
+		if c["id"] == id {
+			title, _ = c["title"].(string)
+		}
+	}
+	mode := f.mode
+	if !f.managed {
+		mode = "custom"
+	}
+	return obj{"id": id, "title": title, "about": "", "mode": mode, "managed": f.managed, "editable": own,
+		"group": "Demo team", "defaults": f.managed && len(f.group.values) > 0, "items": items}
+}
+
+// form finds a connector's form for a member's request, or answers for it.
+func (s *Server) form(w http.ResponseWriter, r *http.Request) (string, *connectorForm, bool) {
+	if !s.member(w, r) {
+		return "", nil, false
+	}
+	id := r.PathValue("id")
+	s.mu.Lock()
+	if s.forms == nil {
+		s.forms = newForms()
+	}
+	f := s.forms[id]
+	s.mu.Unlock()
+	if f == nil {
+		refuse(w, http.StatusNotFound, "Unknown connector type")
+		return "", nil, false
+	}
+	return id, f, true
+}
+
+func (s *Server) connectorForm(w http.ResponseWriter, r *http.Request) {
+	id, f, ok := s.form(w, r)
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	writeJSON(w, s.describeForm(id, f))
+}
+
+func (s *Server) saveConnector(w http.ResponseWriter, r *http.Request) {
+	id, f, ok := s.form(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Values obj `json:"values"`
+		Rows   map[string][]struct {
+			Key    obj `json:"key"`
+			Values obj `json:"values"`
+		} `json:"rows"`
+	}
+	data, _ := io.ReadAll(io.LimitReader(r.Body, 512<<10))
+	if json.Unmarshal(data, &body) != nil {
+		refuse(w, http.StatusBadRequest, "Invalid JSON payload")
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !f.editable() {
+		refuse(w, http.StatusConflict, "This connector follows your group's Default connectors. Choose Customize to edit it.")
+		return
+	}
+	kinds := map[string][]obj{}
+	fields := map[string]obj{}
+	for _, item := range f.items {
+		switch item["kind"] {
+		case "rows":
+			kinds[item["name"].(string)] = item["fields"].([]obj)
+		case "note", "heading":
+		default:
+			fields[item["name"].(string)] = item
+		}
+	}
+	next := copyState(f.own)
+	for name, v := range body.Values {
+		if fields[name] == nil {
+			refuse(w, http.StatusBadRequest, name+" is not a field of "+id)
+			return
+		}
+		next.values[name] = v
+	}
+	for name, cards := range body.Rows {
+		layout, known := kinds[name]
+		if !known {
+			refuse(w, http.StatusBadRequest, name+" is not a list of "+id)
+			return
+		}
+		rows := []obj{}
+		for i, card := range cards {
+			row := obj{}
+			for k, v := range card.Values {
+				row[k] = v
+			}
+			// A credential the app did not send is kept from the stored card its key names.
+			for _, old := range f.own.rows[name] {
+				same := len(card.Key) > 0
+				for k, v := range card.Key {
+					same = same && old[k] == v
+				}
+				if !same {
+					continue
+				}
+				for _, fl := range layout {
+					if _, sent := row[fl["name"].(string)]; !sent && fl["kind"] == "secret" {
+						row[fl["name"].(string)] = old[fl["name"].(string)]
+					}
+				}
+			}
+			if n, _ := row["name"].(string); strings.TrimSpace(n) == "" {
+				refuse(w, http.StatusUnprocessableEntity, fmt.Sprintf("%s instance %d needs a name.", strings.ToUpper(id[:1])+id[1:], i+1))
+				return
+			}
+			rows = append(rows, row)
+		}
+		next.rows[name] = rows
+	}
+	f.own = next
+	s.connectorChanged(id, f)
+	writeJSON(w, obj{"level": "success", "message": "Saved.", "connector": s.describeForm(id, f)})
+}
+
+func (s *Server) connectorMode(w http.ResponseWriter, r *http.Request) {
+	id, f, ok := s.form(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Mode string `json:"mode"`
+	}
+	if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body) != nil || (body.Mode != "system" && body.Mode != "custom") {
+		refuse(w, http.StatusBadRequest, "mode must be system or custom")
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !f.managed {
+		refuse(w, http.StatusConflict, "This connector has no system default")
+		return
+	}
+	message := "Nothing changed."
+	if body.Mode != f.mode {
+		if body.Mode == "custom" && len(f.own.values) == 0 {
+			f.own = copyState(f.group) // starting from the group's default
+		}
+		f.mode = body.Mode
+		message = "Done."
+	}
+	s.connectorChanged(id, f)
+	writeJSON(w, obj{"level": "success", "message": message, "connector": s.describeForm(id, f)})
+}
+
+// connectorChanged puts a change in the profile, as the Portal's next profile has it.
+func (s *Server) connectorChanged(id string, f *connectorForm) {
+	st := f.current()
+	on, _ := st.values[id+"_enabled"].(bool)
+	hosts := []string{}
+	for _, row := range st.rows[id] {
+		if u, _ := row["url"].(string); u != "" {
+			hosts = append(hosts, strings.TrimRight(u, "/"))
+		}
+	}
+	configured := on && (len(hosts) > 0 || st.values[id+"_token"] != nil && st.values[id+"_token"] != "")
+	source := "member"
+	if f.managed && f.mode == "system" {
+		source = "group"
+	}
+	for _, c := range s.connectors {
+		if c["id"] != id {
+			continue
+		}
+		c["configured"], c["source"] = configured, source
+		if len(hosts) > 0 {
+			c["hosts"] = hosts
+		}
+	}
+}

@@ -94,6 +94,7 @@ type Server struct {
 	types      []Type
 	Downloads  map[string]int // tool -> times fetched; "kit:<id>" for a type's kit
 	shares     map[string]*Share
+	forms      map[string]*connectorForm // the connectors the member may change from the app
 	mux        *http.ServeMux
 }
 
@@ -186,6 +187,9 @@ func New() *Server {
 	mux.HandleFunc("PUT /api/desktop/shares/{key}", s.putShare)
 	mux.HandleFunc("PATCH /api/desktop/shares/{key}", s.shareScope)
 	mux.HandleFunc("DELETE /api/desktop/shares/{key}", s.unshare)
+	mux.HandleFunc("GET /api/desktop/connectors/{id}", s.connectorForm)
+	mux.HandleFunc("PUT /api/desktop/connectors/{id}", s.saveConnector)
+	mux.HandleFunc("POST /api/desktop/connectors/{id}/mode", s.connectorMode)
 	mux.HandleFunc("GET /", s.page)
 	s.mux = mux
 	return s

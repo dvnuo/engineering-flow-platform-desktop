@@ -277,19 +277,71 @@ func short(text string, max int) string {
 // turn plays one user message and its scripted reply. variant is the thinking
 // level asked for, "" for the model's default; both messages record it, as
 // OpenCode's do.
+//
+// A message sent while the conversation is busy is kept at once, as OpenCode
+// keeps it, and the turn that runs answers it when it has finished what it
+// was doing; a stopped turn leaves it unanswered.
 func (s *Server) turn(sessionID, text string, model obj, variant string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	s.mu.Lock()
 	sess := s.sessions[sessionID]
-	if sess == nil || sess.busy {
+	if sess == nil {
+		s.mu.Unlock()
+		return
+	}
+	if sess.busy {
+		user := s.userMessage(sess, sessionID, text, model, variant)
+		sess.steer = append(sess.steer, steered{text: text, user: user})
+		s.save()
 		s.mu.Unlock()
 		return
 	}
 	sess.busy, sess.cancel = true, cancel
 	s.dropReverted(sess)
 	first := len(sess.Messages) == 0
+	user := s.userMessage(sess, sessionID, text, model, variant)
+	s.publish("session.status", obj{"sessionID": sessionID, "status": obj{"type": "busy"}})
+	s.mu.Unlock()
+
+	title := text // a new conversation is named after what was asked first
+	for {
+		failure := s.reply(ctx, sess, sessionID, user, text)
+		s.mu.Lock()
+		next := sess.steer
+		sess.steer = nil
+		if ctx.Err() != nil || failure != "" || len(next) == 0 {
+			if first {
+				sess.Info["title"] = short(title, 36)
+			}
+			sess.Info["time"].(obj)["updated"] = now()
+			s.publish("session.updated", obj{"info": clone(sess.Info)})
+			sess.busy, sess.cancel = false, nil
+			s.publish("session.status", obj{"sessionID": sessionID, "status": obj{"type": "idle"}})
+			s.publish("session.idle", obj{"sessionID": sessionID})
+			s.save()
+			s.mu.Unlock()
+			return
+		}
+		// What came in meanwhile is answered next, as one.
+		said := make([]string, 0, len(next))
+		for _, m := range next {
+			said = append(said, m.text)
+		}
+		user, text = next[len(next)-1].user, strings.Join(said, "\n")
+		s.mu.Unlock()
+	}
+}
+
+// steered is a message that came in while a turn ran.
+type steered struct {
+	text string
+	user *fmessage
+}
+
+// userMessage records what the user sent. The caller holds the lock.
+func (s *Server) userMessage(sess *fsession, sessionID, text string, model obj, variant string) *fmessage {
 	if model == nil {
 		model = obj{"providerID": "google-vertex", "modelID": "gemini-3.7-flash"}
 	}
@@ -297,7 +349,6 @@ func (s *Server) turn(sessionID, text string, model obj, variant string) {
 	if variant != "" {
 		model["variant"] = variant
 	}
-
 	user := &fmessage{Info: obj{"id": s.id("msg"), "sessionID": sessionID, "role": "user", "agent": "build",
 		"model": model, "time": obj{"created": now()}}}
 	userPart := obj{"id": s.id("prt"), "sessionID": sessionID, "messageID": user.Info["id"], "type": "text", "text": text}
@@ -305,14 +356,23 @@ func (s *Server) turn(sessionID, text string, model obj, variant string) {
 	sess.Messages = append(sess.Messages, user)
 	s.publish("message.updated", obj{"info": clone(user.Info)})
 	s.publish("message.part.updated", obj{"part": clone(userPart)})
-	s.publish("session.status", obj{"sessionID": sessionID, "status": obj{"type": "busy"}})
+	return user
+}
 
+// reply plays the scripted answer to user's text. It returns the failure the
+// script ended in, "" when it did not.
+func (s *Server) reply(ctx context.Context, sess *fsession, sessionID string, user *fmessage, text string) string {
+	s.mu.Lock()
+	model := user.Info["model"].(obj)
+	variant, _ := model["variant"].(string)
 	msg := &fmessage{Info: obj{"id": s.id("msg"), "sessionID": sessionID, "role": "assistant", "parentID": user.Info["id"],
 		"providerID": model["providerID"], "modelID": model["modelID"], "mode": "build", "agent": "build",
 		"cost": 0, "tokens": obj{"input": 0, "output": 0, "reasoning": 0}, "time": obj{"created": now()}}, Parts: []obj{}}
 	if variant != "" {
 		msg.Info["variant"] = variant
 	}
+	// What the conversation so far costs the model: it grows with each message.
+	before := len(sess.Messages)
 	sess.Messages = append(sess.Messages, msg)
 	s.publish("message.updated", obj{"info": clone(msg.Info)})
 	s.mu.Unlock()
@@ -322,6 +382,7 @@ func (s *Server) turn(sessionID, text string, model obj, variant string) {
 	failure := r.play(text)
 
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	msg.Info["time"].(obj)["completed"] = now()
 	switch {
 	case ctx.Err() != nil:
@@ -331,19 +392,11 @@ func (s *Server) turn(sessionID, text string, model obj, variant string) {
 		s.publish("session.error", obj{"sessionID": sessionID, "error": msg.Info["error"]})
 	default:
 		msg.Info["cost"] = 0.0042
-		msg.Info["tokens"] = obj{"input": 5210, "output": 386, "reasoning": 92}
+		msg.Info["tokens"] = obj{"input": 5210, "output": 386, "reasoning": 92,
+			"cache": obj{"read": 18400 * before, "write": 0}}
 	}
 	s.publish("message.updated", obj{"info": clone(msg.Info)})
-	if first {
-		sess.Info["title"] = short(text, 36)
-	}
-	sess.Info["time"].(obj)["updated"] = now()
-	s.publish("session.updated", obj{"info": clone(sess.Info)})
-	sess.busy, sess.cancel = false, nil
-	s.publish("session.status", obj{"sessionID": sessionID, "status": obj{"type": "idle"}})
-	s.publish("session.idle", obj{"sessionID": sessionID})
-	s.save()
-	s.mu.Unlock()
+	return failure
 }
 
 // compact writes the summary that stands in for a conversation so far.

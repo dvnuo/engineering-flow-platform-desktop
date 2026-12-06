@@ -14,7 +14,7 @@
 import type {
   AgentChoice, AgentKitView, AgentView, Api, AssistantType, Attachment, Environment, KitChoice, KitStatus, McpServer, Message, Part, Permission,
   AppCard, AppList, AppOpening, PortalTasks, QuestionRequest, Session, Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState,
-  WindowTarget,
+  WindowTarget, ConnectorBody, ConnectorForm, FormField, FormItem, FormRows, FormValue,
 } from './api';
 
 type Handler = (payload: unknown) => void;
@@ -34,7 +34,7 @@ let settings: Settings = {
   portalUrl: '',
 };
 
-let appVersion = '0.15.3';
+let appVersion = '0.16.0';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -59,6 +59,14 @@ interface Conversation {
   permissions: Permission[];
   asking: Map<string, (answers: string[][] | null) => void>;
   questions: QuestionRequest[];
+  /** What the user sent while the turn ran: OpenCode answers it before the turn ends. */
+  steer?: string[];
+}
+
+/** What a reply took of the context window: grows with the conversation, as a real one does. */
+function contextOf(c: Conversation): number {
+  const said = c.messages.reduce((n, m) => n + m.parts.reduce((k, p) => k + (p.text?.length ?? 0) + (p.output?.length ?? 0), 0), 0);
+  return 14200 + Math.round(said * 0.6) + c.messages.length * 900;
 }
 
 const store = new Map<string, Map<string, Conversation>>();
@@ -77,6 +85,7 @@ function seed() {
     const user: Message = { id: id('msg'), sessionId: sid, role: 'user', created: at, completed: 0, parts: [{ id: id('prt'), type: 'text', text: question }] };
     const reply: Message = {
       id: id('msg'), sessionId: sid, role: 'assistant', created: at, completed: at + 4000, model: 'google-vertex/gemini-3.7-flash',
+      tokens: 1620, context: 15800 + answer.length * 8,
       parts: [
         { id: id('prt'), type: 'reasoning', text: '先看一下目录结构，再读入口文件。' },
         { id: id('prt'), type: 'tool', tool: 'bash', status: 'completed', summary: 'ls -la', input: '{\n  "command": "ls -la"\n}', output: 'README.md\nsrc\ngo.mod\n' },
@@ -103,14 +112,15 @@ const models = {
   default: 'google-vertex/gemini-3.7-flash',
   // latest: the newest of its family, which Spark works out from OpenCode's family and release_date.
   items: [
+    // Auto picks a model per request, so it has no window of its own.
     { id: 'github-copilot/auto', name: 'Auto', provider: 'github-copilot', providerName: 'GitHub Copilot', variants: [], latest: true },
-    { id: 'github-copilot/gpt-5.2', name: 'GPT-5.2', provider: 'github-copilot', providerName: 'GitHub Copilot', variants: ['none', 'low', 'medium', 'high'], latest: false },
-    { id: 'github-copilot/gpt-5.5', name: 'GPT-5.5', provider: 'github-copilot', providerName: 'GitHub Copilot', variants: ['none', 'low', 'medium', 'high', 'xhigh'], latest: true },
-    { id: 'google-vertex/gemini-3.5-flash', name: 'Gemini 3.5 Flash', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['low', 'medium', 'high'], latest: false },
-    { id: 'google-vertex/gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash Lite', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: [], latest: true },
-    { id: 'google-vertex/gemini-3.5-pro', name: 'Gemini 3.5 Pro', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['low', 'high'], latest: false },
-    { id: 'google-vertex/gemini-3.7-flash', name: 'Gemini 3.7 Flash', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['minimal', 'low', 'medium', 'high'], latest: true },
-    { id: 'google-vertex/gemini-3.7-pro', name: 'Gemini 3.7 Pro', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['low', 'medium', 'high'], latest: true },
+    { id: 'github-copilot/gpt-5.2', name: 'GPT-5.2', provider: 'github-copilot', providerName: 'GitHub Copilot', variants: ['none', 'low', 'medium', 'high'], latest: false, context: 128000 },
+    { id: 'github-copilot/gpt-5.5', name: 'GPT-5.5', provider: 'github-copilot', providerName: 'GitHub Copilot', variants: ['none', 'low', 'medium', 'high', 'xhigh'], latest: true, context: 272000 },
+    { id: 'google-vertex/gemini-3.5-flash', name: 'Gemini 3.5 Flash', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['low', 'medium', 'high'], latest: false, context: 1048576 },
+    { id: 'google-vertex/gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash Lite', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: [], latest: true, context: 1048576 },
+    { id: 'google-vertex/gemini-3.5-pro', name: 'Gemini 3.5 Pro', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['low', 'high'], latest: false, context: 1048576 },
+    { id: 'google-vertex/gemini-3.7-flash', name: 'Gemini 3.7 Flash', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['minimal', 'low', 'medium', 'high'], latest: true, context: 1048576 },
+    { id: 'google-vertex/gemini-3.7-pro', name: 'Gemini 3.7 Pro', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['low', 'medium', 'high'], latest: true, context: 1048576 },
   ],
 };
 
@@ -248,6 +258,7 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
     reply.completed = Date.now();
     reply.tokens = 1830;
     reply.cost = 0.0021;
+    reply.context = contextOf(c);
     push([]);
     reply = newReply();
     c.messages.push(reply);
@@ -411,10 +422,18 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
       await stream('text', `你问的是：**${text.slice(0, 60)}**\n\n## 我做了什么\n\n- 列出了项目目录\n- 读了 \`README.md\`\n\n## 示例代码\n\n\`\`\`go\nfunc Health(w http.ResponseWriter, r *http.Request) {\n\tw.WriteHeader(http.StatusOK)\n\tfmt.Fprintln(w, "ok")\n}\n\`\`\`\n\n**注意：**加粗后面紧跟中文也能正常显示。\n\n| 文件 | 行数 | 说明 |\n|---|---|---|\n| \`src/server.go\` | 212 | HTTP 入口 |\n| \`src/store.go\` | 148 | 存储层 |\n\n> 这是浏览器预览用的模拟回答。\n`);
     }
   }
+  // What the user added meanwhile is answered in the same turn, at its next step.
+  while (!c.stop && c.steer?.length) {
+    const said = c.steer.splice(0).join('\n');
+    nextStep();
+    await stream('text', `收到补充：**${said.slice(0, 60)}**\n\n我把它加进正在做的事里，接着处理。`);
+  }
+  c.steer = [];
   if (c.stop) reply.error = 'aborted';
   reply.completed = Date.now();
   reply.tokens = 2410;
   reply.cost = 0.0034;
+  reply.context = contextOf(c);
   c.busy = false;
   c.permissions = [];
   c.questions = [];
@@ -549,6 +568,76 @@ function portalTasks(): PortalTasks {
   };
 }
 
+// --- a connector's settings, changed from the app: the forms the Portal lays out ---
+
+const field = (kind: FormField['kind'], name: string, label: string, more: Partial<FormField> = {}): FormField => ({ kind, name, label, ...more });
+const instances = (name: string, product: string, placeholder: string): FormRows => ({
+  kind: 'rows', name, title: '实例', add: `+ 添加 ${product} 实例`, rows: [], fields: [
+    field('toggle', 'enabled', '启用'), field('text', 'name', '名称'), field('text', 'url', 'URL', { placeholder }),
+    field('text', 'username', '邮箱'), field('secret', 'token', 'API Token'),
+  ],
+});
+const regions = ['ap-east-1', 'ap-southeast-1', 'eu-west-1', 'us-east-1'].map((r) => ({ value: r, label: r }));
+
+type MockForm = { managed: boolean; mode: 'custom' | 'system'; items: FormItem[]; own: ConnectorBody; group: ConnectorBody };
+
+const mockForms: Record<string, MockForm> = {
+  jira: {
+    managed: true, mode: 'custom', items: [field('toggle', 'jira_enabled', '启用'), instances('jira', 'Jira', 'https://yourcompany.atlassian.net')],
+    own: { values: { jira_enabled: true }, rows: { jira: [{ key: { name: 'main', url: 'https://jira.demo.example' }, values: { enabled: true, name: 'main', url: 'https://jira.demo.example', username: 'demo@demo.example', token: 'made-up-jira-token' } }] } },
+    group: { values: {}, rows: {} },
+  },
+  confluence: {
+    managed: true, mode: 'system', items: [field('toggle', 'confluence_enabled', '启用'), instances('confluence', 'Confluence', 'https://yourcompany.atlassian.net/wiki')],
+    own: { values: {}, rows: {} },
+    group: { values: { confluence_enabled: true }, rows: { confluence: [{ key: { name: 'wiki', url: 'https://wiki.demo.example' }, values: { enabled: true, name: 'wiki', url: 'https://wiki.demo.example', username: '', token: 'made-up-confluence-token' } }] } },
+  },
+  aws: {
+    managed: true, mode: 'custom',
+    items: [
+      field('toggle', 'aws_enabled', '启用'), field('text', 'aws_username', '用户名'), field('secret', 'aws_password', '密码'),
+      field('select', 'aws_default_region', '默认区域', { options: [{ value: '', label: '不设置' }, ...regions] }),
+      { kind: 'rows', name: 'aws_accounts', title: '账号', add: '+ 添加 AWS 账号', rows: [], fields: [
+        field('toggle', 'enabled', '启用'), field('text', 'name', '账号名称，例如 cps-dev'), field('text', 'account_id', '12 位 AWS 账号 ID'),
+        field('multiselect', 'regions', '区域', { options: regions }),
+      ] },
+      { kind: 'note', label: '通过私有端点访问的集群，每行一个；账号是上面某一行的名称。' },
+      { kind: 'rows', name: 'aws_eks_clusters', title: 'EKS 集群', add: '+ 添加 EKS 集群', rows: [], fields: [
+        field('toggle', 'enabled', '启用'), field('select', 'account', '账号', { options: [{ value: '', label: '选择账号' }], choices_from: 'aws_accounts' }),
+        field('text', 'cluster', 'EKS 集群名称'),
+      ] },
+    ],
+    own: { values: { aws_enabled: false, aws_username: '', aws_password: '', aws_default_region: '' }, rows: { aws_accounts: [], aws_eks_clusters: [] } },
+    group: { values: {}, rows: {} },
+  },
+};
+
+function describeMock(id: string): ConnectorForm {
+  const f = mockForms[id];
+  const shown = f.managed && f.mode === 'system' ? f.group : f.own;
+  const editable = !f.managed || f.mode === 'custom';
+  const hide = (fields: FormField[], values: Record<string, FormValue>) =>
+    Object.fromEntries(Object.entries(values).map(([k, v]) => [k, !editable && fields.find((x) => x.name === k)?.kind === 'secret' ? '' : v]));
+  const items = f.items.map((item): FormItem => {
+    if (item.kind === 'rows') return { ...item, rows: (shown.rows[item.name] ?? []).map((r) => ({ key: r.key, values: hide(item.fields, r.values) })) };
+    if (item.kind === 'note' || item.kind === 'heading') return item;
+    return { ...item, value: hide([item], { [item.name]: shown.values[item.name] ?? '' })[item.name] };
+  });
+  const row = toolRows.find((c) => c.id === id);
+  return { id, title: row?.title ?? id, about: '', mode: f.mode, managed: f.managed, editable, group: 'Demo team', defaults: f.managed, items };
+}
+
+function mockConnectorChanged(id: string) {
+  const f = mockForms[id];
+  const shown = f.mode === 'system' ? f.group : f.own;
+  const configured = shown.values[`${id}_enabled`] === true;
+  toolRows = toolRows.map((c) => (c.id !== id ? c : {
+    ...c, source: f.mode === 'system' ? 'group' : 'member',
+    state: configured ? (c.state === 'not_set_up' ? 'off' : c.state) : c.on ? c.state : 'not_set_up',
+  }));
+  emit('tools:status', toolsStatus());
+}
+
 async function mockDownload(id: string) {
   for (let step = 1; step <= 10; step++) {
     await sleep(220);
@@ -564,7 +653,7 @@ async function mockDownload(id: string) {
 
 const offered = query.get('update');
 let update: UpdateState = {
-  version: appVersion, available: offered ? '0.16.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
+  version: appVersion, available: offered ? '0.17.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
   blocked: offered === 'manual' ? 'folder' : '', page: 'https://portal.demo.example/desktop/download', phase: '', progress: 0, error: '',
   checked: Math.floor(Date.now() / 1000),
 };
@@ -633,6 +722,36 @@ const mock: Api = {
     toolRows = toolRows.map((c) => (c.id === id ? { ...c, on, state: !on ? 'off' : installed ? 'ready' : 'downloading' } : c));
     if (on && !installed) void mockDownload(id);
     return toolsStatus();
+  },
+  async ConnectorForm(id) {
+    await sleep(350);
+    if (!portalSignedIn) throw 'sign in to the EFP Portal first';
+    if (!mockForms[id]) throw 'this EFP Portal does not let Spark change this connector; change it on the Portal\'s Connectors page';
+    return describeMock(id);
+  },
+  async SaveConnector(id, body) {
+    await sleep(700);
+    const f = mockForms[id];
+    // The Portal's refusals reach the page in its own words.
+    if (f.managed && f.mode === 'system') throw 'This connector follows your group\'s Default connectors. Choose Customize to edit it.';
+    for (const [kind, cards] of Object.entries(body.rows)) {
+      const at = cards.findIndex((c) => !String(c.values.name ?? '').trim());
+      if (at >= 0) throw `${kind[0].toUpperCase()}${kind.slice(1)} instance ${at + 1} needs a name.`;
+    }
+    f.own = {
+      values: { ...f.own.values, ...body.values },
+      rows: { ...f.own.rows, ...Object.fromEntries(Object.entries(body.rows).map(([k, cards]) => [k, cards.map((c) => ({ key: { name: String(c.values.name ?? ''), url: String(c.values.url ?? '') }, values: c.values }))])) },
+    };
+    mockConnectorChanged(id);
+    return { level: 'success', message: 'Saved.', connector: describeMock(id) };
+  },
+  async SetConnectorMode(id, mode) {
+    await sleep(500);
+    const f = mockForms[id];
+    if (mode === 'custom' && Object.keys(f.own.values).length === 0) f.own = structuredClone(f.group);
+    f.mode = mode;
+    mockConnectorChanged(id);
+    return { level: 'success', message: 'Done.', connector: describeMock(id) };
   },
   async SaveSettings(s) {
     if (s.lorPath && !/(\.exe|\/lor)$/i.test(s.lorPath)) throw `${s.lorPath} is not a file`;
@@ -747,7 +866,16 @@ const mock: Api = {
   },
   async SendMessage(agent, sessionId, text, model, effort) {
     if (agents.find((a) => a.name === agent)?.state !== 'ready') throw 'the assistant is not connected';
-    void turn(agent, find(agent, sessionId), text, model, effort);
+    const c = find(agent, sessionId);
+    if (c.busy) {
+      // As OpenCode does: the message is kept at once and joins the running turn.
+      const user: Message = { id: id('msg'), sessionId, role: 'user', created: Date.now(), completed: 0, variant: effort || undefined, parts: [{ id: id('prt'), type: 'text', text }] };
+      c.messages.push(user);
+      emit('chat:message', { agent, sessionId, message: user, order: user.parts.map((p) => p.id) });
+      c.steer = [...(c.steer ?? []), text];
+      return;
+    }
+    void turn(agent, c, text, model, effort);
   },
   async Abort(agent, sessionId) {
     const c = find(agent, sessionId);
@@ -855,6 +983,10 @@ const mock: Api = {
     return name;
   },
   async AttachFiles(): Promise<Attachment[]> { return [{ name: 'design-notes.pdf', path: '/workspace/uploads/design-notes.pdf' }]; },
+  async AttachFolder(): Promise<Attachment[]> {
+    await sleep(300);
+    return [{ name: 'customer-specs', path: '/workspace/uploads/customer-specs/' }];
+  },
   async AttachPaths(_agent, paths) {
     return paths.map((p) => {
       const name = p.split(/[\\/]/).pop() ?? p;

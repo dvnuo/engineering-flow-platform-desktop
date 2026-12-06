@@ -150,6 +150,8 @@ export interface Message {
   error?: string;
   cost?: number;
   tokens?: number;
+  /** What the conversation took of the model's context window at this reply: everything sent and written, cached included. */
+  context?: number;
   parts: Part[];
 }
 
@@ -258,6 +260,63 @@ export interface Model {
   variants: string[];
   /** The newest model of its family at its provider: the menu shows these, the others under "More models". */
   latest: boolean;
+  /** Its context window in tokens; missing when the server does not say. */
+  context?: number;
+}
+
+/** One input of a connector's form, as the Portal lays it out. */
+export interface FormField {
+  kind: 'toggle' | 'text' | 'secret' | 'number' | 'select' | 'multiselect';
+  name: string;
+  label: string;
+  placeholder?: string;
+  hint?: string;
+  options?: { value: string; label: string }[];
+  /** A select that also offers the names of the cards of this kind in the form. */
+  choices_from?: string;
+  min?: number;
+  max?: number;
+  value?: FormValue;
+}
+
+export type FormValue = string | boolean | string[];
+
+/** Cards of one kind (instances, accounts): each card holds the fields, and its key matches it to what is stored. */
+export interface FormRows {
+  kind: 'rows';
+  name: string;
+  title: string;
+  add: string;
+  fields: FormField[];
+  rows: { key: Record<string, string>; values: Record<string, FormValue> }[];
+}
+
+export type FormItem = FormField | FormRows | { kind: 'note'; label: string } | { kind: 'heading'; label: string };
+
+/** A connector's settings as the Portal lets the app change them (the Portal's DESKTOP_CONTRACT.md, section 13). */
+export interface ConnectorForm {
+  id: string;
+  title: string;
+  about: string;
+  /** custom: the member's own; system: their group's or the platform's Default connectors. */
+  mode: 'custom' | 'system';
+  managed: boolean;
+  editable: boolean;
+  group: string;
+  defaults: boolean;
+  items: FormItem[];
+}
+
+export interface ConnectorSaved {
+  level: 'success' | 'warning' | 'error';
+  message: string;
+  connector: ConnectorForm;
+}
+
+/** What a save sends: the fields, and the cards of each kind in their order. */
+export interface ConnectorBody {
+  values: Record<string, FormValue>;
+  rows: Record<string, { key: Record<string, string>; values: Record<string, FormValue> }[]>;
 }
 
 export interface Models {
@@ -511,6 +570,11 @@ export interface Api {
   PortalSignOut(): Promise<ToolsStatus>;
   /** Switching on downloads the connector's tools in the background. */
   SetToolConnector(id: string, on: boolean): Promise<ToolsStatus>;
+  /** A connector's settings as a form; fails when the Portal does not let the app change it. */
+  ConnectorForm(id: string): Promise<ConnectorForm>;
+  /** Stores the form on the Portal as the member's own settings, then reads the connectors again. */
+  SaveConnector(id: string, body: ConnectorBody): Promise<ConnectorSaved>;
+  SetConnectorMode(id: string, mode: 'custom' | 'system'): Promise<ConnectorSaved>;
   /** The Spark apps the member may open; needs the sign-in. */
   AppList(): Promise<AppList>;
   /** An app's icon as a data: address; "" for none. */
@@ -545,7 +609,9 @@ export interface Api {
   /** The path the text was saved to; empty when the user cancelled. */
   SaveText(name: string, text: string): Promise<string>;
   AttachFiles(agent: string): Promise<Attachment[]>;
-  /** Files dropped on the window, by their paths on this computer. */
+  /** A folder the user picks: one outside the project is copied into its uploads folder. Empty when cancelled. */
+  AttachFolder(agent: string, title: string): Promise<Attachment[]>;
+  /** Files and folders dropped on the window, by their paths on this computer. */
   AttachPaths(agent: string, paths: string[]): Promise<Attachment[]>;
   /** Something pasted, its content in base64. */
   AttachData(agent: string, name: string, data: string): Promise<Attachment>;

@@ -177,11 +177,28 @@ it. Closing the main window closes them all.
 What the app does around a conversation, in the manner of the chat apps
 people know:
 
-- **Writing.** Files dropped on the window, and a screenshot pasted into the
-  message box, are attached to the message (a pasted picture is saved in the
-  project folder's `uploads`). With the box empty, `↑` brings back the last
-  message. A message written while a turn runs waits for it and goes out when
-  it ends; stopping the turn hands it back to the box.
+- **Writing.** The **+** in the message box attaches files or a folder;
+  files dropped on the window, and a screenshot pasted into the box, are
+  attached too (a pasted picture is saved in the project folder's
+  `uploads`). With the box empty, `↑` brings back the last message.
+- **A folder.** A folder inside the project folder is named where it is. A
+  folder from elsewhere is copied into the project folder's
+  `uploads\<name>` (`<name>-2` and on when that is taken), because the
+  sandbox sees the project folder only: at most 500 MB and 20,000 files and
+  folders, without `.git`, `node_modules` and links (a link or junction
+  could lead outside the folder). A whole drive, and a folder that holds the
+  project folder, are refused. The message names the folder with a trailing
+  `/`, and the copy stays for later turns.
+- **Sending while a turn runs.** A message sent while the assistant works
+  goes in at once and steers the turn, as in Claude Code: OpenCode takes it at
+  the turn's next step, and the reply answers it before the turn ends. Stop
+  ends the turn as before.
+- **Context.** Beside the model button, a ring shows how much of the model's
+  context window the conversation uses (the last reply's input, output and
+  cache against the model's limit from OpenCode); its menu gives the numbers
+  and compacts the conversation. It turns amber at 80% and red at 95%. The
+  plan's quota is not shown: the model proxy keeps it and offers no way to
+  read it.
 - **Model and thinking effort.** Below the box, one button names the model
   and the thinking level picked, as in Claude Code. Its menu lists the
   platform's default, the newest model of each family and the one picked;
@@ -274,11 +291,24 @@ the PC on the Portal (account menu > Spark computers).
 
 **What comes from the Portal.** The member's connectors, as their assistants
 on the Portal get them: their own values where they customized a connector,
-their group's or the platform's defaults where they follow those. The app
-only reads; a connector is set up or changed on the Portal. For each
+their group's or the platform's defaults where they follow those. For each
 connector the Portal sends the tools' configuration with every credential set
 apart, and the list of tools to download. The app asks again when it starts,
 every 15 minutes, and when Refresh is pressed in the Connectors view.
+
+**Changing a connector.** A connector's page in the Connectors view has its
+settings, as the Portal's Connectors page has them, and the member changes
+them there (the Portal's `/api/desktop/connectors/{id}`, its
+`DESKTOP_CONTRACT.md` section 13). The Portal lays the form out, in the
+member's language and with their values (secrets are never sent back; one
+left empty is kept), and stores what the app sends the way its own page
+does; the app draws whatever form comes, so a new connector or field needs
+no change in the app. A connector that follows the group's defaults is
+shown read-only, with **Make it my own** to customize it, and **Follow the
+group's default again** goes back. After a change the app asks for the connectors
+again, so the tools on this PC get it at once. A connector the Portal does
+not offer as a form (or a Portal older than that) shows a link to the
+Portal's page instead.
 
 **Switching a connector on** downloads its tools from the Portal (size and
 SHA-256 checked) into `%LocalAppData%\Spark\tools\<tool>\<build>`.
@@ -1085,5 +1115,17 @@ exits at once (the test fails without the wait), and in the built app on
 Windows. Not tried: the real lor, where what ends in the sandbox with
 `lor exec` is lor's own.
 
-Not in this version: a files panel and a terminal. Connectors are still set
-up on the Portal only, and the app starts no task and publishes no app.
+0.16.0 makes the message box work as Claude Code's: a **+** menu attaches
+files or a folder (a folder from outside the project is copied into
+`uploads`), the model button and a context ring sit below the box, and a
+message sent while the assistant works steers the turn instead of waiting
+in a queue. Connectors are changed in the app, through the Portal (Portal
+PR #579). It was tried in the Go tests (the folder copy and its limits,
+links left out, the connector calls against the stand-in Portal, steering
+against the scripted stand-in), in the browser against the stand-ins (the
++ menu, the ring and its menu, steering, the Jira, Confluence and AWS forms
+and a connector without one) and with the smoke driver. Not tried: a real
+sandbox and a deployed Portal.
+
+Not in this version: a files panel and a terminal. The app starts no task
+and publishes no app.

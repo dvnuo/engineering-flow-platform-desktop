@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { openDialog, useT } from '../store';
-import { IconFile, IconX } from '../icons';
+import { IconFile, IconFolder, IconX } from '../icons';
 
 /** Names of the pictures that are shown, not only named: raster formats, never SVG. */
 const PICTURE = /\.(png|jpe?g|gif|webp|bmp)$/i;
@@ -59,8 +59,13 @@ function usePicture(agent: string, path: string, given?: string): string | null 
   return src;
 }
 
+/** A folder attached to a message: its path ends in a slash. */
+const isFolder = (path?: string) => !!path?.endsWith('/');
+
+const KindIcon = ({ path }: { path?: string }) => (isFolder(path) ? <IconFolder size={14} /> : <IconFile size={14} />);
+
 export function FileChip({ name, title }: { name: string; title?: string }) {
-  return <span className="file-chip" title={title}><IconFile size={14} /><span className="file-name">{name}</span></span>;
+  return <span className="file-chip" title={title}><KindIcon path={title} /><span className="file-name">{name}</span></span>;
 }
 
 /** A file of a message: a picture shown small, which opens at full size, or the file's name. */
@@ -94,7 +99,7 @@ export function ComposerFile(props: { agent: string; name: string; path: string;
         <button type="button" className="file-preview" title={t('imageOpen')} aria-label={name} onClick={() => openDialog({ kind: 'image', src, name })}>
           <img src={src} alt="" draggable={false} />
         </button>
-      ) : <IconFile size={14} />}
+      ) : <KindIcon path={path} />}
       <span className="file-name">{name}</span>
       <button type="button" className="chip-x" aria-label={t('delete')} onClick={props.onRemove}>
         <IconX size={12} />
