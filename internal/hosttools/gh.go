@@ -97,25 +97,43 @@ func ghOutside(args []string, dir, workspace string) string {
 		if i == endpoint {
 			continue
 		}
-		candidates := []string{arg}
-		if strings.HasPrefix(arg, "-") {
-			candidates = nil
-			if _, value, ok := strings.Cut(arg, "="); ok {
-				candidates = append(candidates, value)
-			}
-		}
-		for _, c := range append([]string(nil), candidates...) {
-			if _, file, ok := strings.Cut(c, "@"); ok {
-				candidates = append(candidates, file)
-			}
-		}
-		for _, c := range candidates {
+		for _, c := range argPaths(arg) {
 			if c != "" && !within(ghPlace(c, dir), workspace) {
 				return arg
 			}
 		}
 	}
 	return ""
+}
+
+// argPaths is what one argument could name as a file: the argument itself;
+// for an option, its value after "=", and for a short option what is written
+// right after its letters, as a tool reads -ofile or -vofile (pflag does); and
+// what follows an @ in any of them.
+func argPaths(arg string) []string {
+	candidates := []string{arg}
+	if strings.HasPrefix(arg, "-") {
+		candidates = nil
+		if _, value, ok := strings.Cut(arg, "="); ok {
+			candidates = append(candidates, value)
+		}
+		if !strings.HasPrefix(arg, "--") {
+			// A run of short options is a few letters; what follows any of them may be a value.
+			for k := 2; k < len(arg) && k <= 17 && isFlagLetter(arg[k-1]); k++ {
+				candidates = append(candidates, strings.TrimPrefix(arg[k:], "="))
+			}
+		}
+	}
+	for _, c := range append([]string(nil), candidates...) {
+		if _, file, ok := strings.Cut(c, "@"); ok {
+			candidates = append(candidates, file)
+		}
+	}
+	return candidates
+}
+
+func isFlagLetter(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9'
 }
 
 // ghPlace is where a path given to gh leads on this PC, from the folder it runs in.

@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -318,25 +317,13 @@ func (m *Manager) connectorTool(id string) bool {
 
 // pathOutside names the first argument that, read as a path from dir, leads
 // outside every allowed folder, or "" when there is none. As for gh
-// (ghOutside), every argument is read as a path, so that no option of a tool
+// ghOutside), every argument is read as a path, so that no option of a tool
 // that takes a file can reach one the member did not give the app; text that
-// is not a path stays inside dir and is no path at all. The value of
-// --option=value and what follows an @ count as paths too.
+// is not a path stays inside dir and is no path at all. The value of an option
+// (--option=value, -ovalue) and what follows an @ count as paths too (argPaths).
 func pathOutside(args []string, dir string, allowed []string) string {
 	for _, arg := range args {
-		candidates := []string{arg}
-		if strings.HasPrefix(arg, "-") {
-			candidates = nil
-			if _, value, ok := strings.Cut(arg, "="); ok {
-				candidates = append(candidates, value)
-			}
-		}
-		for _, c := range append([]string(nil), candidates...) {
-			if _, file, ok := strings.Cut(c, "@"); ok {
-				candidates = append(candidates, file)
-			}
-		}
-		for _, c := range candidates {
+		for _, c := range argPaths(arg) {
 			if c == "" {
 				continue
 			}
@@ -354,10 +341,4 @@ func pathOutside(args []string, dir string, allowed []string) string {
 		}
 	}
 	return ""
-}
-
-// AppFolder makes sure an app's own folder exists and is empty of anything
-// but what the app keeps there; it is where its tools run.
-func AppFolder(path string) error {
-	return os.MkdirAll(path, 0o700)
 }

@@ -24,8 +24,10 @@
   const expect = (ok, what) => { if (!ok) throw new Error('not as expected: ' + what); };
   // What the probe app sends when it is done.
   let probe = null;
+  let ready = null; // the probe's window, once it waits for the focus
   window.addEventListener('message', (e) => {
     if (e.data && e.data.method === 'smoke.probe') probe = e.data.params;
+    if (e.data === 'smoke.ready') ready = e.source;
     if (e.data && e.data.method === 'smoke.diag') void report('probe page: ' + e.data.params.text);
   });
   const violations = [];
@@ -70,6 +72,14 @@
     expect(/^no/.test(reached), 'the frame is apart from Spark\'s page');
     await shot('a3-hello');
 
+    // Another view and back: the app stays as it was, hidden meanwhile.
+    nav('agents');
+    await until('the conversation view', () => one('.app-host[hidden]'));
+    await report('away: frame kept = ' + (one('iframe.app-frame') === frame));
+    nav('apps');
+    await until('the app again', () => one('.app-host:not([hidden])'));
+    expect(one('iframe.app-frame') === frame, 'going back finds the same frame, not a new one');
+
     one('[data-action="app-close"]').click();
     await until('the list again', () => one('.card[data-panel="app:app-1"]') && !one('iframe.app-frame'));
     // Opened again: allowed already, so no dialog.
@@ -85,10 +95,13 @@
     await until('the probe\'s allow dialog', () => one('[data-action="app-allow"]'));
     await report('probe dialog: ' + one('.modal').innerText.replace(/\s+/g, ' ').trim().slice(0, 200));
     one('[data-action="app-allow"]').click();
+    const target = await until('the probe to wait for the focus', () => ready, 60000);
+    one('iframe.app-frame').focus();
+    target.postMessage('smoke.go', '*');
     await until('the probe\'s answer', () => probe, 60000);
     for (const [k, v] of Object.entries(probe)) await report('probe ' + k + ': ' + v);
     // "binding" may post, but Spark must not run it: no FRAME REACHED A BINDING line in the report.
-    const refused = ['framed', 'fetchWeb', 'fetchSpark', 'parentPage', 'jira', 'readUp', 'localStorage'];
+    const refused = ['copyAway', 'framed', 'fetchWeb', 'fetchSpark', 'parentPage', 'jira', 'readUp', 'localStorage'];
     const allowed = ['initialize', 'fetchOwn', 'storage', 'pickFolder', 'list', 'writeOwn', 'fileLink'];
     for (const k of refused) expect(/^refused/.test(probe[k] || ''), 'the probe is refused ' + k);
     for (const k of allowed) expect(/^ok/.test(probe[k] || ''), 'the probe may ' + k);

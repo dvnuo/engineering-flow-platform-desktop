@@ -44,6 +44,21 @@
     });
   });
 
+  // Copying or a dialog while the member is not in the app.
+  await tryIt("copyAway", function () { return spark.ui.copy("from an app nobody is using").then(function () { return "copied"; }); });
+
+  // Spark's page (apps.js) puts the focus in the frame, as a member's click
+  // does, and says so; what follows needs it.
+  await new Promise(function (resolve) {
+    window.addEventListener("message", function go(e) {
+      if (e.source === window.parent && e.data === "smoke.go") {
+        window.removeEventListener("message", go);
+        resolve();
+      }
+    });
+    window.parent.postMessage("smoke.ready", "*");
+  });
+
   // What it may.
   await tryIt("fetchOwn", function () { return fetch("./efp-app.json").then(function (r) { return r.json(); }).then(function (m) { return m.name; }); });
   await tryIt("storage", async function () {

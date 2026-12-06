@@ -154,7 +154,7 @@ func (d *Dispatcher) Call(ctx context.Context, sess *Session, method string, par
 	case "spark.files.pickFiles":
 		return d.pickFiles(sess, params)
 	case "spark.files.save":
-		return d.save(params)
+		return d.save(sess, params)
 
 	case "spark.connector.run":
 		return d.runConnector(ctx, sess, params)
@@ -580,7 +580,7 @@ func (d *Dispatcher) pickFiles(sess *Session, params json.RawMessage) (any, erro
 	return map[string]any{"files": files}, nil
 }
 
-func (d *Dispatcher) save(params json.RawMessage) (any, error) {
+func (d *Dispatcher) save(sess *Session, params json.RawMessage) (any, error) {
 	var p struct {
 		Title string `json:"title"`
 		Name  string `json:"name"`
@@ -601,7 +601,11 @@ func (d *Dispatcher) save(params json.RawMessage) (any, error) {
 	if name == "." || name == string(filepath.Separator) {
 		name = ""
 	}
-	path, err := d.Dialogs.SaveFile(p.Title, name)
+	title := p.Title
+	if title == "" || utf8.RuneCountInString(title) > 120 {
+		title = sess.Name + ": save a file"
+	}
+	path, err := d.Dialogs.SaveFile(title, name)
 	if err != nil {
 		return nil, d.wrap(err)
 	}

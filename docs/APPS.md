@@ -134,8 +134,10 @@ const r = await spark.connector.run('jira', ['issue', 'view', 'DEMO-1', '--json'
 ```
 
 At most 200 arguments of 32 KB, 4 MB of `stdin`, two runs of one app at a
-time, five minutes and 4 MB of output each. An argument that is a path must
-be inside the work folder or a folder the member gave the app. A run ends
+time, five minutes and 4 MB of output each. Every argument is read as a
+path, and so are an option's value (`--file=x`, `-fx`) and what follows an
+`@`: each must stay inside the work folder or a folder the member gave the
+app. Text that is no path is fine; write `-R o/r` rather than `-Ro/r`. A run ends
 when the app closes. The tool has to be switched on under Connectors.
 
 **UI**:
@@ -146,6 +148,15 @@ await spark.ui.copy(text);
 ```
 
 A click on an `http(s)` link in the page goes through `openLink` by itself.
+
+`openLink`, `copy`, `pickFolder`, `pickFiles` and `save` put something in
+front of the member or into their clipboard, so Spark takes them only while
+the member is working in the app: its page is shown, it has the focus, and
+Spark is asking nothing else. Call them from a click or a key, not from a
+timer or as the page loads; otherwise they are refused (`-32001`).
+
+The app stays open while the member looks at another view of Spark, and is
+as they left it when they come back.
 
 ## What an app cannot do
 

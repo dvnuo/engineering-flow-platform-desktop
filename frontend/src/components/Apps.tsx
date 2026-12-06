@@ -83,10 +83,25 @@ export function AppsPane() {
   );
 }
 
-/** The open app, full-page; the list of apps when none is open. */
+/** The list of apps; nothing while one is open, which AppHost shows. */
 export function AppsView() {
   const running = useStore((s) => s.running);
-  return running ? <AppFrame key={running.session} /> : <AppsList />;
+  return running ? null : <AppsList />;
+}
+
+/**
+ * The open app, full-page. It stays on the page, hidden, while another view
+ * is open, so that going back finds it as it was and its calls go on.
+ */
+export function AppHost() {
+  const running = useStore((s) => s.running);
+  const shown = useStore((s) => s.view === 'apps');
+  if (!running) return null;
+  return (
+    <div className="app-host" hidden={!shown}>
+      <AppFrame key={running.session} />
+    </div>
+  );
 }
 
 function AppsList() {

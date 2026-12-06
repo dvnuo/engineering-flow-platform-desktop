@@ -6,7 +6,7 @@
 
 import { useEffect, type RefObject } from 'react';
 import { api, type AppOpening } from './api';
-import { openDialog, useStore } from './store';
+import { getState, openDialog, useStore } from './store';
 
 /** The most a message of an app may carry: a file's worth with room. */
 const maxMessage = 32 << 20;
@@ -27,6 +27,19 @@ function isRequest(data: unknown): data is Request {
 
 const NotAllowed = -32001;
 const BadParams = -32602;
+
+/**
+ * Calls that put something in front of the member or into their clipboard:
+ * only while they are working in the app (its frame has the focus, it is the
+ * page shown) and Spark asks them nothing else, so that an app cannot pop
+ * dialogs over Spark or change the clipboard behind their back.
+ */
+const forTheMember = new Set(['spark.ui.openLink', 'spark.ui.copy', 'spark.files.pickFolder', 'spark.files.pickFiles', 'spark.files.save']);
+
+function memberIsInApp(frame: HTMLIFrameElement | null) {
+  const s = getState();
+  return !!frame && s.view === 'apps' && !s.dialog && document.hasFocus() && document.activeElement === frame;
+}
 
 /** Asks the member whether to open a link of an app in their browser. */
 function askToOpen(app: string, url: string): Promise<boolean> {
@@ -65,6 +78,10 @@ export function useAppHost(frame: RefObject<HTMLIFrameElement | null>, running: 
       }
       if (text.length > maxMessage) {
         reply(target, msg.id, { error: { code: BadParams, message: 'the call is too large' } });
+        return;
+      }
+      if (forTheMember.has(msg.method) && !memberIsInApp(frame.current)) {
+        reply(target, msg.id, { error: { code: NotAllowed, message: 'only while the member is working in the app (call it from a click)' } });
         return;
       }
       switch (msg.method) {

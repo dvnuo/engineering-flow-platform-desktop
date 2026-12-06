@@ -9,7 +9,7 @@ import { Rail } from './components/Rail';
 import { AgentsPane } from './components/Sidebar';
 import { ConnectorsPane, ConnectorsView } from './components/Connectors';
 import { TasksPane, TasksView } from './components/Portal';
-import { AppsPane, AppsView } from './components/Apps';
+import { AppHost, AppsPane, AppsView } from './components/Apps';
 import { ChatView, Header } from './components/Chat';
 import { DialogHost, Welcome } from './components/Dialogs';
 import { Toasts } from './components/Common';
@@ -140,6 +140,7 @@ export default function App() {
             <Welcome />
           </>
         ) : page}
+        {!needsLor && <AppHost />}
         <DropHint />
       </main>
       <DialogHost />
