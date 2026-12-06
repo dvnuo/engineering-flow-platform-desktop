@@ -46,7 +46,7 @@
     // The main window's half would only wait for this window until it timed
     // out: the run ends here, with a picture of every window.
     await report('FAILED ' + (e && e.message ? e.message : e));
-    await window.go.main.Smoke.Report('SHOT failed');
+    await window.go.main.Smoke.Report('SHOT failed-in-window');
     await sleep(4500);
     await window.go.main.Smoke.Report('DONE');
   }
