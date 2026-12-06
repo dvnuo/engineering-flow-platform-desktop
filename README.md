@@ -14,10 +14,10 @@ this PC, on its own network, and the agent in the sandbox calls them through
 the app (see "Tools on this PC"). The app keeps itself current from the EFP
 Portal (see "Releases and updates").
 
-Built with Wails v2 (Go) and React (TypeScript). Version 0.11.1 is an early
+Built with Wails v2 (Go) and React (TypeScript). Version 0.11.2 is an early
 version: its tests run end to end against a stand-in for `lor`. Version 0.2.0
 was used on a real Lorica installation, where it creates and starts sandboxes
-itself; what 0.3.0 to 0.11.1 add has not been tried there yet. The Mac build
+itself; what 0.3.0 to 0.11.2 add has not been tried there yet. The Mac build
 came with 0.6.0 and was written on Windows: it has not been built or run on a
 Mac (see "On a Mac" and "Not verified yet").
 
@@ -115,7 +115,8 @@ npm run dev          # http://localhost:5199
 What the stand-in shows is chosen in the address: `?lang=en|zh-Hans|zh-Hant-HK`,
 `?theme=light|dark`, `?os=mac`, `?lor=missing`, `?empty=1`, `?portal=in|none`,
 `?update=1|manual|must`, `?kit=error|pending`, `?apps=none|off|fail`,
-`?tasks=none|fail`.
+`?tasks=none|fail`, `?boot=<ms>|fail` (holds the start that long, or fails
+it, to show the start screen).
 
 ## Trying it without Lorica
 
@@ -671,9 +672,16 @@ The mark is a prompt, `>_`, drawn without a tile inside the window
 (`Motion/*-light.svg`, copied to `frontend/src/assets/motion`), used as the package
 says: idle while the app waits for input (the opening screens), a wink when a
 message goes out, thinking while the model or a tool works, a nod when the
-turn ends well, and the still mark after a failed or stopped turn. With
+turn ends well, and the still mark after a failed or stopped turn. While the
+app starts, the mark winks every 2.2 seconds over the product's name, the
+tagline "Think it. Build it." (in English in every language) and "Starting…"
+(the mark is still, with the reason, when the start fails). With
 animation effects turned off in Windows the mark is always still; the text
 beside it still says what is going on.
+
+The app starts in the theme and language it had when last used (kept in
+`localStorage`), so the start screen is not light for a member who works
+dark, and speaks their language before the settings are read.
 
 The window has no title bar from Windows. The top row of the page is the
 title bar: the window is moved by it, a double click on it maximises, and the
@@ -913,6 +921,12 @@ of what was asked, and lets the member drag conversations in the list into
 an order of their own instead. It was tried in the browser against the
 scripted stand-in; not tried: dragging with a real mouse in the built app
 (the browser check sends the drag's events).
+
+0.11.2 gives the start screen the winking mark, the product's name, the
+tagline and "Starting…", and starts in the theme and language last used. It
+was tried in the browser against the scripted stand-in (`?boot=` holds or
+fails the start), light and dark; not tried in the built app, where the
+start screen usually shows only for a moment.
 
 Not in this version: a files panel and a terminal. Connectors are still set
 up on the Portal only, and the app starts no task and publishes no app.
