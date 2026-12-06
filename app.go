@@ -234,6 +234,9 @@ func (a *App) SaveSettings(s store.Settings) (Environment, error) {
 	} else if before.PortalURL != s.PortalURL && !s.Demo {
 		a.toolbox().SetPortal(a.portalAddress()) // a sign-in belongs to one Portal: this ends it
 	}
+	if before.PortalURL != s.PortalURL && a.used != nil {
+		a.used.Drop() // what was used is the old Portal's to know
+	}
 	if before.PortalURL != s.PortalURL {
 		go a.checkForUpdate() // another Portal may offer another build
 	}

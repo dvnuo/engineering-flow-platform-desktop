@@ -19,10 +19,14 @@ import (
 
 // How often the records are written to disk and sent.
 const (
-	usageSaveEvery  = time.Minute
-	usageSendEvery  = 5 * time.Minute
-	usageFirstSend  = 30 * time.Second // after the start, once the Portal sign-in is read
-	usageSendWithin = 2 * time.Minute
+	// A request that ended longer ago than this when Spark first sees it
+	// (one of a conversation loaded later) goes without the sign-in: it may
+	// have been made before there was one.
+	usageMemberWithin = 10 * time.Minute
+	usageSaveEvery    = time.Minute
+	usageSendEvery    = 5 * time.Minute
+	usageFirstSend    = 30 * time.Second // after the start, once the Portal sign-in is read
+	usageSendWithin   = 2 * time.Minute
 )
 
 // reporting says whether what is used now is recorded: not in the demo mode.
@@ -37,16 +41,18 @@ func (a *App) recordCall(u opencode.Usage) {
 	if took < 0 || u.Created == 0 {
 		took = 0
 	}
+	recent := u.Completed >= time.Now().Add(-usageMemberWithin).UnixMilli()
 	a.used.AddCall(usage.Call{
 		ID: u.MessageID, Turn: u.Turn, At: u.Completed, MS: took, Model: u.Model,
 		Input: u.Input, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Output: u.Output, Reasoning: u.Reasoning,
 		Cost: u.Cost, Failed: u.Failed,
-	}, a.toolbox().SignedIn())
+	}, recent && a.toolbox().SignedIn())
 }
 
 // recordRun counts a run of a connector's tool, an assistant's or an app's.
+// A request the app refused (the tool off or missing) did not run.
 func (a *App) recordRun(rec hosttools.Record) {
-	if a.reporting() && rec.Tool != "" {
+	if a.reporting() && rec.Tool != "" && rec.Exit != hosttools.ExitRefused {
 		a.used.Count(usage.KindTool, rec.Tool, rec.Exit != 0)
 	}
 }

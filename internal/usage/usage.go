@@ -158,8 +158,10 @@ func (r *Recorder) Installation() string {
 	return r.st.Installation
 }
 
-// AddCall records a model request that has ended. The same request again is
-// left out, and so is one too old to send; it says whether it was new.
+// AddCall records a model request that has ended; it says whether it was
+// new. One too old to send is left out. The same request again replaces the
+// figures while they wait, in case they changed (an error told after the
+// end); once sent, it is left out.
 func (r *Recorder) AddCall(c Call, member bool) bool {
 	if !nameRule.MatchString(c.ID) || (c.Turn != "" && !nameRule.MatchString(c.Turn)) {
 		return false
@@ -170,6 +172,12 @@ func (r *Recorder) AddCall(c Call, member bool) bool {
 		return false
 	}
 	if _, seen := r.st.Seen[c.ID]; seen {
+		for i := range r.st.Calls {
+			if r.st.Calls[i].ID == c.ID && r.st.Calls[i].Call != c {
+				r.st.Calls[i].Call = c
+				r.dirty = true
+			}
+		}
 		return false
 	}
 	r.st.Seen[c.ID] = c.At
@@ -213,6 +221,16 @@ func (r *Recorder) totalLocked(d Day) int {
 		}
 	}
 	return -1
+}
+
+// Drop forgets what waits to be sent, for a Portal that is no longer the
+// one in use: it is not the new one's to have. The requests stay known as
+// recorded, so they are not recorded again for the new one.
+func (r *Recorder) Drop() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.st.Calls, r.st.Days = nil, nil
+	r.dirty = true
 }
 
 // Waiting is how many model requests and day totals the Portal does not have yet.

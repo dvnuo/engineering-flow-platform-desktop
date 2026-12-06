@@ -550,7 +550,10 @@ sends numbers only, never what was said:
 The installation's id is a random UUID made on first use. A request recorded
 while Spark is signed in goes with the member's sign-in; one recorded while
 it is not goes for the installation alone, which the Portal shows as use
-without a sign-in. The records wait in `usage.json` in the app's folder,
+without a sign-in; so does one Spark first sees more than ten minutes after
+it ended (in a conversation loaded later), which may be older than the
+sign-in. A tool request the app refused is not a run. Changing the Portal's
+address drops what waits: it is not the new Portal's to have. The records wait in `usage.json` in the app's folder,
 written every minute and when the app ends, and go up 30 seconds after the
 start and every 5 minutes after that, at most 500 requests to a report. A
 Portal that cannot be reached, or has no desktop side yet, leaves them to

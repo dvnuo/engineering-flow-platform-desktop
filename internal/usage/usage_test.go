@@ -213,3 +213,29 @@ func TestBatchesAndLimits(t *testing.T) {
 		t.Errorf("remembered %d requests past their time", seen)
 	}
 }
+
+func TestAWaitingRequestTakesItsLatestFiguresAndDropForgetsWhatWaits(t *testing.T) {
+	now := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	r := open(t, t.TempDir(), now)
+	r.AddCall(Call{ID: "msg_1", At: at(now, time.Minute), Output: 5}, true)
+	r.AddCall(Call{ID: "msg_1", At: at(now, time.Minute), Output: 5, Failed: true}, true) // the error came after the end
+	p := &portal{}
+	_ = r.Flush(context.Background(), p.send)
+	if len(p.got) != 1 || !p.got[0].report.Calls[0].Failed {
+		t.Fatalf("sent: %+v", p.got)
+	}
+	r.AddCall(Call{ID: "msg_1", At: at(now, time.Minute), Output: 9}, true)
+	if calls, _ := r.Waiting(); calls != 0 {
+		t.Error("a request already sent is not sent again")
+	}
+
+	r.AddCall(Call{ID: "msg_2", At: at(now, time.Minute)}, true)
+	r.Count(KindTool, "jira", false)
+	r.Drop()
+	if calls, days := r.Waiting(); calls != 0 || days != 0 {
+		t.Errorf("waiting after Drop: %d calls, %d days", calls, days)
+	}
+	if r.AddCall(Call{ID: "msg_2", At: at(now, time.Minute)}, true) {
+		t.Error("a request dropped for another Portal is not recorded again")
+	}
+}

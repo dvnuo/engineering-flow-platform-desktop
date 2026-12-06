@@ -1456,6 +1456,10 @@ func (h *Hub) dropWaiting(root string) {
 // refresh replaces a conversation in memory with the server's copy and sends
 // it to the UI whole.
 func (h *Hub) refresh(ctx context.Context, sessionID string) error {
+	if h.Usage != nil {
+		// Whether it is a subagent's decides the turns its requests belong to.
+		h.place(ctx, sessionID)
+	}
 	h.mu.Lock()
 	s := h.sess(sessionID)
 	if s.fetching {

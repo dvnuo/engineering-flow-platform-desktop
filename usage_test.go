@@ -55,6 +55,22 @@ func TestWhatIsUsedGoesToThePortalOutsideTheDemo(t *testing.T) {
 		t.Errorf("waiting after sending: %d calls, %d days", calls, days)
 	}
 
+	// A tool the app refused did not run; a request that ended long before
+	// Spark saw it goes without the sign-in; a new Portal gets nothing of the old one's.
+	a.recordRun(hosttools.Record{Tool: "jira", Exit: hosttools.ExitRefused})
+	if _, days := a.used.Waiting(); days != 0 {
+		t.Error("a refused tool request was counted")
+	}
+	a.recordCall(opencode.Usage{MessageID: "msg_old", Completed: now.Add(-time.Hour).UnixMilli()})
+	a.recordOpen("app-1")
+	s.PortalURL = "http://127.0.0.1:9"
+	if _, err := a.SaveSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	if calls, days := a.used.Waiting(); calls != 0 || days != 0 {
+		t.Errorf("waiting after the Portal changed: %d calls, %d days", calls, days)
+	}
+
 	// The demo mode records nothing and sends nothing.
 	s.Demo = true
 	if err := st.SaveSettings(s); err != nil {
