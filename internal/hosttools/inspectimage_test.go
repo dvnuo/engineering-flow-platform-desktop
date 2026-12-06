@@ -18,6 +18,8 @@ func TestInspectImageCommandsThatAreNotRun(t *testing.T) {
 		{"auth", "logout", "--yes"},
 		{"--format", "json", "auth", "login"},
 		{"AUTH", "LOGIN"},
+		{"auth", "--provider", "ai_platform", "login", "--username", "someone", "--password", "x"},
+		{"auth", "--usercase", "y", "logout", "--yes"},
 	} {
 		if why := refusedCommand("inspect-image", args); why == "" {
 			t.Errorf("inspect-image %s is run", strings.Join(args, " "))

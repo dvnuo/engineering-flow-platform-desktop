@@ -54,8 +54,14 @@ func inspectImageRefused(args []string) string {
 			words = append(words, strings.ToLower(arg))
 		}
 	}
-	if len(words) >= 2 && words[0] == "auth" && (words[1] == "login" || words[1] == "logout") {
-		return "inspect-image auth " + words[1] + " is not run by Spark: the sign-in to AI Platform is the Image analysis connector's on the EFP Portal"
+	// Any later word: the value of an option such as --provider can come
+	// between auth and login, and is a word here too.
+	if len(words) >= 2 && words[0] == "auth" {
+		for _, word := range words[1:] {
+			if word == "login" || word == "logout" {
+				return "inspect-image auth " + word + " is not run by Spark: the sign-in to AI Platform is the Image analysis connector's on the EFP Portal"
+			}
+		}
 	}
 	return ""
 }
