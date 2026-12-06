@@ -852,6 +852,7 @@ const mock: Api = {
     return { sessions: list, live: agents.find((a) => a.name === agent)?.state === 'ready' };
   },
   async CreateSession(agent) {
+    await sleep(400); // as long as the sandbox takes, so a second message can come in meanwhile
     const session: Session = { id: id('ses'), title: 'New session - ' + new Date().toISOString(), created: Date.now(), updated: Date.now() };
     conversations(agent).set(session.id, {
       session, messages: [], busy: false, stop: false, waiting: new Map(), permissions: [], asking: new Map(), questions: [],

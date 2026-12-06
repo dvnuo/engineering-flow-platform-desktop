@@ -207,7 +207,9 @@ export function ConnectorSettings({ id }: { id: string }) {
         <div className="notice">
           <span>{form.mode === 'system' ? (form.group ? t('connFollows', { group: form.group }) : t('connFollowsNoGroup')) : t('connOwn')}</span>
           <button
-            type="button" className="link-btn" data-action={form.mode === 'system' ? 'customize' : 'follow'} disabled={busy}
+            // Unsaved changes are saved or undone first: the switch shows the form anew.
+            type="button" className="link-btn" data-action={form.mode === 'system' ? 'customize' : 'follow'} disabled={busy || dirty}
+            title={dirty ? t('connUnsaved') : undefined}
             onClick={() => void switchMode(form.mode === 'system' ? 'custom' : 'system')}
           >
             {form.mode === 'system' ? t('connCustomize') : t('connUseDefault')}

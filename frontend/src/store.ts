@@ -1106,6 +1106,9 @@ function wire() {
 
 let localId = 0;
 
+/** The new conversations being made, by the draft they come from, to the id they get. */
+const creating = new Map<string, Promise<string>>();
+
 /** Sends the user's message in the open conversation, creating the conversation when it is new. */
 export function send(text: string, attachments: Attachment[] = []) {
   return sendTo(state.agent, state.session, text, attachments);
@@ -1128,20 +1131,33 @@ async function sendTo(agent: string, session: string, text: string, attachments:
   try {
     await ensureReady(agent);
     if (!session) {
-      const created = await api.CreateSession(agent);
-      session = created.id;
-      putSession(agent, created);
-      // Move what the user sees from the unnamed draft to the real conversation,
-      // with what was written meanwhile.
-      const chats = { ...state.chats };
-      chats[chatKey(agent, session)] = { ...(chats[chatKey(agent, draft)] ?? emptyChat), live: true };
-      delete chats[chatKey(agent, draft)];
-      const drafts = { ...state.drafts };
-      if (drafts[chatKey(agent, draft)]) {
-        drafts[chatKey(agent, session)] = drafts[chatKey(agent, draft)];
-        delete drafts[chatKey(agent, draft)];
+      // A message sent while the new conversation is still being made goes to
+      // that conversation, not to one more.
+      const at = chatKey(agent, draft);
+      let made = creating.get(at);
+      if (!made) {
+        made = (async () => {
+          const created = await api.CreateSession(agent);
+          const id = created.id;
+          putSession(agent, created);
+          // Move what the user sees from the unnamed draft to the real conversation,
+          // with what was written meanwhile.
+          const chats = { ...state.chats };
+          chats[chatKey(agent, id)] = { ...(chats[at] ?? emptyChat), live: true };
+          delete chats[at];
+          const drafts = { ...state.drafts };
+          if (drafts[at]) {
+            drafts[chatKey(agent, id)] = drafts[at];
+            delete drafts[at];
+          }
+          set({ chats, drafts, ...(state.agent === agent && state.session === draft ? { session: id } : {}) });
+          return id;
+        })();
+        creating.set(at, made);
+        const done = () => creating.delete(at);
+        made.then(done, done);
       }
-      set({ chats, drafts, ...(state.agent === agent && state.session === draft ? { session } : {}) });
+      session = await made;
     }
     await api.SendMessage(agent, session, full, agentOf(state, agent)?.model ?? '', effortOf(state, agent));
   } catch (e) {
