@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"engineering-flow-platform-desktop/internal/chat"
-	"engineering-flow-platform-desktop/internal/hosttools"
-	"engineering-flow-platform-desktop/internal/store"
+	"engineering-flow-platform-spark/internal/chat"
+	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/store"
 )
 
 // What an agent is given to work with beyond the sandbox's own: its

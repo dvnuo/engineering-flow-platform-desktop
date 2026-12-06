@@ -1,4 +1,4 @@
-// Command release describes a build of EFP Desktop, so that installed apps
+// Command release describes a build of Spark, so that installed apps
 // can check the download they update to, and publishes it.
 //
 //	go run ./tools/release pack <app>          pack a Mac's app into the zip that is downloaded
@@ -6,15 +6,15 @@
 //	go run ./tools/release publish [build]     attach the build and its statement to a GitHub release
 //
 // A build is what `wails build` made: for Windows the program,
-// build/bin/efp.exe, which is also the default; for a Mac the app,
-// "build/bin/efp.app". The app is a folder, so describe first packs it
-// into efp-darwin-arm64.zip beside it, and that zip is what is
+// build/bin/Spark.exe, which is also the default; for a Mac the app,
+// "build/bin/Spark.app". The app is a folder, so describe first packs it
+// into Spark-darwin-arm64.zip beside it, and that zip is what is
 // described, published and downloaded. describe and publish take the app or
 // the zip; given the zip, describe describes it as it is. pack does the
 // packing alone, for a build that is kept without a statement.
 //
-// describe writes the statement next to the build: efp.release.json
-// for Windows, efp-darwin-arm64.release.json for a Mac. It holds the
+// describe writes the statement next to the build: Spark.release.json
+// for Windows, Spark-darwin-arm64.release.json for a Mac. It holds the
 // version (internal/version, the same source the build was made from), the
 // file's size and SHA-256 and, for a Mac, the platform: a build is an update
 // for the kind of computer it was made for. The file and its statement go to
@@ -50,22 +50,22 @@ import (
 	"strings"
 	"time"
 
-	"engineering-flow-platform-desktop/internal/archive"
-	"engineering-flow-platform-desktop/internal/ghrelease"
-	"engineering-flow-platform-desktop/internal/platform"
-	"engineering-flow-platform-desktop/internal/selfupdate"
-	"engineering-flow-platform-desktop/internal/version"
+	"engineering-flow-platform-spark/internal/archive"
+	"engineering-flow-platform-spark/internal/ghrelease"
+	"engineering-flow-platform-spark/internal/platform"
+	"engineering-flow-platform-spark/internal/selfupdate"
+	"engineering-flow-platform-spark/internal/version"
 )
 
 const (
-	builtAt = "build/bin/efp.exe"
+	builtAt = "build/bin/Spark.exe"
 
 	tokenEnv  = "GITHUB_TOKEN"
 	repoEnv   = "DESKTOP_RELEASE_REPOSITORY"
 	commitEnv = "GIT_COMMIT"
 	apiEnv    = "GITHUB_API_URL"
 	// Where the app's releases are published unless the build says otherwise.
-	repository = "dvnuo/engineering-flow-platform-desktop"
+	repository = "dvnuo/engineering-flow-platform-spark"
 )
 
 func main() {
@@ -86,7 +86,7 @@ func run(args []string, out io.Writer) error {
 	switch args[0] {
 	case "pack":
 		if len(args) != 2 || !strings.HasSuffix(filepath.Base(args[1]), ".app") {
-			return errors.New("pack needs a Mac's app, such as \"build/bin/efp.app\"")
+			return errors.New("pack needs a Mac's app, such as \"build/bin/Spark.app\"")
 		}
 		b, err := buildOf(args[1], true)
 		if err != nil {
@@ -96,7 +96,7 @@ func run(args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "Packed EFP Desktop %s for %s into %s (%d bytes).\n", version.Number, b.platformName(), b.file, size)
+		fmt.Fprintf(out, "Packed Spark %s for %s into %s (%d bytes).\n", version.Number, b.platformName(), b.file, size)
 		return nil
 	case "describe":
 		return describe(given, out)
@@ -120,7 +120,7 @@ func (b build) platformName() string {
 	return b.on
 }
 
-var macZip = regexp.MustCompile(`^efp-(darwin-[a-z0-9]+)\.zip$`)
+var macZip = regexp.MustCompile(`^Spark-(darwin-[a-z0-9]+)\.zip$`)
 
 // buildOf says what a path names: a Windows program, a Mac app, or the zip a
 // Mac app was packed into. The app itself is packed only when pack says so,
@@ -218,7 +218,7 @@ func describe(given string, out io.Writer) error {
 	if err := os.WriteFile(b.statement, append(data, '\n'), 0o644); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "%s is EFP Desktop %s for %s, %d bytes, sha256 %s\n", b.file, version.Number, b.platformName(), size, sum)
+	fmt.Fprintf(out, "%s is Spark %s for %s, %d bytes, sha256 %s\n", b.file, version.Number, b.platformName(), size, sum)
 	fmt.Fprintf(out, "described in %s\n", b.statement)
 	return nil
 }
@@ -279,17 +279,17 @@ func publish(given string, out io.Writer) error {
 		Repo:   repo,
 		Tag:    "v" + release.Version,
 		Commit: strings.TrimSpace(os.Getenv(commitEnv)),
-		Title:  "EFP Desktop " + release.Version,
+		Title:  "Spark " + release.Version,
 		// The notes are the first platform's to be published; each platform's
 		// statement, attached beside its file, says the same of its own.
-		Notes: fmt.Sprintf("EFP Desktop %s.\n\n%s (%s): %d bytes, sha256 %s", release.Version, filepath.Base(b.file), b.platformName(), release.Size, release.SHA256),
+		Notes: fmt.Sprintf("Spark %s.\n\n%s (%s): %d bytes, sha256 %s", release.Version, filepath.Base(b.file), b.platformName(), release.Size, release.SHA256),
 		Files: []string{b.file, b.statement},
 	}, out)
 	if err != nil {
 		return err
 	}
 	if !done {
-		fmt.Fprintf(out, "EFP Desktop %s for %s was published before. To publish this build, raise the version in internal/version and in wails.json.\n", release.Version, b.platformName())
+		fmt.Fprintf(out, "Spark %s for %s was published before. To publish this build, raise the version in internal/version and in wails.json.\n", release.Version, b.platformName())
 	}
 	return nil
 }

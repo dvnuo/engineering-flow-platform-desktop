@@ -132,7 +132,7 @@ func (b *bridge) open(target WindowTarget, data, theme string) error {
 	b.mu.Lock()
 	if b.closed {
 		b.mu.Unlock()
-		return errors.New("EFP Desktop is closing")
+		return errors.New("Spark is closing")
 	}
 	for _, p := range b.peers {
 		if p.target != target {

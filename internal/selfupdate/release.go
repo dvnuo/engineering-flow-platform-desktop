@@ -11,7 +11,7 @@
 // newer is never installed, so an app is never taken back to an older one.
 //
 // A Windows build is one program, and the program is what is replaced. A Mac
-// build is an app, a folder (efp.app); its release is a zip of that
+// build is an app, a folder (Spark.app); its release is a zip of that
 // folder, and the folder is what is replaced.
 package selfupdate
 
@@ -22,13 +22,13 @@ import (
 	"strconv"
 	"strings"
 
-	"engineering-flow-platform-desktop/internal/platform"
+	"engineering-flow-platform-spark/internal/platform"
 )
 
 // StatementName is the file a Windows build's pipeline writes about it, next
 // to the program. Another platform's has the platform in its name
 // (platform.StatementFile).
-const StatementName = "efp.release.json"
+const StatementName = "Spark.release.json"
 
 // Release is one build of the app as its build pipeline describes it
 // (tools/release). The statement file holds the fields up to the checksum;

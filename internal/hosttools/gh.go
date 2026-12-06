@@ -50,7 +50,7 @@ func refusedCommand(tool string, args []string) string {
 			continue
 		}
 		if why, ok := ghRefused[strings.ToLower(arg)]; ok {
-			return "gh " + arg + " is not run by EFP Desktop: " + why
+			return "gh " + arg + " is not run by Spark: " + why
 		}
 		return ""
 	}

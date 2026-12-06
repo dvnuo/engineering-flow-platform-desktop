@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"engineering-flow-platform-desktop/internal/fakeportal"
-	"engineering-flow-platform-desktop/internal/hosttools"
+	"engineering-flow-platform-spark/internal/fakeportal"
+	"engineering-flow-platform-spark/internal/hosttools"
 )
 
 func (d *desk) kit(id string) (string, error) {

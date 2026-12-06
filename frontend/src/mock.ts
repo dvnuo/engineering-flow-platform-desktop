@@ -34,7 +34,7 @@ let settings: Settings = {
   portalUrl: '',
 };
 
-let appVersion = '0.13.0';
+let appVersion = '0.14.0';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -481,7 +481,7 @@ function portalApps(): PortalApps {
 function portalTasks(): PortalTasks {
   if (!portalSignedIn) throw 'sign in to the EFP Portal first';
   const kind = query.get('tasks');
-  if (kind === 'fail') throw 'this EFP Portal does not offer that to EFP Desktop yet (it answered 404)';
+  if (kind === 'fail') throw 'this EFP Portal does not offer that to Spark yet (it answered 404)';
   const at = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString().replace(/\.\d+Z$/, 'Z');
   const task = (n: number, title: string, status: string, assistant: string, created: number, updated: number) =>
     ({ id: `task-${n}`, title, status, assistant, created: at(created), updated: at(updated), page: `${portalAt}/app#/tasks/task-${n}` });
@@ -512,7 +512,7 @@ async function mockDownload(id: string) {
 
 const offered = query.get('update');
 let update: UpdateState = {
-  version: appVersion, available: offered ? '0.14.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
+  version: appVersion, available: offered ? '0.15.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
   blocked: offered === 'manual' ? 'folder' : '', page: 'https://portal.demo.example/desktop/download', phase: '', progress: 0, error: '',
   checked: Math.floor(Date.now() / 1000),
 };
@@ -535,7 +535,7 @@ const mock: Api = {
     return update;
   },
   async InstallUpdate() {
-    if (!update.available || update.blocked) throw 'there is no newer build of EFP Desktop to install';
+    if (!update.available || update.blocked) throw 'there is no newer build of Spark to install';
     putUpdate({ phase: 'downloading', progress: 0, error: '' });
     for (let step = 1; step <= 20; step++) {
       await sleep(120);
@@ -822,7 +822,7 @@ const mock: Api = {
   },
   async Attention() {
     attentions++;
-    document.title = `(${attentions}) EFP Desktop`;
+    document.title = `(${attentions}) Spark`;
   },
   async RewindSession(agent, sessionId, messageId) {
     const c = find(agent, sessionId);

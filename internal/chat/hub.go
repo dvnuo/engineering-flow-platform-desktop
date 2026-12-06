@@ -19,11 +19,11 @@ import (
 	"sync"
 	"time"
 
-	"engineering-flow-platform-desktop/internal/hosttools"
-	"engineering-flow-platform-desktop/internal/kit"
-	"engineering-flow-platform-desktop/internal/lorica"
-	"engineering-flow-platform-desktop/internal/opencode"
-	"engineering-flow-platform-desktop/internal/store"
+	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/kit"
+	"engineering-flow-platform-spark/internal/lorica"
+	"engineering-flow-platform-spark/internal/opencode"
+	"engineering-flow-platform-spark/internal/store"
 )
 
 // Connection states of an agent.
@@ -58,12 +58,12 @@ const (
 
 // serveScript starts the server this app talks to.
 const serveScript = `#!/bin/bash
-# Written by EFP Desktop; rewritten on every start.
+# Written by Spark; rewritten on every start.
 cd /workspace || exit 1
 home=/workspace/.efp-desktop
 echo $$ > /tmp/efp-desktop-serve.pid 2>/dev/null
 
-# The commands that reach the tools EFP Desktop runs on the member's PC. Where
+# The commands that reach the tools Spark runs on the member's PC. Where
 # the shared folder does not let a file be run, copies inside the sandbox are
 # used; a command switched on later then appears when the agent is restarted,
 # and "efp <tool>" works in the meantime.
@@ -76,7 +76,7 @@ export PATH="$bin:$PATH"
 
 # What the agent is told and the skills it gets, on top of the sandbox's own
 # configuration: the note about those tools, and the instructions and skills
-# EFP Desktop put into the project folder. OpenCode reads the files of the
+# Spark put into the project folder. OpenCode reads the files of the
 # instructions again on every turn, so switching a connector takes effect at
 # once; the skills it reads when it starts.
 if [ -z "${OPENCODE_CONFIG_CONTENT:-}" ]; then
@@ -101,9 +101,9 @@ const serverGen = "3"
 // Portal where those do not fit a member's own computer.
 const desktopNote = "DESKTOP.md"
 
-const desktopNoteText = `# Running in EFP Desktop
+const desktopNoteText = `# Running in Spark
 
-You are running in EFP Desktop: on the member's own computer, inside a sandbox.
+You are running in Spark: on the member's own computer, inside a sandbox.
 Your other instructions may have been written for assistants that the EFP
 Portal hosts. Where they differ from this note, this note is right.
 

@@ -67,7 +67,7 @@ var ErrSignedOut = errors.New("the sign-in to the EFP Portal has ended")
 
 // ErrTooOld says the Portal no longer answers this version of the app (426).
 // The app says which version it is in its User-Agent, on every request.
-var ErrTooOld = errors.New("this version of EFP Desktop is too old for the EFP Portal. Update EFP Desktop to go on")
+var ErrTooOld = errors.New("this version of Spark is too old for the EFP Portal. Update Spark to go on")
 
 // ErrNoSupport says the Portal has no such address: it has no desktop side,
 // or it is from before the app asked for this.
@@ -176,15 +176,15 @@ func call(client *http.Client, req *http.Request, out any) error {
 }
 
 var signInPages = map[string][2]string{
-	"en":         {"EFP Desktop is signed in", "You can close this tab and go back to EFP Desktop."},
-	"zh-Hans":    {"EFP Desktop 已登录", "可以关闭这个标签页，回到 EFP Desktop。"},
-	"zh-Hant-HK": {"EFP Desktop 已登入", "可以關閉這個分頁，返回 EFP Desktop。"},
+	"en":         {"Spark is signed in", "You can close this tab and go back to Spark."},
+	"zh-Hans":    {"Spark 已登录", "可以关闭这个标签页，回到 Spark。"},
+	"zh-Hant-HK": {"Spark 已登入", "可以關閉這個分頁，返回 Spark。"},
 }
 
 var signInRefused = map[string][2]string{
-	"en":         {"EFP Desktop was not signed in", "The request was cancelled. You can close this tab."},
-	"zh-Hans":    {"EFP Desktop 没有登录", "请求已取消，可以关闭这个标签页。"},
-	"zh-Hant-HK": {"EFP Desktop 沒有登入", "要求已取消，可以關閉這個分頁。"},
+	"en":         {"Spark was not signed in", "The request was cancelled. You can close this tab."},
+	"zh-Hans":    {"Spark 没有登录", "请求已取消，可以关闭这个标签页。"},
+	"zh-Hant-HK": {"Spark 沒有登入", "要求已取消，可以關閉這個分頁。"},
 }
 
 func resultPage(lang string, texts map[string][2]string) string {

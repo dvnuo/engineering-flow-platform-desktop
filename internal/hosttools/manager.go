@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"engineering-flow-platform-desktop/internal/platform"
+	"engineering-flow-platform-spark/internal/platform"
 )
 
 // States of a connector, as the UI shows them.
@@ -676,13 +676,13 @@ func (m *Manager) Lookup(tool string) (Launch, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.sess.Token == "" {
-		return Launch{}, errors.New("EFP Desktop is not signed in to the EFP Portal. The member can sign in under Connectors in EFP Desktop")
+		return Launch{}, errors.New("Spark is not signed in to the EFP Portal. The member can sign in under Connectors in Spark")
 	}
 	if m.outdated {
-		return Launch{}, errors.New("this version of EFP Desktop is too old for the EFP Portal, so its tools are paused. The member can update EFP Desktop: it shows how")
+		return Launch{}, errors.New("this version of Spark is too old for the EFP Portal, so its tools are paused. The member can update Spark: it shows how")
 	}
 	if m.profile == nil {
-		return Launch{}, errors.New("EFP Desktop has not heard from the EFP Portal yet. Try again in a moment")
+		return Launch{}, errors.New("Spark has not heard from the EFP Portal yet. Try again in a moment")
 	}
 	for _, c := range m.profile.Connectors {
 		for _, t := range m.offered(c) {
@@ -693,11 +693,11 @@ func (m *Manager) Lookup(tool string) (Launch, error) {
 			case !c.Configured:
 				return Launch{}, fmt.Errorf("%s is not set up: the %s connector has no credentials on the EFP Portal. The member can add them there", tool, c.Title)
 			case !m.on[c.ID]:
-				return Launch{}, fmt.Errorf("%s is switched off. The member can switch the %s connector on in EFP Desktop, under Connectors", tool, c.Title)
+				return Launch{}, fmt.Errorf("%s is switched off. The member can switch the %s connector on in Spark, under Connectors", tool, c.Title)
 			case m.paths[tool] == "" && m.jobs[c.ID] != nil:
 				return Launch{}, fmt.Errorf("%s is still being downloaded. Try again in a moment", tool)
 			case m.paths[tool] == "":
-				return Launch{}, fmt.Errorf("%s is not on this PC yet. The member can switch the %s connector off and on in EFP Desktop to fetch it", tool, c.Title)
+				return Launch{}, fmt.Errorf("%s is not on this PC yet. The member can switch the %s connector off and on in Spark to fetch it", tool, c.Title)
 			}
 			launch := Launch{Path: m.paths[tool], Env: m.environmentLocked(c, t)}
 			if tool == ghTool {
@@ -714,7 +714,7 @@ func (m *Manager) Lookup(tool string) (Launch, error) {
 			return launch, nil
 		}
 	}
-	return Launch{}, fmt.Errorf("%s is not a tool EFP Desktop runs. `%s` alone lists the ones it does", tool, Entry)
+	return Launch{}, fmt.Errorf("%s is not a tool Spark runs. `%s` alone lists the ones it does", tool, Entry)
 }
 
 // inherited are the variables of the app's own environment a tool does not

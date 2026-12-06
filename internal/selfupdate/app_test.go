@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"engineering-flow-platform-desktop/internal/archive"
-	"engineering-flow-platform-desktop/internal/platform"
+	"engineering-flow-platform-spark/internal/archive"
+	"engineering-flow-platform-spark/internal/platform"
 )
 
 // A Mac build is an app, a folder, and its release a zip of the folder. What
@@ -27,7 +27,7 @@ func writeApp(t *testing.T, app, version string) {
 	t.Helper()
 	for name, data := range map[string]string{
 		"Contents/Info.plist":              "<plist>" + version + "</plist>",
-		"Contents/MacOS/efp":               macProgram(version),
+		"Contents/MacOS/Spark":             macProgram(version),
 		"Contents/Resources/iconfile.icns": "icns",
 	} {
 		path := filepath.Join(app, filepath.FromSlash(name))
@@ -44,9 +44,9 @@ func writeApp(t *testing.T, app, version string) {
 func newMacBench(t *testing.T) *bench {
 	t.Helper()
 	b := newBench(t)
-	app := filepath.Join(t.TempDir(), "efp.app")
+	app := filepath.Join(t.TempDir(), "Spark.app")
 	writeApp(t, app, "0.5.0")
-	b.program = filepath.Join(app, "Contents", "MacOS", "efp")
+	b.program = filepath.Join(app, "Contents", "MacOS", "Spark")
 	b.updater.Program = b.program
 	b.updater.Platform = platform.Mac
 	return b
@@ -56,7 +56,7 @@ func newMacBench(t *testing.T) *bench {
 func packedApp(t *testing.T, version string) []byte {
 	t.Helper()
 	dir := t.TempDir()
-	app := filepath.Join(dir, "efp.app")
+	app := filepath.Join(dir, "Spark.app")
 	writeApp(t, app, version)
 	file := filepath.Join(dir, platform.AppFile(platform.Mac))
 	if err := archive.ZipFolder(app, file); err != nil {
@@ -156,7 +156,7 @@ func TestAMacAsksForItsOwnBuildAndTakesNoOther(t *testing.T) {
 func TestAMacInstallReplacesTheWholeAppAndStartsIt(t *testing.T) {
 	b := newMacBench(t)
 	app := appOf(b.program)
-	if filepath.Base(app) != "efp.app" || b.updater.place() != app {
+	if filepath.Base(app) != "Spark.app" || b.updater.place() != app {
 		t.Fatalf("the app of %s is %q", b.program, app)
 	}
 	b.offerMac("0.6.0", packedApp(t, "0.6.0"))
@@ -171,10 +171,10 @@ func TestAMacInstallReplacesTheWholeAppAndStartsIt(t *testing.T) {
 		t.Fatalf("the rest of the app was not replaced with it: %q", data)
 	}
 	packed, unpacked, old := besideApp(app)
-	if filepath.Base(packed) != ".efp.new.zip" || filepath.Base(unpacked) != ".efp.new" || filepath.Base(old) != ".efp.old.app" {
+	if filepath.Base(packed) != ".Spark.new.zip" || filepath.Base(unpacked) != ".Spark.new" || filepath.Base(old) != ".Spark.old.app" {
 		t.Fatalf("what is kept beside the app: %s, %s, %s", packed, unpacked, old)
 	}
-	if data, _ := os.ReadFile(filepath.Join(old, "Contents", "MacOS", "efp")); string(data) != macProgram("0.5.0") {
+	if data, _ := os.ReadFile(filepath.Join(old, "Contents", "MacOS", "Spark")); string(data) != macProgram("0.5.0") {
 		t.Fatalf("the app that was replaced was not kept aside: %q", data)
 	}
 	for _, left := range []string{packed, unpacked} {
@@ -198,9 +198,10 @@ func TestAMacInstallReplacesTheWholeAppAndStartsIt(t *testing.T) {
 }
 
 // Builds before 0.10.0 were efp-desktop.exe, and on a Mac EFP Desktop.app
-// with the program efp-desktop; since, they are efp.exe and efp.app with the
-// program efp. An installed build of either name takes a build of the other,
-// and keeps the name it has.
+// with the program efp-desktop; from 0.10.0 to 0.13 efp.exe and efp.app with
+// the program efp; since 0.14 Spark.exe and Spark.app with the program Spark.
+// An installed build of any name takes a build of another, and keeps the
+// name it has.
 func TestABuildWhoseProgramIsNamedOtherwiseIsTaken(t *testing.T) {
 	b := newMacBench(t)
 	app := filepath.Join(filepath.Dir(appOf(b.program)), "EFP Desktop.app")
@@ -208,7 +209,7 @@ func TestABuildWhoseProgramIsNamedOtherwiseIsTaken(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := filepath.Join(app, "Contents", "MacOS", "efp-desktop")
-	if err := os.Rename(filepath.Join(app, "Contents", "MacOS", "efp"), before); err != nil {
+	if err := os.Rename(filepath.Join(app, "Contents", "MacOS", "Spark"), before); err != nil {
 		t.Fatal(err)
 	}
 	b.program, b.updater.Program = before, before
@@ -216,7 +217,7 @@ func TestABuildWhoseProgramIsNamedOtherwiseIsTaken(t *testing.T) {
 	if err := b.updater.Install(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	now := filepath.Join(app, "Contents", "MacOS", "efp")
+	now := filepath.Join(app, "Contents", "MacOS", "Spark")
 	if data, _ := os.ReadFile(now); string(data) != macProgram("0.6.0") {
 		t.Fatalf("the program in place is %q", data)
 	}
@@ -226,7 +227,7 @@ func TestABuildWhoseProgramIsNamedOtherwiseIsTaken(t *testing.T) {
 	if len(b.started) != 1 || b.started[0][0] != now {
 		t.Fatalf("started %v, want %s", b.started, now)
 	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(app), "efp.app")); err == nil {
+	if _, err := os.Stat(filepath.Join(filepath.Dir(app), "Spark.app")); err == nil {
 		t.Fatal("the new build was put beside the app under its own name instead of in its place")
 	}
 
@@ -249,10 +250,10 @@ func TestABuildWhoseProgramIsNamedOtherwiseIsTaken(t *testing.T) {
 	}
 
 	// An app with two programs, neither named as the running one, is not guessed at.
-	two := zipOf(t, map[string]string{"efp.app/Contents/MacOS/a": macProgram("0.6.0"), "efp.app/Contents/MacOS/b": macProgram("0.6.0")})
+	two := zipOf(t, map[string]string{"Spark.app/Contents/MacOS/a": macProgram("0.6.0"), "Spark.app/Contents/MacOS/b": macProgram("0.6.0")})
 	m := newMacBench(t)
 	m.offerMac("0.6.0", two)
-	if err := m.updater.Install(context.Background()); err == nil || !strings.Contains(err.Error(), "holds no EFP Desktop") {
+	if err := m.updater.Install(context.Background()); err == nil || !strings.Contains(err.Error(), "holds no Spark") {
 		t.Fatalf("an app with two programs: %v", err)
 	}
 	m.macUnchanged()
@@ -283,9 +284,9 @@ func TestAMacDownloadThatIsNotTheAppChangesNothing(t *testing.T) {
 	}{
 		"not a zip":                     {[]byte("MZ the Windows program under the Mac's name, 0.6.0"), "not a Mac app"},
 		"a zip without an app":          {zipOf(t, map[string]string{"README.txt": "no app here"}), "holds no app"},
-		"two apps":                      {zipOf(t, map[string]string{"A.app/Contents/MacOS/efp": macProgram("0.6.0"), "B.app/Contents/MacOS/efp": macProgram("0.6.0")}), "more than one app"},
-		"an app without the program":    {zipOf(t, map[string]string{"efp.app/Contents/Info.plist": "<plist/>"}), "holds no EFP Desktop"},
-		"a file that leaves the folder": {zipOf(t, map[string]string{"efp.app/Contents/MacOS/efp": macProgram("0.6.0"), "../escaped.txt": "x"}), "could not be unpacked"},
+		"two apps":                      {zipOf(t, map[string]string{"A.app/Contents/MacOS/Spark": macProgram("0.6.0"), "B.app/Contents/MacOS/Spark": macProgram("0.6.0")}), "more than one app"},
+		"an app without the program":    {zipOf(t, map[string]string{"Spark.app/Contents/Info.plist": "<plist/>"}), "holds no Spark"},
+		"a file that leaves the folder": {zipOf(t, map[string]string{"Spark.app/Contents/MacOS/Spark": macProgram("0.6.0"), "../escaped.txt": "x"}), "could not be unpacked"},
 		"another version than it says":  {packedApp(t, "0.7.0"), `says it is version "0.7.0", not 0.6.0`},
 	}
 	for name, c := range cases {
@@ -325,7 +326,7 @@ func TestAMacAppThatCannotBeReplacedSaysWhy(t *testing.T) {
 	b := newMacBench(t)
 	b.offerMac("0.6.0", packedApp(t, "0.6.0"))
 	// As when the app is run from where the system put a download: nothing can be written beside it.
-	b.updater.Program = filepath.Join(filepath.Dir(appOf(b.program)), "no such folder", "efp.app", "Contents", "MacOS", "efp")
+	b.updater.Program = filepath.Join(filepath.Dir(appOf(b.program)), "no such folder", "Spark.app", "Contents", "MacOS", "Spark")
 	st, err := b.check()
 	if err != nil || st.Available != "0.6.0" || st.Blocked != BlockedFolder {
 		t.Fatalf("an app in a folder that cannot be written to: %+v, %v", st, err)
@@ -339,12 +340,12 @@ func TestAMacAppThatCannotBeReplacedSaysWhy(t *testing.T) {
 
 func TestOnlyAProgramInsideAnAppIsTakenForOne(t *testing.T) {
 	for program, want := range map[string]string{
-		"/Applications/efp.app/Contents/MacOS/efp":     "/Applications/efp.app",
+		"/Applications/Spark.app/Contents/MacOS/Spark": "/Applications/Spark.app",
 		"/Users/a/Applications/X.app/Contents/MacOS/x": "/Users/a/Applications/X.app",
 		"/usr/local/bin/efp":                           "",
-		"/Applications/efp.app/Contents/efp":           "",
-		"/opt/EFP Desktop/Contents/MacOS/efp":          "",
-		`C:\Programs\EFP\efp.exe`:                      "",
+		"/Applications/Spark.app/Contents/efp":         "",
+		"/opt/EFP Desktop/Contents/MacOS/Spark":        "",
+		`C:\Programs\EFP\Spark.exe`:                    "",
 	} {
 		if got := filepath.ToSlash(appOf(filepath.FromSlash(program))); got != want {
 			t.Errorf("appOf(%q) = %q, want %q", program, got, want)
@@ -361,9 +362,9 @@ func TestAMacUpdatesFromARealPortal(t *testing.T) {
 	if portal == "" {
 		t.Skip("no Portal was started for this test")
 	}
-	app := filepath.Join(t.TempDir(), "efp.app")
+	app := filepath.Join(t.TempDir(), "Spark.app")
 	writeApp(t, app, "0.5.0")
-	program := filepath.Join(app, "Contents", "MacOS", "efp")
+	program := filepath.Join(app, "Contents", "MacOS", "Spark")
 	var started [][]string
 	var offered string
 	quit := 0
@@ -400,7 +401,7 @@ func TestAMacUpdatesFromARealPortal(t *testing.T) {
 		t.Fatalf("the app in place is not whole: %v", err)
 	}
 	packed, unpacked, old := besideApp(app)
-	if data, _ := os.ReadFile(filepath.Join(old, "Contents", "MacOS", "efp")); string(data) != macProgram("0.5.0") {
+	if data, _ := os.ReadFile(filepath.Join(old, "Contents", "MacOS", "Spark")); string(data) != macProgram("0.5.0") {
 		t.Fatal("the app that was replaced was not kept aside")
 	}
 	for _, left := range []string{packed, unpacked} {

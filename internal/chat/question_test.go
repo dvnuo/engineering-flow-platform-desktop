@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"engineering-flow-platform-desktop/internal/opencode"
+	"engineering-flow-platform-spark/internal/opencode"
 )
 
 func isQuestion(name string, _ any) bool { return name == EvQuestion }

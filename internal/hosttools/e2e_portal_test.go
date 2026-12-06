@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"engineering-flow-platform-desktop/internal/hosttools"
+	"engineering-flow-platform-spark/internal/hosttools"
 )
 
 // TestAgainstARealPortal runs the app's side against the EFP Portal's own

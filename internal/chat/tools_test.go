@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"engineering-flow-platform-desktop/internal/hosttools"
-	"engineering-flow-platform-desktop/internal/opencode"
+	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/opencode"
 )
 
 // stubTools is a member with one tool, jira, and a switch for it.
@@ -40,7 +40,7 @@ func (s *stubTools) Lookup(tool string) (hosttools.Launch, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if tool != "jira" || !s.on {
-		return hosttools.Launch{}, errors.New(tool + " is switched off. The member can switch the Jira connector on in EFP Desktop, under Connectors")
+		return hosttools.Launch{}, errors.New(tool + " is switched off. The member can switch the Jira connector on in Spark, under Connectors")
 	}
 	self, _ := os.Executable()
 	return hosttools.Launch{Path: self, Env: append(os.Environ(), "EFP_TEST_MOCKTOOL=jira")}, nil

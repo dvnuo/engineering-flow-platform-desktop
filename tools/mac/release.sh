@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds EFP Desktop for a Mac with Apple silicon and publishes it into the
+# Builds Spark for a Mac with Apple silicon and publishes it into the
 # GitHub release of its version: the Jenkins job's Mac stages, for when
 # Jenkins has no Mac agent. Run it on a Mac, in a checkout of origin/master
 # at the version to release (the Windows release's, when that came first):
@@ -28,8 +28,8 @@
 # releases, before the build starts and without showing it, unless
 # GITHUB_TOKEN is set. A token is never an argument.
 #
-# What it makes is in build/bin: efp.app, efp-darwin-arm64.zip and
-# efp-darwin-arm64.release.json. Publishing adds the last two to the release
+# What it makes is in build/bin: Spark.app, Spark-darwin-arm64.zip and
+# Spark-darwin-arm64.release.json. Publishing adds the last two to the release
 # v<version>, beside the Windows files, or makes the release when the Mac
 # comes first. An administrator then pulls the release again on the EFP
 # Portal (/desktop/releases), which takes every platform it holds.
@@ -56,10 +56,10 @@ done
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-APP="build/bin/efp.app"
+APP="build/bin/Spark.app"
 PLATFORM="darwin-arm64"
-ZIP="build/bin/efp-$PLATFORM.zip"
-STATEMENT="build/bin/efp-$PLATFORM.release.json"
+ZIP="build/bin/Spark-$PLATFORM.zip"
+STATEMENT="build/bin/Spark-$PLATFORM.release.json"
 
 say "What is built"
 [[ "$(uname -s)" == "Darwin" ]] || die "this builds the Mac app, and only a Mac can: its window is the system's WebKit, reached through cgo"
@@ -71,7 +71,7 @@ xcode-select -p >/dev/null 2>&1 || die "Xcode's command line tools are missing: 
 version="$(sed -n 's/^const Number = "\([^"]*\)".*/\1/p' internal/version/version.go)"
 [[ -n "$version" ]] || die "internal/version/version.go names no version"
 commit="$(git rev-parse HEAD)"
-note "EFP Desktop $version for $PLATFORM, from $commit"
+note "Spark $version for $PLATFORM, from $commit"
 
 portal="${DESKTOP_PORTAL_URL:-}"
 portal="${portal#"${portal%%[![:space:]]*}"}"
@@ -137,6 +137,9 @@ else
   go tool wails build -clean -s -m -nosyncgomod -skipbindings -trimpath -nocolour -platform "darwin/arm64"
 fi
 [[ -d "$APP" ]] || die "the build made no $APP"
+# The brand package's own Mac icon, in place of the one Wails makes from
+# build/appicon.png.
+cp build/darwin/Spark.icns "$APP/Contents/Resources/iconfile.icns"
 # Signed ad hoc, the whole app: a Mac with Apple silicon runs nothing that is
 # not signed at all.
 codesign --force --deep --sign - "$APP"

@@ -20,7 +20,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
-	"engineering-flow-platform-desktop/internal/platform"
+	"engineering-flow-platform-spark/internal/platform"
 )
 
 // Window is what the page of a window of one conversation calls: the same
@@ -38,7 +38,7 @@ type Window struct {
 func runWindow(raw string) int {
 	var spec windowSpec
 	if err := json.Unmarshal([]byte(raw), &spec); err != nil || spec.Bridge == "" || spec.ID == "" {
-		fmt.Fprintln(os.Stderr, "EFP Desktop: a window started without what it shows")
+		fmt.Fprintln(os.Stderr, "Spark: a window started without what it shows")
 		return 2
 	}
 	w := &Window{spec: spec, http: &http.Client{}}
@@ -47,7 +47,7 @@ func runWindow(raw string) int {
 		background = &options.RGBA{R: 25, G: 25, B: 25, A: 255}
 	}
 	opts := &options.App{
-		Title:            "EFP Desktop",
+		Title:            "Spark",
 		Width:            960,
 		Height:           780,
 		MinWidth:         560,
@@ -68,7 +68,7 @@ func runWindow(raw string) int {
 	}
 	windowHooks(opts) // the end-to-end check's script, in a smoke build only
 	if err := wails.Run(opts); err != nil {
-		fmt.Fprintln(os.Stderr, "EFP Desktop:", err)
+		fmt.Fprintln(os.Stderr, "Spark:", err)
 		return 1
 	}
 	return 0
@@ -159,7 +159,7 @@ func (w *Window) Call(method string, args []json.RawMessage) (json.RawMessage, e
 }
 
 // errMainGone is what a call meets once the main window has closed.
-var errMainGone = errors.New("the main window of EFP Desktop has closed")
+var errMainGone = errors.New("the main window of Spark has closed")
 
 func (w *Window) forward(method string, args []json.RawMessage) (json.RawMessage, error) {
 	if args == nil {

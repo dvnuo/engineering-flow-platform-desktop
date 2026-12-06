@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"engineering-flow-platform-desktop/internal/hosttools"
+	"engineering-flow-platform-spark/internal/hosttools"
 )
 
 func shareCopy(scope string, image []byte) map[string]any {

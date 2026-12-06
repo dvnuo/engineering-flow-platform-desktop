@@ -281,7 +281,7 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 				return 1, err.Error()
 			}
 		case <-ctx.Done():
-			return stop(ExitCancelled, "stopped: the agent was disconnected from EFP Desktop")
+			return stop(ExitCancelled, "stopped: the agent was disconnected from Spark")
 		case <-deadline.C:
 			return stop(ExitTimedOut, fmt.Sprintf("stopped: %s ran longer than %s", tool, r.timeout()))
 		case <-look.C:

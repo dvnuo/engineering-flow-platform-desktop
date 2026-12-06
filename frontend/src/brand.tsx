@@ -1,72 +1,53 @@
-// The EFP Desktop mark, a prompt `>_` whose chevron is an eye, and its four
-// motions. The drawings are the brand package's own files (../../brand/
-// EFP-Desktop, Motion/*-light.svg, copied to ./assets/motion); only the ink is
-// replaced, by the theme's --mark, so one set serves the light and the dark
-// theme.
+// Spark's flame and wordmark, from the Spark A08 brand package
+// (../../brand/Spark/README.md). The flame is the package's own web component,
+// <efp-flame>, which draws every state of it in one element: a state is an
+// attribute, and changing it starts that state's motion over. The component
+// stops its motion by itself while the window is hidden or the system asks
+// for less motion, and then shows the state's pose standing still.
 //
-// When to use which, from the package's README:
-//   idle      waiting for input            6.4 s loop with natural pauses
-//   wink      a request was received       0.52 s, once
-//   thinking  the model or a tool works    6.4 s loop
-//   success   the turn ended well          0.76 s, once, back to the outline
-//   still     failed, cancelled, at rest   no motion
-// With animation effects turned off in the system the mark is always still;
-// the text next to it carries the state.
+// The states the app uses, and when (the package's own event names in
+// brackets):
+//   idle      waiting for the member                  [ready]
+//   wink      the app starts, now and then
+//   thinking  a request went out, the model works     [request_started]
+//   focus     a tool reads the project                [context_reading]
+//   running   a tool changes something or runs        [tool_running]
+//   waiting   a permission or a question is open      [approval_required]
+//   done      the turn ended well, once               [task_succeeded]
+//   error     the turn failed, or the app could not start [task_failed]
+//   sleep     the agent is stopped                    [inactive]
+// A turn that was stopped goes back to idle. Only one flame moves at a time:
+// the one at the end of a conversation stands still once the turn is over.
+// The text next to a flame always says the state; the face alone never does.
 
-import { useEffect } from 'react';
-import idle from './assets/motion/idle.svg?raw';
-import wink from './assets/motion/wink.svg?raw';
-import thinking from './assets/motion/thinking.svg?raw';
-import success from './assets/motion/success.svg?raw';
+import './assets/spark/efp-flame.js';
+import wordmarkFile from './assets/spark/wordmark.svg?raw';
 
-export type MarkState = 'still' | 'idle' | 'wink' | 'thinking' | 'success';
+export type MarkState = 'idle' | 'wink' | 'thinking' | 'focus' | 'running' | 'waiting' | 'done' | 'error' | 'sleep';
 
-/** What is between a file's outer tags, with the fixed ink handed to the theme. */
-function drawing(file: string): string {
-  return file
-    .replace(/^[\s\S]*?<svg[^>]*>/, '')
-    .replace(/<\/svg>\s*$/, '')
-    .replace(/stroke="#[0-9A-Fa-f]{3,8}"/g, 'stroke="currentColor"');
+declare module 'react' {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace JSX {
+    interface IntrinsicElements {
+      'efp-flame': HTMLAttributes<HTMLElement> & { state?: string; shape?: string; paused?: boolean };
+    }
+  }
 }
-
-const STILL =
-  '<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round">' +
-  '<path d="M60 75Q91.5 101 123 127Q91.5 153 60 179" stroke-width="29"/><path stroke-width="23" d="M145 189H205"/></g>';
-
-const DRAWINGS: Record<MarkState, string> = {
-  still: STILL,
-  idle: drawing(idle),
-  wink: drawing(wink),
-  thinking: drawing(thinking),
-  success: drawing(success),
-};
-
-/** How long the motions that play once last, in milliseconds. */
-const ONCE: Partial<Record<MarkState, number>> = { wink: 520, success: 760 };
 
 export const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
- * The mark. A motion starts from its beginning whenever `state` changes; to
- * replay the same one, give the element a new key. `onDone` is called when a
- * motion that plays once has ended (at once when motion is turned off).
+ * The flame. `still` holds it in its pose for the state; it is also still
+ * when the system asks for less motion.
  */
-export function Mark({ size = 24, state = 'still', onDone }: { size?: number; state?: MarkState; onDone?: () => void }) {
-  const shown: MarkState = reducedMotion() ? 'still' : state;
-  const lasts = ONCE[state];
+export function Mark({ size = 24, state = 'idle', still = false }: { size?: number; state?: MarkState; still?: boolean }) {
+  return <efp-flame className="mark" state={state} paused={still || undefined} style={{ width: size }} aria-hidden="true" />;
+}
 
-  useEffect(() => {
-    if (lasts === undefined || !onDone) return;
-    const timer = setTimeout(onDone, shown === 'still' ? 0 : lasts);
-    return () => clearTimeout(timer);
-  }, [state, shown, lasts]); // eslint-disable-line react-hooks/exhaustive-deps
+// The wordmark's letters, drawn in the colour of the text around them.
+const WORDMARK = wordmarkFile.replace(/fill="#[0-9A-Fa-f]{3,8}"/g, 'fill="currentColor"');
 
-  return (
-    // A new element per state: an SVG's animations run on the clock of the
-    // element they were inserted with.
-    <svg
-      key={shown} className="mark" width={size} height={size} viewBox="0 0 256 256" aria-hidden="true"
-      dangerouslySetInnerHTML={{ __html: DRAWINGS[shown] }}
-    />
-  );
+/** The name, Spark, in the brand's own letters. */
+export function Wordmark({ className = '' }: { className?: string }) {
+  return <span className={`wordmark ${className}`.trim()} role="img" aria-label="Spark" dangerouslySetInnerHTML={{ __html: WORDMARK }} />;
 }

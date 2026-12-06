@@ -1,7 +1,8 @@
-/* EFP Desktop. The colours, corner radii and the width of the list column are
-   the brand package's (../../brand/EFP-Desktop, Theme/theme.css): black, white
-   and greys, light and dark. Colour is kept for what has to stand out: the
-   state of an agent, an error, syntax in code. The type is one step smaller
+/* Spark. The colours, corner radii and the width of the list column are the
+   ones the app has had since its first brand package: black, white and
+   greys, light and dark. The flame (brand.tsx) is the one colourful thing in
+   the window; otherwise colour is kept for what has to stand out: the state
+   of an agent, an error, syntax in code. The type is one step smaller
    than the package's 14 px body: this is a dense tool, not a page. */
 
 :root {
@@ -23,7 +24,6 @@
   --primary-hover: #3d3d3d;
   --on-primary: #ffffff;
   --bubble: #f0f0f0;
-  --mark: #212121;
   --ok: #23a55a;
   --warn: #c98a00;
   --bad: #d43d2d;
@@ -66,7 +66,6 @@
   --primary-hover: #dcdcdc;
   --on-primary: #191919;
   --bubble: #2c2c2c;
-  --mark: #ffffff;
   --ok: #3fbf7f;
   --warn: #e5ac3c;
   --bad: #ff8b7b;
@@ -129,8 +128,10 @@ b { font-weight: 600; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 ::selection { background: var(--select); }
 
-/* The mark is drawn in the colour of the text it stands in. */
-.mark { display: block; flex: 0 0 auto; color: var(--mark); }
+/* The flame keeps its own colours in either theme. */
+.mark { display: block; flex: 0 0 auto; }
+.wordmark { display: inline-flex; color: var(--text); }
+.wordmark svg { display: block; height: 100%; width: auto; }
 
 /* ---------- the window ---------- */
 
@@ -161,14 +162,16 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .app.no-pane .pane { visibility: hidden; border-right: none; }
 .app.single { grid-template-columns: minmax(0, 1fr); }
 
-.splash { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.splash { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 /* A little above the middle, where the eye looks first. */
 .splash-body { display: flex; flex-direction: column; align-items: center; padding: 0 24px 6vh; text-align: center; animation: fade 0.3s ease-out both; }
-.splash-name { margin-top: 16px; font-size: 15px; font-weight: 600; letter-spacing: 0.01em; color: var(--text); }
-.splash-tagline { margin-top: 4px; font-size: 13px; color: var(--muted); }
+.splash-name { margin-top: 18px; height: 30px; }
+.splash-tagline { margin-top: 8px; font-size: 13px; color: var(--muted); }
 /* What is going on stands apart from the name and its tagline. */
 .splash-status { margin-top: 22px; font-size: 12px; color: var(--faint); }
 .splash-error { margin: 22px 0 0; color: var(--bad); max-width: 520px; text-align: center; user-select: text; }
+/* The platform Spark is part of, at the foot of the window. */
+.splash-foot { position: absolute; left: 0; right: 0; bottom: 22px; text-align: center; font-size: 11.5px; letter-spacing: 0.02em; color: var(--faint); animation: fade 0.3s ease-out both; }
 
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
 
@@ -337,10 +340,10 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 
 .notice { display: flex; align-items: center; gap: 10px; margin: 10px 0; padding: 7px 12px; border-radius: 9px; background: var(--sunken); color: var(--muted); font-size: 12.5px; }
 
-/* The mark at the end of a conversation: faint at rest, inked while it works. */
+/* The flame at the end of a conversation: faint and still at rest, bright while it works. */
 .presence { display: flex; align-items: center; gap: 8px; min-height: 20px; margin: 12px 0 4px; color: var(--muted); font-size: 13px; }
-.presence .mark { color: var(--faint); transition: color 0.2s; }
-.presence.working .mark { color: var(--mark); }
+.presence .mark { opacity: 0.45; transition: opacity 0.2s; }
+.presence.working .mark { opacity: 1; }
 .jump { position: absolute; bottom: 10px; left: calc(50% - 15px); z-index: 5; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center; color: var(--muted); animation: rise 0.16s ease-out; }
 .jump:hover { color: var(--text); }
 
@@ -758,7 +761,7 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border: 1px
    keeps running: without it the app would look stuck. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; }
-  .overlay, .lightbox, .toast, .thread, .page, .home, .msg, .permission, .question, .jump, .work-steps, .tool-body, .reasoning-body, .drop-hint, .splash-body { animation: none !important; }
+  .overlay, .lightbox, .toast, .thread, .page, .home, .msg, .permission, .question, .jump, .work-steps, .tool-body, .reasoning-body, .drop-hint, .splash-body, .splash-foot { animation: none !important; }
 }
 
 /* A download under way: a thin bar, the same grey as the controls. */

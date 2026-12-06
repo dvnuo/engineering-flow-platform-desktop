@@ -1,4 +1,4 @@
-// Package version is the one place that says which version of EFP Desktop
+// Package version is the one place that says which version of Spark
 // this source is. The app shows it and sends it to the EFP Portal, and the
 // release tool states it (tools/release), so the two cannot disagree.
 //
@@ -8,4 +8,4 @@ package version
 
 // Number is two to four numbers with dots. A release is taken by installed
 // apps only when its number is greater than theirs.
-const Number = "0.13.0"
+const Number = "0.14.0"

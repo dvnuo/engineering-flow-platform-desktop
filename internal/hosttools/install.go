@@ -14,8 +14,8 @@ import (
 	"sort"
 	"strings"
 
-	"engineering-flow-platform-desktop/internal/archive"
-	"engineering-flow-platform-desktop/internal/platform"
+	"engineering-flow-platform-spark/internal/archive"
+	"engineering-flow-platform-spark/internal/platform"
 )
 
 // Tool is one program the Portal offers for download.
@@ -122,7 +122,7 @@ func install(ctx context.Context, client *http.Client, request func(ctx context.
 		return "", fmt.Errorf("%s: a size of %d bytes is not accepted", t.Name, t.Size)
 	}
 	if t.Archive != "" && t.Archive != "zip" {
-		return "", fmt.Errorf("%s: this version of EFP Desktop cannot unpack %q", t.Name, t.Archive)
+		return "", fmt.Errorf("%s: this version of Spark cannot unpack %q", t.Name, t.Archive)
 	}
 	if path, ok := installedPath(root, t); ok {
 		return path, nil

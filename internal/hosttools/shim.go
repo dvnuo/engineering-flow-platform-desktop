@@ -54,15 +54,15 @@ const GuestBin = guestFolder + "/" + BinDir
 // entryScript is the `efp` command. It is plain POSIX sh: the sandbox image
 // decides which shell there is.
 const entryScript = `#!/bin/sh
-# efp: runs a tool on the member's PC through EFP Desktop.
-# Written by EFP Desktop and rewritten on every connect; do not edit.
+# efp: runs a tool on the member's PC through Spark.
+# Written by Spark and rewritten on every connect; do not edit.
 home=${EFP_DESKTOP_HOME:-` + guestFolder + `}
 dir=$home/` + RequestsDir + `
 self=$(basename "$0")
 if [ "$self" != ` + Entry + ` ]; then
   set -- "$self" "$@"
 elif [ $# -eq 0 ] || [ "$1" = list ] || [ "$1" = help ] || [ "$1" = --help ] || [ "$1" = -h ]; then
-  if [ -s "$home/` + ToolsFile + `" ]; then cat "$home/` + ToolsFile + `"; else echo "No tools are switched on in EFP Desktop."; fi
+  if [ -s "$home/` + ToolsFile + `" ]; then cat "$home/` + ToolsFile + `"; else echo "No tools are switched on in Spark."; fi
   exit 0
 fi
 
@@ -109,7 +109,7 @@ while :; do
     waited=$((waited + 1))
     if [ "$waited" -gt 75 ]; then
       rm -rf "$req"
-      echo "efp: EFP Desktop is not answering. It runs the tools on the member's PC: the app has to be open and this agent connected." >&2
+      echo "efp: Spark is not answering. It runs the tools on the member's PC: the app has to be open and this agent connected." >&2
       exit 127
     fi
   fi
@@ -181,7 +181,7 @@ func instructions(commands []Command) string {
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 	var b strings.Builder
 	b.WriteString("# Tools that run on the member's PC\n\n")
-	b.WriteString("These commands are carried out by EFP Desktop on the member's own computer and network, not in this sandbox. ")
+	b.WriteString("These commands are carried out by Spark on the member's own computer and network, not in this sandbox. ")
 	b.WriteString("They are already signed in: never ask for, print or pass credentials. Run them with the shell tool like any other command.\n\n")
 	for _, c := range list {
 		call := c.Name

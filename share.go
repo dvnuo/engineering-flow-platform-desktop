@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"engineering-flow-platform-desktop/internal/hosttools"
-	"engineering-flow-platform-desktop/internal/share"
+	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/share"
 )
 
 // Sharing a conversation: a read-only copy of it on the EFP Portal, for the

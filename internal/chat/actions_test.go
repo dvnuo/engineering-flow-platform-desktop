@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"engineering-flow-platform-desktop/internal/opencode"
-	"engineering-flow-platform-desktop/internal/store"
+	"engineering-flow-platform-spark/internal/opencode"
+	"engineering-flow-platform-spark/internal/store"
 )
 
 // ask sends one message and waits for the turn to end.

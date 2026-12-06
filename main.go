@@ -1,4 +1,4 @@
-// EFP Desktop: a window on OpenCode agents that run in Lorica sandboxes.
+// Spark: a window on OpenCode agents that run in Lorica sandboxes.
 package main
 
 import (
@@ -14,10 +14,10 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
-	"engineering-flow-platform-desktop/internal/mocklor"
-	"engineering-flow-platform-desktop/internal/mocktool"
-	"engineering-flow-platform-desktop/internal/platform"
-	"engineering-flow-platform-desktop/internal/selfupdate"
+	"engineering-flow-platform-spark/internal/mocklor"
+	"engineering-flow-platform-spark/internal/mocktool"
+	"engineering-flow-platform-spark/internal/platform"
+	"engineering-flow-platform-spark/internal/selfupdate"
 )
 
 //go:embed all:frontend/dist
@@ -56,7 +56,7 @@ func main() {
 
 	app, err := NewApp()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "EFP Desktop:", err)
+		fmt.Fprintln(os.Stderr, "Spark:", err)
 		os.Exit(1)
 	}
 	// What shows before the page has drawn: the page's own background.
@@ -65,7 +65,7 @@ func main() {
 		background = &options.RGBA{R: 25, G: 25, B: 25, A: 255}
 	}
 	opts := &options.App{
-		Title:     "EFP Desktop",
+		Title:     "Spark",
 		Width:     1280,
 		Height:    840,
 		MinWidth:  880,
@@ -100,7 +100,7 @@ func main() {
 	}
 	hooks(opts)
 	if err := wails.Run(opts); err != nil {
-		fmt.Fprintln(os.Stderr, "EFP Desktop:", err)
+		fmt.Fprintln(os.Stderr, "Spark:", err)
 		os.Exit(1)
 	}
 }

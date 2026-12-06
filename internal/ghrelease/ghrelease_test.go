@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"engineering-flow-platform-desktop/internal/fakegithub"
+	"engineering-flow-platform-spark/internal/fakegithub"
 )
 
 const (
@@ -74,20 +74,20 @@ func same(a, b map[string]string) bool {
 
 func TestPublishMakesTheReleaseAndAttachesTheFiles(t *testing.T) {
 	b := newBench(t)
-	program, statement := b.file(t, "efp.exe", "MZ the program"), b.file(t, "efp.release.json", `{"version":"0.5.1"}`)
-	done, err := b.publish(t, Request{Repo: repo, Tag: "v0.5.1", Commit: "abc123", Title: "EFP Desktop 0.5.1", Notes: "notes", Files: []string{program, statement}})
+	program, statement := b.file(t, "Spark.exe", "MZ the program"), b.file(t, "Spark.release.json", `{"version":"0.5.1"}`)
+	done, err := b.publish(t, Request{Repo: repo, Tag: "v0.5.1", Commit: "abc123", Title: "Spark 0.5.1", Notes: "notes", Files: []string{program, statement}})
 	if err != nil || !done {
 		t.Fatalf("publish: %v %v", done, err)
 	}
 	commit, title, _, _ := b.github.Published(repo, "v0.5.1")
-	if commit != "abc123" || title != "EFP Desktop 0.5.1" {
+	if commit != "abc123" || title != "Spark 0.5.1" {
 		t.Fatalf("the release was made at %q as %q", commit, title)
 	}
-	want := map[string]string{"efp.exe": "MZ the program", "efp.release.json": `{"version":"0.5.1"}`}
+	want := map[string]string{"Spark.exe": "MZ the program", "Spark.release.json": `{"version":"0.5.1"}`}
 	if got := b.published(t, "v0.5.1"); !same(got, want) {
 		t.Fatalf("the release holds %v", got)
 	}
-	for _, line := range []string{"made release v0.5.1 of acme/desktop", "attached efp.exe", "attached efp.release.json", "published v0.5.1"} {
+	for _, line := range []string{"made release v0.5.1 of acme/desktop", "attached Spark.exe", "attached Spark.release.json", "published v0.5.1"} {
 		if !strings.Contains(b.out.String(), line) {
 			t.Fatalf("the output does not say %q:\n%s", line, b.out.String())
 		}
@@ -99,15 +99,15 @@ func TestPublishMakesTheReleaseAndAttachesTheFiles(t *testing.T) {
 
 func TestAReleaseThatHasTheFilesIsLeftAsItIs(t *testing.T) {
 	b := newBench(t)
-	b.github.Seed(repo, "v0.5.1", map[string][]byte{"efp.exe": []byte("MZ published"), "efp.release.json": []byte("{}")})
+	b.github.Seed(repo, "v0.5.1", map[string][]byte{"Spark.exe": []byte("MZ published"), "Spark.release.json": []byte("{}")})
 	before := len(b.github.Calls())
-	program, statement := b.file(t, "efp.exe", "MZ a later build of the same version"), b.file(t, "efp.release.json", `{"later":true}`)
+	program, statement := b.file(t, "Spark.exe", "MZ a later build of the same version"), b.file(t, "Spark.release.json", `{"later":true}`)
 	req := Request{Repo: repo, Tag: "v0.5.1", Files: []string{program, statement}}
 	done, err := b.publish(t, req)
 	if err != nil || done {
 		t.Fatalf("publish: %v %v", done, err)
 	}
-	if got := b.published(t, "v0.5.1"); got["efp.exe"] != "MZ published" {
+	if got := b.published(t, "v0.5.1"); got["Spark.exe"] != "MZ published" {
 		t.Fatalf("a published release was changed: %v", got)
 	}
 	if calls := b.github.Calls()[before:]; len(calls) != 1 || !strings.HasPrefix(calls[0], "GET ") {
@@ -122,20 +122,20 @@ func TestAReleaseThatHasTheFilesIsLeftAsItIs(t *testing.T) {
 	if done, err := b.publish(t, req); err != nil || !done {
 		t.Fatalf("replace: %v %v", done, err)
 	}
-	if got := b.published(t, "v0.5.1"); got["efp.exe"] != "MZ a later build of the same version" || got["efp.release.json"] != `{"later":true}` {
+	if got := b.published(t, "v0.5.1"); got["Spark.exe"] != "MZ a later build of the same version" || got["Spark.release.json"] != `{"later":true}` {
 		t.Fatalf("the files were not replaced: %v", got)
 	}
 }
 
 func TestAReleaseAnEarlierRunLeftHalfDoneGetsEveryFileAgain(t *testing.T) {
 	b := newBench(t)
-	b.github.Seed(repo, "v0.5.1", map[string][]byte{"efp.exe": []byte("MZ from the run that broke off")})
-	program, statement := b.file(t, "efp.exe", "MZ this build"), b.file(t, "efp.release.json", `{"of":"this build"}`)
+	b.github.Seed(repo, "v0.5.1", map[string][]byte{"Spark.exe": []byte("MZ from the run that broke off")})
+	program, statement := b.file(t, "Spark.exe", "MZ this build"), b.file(t, "Spark.release.json", `{"of":"this build"}`)
 	done, err := b.publish(t, Request{Repo: repo, Tag: "v0.5.1", Files: []string{program, statement}})
 	if err != nil || !done {
 		t.Fatalf("publish: %v %v", done, err)
 	}
-	want := map[string]string{"efp.exe": "MZ this build", "efp.release.json": `{"of":"this build"}`}
+	want := map[string]string{"Spark.exe": "MZ this build", "Spark.release.json": `{"of":"this build"}`}
 	if got := b.published(t, "v0.5.1"); !same(got, want) {
 		t.Fatalf("the release holds %v", got)
 	}
@@ -150,7 +150,7 @@ func (f failing) RoundTrip(*http.Request) (*http.Response, error) { return nil, 
 
 func TestWhatGitHubRefusesIsReportedWithoutTheToken(t *testing.T) {
 	b := newBench(t)
-	program := b.file(t, "efp.exe", "MZ")
+	program := b.file(t, "Spark.exe", "MZ")
 	req := Request{Repo: repo, Tag: "v0.5.1", Files: []string{program}}
 
 	b.client.Token = "another-token"
@@ -169,7 +169,7 @@ func TestWhatGitHubRefusesIsReportedWithoutTheToken(t *testing.T) {
 
 func TestWhatCannotBePublishedIsRefusedBeforeGitHubIsAsked(t *testing.T) {
 	b := newBench(t)
-	program, empty := b.file(t, "efp.exe", "MZ"), b.file(t, "empty.json", "")
+	program, empty := b.file(t, "Spark.exe", "MZ"), b.file(t, "empty.json", "")
 	good := Request{Repo: repo, Tag: "v0.5.1", Files: []string{program}}
 	change := func(edit func(*Request)) Request {
 		req := good
@@ -200,7 +200,7 @@ func TestWhatCannotBePublishedIsRefusedBeforeGitHubIsAsked(t *testing.T) {
 
 func TestFilesAreUploadedOnlyWhereTheAPISaysAndOnlyOverItsOwnKindOfConnection(t *testing.T) {
 	b := newBench(t)
-	program := b.file(t, "efp.exe", "MZ")
+	program := b.file(t, "Spark.exe", "MZ")
 	for _, address := range []string{"", "ftp://uploads.example/x{?name,label}", "/relative{?name,label}"} {
 		err := b.client.Attach(context.Background(), &Release{UploadURL: address}, program)
 		if err == nil || !strings.Contains(err.Error(), "no usable address") {

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"engineering-flow-platform-desktop/internal/opencode"
+	"engineering-flow-platform-spark/internal/opencode"
 )
 
 func text(id, s string) opencode.Part { return opencode.Part{ID: id, Type: "text", Text: s} }
