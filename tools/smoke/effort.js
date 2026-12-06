@@ -26,14 +26,18 @@
   };
   const enter = () => one('.composer textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   const idle = () => !one('.send.stop') && !one('.working');
-  const level = () => one('.effort-btn').textContent.trim();
+  // The level the model button shows, by its name; the model's default shows none.
+  const level = () => one('.model-btn').dataset.effort || 'default';
   const expect = (ok, what) => { if (!ok) throw new Error('not as expected: ' + what); };
-  // The level menu's choices, the model's default first.
+  // The level submenu's choices, the model's default first: the model button's
+  // menu, then its thinking effort item.
   const levels = async () => {
-    one('.effort-btn').click();
-    const items = await until('the level menu', () => all('.menu .menu-item').length > 1 && all('.menu .menu-item'), 5000);
-    return items;
+    one('.model-btn').click();
+    (await until('the model menu', () => one('.menu [data-item="effort"]'), 5000)).click();
+    return until('the level menu', () => all('.menu.sub .menu-item').length > 1 && all('.menu.sub .menu-item'), 5000);
   };
+  // The level an item of that submenu picks.
+  const levelOf = (item) => item.dataset.item.replace('effort:', '');
   try {
     await until('the page', () => one('.app'));
     click(/演示|示範|demo/i);
@@ -41,7 +45,7 @@
     type('这个项目是做什么的？');
     enter();
     await until('the turn to end', () => all('.msg.assistant .md').length > 0 && idle());
-    await until('the level button', () => one('.effort-btn'));
+    await until('the model menu', () => one('.model-btn') && !one('.model-btn').disabled);
     const first = level();
     await report('level before: ' + first);
 
@@ -55,7 +59,7 @@
     // Another level that thinks: neither the default nor the window's pick.
     const other = items.slice(1).find((item) => !item.classList.contains('checked'));
     expect(other, 'the model has a second level to pick');
-    const ownPick = other.querySelector('.menu-label').textContent;
+    const ownPick = levelOf(other);
     await report('shows the window\'s pick: ' + fromWindow);
 
     // 2. This window picks another; the window waits for it.

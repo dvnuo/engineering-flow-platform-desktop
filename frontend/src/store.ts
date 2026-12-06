@@ -107,6 +107,7 @@ export interface State {
   sessions: Record<string, SessionsOf>;
   chats: Record<string, Chat>;
   models: Record<string, Models>;
+  recentModels: string[]; // the models picked lately on this computer, the latest first
   commands: Record<string, Command[]>;
   mcp: Record<string, McpOf>;
   tools: ToolsStatus | null; // the Portal sign-in and the tools that run on this PC
@@ -147,7 +148,7 @@ const noListing = { data: null, loading: false, error: '' };
 let state: State = {
   booted: false, env: null, lang: systemLang(), dark: false,
   agents: [], agentsError: '', agent: '', session: '',
-  sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, tools: null, toolsBusy: '', update: null,
+  sessions: {}, chats: {}, models: {}, recentModels: [], commands: {}, mcp: {}, tools: null, toolsBusy: '', update: null,
   kits: {}, apps: noListing, running: null, opening: '', icons: {}, tasks: noListing,
   view: 'agents', connector: '', app: '', task: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,
   dialog: null, toasts: [], pane: true, single: null, elsewhere: {}, order: {},
@@ -516,6 +517,7 @@ export async function boot() {
   const single = await windowTarget().catch(() => null);
   if (single) set({ single, pane: false });
   else set({ order: readOrder() });
+  set({ recentModels: readRecentModels() });
   const env = await api.Environment();
   set({ env });
   applyAppearance(env.settings);
@@ -567,6 +569,7 @@ function choose(name: string, patch: Partial<AgentView>) {
   choices++;
   lastChoice.set(name, { at: choices, patch: { ...lastChoice.get(name)?.patch, ...patch } });
   patchAgent(name, patch);
+  if (patch.model) noteModel(patch.model);
 }
 
 export async function refreshAgents() {
@@ -705,6 +708,51 @@ async function loadMenus(agent: string) {
   } catch {
     // The menus are optional; the chat works without them.
   }
+}
+
+// --- the models in use ---
+// The model menu shows the models in use: the platform's default, the one
+// picked and those picked lately. The others wait under "More models", and
+// one picked from there joins them.
+
+const recentKey = 'efp.models';
+const recentMax = 5;
+
+/** The models picked lately on this computer, the latest first. */
+function readRecentModels(): string[] {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(recentKey) ?? '[]');
+    if (!Array.isArray(kept)) return [];
+    return kept.filter((id): id is string => typeof id === 'string' && id !== '').slice(0, recentMax);
+  } catch {
+    return [];
+  }
+}
+
+/** Remembers a model picked here or in another window. */
+function noteModel(id: string) {
+  if (state.recentModels[0] === id) return;
+  const recentModels = [id, ...state.recentModels.filter((m) => m !== id)].slice(0, recentMax);
+  set({ recentModels });
+  // The main window keeps the list; it hears the picks of the other windows too.
+  if (!state.single) localStorage.setItem(recentKey, JSON.stringify(recentModels));
+}
+
+/**
+ * The model menu of an agent: the platform's default (null when the models
+ * do not name one), the other models in use in the order of the list, and
+ * the rest. A pick of the default's own id counts as the default.
+ */
+export function modelChoices(models: Models, picked: string, recent: string[]) {
+  const fallback = models.items.find((m) => m.id === models.default) ?? null;
+  const used = new Set([picked, ...recent]);
+  const inUse: Model[] = [];
+  const more: Model[] = [];
+  for (const m of models.items) {
+    if (m === fallback) continue;
+    (used.has(m.id) ? inUse : more).push(m);
+  }
+  return { fallback, inUse, more };
 }
 
 export async function setModel(agent: string, model: string) {

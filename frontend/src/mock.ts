@@ -34,7 +34,7 @@ let settings: Settings = {
   portalUrl: '',
 };
 
-let appVersion = '0.15.0';
+let appVersion = '0.15.1';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,

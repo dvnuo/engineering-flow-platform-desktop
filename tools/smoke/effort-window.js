@@ -15,20 +15,24 @@
   };
   const one = (sel) => document.querySelector(sel);
   const all = (sel) => [...document.querySelectorAll(sel)];
-  const level = () => one('.effort-btn').textContent.trim();
+  const level = () => one('.model-btn').dataset.effort || 'default';
+  // As in effort.js: the level submenu's choices, the model's default first.
   const levels = async () => {
-    one('.effort-btn').click();
-    return until('the level menu', () => all('.menu .menu-item').length > 1 && all('.menu .menu-item'), 5000);
+    one('.model-btn').click();
+    (await until('the model menu', () => one('.menu [data-item="effort"]'), 5000)).click();
+    return until('the level menu', () => all('.menu.sub .menu-item').length > 1 && all('.menu.sub .menu-item'), 5000);
   };
+  // The level an item of that submenu picks.
+  const levelOf = (item) => item.dataset.item.replace('effort:', '');
   try {
     await until('the window of one conversation', () => one('.app.single'));
-    await until('the level button', () => one('.effort-btn'));
+    await until('the model menu', () => one('.model-btn') && !one('.model-btn').disabled);
     await sleep(1000);
     const first = level();
 
     // 1. The highest level.
     let items = await levels();
-    const high = items[items.length - 1].querySelector('.menu-label').textContent;
+    const high = levelOf(items[items.length - 1]);
     items[items.length - 1].click();
     await until('the pick', () => level() === high, 5000);
     await report('picked: ' + high + ' (was ' + first + ')');
