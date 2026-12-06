@@ -274,8 +274,10 @@ func short(text string, max int) string {
 	return text
 }
 
-// turn plays one user message and its scripted reply.
-func (s *Server) turn(sessionID, text string, model obj) {
+// turn plays one user message and its scripted reply. variant is the thinking
+// level asked for, "" for the model's default; both messages record it, as
+// OpenCode's do.
+func (s *Server) turn(sessionID, text string, model obj, variant string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -291,6 +293,10 @@ func (s *Server) turn(sessionID, text string, model obj) {
 	if model == nil {
 		model = obj{"providerID": "google-vertex", "modelID": "gemini-3.7-flash"}
 	}
+	model = obj{"providerID": model["providerID"], "modelID": model["modelID"]}
+	if variant != "" {
+		model["variant"] = variant
+	}
 
 	user := &fmessage{Info: obj{"id": s.id("msg"), "sessionID": sessionID, "role": "user", "agent": "build",
 		"model": model, "time": obj{"created": now()}}}
@@ -304,6 +310,9 @@ func (s *Server) turn(sessionID, text string, model obj) {
 	msg := &fmessage{Info: obj{"id": s.id("msg"), "sessionID": sessionID, "role": "assistant", "parentID": user.Info["id"],
 		"providerID": model["providerID"], "modelID": model["modelID"], "mode": "build", "agent": "build",
 		"cost": 0, "tokens": obj{"input": 0, "output": 0, "reasoning": 0}, "time": obj{"created": now()}}, Parts: []obj{}}
+	if variant != "" {
+		msg.Info["variant"] = variant
+	}
 	sess.Messages = append(sess.Messages, msg)
 	s.publish("message.updated", obj{"info": clone(msg.Info)})
 	s.mu.Unlock()

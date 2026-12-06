@@ -13,7 +13,7 @@ import (
 func (f *fixture) ask(t *testing.T, sessionID, message string) {
 	t.Helper()
 	from := f.rec.count()
-	if err := f.hub.Send(sessionID, message, ""); err != nil {
+	if err := f.hub.Send(sessionID, message, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	f.rec.wait(t, from, "the turn to end", idle(sessionID))
@@ -158,7 +158,7 @@ func TestRewindToAMessage(t *testing.T) {
 
 	// A turn that is running is stopped first.
 	from := f.rec.count()
-	if err := f.hub.Send(s.ID, "write a long answer", ""); err != nil {
+	if err := f.hub.Send(s.ID, "write a long answer", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	f.rec.wait(t, from, "the turn to start", func(name string, p any) bool {

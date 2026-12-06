@@ -1747,9 +1747,10 @@ func (h *Hub) Transcript(sessionID string) (Transcript, error) {
 	return t, nil
 }
 
-// Send posts the user's message. A message that starts with the name of a
+// Send posts the user's message, with the model and thinking level to answer
+// it with (empty for the defaults). A message that starts with the name of a
 // slash command runs that command, which is how an EFP skill is called.
-func (h *Hub) Send(sessionID, text, model string) error {
+func (h *Hub) Send(sessionID, text, model, variant string) error {
 	ctx, cancel, err := h.request()
 	if err != nil {
 		return err
@@ -1758,12 +1759,12 @@ func (h *Hub) Send(sessionID, text, model string) error {
 
 	if name, args, ok := h.asCommand(ctx, text); ok {
 		h.inBackground(sessionID, func(run context.Context) error {
-			return h.oc.Command(run, sessionID, name, args, model)
+			return h.oc.Command(run, sessionID, name, args, model, variant)
 		})
 		return nil
 	}
 	turn := h.begin(sessionID)
-	if err := h.oc.Prompt(ctx, sessionID, text, model); err != nil {
+	if err := h.oc.Prompt(ctx, sessionID, text, model, variant); err != nil {
 		h.settle(sessionID, turn)
 		return err
 	}

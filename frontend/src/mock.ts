@@ -34,7 +34,7 @@ let settings: Settings = {
   portalUrl: '',
 };
 
-let appVersion = '0.11.2';
+let appVersion = '0.12.0';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -45,9 +45,9 @@ const environment = (): Environment => ({
 const none: KitChoice = { kind: '' };
 
 let agents: AgentView[] = query.get('empty') ? [] : [
-  { name: 'opencode-lor-work', workspace: 'C:\\workspace\\lor-work', model: '', kit: { kind: 'folder', folder: 'C:\\workspace\\team-kit' }, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {} },
-  { name: 'opencode-billing-service', workspace: 'C:\\workspace\\billing-service', model: '', kit: none, managed: true, sandbox: 'stopped', state: 'stopped', detail: '', fields: {} },
-  { name: 'scratch-sandbox', workspace: '', model: '', kit: none, managed: false, sandbox: 'stopped', state: 'stopped', detail: '', fields: { workspace: 'C:\\workspace\\scratch' } },
+  { name: 'opencode-lor-work', workspace: 'C:\\workspace\\lor-work', model: '', effort: '', kit: { kind: 'folder', folder: 'C:\\workspace\\team-kit' }, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {} },
+  { name: 'opencode-billing-service', workspace: 'C:\\workspace\\billing-service', model: '', effort: '', kit: none, managed: true, sandbox: 'stopped', state: 'stopped', detail: '', fields: {} },
+  { name: 'scratch-sandbox', workspace: '', model: '', effort: '', kit: none, managed: false, sandbox: 'stopped', state: 'stopped', detail: '', fields: { workspace: 'C:\\workspace\\scratch' } },
 ];
 
 interface Conversation {
@@ -97,13 +97,16 @@ function seed() {
 }
 seed();
 
+// The thinking levels are OpenCode's variants of each model, as the stand-in
+// OpenCode in internal/fakeopencode lists them.
 const models = {
   default: 'google-vertex/gemini-3.7-flash',
   items: [
-    { id: 'github-copilot/auto', name: 'Auto', provider: 'github-copilot', providerName: 'GitHub Copilot' },
-    { id: 'google-vertex/gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash Lite', provider: 'google-vertex', providerName: 'Google Vertex AI' },
-    { id: 'google-vertex/gemini-3.7-flash', name: 'Gemini 3.7 Flash', provider: 'google-vertex', providerName: 'Google Vertex AI' },
-    { id: 'google-vertex/gemini-3.7-pro', name: 'Gemini 3.7 Pro', provider: 'google-vertex', providerName: 'Google Vertex AI' },
+    { id: 'github-copilot/auto', name: 'Auto', provider: 'github-copilot', providerName: 'GitHub Copilot', variants: [] },
+    { id: 'github-copilot/gpt-5.5', name: 'GPT-5.5', provider: 'github-copilot', providerName: 'GitHub Copilot', variants: ['none', 'low', 'medium', 'high', 'xhigh'] },
+    { id: 'google-vertex/gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash Lite', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: [] },
+    { id: 'google-vertex/gemini-3.7-flash', name: 'Gemini 3.7 Flash', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['minimal', 'low', 'medium', 'high'] },
+    { id: 'google-vertex/gemini-3.7-pro', name: 'Gemini 3.7 Pro', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['low', 'medium', 'high'] },
   ],
 };
 
@@ -218,18 +221,19 @@ function checkKit(choice: KitChoice): KitChoice {
   return none;
 }
 
-async function turn(agent: string, c: Conversation, text: string, model: string) {
+async function turn(agent: string, c: Conversation, text: string, model: string, effort = '') {
   const sessionId = c.session.id;
   c.busy = true;
   c.stop = false;
   dropReverted(agent, c);
   const first = c.messages.length === 0;
-  const user: Message = { id: id('msg'), sessionId, role: 'user', created: Date.now(), completed: 0, parts: [{ id: id('prt'), type: 'text', text }] };
+  const variant = effort || undefined; // OpenCode records the level on both messages
+  const user: Message = { id: id('msg'), sessionId, role: 'user', created: Date.now(), completed: 0, variant, parts: [{ id: id('prt'), type: 'text', text }] };
   c.messages.push(user);
   emit('chat:message', { agent, sessionId, message: user, order: user.parts.map((p) => p.id) });
   emit('chat:status', { agent, sessionId, busy: true });
 
-  const newReply = (): Message => ({ id: id('msg'), sessionId, role: 'assistant', created: Date.now(), completed: 0, model: model || models.default, parts: [] });
+  const newReply = (): Message => ({ id: id('msg'), sessionId, role: 'assistant', created: Date.now(), completed: 0, model: model || models.default, variant, parts: [] });
   let reply = newReply();
   c.messages.push(reply);
   const push = (changed: Part[]) =>
@@ -507,7 +511,7 @@ async function mockDownload(id: string) {
 
 const offered = query.get('update');
 let update: UpdateState = {
-  version: appVersion, available: offered ? '0.12.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
+  version: appVersion, available: offered ? '0.13.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
   blocked: offered === 'manual' ? 'folder' : '', page: 'https://portal.demo.example/desktop/download', phase: '', progress: 0, error: '',
   checked: Math.floor(Date.now() / 1000),
 };
@@ -590,7 +594,7 @@ const mock: Api = {
     const choice = checkKit(kit);
     await sleep(1800);
     if (/fail/.test(name)) throw 'lor run: exit status 1: this command needs an interactive terminal';
-    const view: AgentView = { name, workspace, model: '', kit: choice, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {} };
+    const view: AgentView = { name, workspace, model: '', effort: '', kit: choice, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {} };
     agents = [...agents, view];
     void startAgent(name);
     return view;
@@ -639,6 +643,7 @@ const mock: Api = {
   async StopAgent(name) { await sleep(400); setAgent(name, { state: 'stopped', detail: '', sandbox: 'stopped' }); },
   async RemoveAgent(name) { agents = agents.filter((a) => a.name !== name); },
   async SetAgentModel(name, model) { agents = agents.map((a) => (a.name === name ? { ...a, model } : a)); },
+  async SetAgentEffort(name, effort) { agents = agents.map((a) => (a.name === name ? { ...a, effort } : a)); },
   async ListSessions(agent) {
     const list = [...conversations(agent).values()].map((c) => c.session).sort((a, b) => b.updated - a.updated);
     return { sessions: list, live: agents.find((a) => a.name === agent)?.state === 'ready' };
@@ -656,9 +661,9 @@ const mock: Api = {
     const c = find(agent, sessionId);
     return { ...transcript(agent, c), live: agents.find((a) => a.name === agent)?.state === 'ready' };
   },
-  async SendMessage(agent, sessionId, text, model) {
+  async SendMessage(agent, sessionId, text, model, effort) {
     if (agents.find((a) => a.name === agent)?.state !== 'ready') throw 'the assistant is not connected';
-    void turn(agent, find(agent, sessionId), text, model);
+    void turn(agent, find(agent, sessionId), text, model, effort);
   },
   async Abort(agent, sessionId) {
     const c = find(agent, sessionId);

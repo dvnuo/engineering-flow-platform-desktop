@@ -137,6 +137,35 @@ func TestParseModelsOnlyConnected(t *testing.T) {
 	}
 }
 
+func TestParseModelsVariantsInOrder(t *testing.T) {
+	m := ParseModels(decode(t, `{"all":[{"id":"a","name":"A","models":{
+	  "deep":{"name":"Deep","variants":{"max":{},"high":{"effort":"high"},"thinking":{},"low":{},"xhigh":{},"medium":{"disabled":true},"none":{}}},
+	  "flat":{"name":"Flat","variants":{}},
+	  "old":{"name":"Old"}}}]}`), "")
+	got := map[string]string{}
+	for _, item := range m.Items {
+		if item.Variants == nil {
+			t.Fatalf("%s: variants is nil, the page reads it as a list", item.ID)
+		}
+		got[item.ID] = strings.Join(item.Variants, ",")
+	}
+	if got["a/deep"] != "none,low,high,xhigh,max,thinking" || got["a/flat"] != "" || got["a/old"] != "" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestParseMessagesVariant(t *testing.T) {
+	list := ParseMessages(decode(t, `[
+	 {"info":{"id":"msg_1","sessionID":"s","role":"user","model":{"providerID":"p","modelID":"m","variant":"high"}},"parts":[]},
+	 {"info":{"id":"msg_2","sessionID":"s","role":"assistant","providerID":"p","modelID":"m","variant":"high"},"parts":[]},
+	 {"info":{"id":"msg_3","sessionID":"s","role":"user","model":{"providerID":"p","modelID":"m","variant":"default"}},"parts":[]},
+	 {"info":{"id":"msg_4","sessionID":"s","role":"assistant","providerID":"p","modelID":"m"},"parts":[]}
+	]`))
+	if len(list) != 4 || list[0].Variant != "high" || list[1].Variant != "high" || list[2].Variant != "" || list[3].Variant != "" {
+		t.Fatalf("got %+v", list)
+	}
+}
+
 func TestDecode(t *testing.T) {
 	event := func(text string) Decoded {
 		var ev Event

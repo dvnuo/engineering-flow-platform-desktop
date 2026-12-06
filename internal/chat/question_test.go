@@ -31,7 +31,7 @@ func TestQuestionIsAnswered(t *testing.T) {
 	f := setup(t)
 	s, _ := f.hub.CreateSession()
 	from := f.rec.count()
-	if err := f.hub.Send(s.ID, "ask me before you start", ""); err != nil {
+	if err := f.hub.Send(s.ID, "ask me before you start", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	payload, _ := f.rec.wait(t, from, "a question", isQuestion)
@@ -79,7 +79,7 @@ func TestQuestionIsDismissedOrStopped(t *testing.T) {
 	s, _ := f.hub.CreateSession()
 
 	from := f.rec.count()
-	if err := f.hub.Send(s.ID, "ask me first", ""); err != nil {
+	if err := f.hub.Send(s.ID, "ask me first", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	payload, _ := f.rec.wait(t, from, "a question", isQuestion)
@@ -99,7 +99,7 @@ func TestQuestionIsDismissedOrStopped(t *testing.T) {
 	}
 
 	from = f.rec.count()
-	if err := f.hub.Send(s.ID, "ask me again", ""); err != nil {
+	if err := f.hub.Send(s.ID, "ask me again", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	// The server says nothing of the question of a turn that is stopped: the
@@ -134,7 +134,7 @@ func TestQuestionIsDismissedOrStopped(t *testing.T) {
 	// The same when the turn is stopped where this app does not hear of it:
 	// the turn ending is word enough.
 	from = f.rec.count()
-	if err := f.hub.Send(s.ID, "ask me a third time", ""); err != nil {
+	if err := f.hub.Send(s.ID, "ask me a third time", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	payload, _ = f.rec.wait(t, from, "a third question", isQuestion)
@@ -153,7 +153,7 @@ func TestQuestionIsDismissedOrStopped(t *testing.T) {
 func TestQuestionWithoutLiveEvents(t *testing.T) {
 	f := setup(t, "MOCKLOR_HOLD_STREAM=1")
 	s, _ := f.hub.CreateSession()
-	if err := f.hub.Send(s.ID, "ask me before you start", ""); err != nil {
+	if err := f.hub.Send(s.ID, "ask me before you start", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	payload, _ := f.rec.wait(t, 0, "a question", isQuestion)
@@ -169,7 +169,7 @@ func TestQuestionWithoutLiveEvents(t *testing.T) {
 
 	// A question that ends where this app does not hear of it (answered in the
 	// agent's own terminal, say) stops being shown.
-	if err := f.hub.Send(s.ID, "ask me once more", ""); err != nil {
+	if err := f.hub.Send(s.ID, "ask me once more", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	from := f.rec.count()

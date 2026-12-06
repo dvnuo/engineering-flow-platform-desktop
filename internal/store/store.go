@@ -42,6 +42,9 @@ type Agent struct {
 	Name      string `json:"name"`      // the sandbox name
 	Workspace string `json:"workspace"` // host folder the sandbox sees as /workspace
 	Model     string `json:"model"`     // provider/model the user picked; empty for the platform default
+	// Effort is the thinking level the user picked (an OpenCode variant name
+	// such as high); empty for the model's default.
+	Effort string `json:"effort,omitempty"`
 	// McpOff names the MCP servers the user switched off for this agent.
 	McpOff []string `json:"mcpOff,omitempty"`
 	// Kit is where its instructions and skills come from.

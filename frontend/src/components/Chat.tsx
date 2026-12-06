@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent } from 'react';
 import { api, type AgentView, type Attachment, type Message, type Part, type Permission, type QuestionRequest, type Session } from '../api';
 import {
-  abort, agentOf, chatOf, connect, dropPending, fail, forkChat, getState, openDialog, openWindow, redoChat, rejectQuestion, replyPermission,
+  abort, agentOf, chatOf, connect, dropPending, effortLabel, fail, forkChat, getState, openDialog, openWindow, redoChat, rejectQuestion, replyPermission,
   replyQuestion, resend, resendFrom, send, sessionTitle, shownMessages, splitAttachments, useStore, useT, type Chat, type Pending,
 } from '../store';
 import {
@@ -624,8 +624,10 @@ function Reply(props: { user?: Message; replies: Message[]; live: boolean; again
   const lastMessage = replies[replies.length - 1];
   const running = live && !lastMessage.completed;
   const text = replies.map((m) => textOf(m, '\n\n')).filter(Boolean).join('\n\n');
-  const model = [...replies].reverse().find((m) => m.model)?.model ?? '';
+  const answered = [...replies].reverse().find((m) => m.model);
+  const model = answered?.model ?? '';
   const modelName = models?.items.find((m) => m.id === model)?.name ?? model.split('/').pop();
+  const level = answered?.variant ? effortLabel(answered.variant, t) : ''; // the model's default goes unsaid
   // How long the answer took, from the question to its last word, and what it used.
   const began = user?.created || replies[0].created;
   const took = lastMessage.completed && began ? Math.round((lastMessage.completed - began) / 1000) : 0;
@@ -635,7 +637,7 @@ function Reply(props: { user?: Message; replies: Message[]; live: boolean; again
     tokens > 0 ? t('usageTokens', { count: tokens.toLocaleString() }) : '',
     cost > 0 ? t('usageCost', { cost: cost < 0.01 ? cost.toFixed(4) : cost.toFixed(2) }) : '',
   ].filter(Boolean).join(' · ');
-  const meta = [modelName, took > 0 ? duration(t, took) : ''].filter(Boolean).join(' · ');
+  const meta = [modelName, level, took > 0 ? duration(t, took) : ''].filter(Boolean).join(' · ');
 
   const regenerate = () => {
     if (!user) return;

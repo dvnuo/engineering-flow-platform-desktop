@@ -218,20 +218,28 @@ func modelRef(model string) obj {
 }
 
 // Prompt sends a user message and returns at once; the reply arrives as events.
-func (c *Client) Prompt(ctx context.Context, sessionID, text, model string) error {
+// variant is how hard the model thinks, one of its Variants; empty for the
+// model's default.
+func (c *Client) Prompt(ctx context.Context, sessionID, text, model, variant string) error {
 	body := obj{"parts": []obj{{"type": "text", "text": text}}}
 	if ref := modelRef(model); ref != nil {
 		body["model"] = ref
+	}
+	if variant != "" {
+		body["variant"] = variant
 	}
 	return c.Do(ctx, "POST", "/session/"+sessionID+"/prompt_async", body, nil)
 }
 
 // Command runs a slash command (an EFP skill). The call returns when the whole
 // turn is over, so the caller runs it in the background with a long deadline.
-func (c *Client) Command(ctx context.Context, sessionID, name, arguments, model string) error {
+func (c *Client) Command(ctx context.Context, sessionID, name, arguments, model, variant string) error {
 	body := obj{"command": name, "arguments": arguments}
 	if model != "" {
 		body["model"] = model
+	}
+	if variant != "" {
+		body["variant"] = variant
 	}
 	return c.Do(ctx, "POST", "/session/"+sessionID+"/command", body, nil)
 }

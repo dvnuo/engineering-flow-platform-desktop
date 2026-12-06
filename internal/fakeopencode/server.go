@@ -117,18 +117,29 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.Serve
 
 var providers = obj{
 	"all": []obj{
+		// Variants as OpenCode lists them: a map of name to the options it sends.
 		{"id": "google-vertex", "name": "Google Vertex AI", "models": obj{
-			"gemini-3.7-flash":      obj{"name": "Gemini 3.7 Flash"},
-			"gemini-3.7-pro":        obj{"name": "Gemini 3.7 Pro"},
-			"gemini-3.5-flash-lite": obj{"name": "Gemini 3.5 Flash Lite"},
+			"gemini-3.7-flash":      obj{"name": "Gemini 3.7 Flash", "variants": levels("minimal", "low", "medium", "high")},
+			"gemini-3.7-pro":        obj{"name": "Gemini 3.7 Pro", "variants": levels("low", "medium", "high")},
+			"gemini-3.5-flash-lite": obj{"name": "Gemini 3.5 Flash Lite", "variants": obj{}},
 		}},
 		{"id": "github-copilot", "name": "GitHub Copilot", "models": obj{
-			"auto": obj{"name": "Auto"},
+			"auto":    obj{"name": "Auto"},
+			"gpt-5.5": obj{"name": "GPT-5.5", "variants": levels("none", "low", "medium", "high", "xhigh")},
 		}},
 		{"id": "not-connected", "name": "Not connected", "models": obj{"x": obj{"name": "X"}}},
 	},
 	"default":   obj{"google-vertex": "gemini-3.7-flash"},
 	"connected": []string{"google-vertex", "github-copilot"},
+}
+
+// levels is a model's variants, each with the effort it would ask for.
+func levels(names ...string) obj {
+	out := obj{}
+	for _, n := range names {
+		out[n] = obj{"reasoningEffort": n}
+	}
+	return out
 }
 
 var commands = []obj{
@@ -636,7 +647,8 @@ func (s *Server) prompt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	model, _ := body["model"].(obj)
-	go s.turn(r.PathValue("id"), text, model)
+	variant, _ := body["variant"].(string)
+	go s.turn(r.PathValue("id"), text, model, variant)
 	w.WriteHeader(204)
 }
 
@@ -665,8 +677,9 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 			model = obj{"providerID": provider, "modelID": id}
 		}
 	}
+	variant, _ := body["variant"].(string)
 	// As the real server does, answer only when the whole turn is over.
-	s.turn(r.PathValue("id"), "/"+name+" "+args, model)
+	s.turn(r.PathValue("id"), "/"+name+" "+args, model, variant)
 	writeJSON(w, 200, obj{})
 }
 

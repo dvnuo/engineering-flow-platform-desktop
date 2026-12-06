@@ -1,16 +1,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { api, type AgentView, type Attachment, type Command } from '../api';
 import {
-  abort, attachPasted, chatKey, dropQueued, emptyDraft, fail, getState, queueMessage, send, setDraft, setModel, splitAttachments,
-  useStore, useT, type Chat,
+  abort, attachPasted, chatKey, dropQueued, effortLabel, effortOf, emptyDraft, fail, getState, modelOf, queueMessage, send, setDraft,
+  setEffort, setModel, splitAttachments, useStore, useT, type Chat,
 } from '../store';
 import { builtInFor, builtIns, type BuiltIn } from '../commands';
 import type { Key } from '../i18n';
-import { IconArrowUp, IconChevronDown, IconClip, IconFile, IconStop, IconX } from '../icons';
+import { IconArrowUp, IconBrain, IconChevronDown, IconClip, IconFile, IconStop, IconX } from '../icons';
 import { Menu, type MenuItem } from './Common';
 import { ComposerFile } from './Images';
 
 const noCommands: Command[] = [];
+const noLevels: string[] = [];
 
 /** One line of the slash menu: a command the app carries out, or one the server runs. */
 interface Entry {
@@ -46,6 +47,9 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
   const area = useRef<HTMLTextAreaElement>(null);
   const commands = useStore((s) => s.commands[agent.name]) ?? noCommands;
   const models = useStore((s) => s.models[agent.name]);
+  // The thinking levels of the model a message goes to, and the one it goes with.
+  const levels = useStore((s) => modelOf(s, agent.name)?.variants) ?? noLevels;
+  const effort = useStore((s) => effortOf(s, agent.name));
   const seed = useStore((s) => s.seed);
   const lang = useStore((s) => s.lang);
   const seeded = useRef(seed.nonce);
@@ -250,6 +254,19 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
     }
   }
 
+  // As in ChatGPT, the level is a menu of its own beside the model, shown when
+  // the model has levels. A level the model lacks gives way to a lower one;
+  // the menu says which it stands in for.
+  const effortItems: MenuItem[] = [{ label: t('effortTitle'), heading: true }];
+  for (const level of ['', ...levels]) {
+    const standsIn = level === effort && agent.effort && agent.effort !== effort;
+    effortItems.push({
+      label: effortLabel(level, t), checked: level === effort,
+      hint: standsIn ? t('effortInstead', { level: effortLabel(agent.effort, t) }) : undefined,
+      onSelect: () => void setEffort(agent.name, level),
+    });
+  }
+
   return (
     <div className="composer-wrap">
       {menuOpen && (
@@ -307,6 +324,13 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
             <span>{modelLabel}</span>
             <IconChevronDown size={14} />
           </Menu>
+          {levels.length > 0 && (
+            <Menu items={effortItems} className="model-btn effort-btn" up title={t('effortTitle')}>
+              <IconBrain size={14} />
+              <span>{effortLabel(effort, t)}</span>
+              <IconChevronDown size={14} />
+            </Menu>
+          )}
           <span className="grow" />
           {chat.busy && canSend && (
             <button type="button" className="send queue" title={t('queueSend')} onClick={submit}><IconArrowUp /></button>

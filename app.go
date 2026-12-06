@@ -296,6 +296,7 @@ type AgentView struct {
 	Name      string            `json:"name"`
 	Workspace string            `json:"workspace"`
 	Model     string            `json:"model"`
+	Effort    string            `json:"effort"`  // the thinking level picked; empty for the model's default
 	Kit       store.KitChoice   `json:"kit"`     // where its instructions and skills come from
 	Managed   bool              `json:"managed"` // in this app's list; false for a sandbox lor has that the app does not know
 	Sandbox   string            `json:"sandbox"` // running, stopped, unknown or missing
@@ -358,7 +359,7 @@ func (a *App) ListAgents() AgentList {
 	managed := map[string]bool{}
 	for _, agent := range st.Agents() {
 		managed[agent.Name] = true
-		view := AgentView{Name: agent.Name, Workspace: agent.Workspace, Model: agent.Model, Kit: agent.Kit, Managed: true,
+		view := AgentView{Name: agent.Name, Workspace: agent.Workspace, Model: agent.Model, Effort: agent.Effort, Kit: agent.Kit, Managed: true,
 			Sandbox: "unknown", State: chat.StateStopped, Fields: map[string]string{}}
 		if sb, ok := state[agent.Name]; ok {
 			view.Sandbox = sb.State
@@ -570,6 +571,20 @@ func (a *App) SetAgentModel(name, model string) error {
 	return st.PutAgent(agent)
 }
 
+// SetAgentEffort remembers the thinking level the user picked for an agent:
+// an OpenCode variant name such as high, or empty for the model's default. It
+// stays when the model changes; a model without that level gets the nearest
+// one below it, which the page works out when it sends.
+func (a *App) SetAgentEffort(name, effort string) error {
+	st := a.data()
+	agent, ok := st.Agent(name)
+	if !ok {
+		return fmt.Errorf("no assistant named %q", name)
+	}
+	agent.Effort = strings.TrimSpace(effort)
+	return st.PutAgent(agent)
+}
+
 // --- conversations ---
 
 // SessionList is an agent's conversations; Live is false when they come from
@@ -629,8 +644,9 @@ func (a *App) GetTranscript(agent, id string) (chat.Transcript, error) {
 	return h.Transcript(id)
 }
 
-// SendMessage posts the user's message; the reply arrives as events.
-func (a *App) SendMessage(agent, sessionID, text, model string) error {
+// SendMessage posts the user's message, to be answered with that model and
+// thinking level (empty for the defaults); the reply arrives as events.
+func (a *App) SendMessage(agent, sessionID, text, model, effort string) error {
 	if strings.TrimSpace(text) == "" {
 		return errors.New("the message is empty")
 	}
@@ -638,7 +654,7 @@ func (a *App) SendMessage(agent, sessionID, text, model string) error {
 	if err != nil {
 		return err
 	}
-	return h.Send(sessionID, text, model)
+	return h.Send(sessionID, text, model, effort)
 }
 
 // Abort stops the running turn.
