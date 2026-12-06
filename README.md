@@ -1074,5 +1074,16 @@ ones are under **More models**. It was tried in the Go tests, in the browser
 against the scripted stand-in, which now lists older models too, and in the
 built app. Not tried: the families a real sandbox's models list.
 
+0.15.3 leaves nothing running when the app is closed right after an
+assistant connected. The connection stops the `lor exec` that runs the
+OpenCode server, and the tools it ran, from goroutines of Go's `os/exec`;
+an app that exited at once could exit before they ran, and the demo mode's
+server lived on. Disconnecting now waits for them, five seconds at most,
+and the app disconnects its assistants at once rather than in turn. It
+was tried in the Go tests, with a process that connects, disconnects and
+exits at once (the test fails without the wait), and in the built app on
+Windows. Not tried: the real lor, where what ends in the sandbox with
+`lor exec` is lor's own.
+
 Not in this version: a files panel and a terminal. Connectors are still set
 up on the Portal only, and the app starts no task and publishes no app.
