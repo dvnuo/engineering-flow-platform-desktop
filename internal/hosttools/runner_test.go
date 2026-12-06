@@ -39,6 +39,9 @@ func helper(args []string) int {
 		return 0
 	}
 	switch args[0] {
+	case "hosts": // what gh reads as its sign-in while it runs
+		data, err := os.ReadFile(filepath.Join(os.Getenv("GH_CONFIG_DIR"), "hosts.yml"))
+		fmt.Printf("hosts=%q err=%v\n", data, err)
 	case "stdin":
 		data, _ := io.ReadAll(os.Stdin)
 		fmt.Printf("stdin=%s\n", data)

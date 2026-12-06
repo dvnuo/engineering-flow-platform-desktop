@@ -34,7 +34,7 @@ let settings: Settings = {
   portalUrl: '',
 };
 
-let appVersion = '0.12.1';
+let appVersion = '0.13.0';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -438,6 +438,7 @@ const toolRow = (id: string, title: string, about: string, source: string, state
 let toolRows: ToolConnector[] = [
   toolRow('jira', 'Jira', 'Issues and projects', 'member', 'ready', ['jira'], 14.2 * (1 << 20)),
   toolRow('confluence', 'Confluence', 'Pages and spaces', 'group', 'off', ['confluence'], 13.8 * (1 << 20)),
+  toolRow('github', 'GitHub', 'Repositories, issues and pull requests', 'member', 'off', ['gh'], 14.5 * (1 << 20)),
   toolRow('jenkins', 'Jenkins', 'Jobs, builds and logs', 'platform', 'off', ['jenkins'], 13.1 * (1 << 20)),
   toolRow('heet', 'HEET', 'HEET requests', 'member', 'off', ['heet'], 12.6 * (1 << 20)),
   toolRow('nexus', 'Nexus', 'Components and artifacts', '', 'not_set_up', ['nexus'], 12.9 * (1 << 20)),
@@ -511,7 +512,7 @@ async function mockDownload(id: string) {
 
 const offered = query.get('update');
 let update: UpdateState = {
-  version: appVersion, available: offered ? '0.13.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
+  version: appVersion, available: offered ? '0.14.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
   blocked: offered === 'manual' ? 'folder' : '', page: 'https://portal.demo.example/desktop/download', phase: '', progress: 0, error: '',
   checked: Math.floor(Date.now() / 1000),
 };
