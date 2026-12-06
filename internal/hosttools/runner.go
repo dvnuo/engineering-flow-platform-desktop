@@ -224,6 +224,12 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 				" leads outside it. Text that starts with / or holds .. can go in a file under /workspace instead (--body-file)")
 		}
 	}
+	if tool == inspectImageTool {
+		if place := inspectImageOutside(args, dir, r.Workspace); place != "" {
+			return refuse(req, "inspect-image reads and writes files in the project folder only, and "+strconv.Quote(place)+
+				" leads outside it. Copy the image into /workspace first")
+		}
+	}
 
 	out, err := os.Create(filepath.Join(req, "out"))
 	if err != nil {

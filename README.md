@@ -303,7 +303,8 @@ They need no Portal.
 **EFP Portal** is below them. Until someone signs in it is one row, marked
 optional, whose page says what a sign-in adds. Signed in, the row carries the
 member's name and is followed by the connectors they have on the Portal:
-Jira, Confluence, GitHub, Jenkins, Nexus, HEET, AWS, Splunk and PostgreSQL.
+Image analysis, Jira, Confluence, GitHub, Jenkins, Nexus, HEET, AWS, Splunk
+and PostgreSQL.
 Each has a switch, off to begin with. The next section says how they work.
 
 ## Tools on this PC
@@ -388,6 +389,24 @@ under `/workspace` (`--body-file`). `gh auth` (it would print the token),
 keeps outlasts one run) are refused too. When gh says it found no git, the
 app adds a line that says so is on purpose, so the agent does not ask for git
 to be installed.
+
+**Image analysis** is `inspect-image`, which has AI Platform's vision model
+read one image (a screenshot, a photo, a diagram, a chart; JPEG, PNG, WEBP or
+GIF) with the AI Platform account of the member's Image analysis connector on
+the Portal: `inspect-image inspect --image shot.png --prompt "..." --json`.
+It signs in to AI Platform itself, trading the account for a short-lived
+token that it keeps in a file and rewriting its configuration file each time.
+So each run gets a copy of the configuration of its own under
+`tools\inspect-image`, removed when the run ends, and the token is kept in
+`tools\state\image_analysis`, which goes when the connector's settings change,
+when it is switched off and at sign-out; the member's own inspect-image
+settings and Copilot sign-in are never read. The image is sent to AI
+Platform, so inspect-image reads and writes files in the project folder only:
+an image, a `--prompt-file` or an `--out` that leads outside it, or through a
+link or junction inside it, is refused with exit code 126, and so are
+`--config`, `auth login` and `auth logout`. The text of `--prompt` is not a
+path and is not checked. A Portal offers Image analysis to Spark 0.19.0 and
+later.
 
 **Network.** The tools use this PC's proxy settings (Windows' own, a proxy
 script included), turned into `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` for
@@ -881,6 +900,16 @@ set EFPD_E2E_SEEN=<work dir>\jira-seen.txt
 go test ./internal/hosttools -run TestAgainstARealPortal -v
 ```
 
+`TestARealInspectImage` runs a real build of `inspect-image` the way the app
+runs it, against a stand-in for AI Platform: it signs in once, keeps its
+token, and reads a picture twice. It is skipped unless it is given one:
+
+```
+cd <tools checkout> && go build -o %TEMP%\inspect-image.exe ./cmd/inspect-image
+set EFPD_E2E_INSPECT_IMAGE=%TEMP%\inspect-image.exe
+go test ./internal/hosttools -run TestARealInspectImage -v
+```
+
 `TestAMacUpdatesFromARealPortal` (`internal/selfupdate`) is the same for a
 Mac's update: once a release with a Mac build was pulled on that Portal, it
 asks as a Mac, downloads the zip, checks it and replaces a whole app with it.
@@ -1187,6 +1216,16 @@ Explorer show the flame without its white tile. A button pinned to the
 taskbar or a shortcut can keep the old picture after an update until Windows
 refreshes its icon cache (a sign-out does). It was looked at in the built
 app's taskbar on Windows 10.
+
+0.19.0 adds Image analysis: `inspect-image` reads a picture in the project
+folder with the AI Platform account of the member's Image analysis connector
+(Portal: the connector offered to 0.19.0 and later; tools: inspect-image in
+the desktop package). Each run gets a configuration of its own, the AI
+Platform token is kept apart and goes with the connector's settings, and its
+files stay in the project folder. It was tried in the Go tests against the
+stand-in Portal (the copy, the token, the refusals, links and junctions) and
+with a real build of inspect-image against a stand-in for AI Platform. Not
+tried: a real AI Platform, a real sandbox, a deployed Portal and a Mac.
 
 Not in this version: a files panel and a terminal. The app starts no task
 and publishes no app.

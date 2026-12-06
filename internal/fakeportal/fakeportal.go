@@ -98,11 +98,12 @@ type Server struct {
 	mux        *http.ServeMux
 }
 
-// New returns a Portal whose member has Jira, Confluence, GitHub, Jenkins and
-// HEET set up, and has not set up the rest.
+// New returns a Portal whose member has Image analysis, Jira, Confluence,
+// GitHub, Jenkins and HEET set up, and has not set up the rest.
 func New() *Server {
 	s := &Server{codes: map[string]string{}, tokens: map[string]bool{}, files: map[string]File{}, Downloads: map[string]int{}}
 	for _, f := range []File{
+		{Name: "inspect-image", About: "Image analysis: read one screenshot, photo, diagram or chart in the project folder with AI Platform's vision model", Config: true},
 		{Name: "jira", About: "Jira issues: read, search, comment, move", Config: true},
 		{Name: "confluence", About: "Confluence pages: read, search, write", Config: true},
 		{Name: "gh", About: "GitHub CLI for GitHub's API: issues, pull requests, Actions runs, releases and gh api. Always name the repository with -R owner/repo", Config: true, Zip: true},
@@ -124,6 +125,17 @@ func New() *Server {
 			"auth": obj{"type": "bearer_token", "token": "${" + secret + "}"}}
 	}
 	s.connectors = []obj{
+		// inspect-image's own configuration file, not a section of the tools'.
+		{"id": "image_analysis", "title": "Image analysis", "about": "Screenshots, photos and diagrams, read through AI Platform", "configured": true, "source": "member",
+			"tools": []string{"inspect-image"}, "hosts": []string{"https://aip.demo.example", "https://sts.demo.example"},
+			"config": obj{"version": 1,
+				"inspect_image": obj{"provider": "ai_platform", "defaults": obj{"model": "gpt-5.4"}, "limits": obj{"max_image_bytes": 25 << 20}},
+				"ai_platform": obj{
+					"chat": obj{"host": "https://aip.demo.example", "uri": "/v1/api/v1/chat/completions"},
+					"ib2b": obj{"host": "https://sts.demo.example", "uri": "/dsp/rest-sts/iB2B?_action=translate"},
+					"auth": obj{"username": "demo", "password": "${EFPD_S1}", "usercase": "efp-demo"},
+				}},
+			"secrets": obj{"EFPD_S1": "made-up-ai-platform-password"}},
 		{"id": "jira", "title": "Jira", "about": "Issues and projects", "configured": true, "source": "member",
 			"tools": []string{"jira"}, "hosts": []string{"https://jira.demo.example"},
 			"config":  obj{"version": 1, "jira": obj{"default_instance": "main", "instances": []obj{instance("main", "https://jira.demo.example", "EFPD_S1")}}},
@@ -476,6 +488,18 @@ func (s *Server) Configure(id string, yes bool) {
 	for _, c := range s.connectors {
 		if c["id"] == id {
 			c["configured"] = yes
+		}
+	}
+}
+
+// Reconfigure replaces a connector's settings, as a change on the Portal's
+// Connectors page would; the app sees it at its next look at the profile.
+func (s *Server) Reconfigure(id string, config, secrets map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.connectors {
+		if c["id"] == id {
+			c["config"], c["secrets"] = config, secrets
 		}
 	}
 }

@@ -127,8 +127,10 @@ func (m *Manager) Open(portal string) {
 	defer m.mu.Unlock()
 	m.on, m.paths, m.jobs, m.failed = map[string]bool{}, map[string]string{}, map[string]*job{}, map[string]string{}
 	m.portal = portal
-	// No gh runs yet: a folder there is the sign-in of a run the app's end cut short.
+	// No gh or inspect-image runs yet: a folder there is what a run the app's
+	// end cut short left behind.
 	_ = os.RemoveAll(m.ghRuns())
+	_ = os.RemoveAll(m.inspectImageRuns())
 
 	var state struct {
 		On []string `json:"on"`
@@ -439,6 +441,8 @@ func (m *Manager) applyLocked() {
 			if old, err := os.ReadFile(path); err == nil && string(old) == string(c.Config) {
 				continue
 			}
+			// What the tools wrote down goes with the settings it was made with.
+			_ = os.RemoveAll(m.stateDir(c.ID))
 			_ = os.MkdirAll(m.dir("config"), 0o700)
 			// Read-only: a tool asked to "log in" would otherwise write the
 			// credentials it was handed into this file.
@@ -453,6 +457,9 @@ func (m *Manager) applyLocked() {
 				path := m.dir("config", e.Name())
 				_ = os.Chmod(path, 0o644)
 				_ = os.Remove(path)
+				if id := strings.TrimSuffix(e.Name(), ".yaml"); safeName(id) {
+					_ = os.RemoveAll(m.stateDir(id))
+				}
 			}
 		}
 	}
@@ -700,8 +707,13 @@ func (m *Manager) Lookup(tool string) (Launch, error) {
 				return Launch{}, fmt.Errorf("%s is not on this PC yet. The member can switch the %s connector off and on in Spark to fetch it", tool, c.Title)
 			}
 			launch := Launch{Path: m.paths[tool], Env: m.environmentLocked(c, t)}
-			if tool == ghTool {
+			switch tool {
+			case ghTool:
 				if err := m.ghLocked(c, &launch); err != nil {
+					return Launch{}, err
+				}
+			case inspectImageTool:
+				if err := m.inspectImageLocked(c, &launch); err != nil {
 					return Launch{}, err
 				}
 			}
@@ -731,7 +743,8 @@ func inherited(name string) bool {
 		return false
 	}
 	switch upper {
-	case "GITHUB_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
+	case "INSPECT_IMAGE_CONFIG", // inspect-image would read it before EFP_CONFIG
+		"GITHUB_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
 		"ATLASSIAN_CONFIG", "KUBECONFIG", "AWS_SHARED_CREDENTIALS_FILE", "AWS_CONFIG_FILE", "AWS_PROFILE", "AWS_DEFAULT_PROFILE",
 		"AD_PASS", "SAML2AWS_PASSWORD", "PATH",
 		"HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY":

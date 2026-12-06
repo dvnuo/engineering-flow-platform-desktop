@@ -35,7 +35,7 @@ let settings: Settings = {
   portalUrl: '',
 };
 
-let appVersion = '0.17.1';
+let appVersion = '0.19.0';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -508,6 +508,7 @@ const toolRow = (id: string, title: string, about: string, source: string, state
 });
 
 let toolRows: ToolConnector[] = [
+  toolRow('image_analysis', 'Image analysis', 'Screenshots, photos and diagrams, read through AI Platform', 'member', 'off', ['inspect-image'], 11.4 * (1 << 20)),
   toolRow('jira', 'Jira', 'Issues and projects', 'member', 'ready', ['jira'], 14.2 * (1 << 20)),
   toolRow('confluence', 'Confluence', 'Pages and spaces', 'group', 'off', ['confluence'], 13.8 * (1 << 20)),
   toolRow('github', 'GitHub', 'Repositories, issues and pull requests', 'member', 'off', ['gh'], 14.5 * (1 << 20)),
@@ -631,6 +632,17 @@ const regions = ['ap-east-1', 'ap-southeast-1', 'eu-west-1', 'us-east-1'].map((r
 type MockForm = { managed: boolean; mode: 'custom' | 'system'; items: FormItem[]; own: ConnectorBody; group: ConnectorBody };
 
 const mockForms: Record<string, MockForm> = {
+  image_analysis: {
+    managed: true, mode: 'custom',
+    items: [
+      field('toggle', 'image_analysis_enabled', '启用'), field('text', 'image_analysis_ai_platform_username', '用户名'),
+      field('secret', 'image_analysis_ai_platform_password', '密码'), field('text', 'image_analysis_ai_platform_usercase', 'Usercase'),
+      field('select', 'image_analysis_model', '模型', { options: ['gpt-5.4', 'gpt-6-luna'].map((m) => ({ value: m, label: m })) }),
+      { kind: 'note', label: '这个 AI Platform 账号只用于图片分析；模型提供方连接器用它自己的账号。' },
+    ],
+    own: { values: { image_analysis_enabled: true, image_analysis_ai_platform_username: 'demo', image_analysis_ai_platform_password: 'made-up-ai-platform-password', image_analysis_ai_platform_usercase: 'efp-demo', image_analysis_model: 'gpt-5.4' }, rows: {} },
+    group: { values: {}, rows: {} },
+  },
   jira: {
     managed: true, mode: 'custom', items: [field('toggle', 'jira_enabled', '启用'), instances('jira', 'Jira', 'https://yourcompany.atlassian.net')],
     own: { values: { jira_enabled: true }, rows: { jira: [{ key: { name: 'main', url: 'https://jira.demo.example' }, values: { enabled: true, name: 'main', url: 'https://jira.demo.example', username: 'demo@demo.example', token: 'made-up-jira-token' } }] } },
