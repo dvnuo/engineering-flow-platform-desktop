@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
-import { api, type AgentView, type Attachment, type Command } from '../api';
+import { api, type AgentView, type Attachment, type Command, type Model } from '../api';
 import {
-  abort, attachPasted, chatKey, dropQueued, effortLabel, effortOf, emptyDraft, fail, getState, modelOf, queueMessage, send, setDraft,
-  setEffort, setModel, splitAttachments, useStore, useT, type Chat,
+  abort, attachPasted, chatKey, dropQueued, effortLabel, effortOf, emptyDraft, fail, getState, modelChoices, modelOf, queueMessage, send,
+  setDraft, setEffort, setModel, splitAttachments, useStore, useT, type Chat,
 } from '../store';
 import { builtInFor, builtIns, type BuiltIn } from '../commands';
 import type { Key } from '../i18n';
-import { IconArrowUp, IconBrain, IconChevronDown, IconClip, IconFile, IconStop, IconX } from '../icons';
+import { IconArrowUp, IconClip, IconFile, IconStop, IconX } from '../icons';
 import { Menu, type MenuItem } from './Common';
 import { ComposerFile } from './Images';
 
@@ -47,6 +47,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
   const area = useRef<HTMLTextAreaElement>(null);
   const commands = useStore((s) => s.commands[agent.name]) ?? noCommands;
   const models = useStore((s) => s.models[agent.name]);
+  const recentModels = useStore((s) => s.recentModels);
   // The thinking levels of the model a message goes to, and the one it goes with.
   const levels = useStore((s) => modelOf(s, agent.name)?.variants) ?? noLevels;
   const effort = useStore((s) => effortOf(s, agent.name));
@@ -234,37 +235,55 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
     setFiles(current().files.filter((x) => x.path !== path));
   };
 
-  const modelItems: MenuItem[] = [];
+  // One button for the model and its thinking level, as in Claude Code: the
+  // menu lists the models in use, the others under "More models", and the
+  // level in a submenu of its own when the model has levels.
+  const menu: MenuItem[] = [];
   let modelLabel = t('model');
   if (models) {
-    const fallback = models.items.find((m) => m.id === models.default);
+    const { fallback, inUse, more } = modelChoices(models, agent.model, recentModels);
     const current = models.items.find((m) => m.id === agent.model);
     modelLabel = current?.name ?? fallback?.name ?? t('defaultModel');
-    modelItems.push({
-      label: t('defaultModel'), hint: fallback?.name, checked: !current,
-      onSelect: () => void setModel(agent.name, ''),
+    // Two providers may offer a model of one name: the provider tells them apart.
+    const named = (m: Model) => models.items.some((o) => o !== m && o.name === m.name);
+    menu.push({
+      label: fallback?.name ?? t('defaultModel'), hint: fallback ? t('modelDefault') : undefined, name: 'model-default',
+      checked: !current || current === fallback, onSelect: () => void setModel(agent.name, ''),
     });
-    let provider = '';
-    for (const m of models.items) {
-      if (m.provider !== provider) {
-        provider = m.provider;
-        modelItems.push({ label: m.providerName, heading: true });
+    for (const m of inUse) {
+      menu.push({
+        label: m.name, hint: named(m) ? m.providerName : undefined, checked: m === current,
+        onSelect: () => void setModel(agent.name, m.id),
+      });
+    }
+    if (more.length > 0) {
+      const others: MenuItem[] = [];
+      let provider = '';
+      for (const m of more) {
+        if (m.provider !== provider) {
+          provider = m.provider;
+          others.push({ label: m.providerName, heading: true });
+        }
+        others.push({ label: m.name, onSelect: () => void setModel(agent.name, m.id) });
       }
-      modelItems.push({ label: m.name, checked: m.id === agent.model, onSelect: () => void setModel(agent.name, m.id) });
+      menu.push({ label: t('moreModels'), submenu: others, name: 'more-models' });
     }
   }
 
-  // As in ChatGPT, the level is a menu of its own beside the model, shown when
-  // the model has levels. A level the model lacks gives way to a lower one;
-  // the menu says which it stands in for.
-  const effortItems: MenuItem[] = [{ label: t('effortTitle'), heading: true }];
-  for (const level of ['', ...levels]) {
-    const standsIn = level === effort && agent.effort && agent.effort !== effort;
-    effortItems.push({
-      label: effortLabel(level, t), checked: level === effort,
-      hint: standsIn ? t('effortInstead', { level: effortLabel(agent.effort, t) }) : undefined,
-      onSelect: () => void setEffort(agent.name, level),
-    });
+  // A level the model lacks gives way to a lower one; the submenu says which
+  // it stands in for.
+  if (levels.length > 0) {
+    const effortItems: MenuItem[] = [];
+    for (const level of ['', ...levels]) {
+      const standsIn = level === effort && agent.effort && agent.effort !== effort;
+      effortItems.push({
+        label: effortLabel(level, t), checked: level === effort, name: `effort:${level || 'default'}`,
+        hint: standsIn ? t('effortInstead', { level: effortLabel(agent.effort, t) }) : undefined,
+        onSelect: () => void setEffort(agent.name, level),
+      });
+    }
+    if (menu.length > 0) menu.push({ label: '', divider: true });
+    menu.push({ label: t('effortTitle'), hint: effortLabel(effort, t), submenu: effortItems, name: 'effort' });
   }
 
   return (
@@ -320,17 +339,14 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
         />
         <div className="composer-bar">
           <button type="button" className="icon-btn" title={t('attach')} onClick={() => void attach()}><IconClip /></button>
-          <Menu items={modelItems} className="model-btn" up title={t('model')} disabled={!models}>
-            <span>{modelLabel}</span>
-            <IconChevronDown size={14} />
+          {/* The level shows beside the model once one is picked; the model's default goes unsaid. */}
+          <Menu
+            items={menu} className="model-btn" up title={t('modelMenu')} disabled={menu.length === 0}
+            data={{ 'data-effort': levels.length > 0 ? effort : '' }}
+          >
+            <span className="model-name">{modelLabel}</span>
+            {levels.length > 0 && effort && <span className="model-effort">{effortLabel(effort, t)}</span>}
           </Menu>
-          {levels.length > 0 && (
-            <Menu items={effortItems} className="model-btn effort-btn" up title={t('effortTitle')}>
-              <IconBrain size={14} />
-              <span>{effortLabel(effort, t)}</span>
-              <IconChevronDown size={14} />
-            </Menu>
-          )}
           <span className="grow" />
           {chat.busy && canSend && (
             <button type="button" className="send queue" title={t('queueSend')} onClick={submit}><IconArrowUp /></button>

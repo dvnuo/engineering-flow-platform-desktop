@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { dismissToast, useStore } from '../store';
-import { IconAlert, IconX } from '../icons';
+import { IconAlert, IconChevron, IconX } from '../icons';
 
 export interface MenuItem {
   label: string;
@@ -10,10 +10,83 @@ export interface MenuItem {
   checked?: boolean;
   disabled?: boolean;
   heading?: boolean; // a group title, not a choice
+  divider?: boolean; // a line between groups, not a choice
+  /** A menu of its own, opened beside this one when the item is pointed at or clicked. */
+  submenu?: MenuItem[];
+  /** Names the item in the page (data-item), for the smoke runs. */
+  name?: string;
   onSelect?: () => void;
 }
 
-/** A button that opens a small menu. The menu is fixed to the window so a scrolling parent cannot clip it. */
+/** The items of a menu: choices, group titles and lines. */
+function MenuItems(props: {
+  items: MenuItem[];
+  pick: (item: MenuItem) => void;
+  sub?: number | null;
+  point?: (i: number, item: HTMLElement) => void;
+  toggle?: (i: number, e: MouseEvent<HTMLButtonElement>) => void;
+}) {
+  return props.items.map((item, i) => {
+    if (item.divider) return <div key={i} className="menu-divider" role="separator" />;
+    if (item.heading) return <div key={i} className="menu-heading">{item.label}</div>;
+    const nested = !!item.submenu && !!props.toggle;
+    return (
+      <button
+        key={i} type="button" role="menuitem" disabled={item.disabled} data-item={item.name}
+        aria-haspopup={nested ? 'menu' : undefined} aria-expanded={nested ? props.sub === i : undefined}
+        className={`menu-item${item.danger ? ' danger' : ''}${item.checked ? ' checked' : ''}${nested ? ' has-sub' : ''}${nested && props.sub === i ? ' open' : ''}`}
+        onMouseEnter={(e) => props.point?.(i, e.currentTarget)}
+        onClick={(e) => (nested ? props.toggle!(i, e) : props.pick(item))}
+      >
+        {item.icon && <span className="menu-icon">{item.icon}</span>}
+        <span className="menu-label">{item.label}</span>
+        {item.hint && <span className="menu-hint">{item.hint}</span>}
+        {nested && <span className="menu-arrow"><IconChevron size={13} /></span>}
+      </button>
+    );
+  });
+}
+
+/**
+ * A menu opened from an item of another: beside it, on the side with room,
+ * its first choice level with the item.
+ */
+function SubMenu(props: { items: MenuItem[]; anchor: HTMLElement; focus: boolean; pick: (item: MenuItem) => void; reached: () => void }) {
+  const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const { anchor, focus } = props;
+
+  useLayoutEffect(() => {
+    if (!list.current) return;
+    const a = anchor.getBoundingClientRect();
+    const parent = anchor.closest('.menu')?.getBoundingClientRect() ?? a;
+    const m = list.current.getBoundingClientRect();
+    let left = parent.right + 4;
+    if (left + m.width > window.innerWidth - 8) left = Math.max(8, parent.left - m.width - 4);
+    const top = Math.max(8, Math.min(a.top - 5, window.innerHeight - m.height - 8));
+    setPlace({ left, top });
+  }, [anchor, props.items.length]);
+
+  // Opened from the keyboard: its first choice takes the focus.
+  useEffect(() => {
+    if (place && focus) list.current?.querySelector<HTMLButtonElement>('.menu-item:not(:disabled)')?.focus();
+  }, [place, focus]);
+
+  return (
+    <div
+      ref={list} className="menu sub" role="menu" onMouseEnter={props.reached}
+      style={{ left: place?.left ?? 0, top: place?.top ?? 0, visibility: place ? 'visible' : 'hidden' }}
+    >
+      <MenuItems items={props.items} pick={props.pick} />
+    </div>
+  );
+}
+
+/**
+ * A button that opens a small menu. The menu is fixed to the window so a
+ * scrolling parent cannot clip it. An item with a submenu opens it beside the
+ * menu, as a desktop menu does.
+ */
 export function Menu(props: {
   items: MenuItem[];
   children: ReactNode;
@@ -22,11 +95,15 @@ export function Menu(props: {
   align?: 'left' | 'right';
   up?: boolean;
   disabled?: boolean;
+  /** data-* attributes of the button. */
+  data?: Record<`data-${string}`, string>;
 }) {
   const [open, setOpen] = useState(false);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  const [sub, setSub] = useState<{ index: number; anchor: HTMLElement; focus: boolean } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const later = useRef(0);
 
   useLayoutEffect(() => {
     if (!open || !button.current || !list.current) return;
@@ -40,35 +117,63 @@ export function Menu(props: {
     setPlace({ left, top });
   }, [open, props.align, props.up, props.items.length]);
 
+  const close = () => {
+    window.clearTimeout(later.current);
+    setOpen(false);
+    setSub(null);
+  };
+
   useEffect(() => {
     if (!open) return;
-    const close = (e: Event) => {
+    const away = (e: Event) => {
+      // The submenu is inside the menu's element, so a click in it is a click in the menu.
       if (e instanceof KeyboardEvent ? e.key === 'Escape' : !list.current?.contains(e.target as Node) && !button.current?.contains(e.target as Node)) {
-        setOpen(false);
+        close();
       }
     };
-    const shut = () => setOpen(false);
-    document.addEventListener('mousedown', close);
-    document.addEventListener('keydown', close);
-    window.addEventListener('resize', shut);
-    window.addEventListener('blur', shut);
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', away);
+    window.addEventListener('resize', close);
+    window.addEventListener('blur', close);
     return () => {
-      document.removeEventListener('mousedown', close);
-      document.removeEventListener('keydown', close);
-      window.removeEventListener('resize', shut);
-      window.removeEventListener('blur', shut);
+      document.removeEventListener('mousedown', away);
+      document.removeEventListener('keydown', away);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('blur', close);
     };
-  }, [open]);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => () => window.clearTimeout(later.current), []);
+  const pick = (item: MenuItem) => {
+    close();
+    item.onSelect?.();
+  };
+  // Pointing at another item closes an open submenu after a moment, so that
+  // the pointer can cross an item on its way into the submenu.
+  const point = (i: number, anchor: HTMLElement) => {
+    window.clearTimeout(later.current);
+    if (sub?.index === i) return;
+    const next = props.items[i].submenu ? { index: i, anchor, focus: false } : null;
+    if (!sub) setSub(next);
+    else later.current = window.setTimeout(() => setSub(next), 200);
+  };
+  const toggle = (i: number, e: MouseEvent<HTMLButtonElement>) => {
+    window.clearTimeout(later.current);
+    // A click from the keyboard (Enter, Space) has no pointer behind it.
+    setSub(sub?.index === i ? null : { index: i, anchor: e.currentTarget, focus: e.detail === 0 });
+  };
+
+  const opened = sub ? props.items[sub.index]?.submenu : undefined;
   return (
     <>
       <button
         ref={button} type="button" className={props.className} title={props.title} disabled={props.disabled}
-        aria-haspopup="menu" aria-expanded={open}
+        aria-haspopup="menu" aria-expanded={open} {...props.data}
         onClick={(e) => {
           e.stopPropagation();
           setPlace(null);
-          setOpen(!open);
+          if (open) close();
+          else setOpen(true);
         }}
       >
         {props.children}
@@ -78,24 +183,14 @@ export function Menu(props: {
           ref={list} className="menu" role="menu"
           style={{ left: place?.left ?? 0, top: place?.top ?? 0, visibility: place ? 'visible' : 'hidden' }}
           onClick={(e) => e.stopPropagation()}
+          onScroll={() => setSub(null)}
         >
-          {props.items.map((item, i) =>
-            item.heading ? (
-              <div key={i} className="menu-heading">{item.label}</div>
-            ) : (
-              <button
-                key={i} type="button" role="menuitem" disabled={item.disabled}
-                className={`menu-item${item.danger ? ' danger' : ''}${item.checked ? ' checked' : ''}`}
-                onClick={() => {
-                  setOpen(false);
-                  item.onSelect?.();
-                }}
-              >
-                {item.icon && <span className="menu-icon">{item.icon}</span>}
-                <span className="menu-label">{item.label}</span>
-                {item.hint && <span className="menu-hint">{item.hint}</span>}
-              </button>
-            ),
+          <MenuItems items={props.items} pick={pick} sub={sub?.index ?? null} point={point} toggle={toggle} />
+          {sub && opened && (
+            <SubMenu
+              key={sub.index} items={opened} anchor={sub.anchor} focus={sub.focus} pick={pick}
+              reached={() => window.clearTimeout(later.current)}
+            />
           )}
         </div>
       )}

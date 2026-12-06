@@ -182,9 +182,13 @@ people know:
   project folder's `uploads`). With the box empty, `↑` brings back the last
   message. A message written while a turn runs waits for it and goes out when
   it ends; stopping the turn hands it back to the box.
-- **Model and thinking effort.** Below the box, the model menu and, for a
-  model that has them, its thinking levels: the ones OpenCode lists for it
-  (its variants: for example off, low, medium, high, extra high, max), so the
+- **Model and thinking effort.** Below the box, one button names the model
+  and the thinking level picked, as in Claude Code. Its menu lists the
+  models in use: the platform's default, the one picked and the last five
+  picked on this computer; the others are under **More models**, by
+  provider, and one picked there joins the list. **Thinking effort**, for a
+  model that has levels, opens the levels OpenCode lists for it (its
+  variants: for example off, low, medium, high, extra high, max), so the
   choice differs from model to model. Each assistant keeps its own model and
   level, whichever window picks them: a pick shows at once in the main window
   and in every window of one conversation. The level stays when the model
@@ -1050,6 +1054,17 @@ project is `.spark`. The `efp` command in the sandbox is the EFP platform's
 and keeps its name. It was tried in the Go tests, the built app on Windows
 and the browser against the scripted stand-in. Not tried: the icons and the
 flame on a Mac.
+
+0.15.0 adds Spark apps: fixed flows that run full-page in Spark, from the
+Portal or from a folder (see "Apps" and `docs/APPS.md`).
+
+0.15.1 puts the model and the thinking level in one button, without the
+arrows, as Claude Code does: the level is a submenu of the model menu, and
+the menu shows the models in use, with the others under **More models**.
+The models picked lately are kept on this computer, by the main window,
+which hears the picks of the other windows too. It was tried in the browser
+against the scripted stand-in (pointer and keyboard, light and dark, the
+three languages), and the built app runs `effort.js` with its window.
 
 Not in this version: a files panel and a terminal. Connectors are still set
 up on the Portal only, and the app starts no task and publishes no app.
