@@ -199,7 +199,8 @@ people know:
   and compacts the conversation. It turns amber at 80% and red at 95%. The
   plan's quota is not shown: the model proxy keeps it and offers no way to
   read it.
-- **Model and thinking effort.** Below the box, one button names the model
+- **Model and thinking effort.** Below the box on the right, beside the
+  context ring, one button names the model
   and the thinking level picked, as in Claude Code. Its menu lists the
   platform's default, the newest model of each family and the one picked;
   the older ones are under **More models**, by provider. A family and its
@@ -1127,6 +1128,10 @@ against the scripted stand-in), in the browser against the stand-ins (the
 + menu, the ring and its menu, steering, the Jira, Confluence and AWS forms
 and a connector without one) and with the smoke driver. Not tried: a real
 sandbox and a deployed Portal.
+
+0.16.1 moves the model button to the right below the box, beside the
+context ring, as in Claude Code; its menu opens towards the left. It was
+tried in the browser against the stand-in.
 
 Not in this version: a files panel and a terminal. The app starts no task
 and publishes no app.

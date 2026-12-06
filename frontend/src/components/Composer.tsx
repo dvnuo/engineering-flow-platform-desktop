@@ -406,17 +406,17 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
           )}
         </div>
       </div>
-      {/* Outside the box, as in Claude Code: the model with its thinking level, and how full the context is. */}
+      {/* Outside the box, on the right as in Claude Code: the model with its thinking level, and how full the context is. */}
       <div className="composer-foot">
+        <span className="grow" />
         {/* The level shows beside the model once one is picked; the model's default goes unsaid. */}
         <Menu
-          items={menu} className="model-btn" up title={t('modelMenu')} disabled={menu.length === 0}
+          items={menu} className="model-btn" up align="right" title={t('modelMenu')} disabled={menu.length === 0}
           data={{ 'data-effort': levels.length > 0 ? effort : '' }}
         >
           <span className="model-name">{modelLabel}</span>
           {levels.length > 0 && effort && <span className="model-effort">{effortLabel(effort, t)}</span>}
         </Menu>
-        <span className="grow" />
         {session && <ContextGauge agent={agent.name} session={session} busy={chat.busy} />}
       </div>
     </div>
