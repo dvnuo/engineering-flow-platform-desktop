@@ -809,7 +809,10 @@ title bar: the window is moved by it, a double click on it maximises, and the
 minimise, maximise and close buttons in its right corner are drawn by the
 page (`frontend/src/components/Window.tsx`).
 
-The icons are the package's: `Desktop/Spark.ico` is `build/windows/icon.ico`;
+The icons are the package's. The Windows icon is the flame alone, without
+the white tile, so the taskbar shows through it: `build/windows/icon.ico`
+holds the package's `Flame/A08-16.png` to `A08-256.png` (16, 20, 24, 32, 40,
+48, 64, 128 and 256 px). A Mac keeps the tile, as Mac icons have one:
 `Desktop/Mac.png` is `build/appicon.png`, from which Wails makes a Mac icon,
 and the Mac build then puts the package's `Desktop/Spark.icns`
 (`build/darwin/Spark.icns`) in its place (`tools/mac/release.sh`, the
@@ -1178,6 +1181,10 @@ file, a page of a reply, the light and dark looks, a file shown anew) and
 in the built app with `tools\smoke\preview.js`, WebView2's PDF viewer
 included. Not tried: a real sandbox's files and a Mac (WKWebView's PDF
 viewer and the frame's sandbox).
+
+0.17.1 makes the Windows icon transparent: the taskbar, the Start menu and
+Explorer show the flame without its white tile. It was looked at in the
+built app's taskbar on Windows 10.
 
 Not in this version: a files panel and a terminal. The app starts no task
 and publishes no app.

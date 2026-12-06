@@ -6,7 +6,7 @@ repository, each where the build or the page reads it:
 
 | From the package | In this repository | What for |
 | --- | --- | --- |
-| `Desktop/Spark.ico` | `build/windows/icon.ico` | the Windows program's icon (16 to 256 px) |
+| `Flame/A08-16.png` … `A08-256.png` (16, 20, 24, 32, 40, 48, 64, 128, 256) | `build/windows/icon.ico` | the Windows program's icon: the flame without the tile, so the taskbar shows through it |
 | `Desktop/Mac.png` | `build/appicon.png` | the picture Wails makes the Mac icon from |
 | `Desktop/Spark.icns` | `build/darwin/Spark.icns` | the Mac icon, put over the one Wails made (`tools/mac/release.sh`, the Jenkinsfile) |
 | `Motion/efp-flame.js`, `Motion/efp-flame.d.ts` | `frontend/src/assets/spark/` | the flame: one web component, `<efp-flame>`, for every state and shape |
