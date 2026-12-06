@@ -161,8 +161,14 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .app.no-pane .pane { visibility: hidden; border-right: none; }
 .app.single { grid-template-columns: minmax(0, 1fr); }
 
-.splash { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
-.splash-error { color: var(--bad); max-width: 520px; text-align: center; user-select: text; }
+.splash { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+/* A little above the middle, where the eye looks first. */
+.splash-body { display: flex; flex-direction: column; align-items: center; padding: 0 24px 6vh; text-align: center; animation: fade 0.3s ease-out both; }
+.splash-name { margin-top: 16px; font-size: 15px; font-weight: 600; letter-spacing: 0.01em; color: var(--text); }
+.splash-tagline { margin-top: 4px; font-size: 13px; color: var(--muted); }
+/* What is going on stands apart from the name and its tagline. */
+.splash-status { margin-top: 22px; font-size: 12px; color: var(--faint); }
+.splash-error { margin: 22px 0 0; color: var(--bad); max-width: 520px; text-align: center; user-select: text; }
 
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
 
@@ -752,7 +758,7 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border: 1px
    keeps running: without it the app would look stuck. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; }
-  .overlay, .lightbox, .toast, .thread, .page, .home, .msg, .permission, .question, .jump, .work-steps, .tool-body, .reasoning-body, .drop-hint { animation: none !important; }
+  .overlay, .lightbox, .toast, .thread, .page, .home, .msg, .permission, .question, .jump, .work-steps, .tool-body, .reasoning-body, .drop-hint, .splash-body { animation: none !important; }
 }
 
 /* A download under way: a thin bar, the same grey as the controls. */

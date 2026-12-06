@@ -14,6 +14,38 @@ import { DialogHost, Welcome } from './components/Dialogs';
 import { Toasts } from './components/Common';
 import { WindowControls } from './components/Window';
 
+/** How often the mark winks while the app starts, in milliseconds (a wink lasts 0.52 s). */
+const WINK_EVERY = 2200;
+
+/**
+ * What shows while the app starts: the mark winking now and then, the
+ * product's name under it, and under that what is going on (or why it could
+ * not start). With animation effects turned off the mark stays still.
+ */
+function Splash({ error }: { error: string }) {
+  const t = useT();
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    if (error) return;
+    const timer = setInterval(() => setRound((r) => r + 1), WINK_EVERY);
+    return () => clearInterval(timer);
+  }, [error]);
+  return (
+    <div className="splash">
+      <div className="drag-top" />
+      <div className="splash-body">
+        {/* A new mark each round: its motion starts over. */}
+        <Mark key={round} size={64} state={error ? 'still' : 'wink'} />
+        <div className="splash-name">Engineering Flow Platform Desktop</div>
+        {/* The tagline is the brand's, in English in every language. */}
+        <div className="splash-tagline" lang="en">Think it. Build it.</div>
+        {error ? <p className="splash-error">{error}</p> : <div className="splash-status" role="status">{t('starting')}</div>}
+      </div>
+      <WindowControls />
+    </div>
+  );
+}
+
 /**
  * Three columns, as in the EFP Portal: a rail that picks the view, the list
  * of that view, and the page the list opens.
@@ -64,16 +96,7 @@ export default function App() {
     };
   }, []);
 
-  if (!booted || !env) {
-    return (
-      <div className="splash">
-        <div className="drag-top" />
-        <Mark size={44} state={error ? 'still' : 'idle'} />
-        {error && <p className="splash-error">{error}</p>}
-        <WindowControls />
-      </div>
-    );
-  }
+  if (!booted || !env) return <Splash error={error} />;
   const needsLor = !env.lorPath && !env.settings.demo;
   if (single) {
     // A window of one conversation: the conversation, and nothing to pick another.

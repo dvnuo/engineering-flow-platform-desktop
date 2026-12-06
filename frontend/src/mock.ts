@@ -8,7 +8,8 @@
 // to, ?update=must: this build is too old for the Portal), ?portal=in starts signed in to the Portal (?portal=none:
 // no Portal is set), ?apps=none|off|fail and ?tasks=none|fail change what the
 // Portal's lists hold, ?kit=error|pending shows an agent's instructions and
-// skills in those states.
+// skills in those states, ?boot=<ms> holds the start that long to show the
+// splash (?boot=fail: the start fails).
 
 import type {
   AgentKitView, AgentView, Api, AssistantType, Attachment, Environment, KitChoice, KitStatus, McpServer, Message, Part, Permission,
@@ -33,7 +34,7 @@ let settings: Settings = {
   portalUrl: '',
 };
 
-let appVersion = '0.11.1';
+let appVersion = '0.11.2';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -517,7 +518,12 @@ function putUpdate(patch: Partial<UpdateState>) {
 }
 
 const mock: Api = {
-  async Environment() { return environment(); },
+  async Environment() {
+    const boot = query.get('boot');
+    if (boot === 'fail') throw new Error('the settings file could not be read (mock)');
+    if (boot) await sleep(Number(boot) || 0);
+    return environment();
+  },
   async UpdateState() { return update; },
   async CheckForUpdate() {
     await sleep(500);
