@@ -61,6 +61,10 @@ type App struct {
 	appsMu    sync.Mutex
 	apps      *appHost            // Spark apps, once one was listed or opened; see apps.go
 	localApps map[string]localApp // apps opened from a folder, by id (under apps.mu)
+
+	termMu    sync.Mutex
+	terms     map[string]*openTerminal // the terminals, by assistant; see terminal.go
+	termCount int                      // terminals started, for their ids
 }
 
 // NewApp opens the app's data folder.
@@ -93,6 +97,7 @@ func (a *App) shutdown(context.Context) {
 	if b := a.bridge.Load(); b != nil {
 		b.close() // its windows end with it
 	}
+	a.endTerminals()
 	a.mu.Lock()
 	hubs := a.hubs
 	a.hubs = map[string]*chat.Hub{}
@@ -549,6 +554,7 @@ func (a *App) StopAgent(name string) error {
 	if h != nil {
 		h.Disconnect()
 	}
+	a.endTerminal(name)
 	lor := a.lor()
 	if lor.Path == "" {
 		return errors.New("lor was not found; set its path in Settings")
@@ -570,6 +576,7 @@ func (a *App) RemoveAgent(name string, deleteSandbox bool) error {
 	if h != nil {
 		h.Disconnect()
 	}
+	a.endTerminal(name)
 	if deleteSandbox {
 		lor := a.lor()
 		if lor.Path == "" {

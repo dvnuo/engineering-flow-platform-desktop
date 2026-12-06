@@ -36,6 +36,10 @@ export const IconX = (p: P) => <Icon {...p}><path d="M6 6l12 12M18 6 6 18" /></I
 export const IconAlert = (p: P) => <Icon {...p}><path d="M12 9v4M12 17h.01" /><path d="M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z" /></Icon>;
 export const IconTerminal = (p: P) => <Icon {...p}><path d="m5 8 4 4-4 4M12 16h7" /><rect x="2" y="4" width="20" height="16" rx="2.5" /></Icon>;
 export const IconFile = (p: P) => <Icon {...p}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" /><path d="M14 3v5h5" /></Icon>;
+export const IconFiles = (p: P) => (
+  <Icon {...p}><path d="M15 3H10a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2V7Z" /><path d="M15 3v4h4" /><path d="M5 8v11a2 2 0 0 0 2 2h8" /></Icon>
+);
+export const IconEye = (p: P) => <Icon {...p}><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="2.8" /></Icon>;
 export const IconSearch = (p: P) => <Icon {...p}><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" /></Icon>;
 export const IconTool = (p: P) => <Icon {...p}><path d="M14.7 6.3a4 4 0 0 0-5.2 5.2L3 18l3 3 6.5-6.5a4 4 0 0 0 5.2-5.2l-2.6 2.6-2.4-.6-.6-2.4Z" /></Icon>;
 export const IconSidebar = (p: P) => <Icon {...p}><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M9 4v16" /></Icon>;

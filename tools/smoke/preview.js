@@ -96,8 +96,8 @@
     await sleep(1500);
     await shot('preview-block');
 
-    one('[data-action="preview-close"]').click();
-    await until('the panel to close', () => !one('.preview-panel'), 5000);
+    one('[data-action="panel-close"]').click();
+    await until('the panel to close', () => !one('.side-panel'), 5000);
     await report('closed');
     await window.go.main.Smoke.Report('DONE');
   } catch (e) {

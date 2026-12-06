@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { appWindow, errorText, onFileDrop } from './api';
 import {
-  attachDropped, boot, getState, newChat, openDialog, sessionTitle, setDragging, setView, togglePane, useStore, useT, windowFocused,
+  agentOf, attachDropped, boot, getState, newChat, openDialog, sessionTitle, setDragging, setView, togglePane, togglePanel, useStore, useT,
+  windowFocused,
 } from './store';
 import { isMac } from './platform';
 import { Mark, Wordmark, reducedMotion } from './brand';
@@ -156,6 +157,15 @@ export default function App() {
  * a dialog is open, but for the settings themselves.
  */
 function shortcut(e: KeyboardEvent) {
+  // Ctrl+` (on a Mac too, as in other editors): the terminal of the assistant shown.
+  if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && (e.code === 'Backquote' || e.key === '`')) {
+    const s = getState();
+    if (s.booted && !s.dialog && s.view === 'agents' && agentOf(s, s.agent)?.managed) {
+      e.preventDefault();
+      togglePanel('terminal');
+    }
+    return;
+  }
   if (!(isMac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || e.isComposing) return;
   const s = getState();
   if (!s.booted || s.single) return;

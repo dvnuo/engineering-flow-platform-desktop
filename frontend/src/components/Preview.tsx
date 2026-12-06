@@ -1,4 +1,4 @@
-// The preview panel beside a conversation: a file of the project folder (a
+// The Preview tab of the panel beside a conversation: a file of the project folder (a
 // page, a PDF, a workbook, a document, a picture, text) or a block a reply
 // wrote out (a page, a picture, a diagram). Pages, PDFs, pictures and videos
 // come from Spark's loopback server in a frame (preview.go); the rest is
@@ -7,10 +7,10 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { api, type Preview, type Sheet } from '../api';
-import { closePreview, fail, getState, showPreview, useStore, useT, type PreviewState } from '../store';
+import { fail, getState, showPreview, useStore, useT, type PreviewState } from '../store';
 import { highlight, parseTable, separatorOf } from '../markdown';
 import { drawDiagram, fitDiagram } from '../diagrams';
-import { IconCopy, IconFile, IconFolder, IconRefresh, IconWindow, IconX } from '../icons';
+import { IconCopy, IconFile, IconFolder, IconRefresh, IconWindow } from '../icons';
 import { copyText, Spinner } from './Common';
 import { Markdown } from './Tools';
 
@@ -40,70 +40,19 @@ export function previewClick(e: ReactMouseEvent | MouseEvent, agent: string): bo
 /** How often a file shown is looked at for a new version, in milliseconds. */
 const WATCH_EVERY = 2000;
 
-const WIDTH_KEY = 'spark.previewWidth';
-const MIN_WIDTH = 300;
-
-function keptWidth(): number {
-  const kept = Number(localStorage.getItem(WIDTH_KEY));
-  return Number.isFinite(kept) && kept >= MIN_WIDTH ? kept : 520;
-}
-
-export function PreviewPanel() {
+export function PreviewTab() {
+  const t = useT();
   const preview = useStore((s) => s.preview);
-  const [width, setWidth] = useState(keptWidth);
-  const panel = useRef<HTMLElement>(null);
   useWatch(preview);
-
-  // Escape closes the panel when nothing else has it.
-  useEffect(() => {
-    if (!preview) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || getState().dialog || document.querySelector('.menu')) return;
-      if (!panel.current?.contains(document.activeElement)) return;
-      e.preventDefault();
-      closePreview();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [preview]);
-
-  if (!preview) return null;
-
-  const drag = (e: ReactMouseEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startWidth = panel.current?.offsetWidth ?? width;
-    const room = (panel.current?.parentElement?.clientWidth ?? 1200) - 320;
-    let latest = startWidth;
-    const move = (m: MouseEvent) => {
-      latest = Math.max(MIN_WIDTH, Math.min(room, startWidth + startX - m.clientX));
-      setWidth(latest);
-    };
-    const up = () => {
-      document.removeEventListener('mousemove', move);
-      document.removeEventListener('mouseup', up);
-      document.body.classList.remove('resizing');
-      localStorage.setItem(WIDTH_KEY, String(Math.round(latest)));
-    };
-    document.body.classList.add('resizing');
-    document.addEventListener('mousemove', move);
-    document.addEventListener('mouseup', up);
-  };
-
+  if (!preview) return <div className="panel-note">{t('previewEmpty')}</div>;
   return (
-    <aside ref={panel} className="preview-panel" style={{ width }} aria-label={preview.shown?.name}>
-      <ResizeHandle onMouseDown={drag} />
+    <>
       <PreviewHead preview={preview} />
       <div className="preview-body">
         <PreviewBody preview={preview} />
       </div>
-    </aside>
+    </>
   );
-}
-
-function ResizeHandle({ onMouseDown }: { onMouseDown: (e: ReactMouseEvent) => void }) {
-  const t = useT();
-  return <div className="preview-resize" title={t('previewResize')} onMouseDown={onMouseDown} />;
 }
 
 /** A file shown is read again when it changes in the folder: an assistant wrote it anew. */
@@ -119,7 +68,7 @@ function useWatch(preview: PreviewState | null) {
     const look = async () => {
       if (document.visibilityState !== 'visible') return;
       const now = await api.PreviewStamp(file.agent, file.path).catch(() => '');
-      if (live && now && now !== stamp) void showPreview(file);
+      if (live && now && now !== stamp) void showPreview(file, false);
     };
     const timer = setInterval(() => void look(), WATCH_EVERY);
     return () => {
@@ -164,9 +113,6 @@ function PreviewHead({ preview }: { preview: PreviewState }) {
           </button>
         </>
       )}
-      <button type="button" className="icon-btn" title={t('previewClose')} aria-label={t('previewClose')} data-action="preview-close" onClick={closePreview}>
-        <IconX size={15} />
-      </button>
     </div>
   );
 }

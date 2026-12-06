@@ -16,7 +16,8 @@ import type {
   AppCard, AppList, AppOpening, PortalTasks, QuestionRequest, Session, Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState,
   WindowTarget, ConnectorBody, ConnectorForm, FormField, FormItem, FormRows, FormValue,
 } from './api';
-import { demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './mockfiles';
+import { demoFolder, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './mockfiles';
+import { demoTerminals } from './mockterm';
 
 type Handler = (payload: unknown) => void;
 
@@ -35,7 +36,7 @@ let settings: Settings = {
   portalUrl: '',
 };
 
-let appVersion = '0.19.0';
+let appVersion = '0.20.0';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -714,7 +715,7 @@ async function mockDownload(id: string) {
 
 const offered = query.get('update');
 let update: UpdateState = {
-  version: appVersion, available: offered ? '0.18.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
+  version: appVersion, available: offered ? '0.21.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
   blocked: offered === 'manual' ? 'folder' : '', page: 'https://portal.demo.example/desktop/download', phase: '', progress: 0, error: '',
   checked: Math.floor(Date.now() / 1000),
 };
@@ -1135,6 +1136,11 @@ const mock: Api = {
     console.info(`[mock] showed ${path} in its folder`);
   },
   async OpenWorkspace() { /* nothing to open in a browser */ },
+  async ProjectFiles(_agent, path) {
+    await sleep(80);
+    return demoFolder(path);
+  },
+  ...demoTerminals(emit),
   async OpenExternal(url) { window.open(url, '_blank', 'noreferrer'); },
   // A window of one conversation is a browser tab here, with a demo of its
   // own: it finds the conversation by its title.

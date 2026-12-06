@@ -139,7 +139,8 @@ Three columns, as in the EFP Portal:
 
 - a rail that picks the view. At its top are Agents and, for someone signed
   in to the Portal, Apps and Tasks; at its foot, as on the Portal,
-  Connectors, then Help and Settings;
+  Connectors, then Settings. The keys and commands are behind the link at the
+  foot of Settings and behind `/help`;
 - the list of that view: the agents with their conversations, the connectors
   (the MCP servers of the selected agent, then the EFP Portal and its
   connectors), the apps, or the tasks. Picking the view that is already open
@@ -233,12 +234,40 @@ people know:
   written (mermaid in its strict mode, on this PC, following the light or
   dark look), and a `csv` or `tsv` block as a table. An `html` or `svg`
   block has a **Preview** button. A file of the project folder named in a
-  reply opens in the preview panel: a link to it (`workspace:output/x.pptx`,
+  reply opens in the Preview tab: a link to it (`workspace:output/x.pptx`,
   `/workspace/...` or a path relative to the project folder), and code that
   names one (`src/app.ts`, `src/app.ts:42`).
-- **Preview.** A panel beside the conversation shows a file of the project
-  folder, opened from a reply, from a file attached to a message, or from
-  the button of a step that wrote one: a page (HTML, with its styles,
+- **The panel beside the conversation.** The buttons at the top of a
+  conversation, next to the one that opens the project folder, open a panel
+  in three tabs, Files, Preview and Terminal, as in Claude Code's desktop
+  app. Its left edge sets its width, which is kept; Escape closes it (but
+  not from the terminal, which takes Escape itself); `` Ctrl+` `` opens and
+  closes the terminal from anywhere in the conversation.
+- **Files.** The assistant's project folder as a tree, one folder read at a
+  time on this PC (the sandbox sees the same folder as `/workspace`).
+  Folders come first; the app's own `.spark` folder and `.git` are left
+  out, and at most 2,000 entries of a folder are listed. A file opens in the
+  Preview tab. The folders shown are read again when a turn of the
+  assistant ends, when the window comes back to the front, and with the
+  refresh button.
+- **Terminal.** A shell inside the assistant's sandbox, in `/workspace`: the
+  same machine the assistant works on, with the same files, programs and
+  network. One shell per assistant; it keeps running while the panel is
+  closed or another tab is shown, and every window that shows the
+  assistant (a conversation's own window too) shows the same shell. `Ctrl+C`
+  copies what is selected and is `Ctrl+C` to the shell otherwise; `Ctrl+V`
+  pastes. When the shell ends (`exit`), **Start again** opens a new one; the
+  button at the top of the tab ends it and opens a new one at once. A
+  sandbox that is not running shows a Start button instead. How it gets
+  there: `lor exec` is plain pipes, not a terminal, so a small Python
+  program the app writes into `.spark` (`internal/terminal/terminal.py`)
+  gives the shell a pseudo terminal inside the sandbox and passes what is
+  typed, the size and what is drawn as lines of base64 text, one message
+  per line each way. It needs `python3` in the sandbox, and says so when
+  there is none.
+- **Preview.** The Preview tab shows a file of the project folder, opened
+  from a reply, from Files, from a file attached to a message, or from the
+  button of a step that wrote one: a page (HTML, with its styles,
   scripts and pictures from the project folder), a PDF in the browser's own
   viewer, a picture, a video or a sound, Markdown, code and text, a table of
   values, an Excel workbook (`.xlsx`, read on this PC: the values as Excel
@@ -247,11 +276,10 @@ people know:
   mermaid file. A page runs its scripts sandboxed, with no network: it loads
   only from the project folder, so the panel shows what an assistant built
   and sends nothing anywhere. A file shown is shown anew when the assistant
-  writes it again. The panel's buttons read it again, open it in the
+  writes it again. The tab's buttons read it again, open it in the
   computer's own app (documents and media only: never a program, a script,
-  or a page, whose scripts a browser would run with the network), show it
-  in its folder, and close it; its left edge sets its
-  width. A presentation is not drawn: it opens in PowerPoint.
+  or a page, whose scripts a browser would run with the network), and show
+  it in its folder. A presentation is not drawn: it opens in PowerPoint.
 - **Fork.** Under a reply, Fork copies the conversation up to that reply into
   a new one. On a message of the member, it copies what came before the
   message and puts the message in the new conversation's box, to change and
@@ -746,7 +774,8 @@ skills is replaced, when no conversation is busy.
 | `main.go`, `app.go` | the window and the methods the page can call |
 | `bridge.go`, `window.go` | a conversation in a window of its own: the main window's bridge, and the second process that draws the window |
 | `images.go`, `share.go`, `internal/share` | pictures from the project folder, and the copy of a conversation shared on the Portal |
-| `preview.go`, `internal/apps/preview.go`, `internal/sheet` | the preview panel: what it is given of a file, pages and PDFs served to its frame by the apps' loopback server, and Excel workbooks read with the standard library |
+| `files.go`, `terminal.go`, `internal/terminal` | the Files and Terminal tabs: a folder of the project as the tree lists it, and the shell in the sandbox (the helper `terminal.py` and the lines it speaks) |
+| `preview.go`, `internal/apps/preview.go`, `internal/sheet` | the Preview tab: what it is given of a file, pages and PDFs served to its frame by the apps' loopback server, and Excel workbooks read with the standard library |
 | `internal/lorica` | running `lor`: list, create, start, stop, remove, exec |
 | `internal/opencode` | OpenCode's HTTP API and event stream, over a `lor exec` runner |
 | `internal/chat` | one hub per agent: connect, sessions, messages, permissions, questions, the agent's instructions and skills, recovery |
@@ -947,10 +976,18 @@ ends the run at once, with a picture of each window.
 `-Script tools\smoke\preview.js` asks the demo's assistant for a report: it
 writes files of each kind into the project's `output` folder and answers
 with a diagram, math, a table of values and links. The script checks the
-reply and opens each file in the preview panel, with pictures of the page
+reply and opens each file in the Preview tab, with pictures of the page
 (which must say "Network: blocked"), the PDF in WebView2's viewer, the
 workbook and the document; the csv is written again while it is shown and
 must be shown anew.
+
+`-Script tools\smoke\panel.js` drives the panel beside the conversation:
+the demo's assistant writes a report, Files lists the output folder (and not
+`.spark`) and opens the csv in Preview, and Terminal runs the demo sandbox's
+shell through `lor exec`: `ls` and `stty size` (which must match the panel),
+`` Ctrl+` `` closing and opening the panel with the same shell, and `exit 3`
+then **Start again**. The demo's shell is a stand-in that speaks the helper's
+lines; the helper itself runs only in a real sandbox.
 
 An update of the built app is driven the same way. It needs a Portal that
 offers a newer build (`tools\e2e\portal.py` serves the Portal's own code
@@ -965,6 +1002,14 @@ powershell -File tools\smoke\run.ps1 -Script tools\smoke\update.js -Exe <folder>
 The report ends with the newer version running and nothing newer on offer.
 
 ## Not verified yet
+
+The terminal (0.20.0) ran in the built app against the demo's stand-in
+shell only. Not tried on a real sandbox: whether `lor exec` passes what is
+typed on at once (the app's other uses of it send their input in one
+piece), whether the sandbox has `python3`, and the helper itself, which
+needs Linux and so was only compiled here, not run. A quick check on a real
+sandbox: open the terminal, run `tty` (it should print `/dev/pts/...`) and
+`stty size`, then resize the panel and run `stty size` again.
 
 Spark apps (0.15.0) ran in the built app on Windows against the stand-in
 Portal. Not tried: a Mac (a sandboxed frame from the loopback address in
@@ -1227,5 +1272,16 @@ stand-in Portal (the copy, the token, the refusals, links and junctions) and
 with a real build of inspect-image against a stand-in for AI Platform. Not
 tried: a real AI Platform, a real sandbox, a deployed Portal and a Mac.
 
-Not in this version: a files panel and a terminal. The app starts no task
-and publishes no app.
+0.20.0 adds the panel beside the conversation in three tabs, Files, Preview
+and Terminal, with Files and Terminal buttons next to the one that opens the
+project folder, and `` Ctrl+` `` for the terminal. The Help button left the
+rail: the keys and commands are behind a link in Settings and `/help`. It
+was tried in the Go tests (the terminal's lines against a stand-in helper:
+typing, every byte value, the size, an echo of what was sent, the end, a
+closed input, lor failing, no python3; a shell in the demo sandbox through
+`lor exec`; the folder listing and its refusals), in the browser against the
+stand-ins (the tabs, the tree into Preview, the terminal, a stopped sandbox,
+the light and dark looks) and in the built app with `tools\smoke\panel.js`.
+Not tried: a real sandbox (see "Not verified yet") and a Mac.
+
+The app starts no task and publishes no app.

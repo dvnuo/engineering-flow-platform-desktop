@@ -60,6 +60,52 @@ export interface Preview {
   openable?: boolean;
 }
 
+/** One file or folder of a folder of the project. */
+export interface FileEntry {
+  name: string;
+  /** In the sandbox: /workspace/... */
+  path: string;
+  dir: boolean;
+  size: number;
+  /** Unix milliseconds. */
+  modified: number;
+}
+
+export interface FileList {
+  path: string;
+  entries: FileEntry[];
+  /** The folder has more than were listed. */
+  more: boolean;
+}
+
+/** An assistant's terminal as a page opens it. */
+export interface TerminalView {
+  /** Changes when a new shell starts. */
+  id: string;
+  running: boolean;
+  /** base64: the end of what it drew so far. */
+  drawn: string;
+  /** Where in all it drew that ends: output from before it is drawn already. */
+  at: number;
+  code: number;
+  /** Why it ended, when it did not end by itself. */
+  note: string;
+}
+
+/** terminal:output — data (base64) starts at from in all the terminal drew. */
+export interface TerminalOutput {
+  id: string;
+  data: string;
+  from: number;
+}
+
+/** terminal:exit */
+export interface TerminalExit {
+  id: string;
+  code: number;
+  note: string;
+}
+
 export type ConnState = 'stopped' | 'starting' | 'ready' | 'error';
 
 /** Where an agent's instructions and skills come from. */
@@ -679,6 +725,15 @@ export interface Api {
   /** Shows a file of the project folder in the file manager. */
   RevealFile(agent: string, path: string): Promise<void>;
   OpenWorkspace(agent: string): Promise<void>;
+  /** A folder of the assistant's project, by its path in the sandbox (/workspace for the project itself); folders first. */
+  ProjectFiles(agent: string, path: string): Promise<FileList>;
+  /** The assistant's terminal as it is, started when it has none; one that ended stays ended until TerminalRestart. */
+  TerminalOpen(agent: string, cols: number, rows: number): Promise<TerminalView>;
+  TerminalRestart(agent: string, cols: number, rows: number): Promise<TerminalView>;
+  TerminalEnd(agent: string): Promise<void>;
+  /** What was typed or pasted, as xterm.js gives it. */
+  TerminalWrite(id: string, data: string): Promise<void>;
+  TerminalResize(id: string, cols: number, rows: number): Promise<void>;
   OpenExternal(url: string): Promise<void>;
   /** Shows a conversation in a window of its own, or brings forward the one that shows it. */
   OpenWindow(agent: string, session: string): Promise<void>;

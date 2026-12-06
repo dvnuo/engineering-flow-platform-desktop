@@ -344,6 +344,7 @@ function SettingsDialog() {
           <span className="foot-note">
             {t('version', { version: env.version })}
             <button type="button" className="link-btn" data-action="check-update" onClick={() => void checkForUpdate()} disabled={busy}>{t('updateCheck')}</button>
+            <button type="button" className="link-btn" data-action="help" onClick={() => openDialog({ kind: 'help' })} disabled={busy}>{t('helpLink')}</button>
           </span>
           <span className="grow" />
           <button type="button" className="btn primary" data-action="settings-done" onClick={() => void done()} disabled={busy} data-autofocus>{t('done')}</button>
@@ -510,6 +511,7 @@ function Help() {
         <div><dt><kbd>{mod}</kbd> <kbd>N</kbd></dt><dd>{t('newChat')}</dd></div>
         <div><dt><kbd>{mod}</kbd> <kbd>K</kbd></dt><dd>{t('searchChats')}</dd></div>
         <div><dt><kbd>{mod}</kbd> <kbd>B</kbd></dt><dd>{t('keyPane')}</dd></div>
+        <div><dt><kbd>Ctrl</kbd> <kbd>`</kbd></dt><dd>{t('panelTerminal')}</dd></div>
         <div><dt><kbd>{mod}</kbd> <kbd>,</kbd></dt><dd>{t('settings')}</dd></div>
       </dl>
       <ul className="notes">
