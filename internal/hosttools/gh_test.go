@@ -2,6 +2,9 @@ package hosttools
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -73,6 +76,67 @@ func TestGhSignInReadsTheHostAndResolvesTheToken(t *testing.T) {
 	} {
 		if host, token, err := ghSignIn(c); err == nil {
 			t.Errorf("%s: %q %q", name, host, token)
+		}
+	}
+}
+
+func TestGhStaysInTheProjectFolder(t *testing.T) {
+	workspace := t.TempDir()
+	dir := filepath.Join(workspace, "sub")
+	outside := filepath.Join(filepath.Dir(workspace), "elsewhere")
+	for _, args := range [][]string{
+		{"release", "download", "-R", "o/r", "-D", outside},
+		{"release", "download", "-R", "o/r", "--dir=" + outside},
+		{"run", "download", "1", "-D", "../../.."},
+		{"api", "-X", "POST", "/repos/o/r/issues", "--input", outside},
+		{"api", "/repos/o/r/issues", "-F", "body=@" + outside},
+		{"release", "upload", "v1", filepath.Join(outside, "secret.txt"), "-R", "o/r"},
+		{"gist", "create", "@" + outside},
+		{"issue", "comment", "1", "-b", "/approve"},
+	} {
+		if got := ghOutside(args, dir, workspace); got == "" {
+			t.Errorf("gh %s stays inside", strings.Join(args, " "))
+		}
+	}
+	if runtime.GOOS == "windows" {
+		for _, path := range []string{`\Users\m\AppData`, `/Users/m/AppData`, `C:relative`, `\\server\share\x`} {
+			if got := ghOutside([]string{"run", "download", "1", "-D", path}, dir, workspace); got == "" {
+				t.Errorf("%s stays inside", path)
+			}
+		}
+	}
+	for _, args := range [][]string{
+		{"api", "/user"},
+		{"api", "-X", "GET", "/repos/o/r/pulls", "--jq", ".[].title", "-H", "Accept: application/json"},
+		{"api", "graphql", "-f", "query={viewer{login}}"},
+		{"issue", "list", "-R", "o/r", "--search", "is:open author:@me"},
+		{"pr", "view", "https://github.com/o/r/pull/1", "--json", "title,body"},
+		{"run", "download", "1", "-R", "o/r", "-D", filepath.Join(workspace, "out")},
+		{"run", "download", "1", "-R", "o/r", "-D", "artifacts"},
+		{"api", "/repos/o/r/issues", "-F", "body=@" + filepath.Join(dir, "body.md")},
+		{"issue", "create", "-R", "o/r", "--title", "a..b", "--body-file", "../body.md"},
+	} {
+		if got := ghOutside(args, dir, workspace); got != "" {
+			t.Errorf("gh %s is refused for %q", strings.Join(args, " "), got)
+		}
+	}
+}
+
+func TestGhHintFollowsTheNoGitComplaint(t *testing.T) {
+	for said, hinted := range map[string]bool{
+		"unable to find git executable in PATH; please install Git for Windows before retrying\n": true,
+		"HTTP 404: Not Found\n": false,
+	} {
+		f, err := os.Create(filepath.Join(t.TempDir(), "err"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.WriteString(said)
+		ghHint(f)
+		f.Close()
+		got, _ := os.ReadFile(f.Name())
+		if strings.Contains(string(got), "efp: gh runs without git") != hinted || !strings.HasPrefix(string(got), said) {
+			t.Errorf("%q became %q", said, got)
 		}
 	}
 }

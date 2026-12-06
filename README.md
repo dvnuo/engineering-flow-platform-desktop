@@ -313,9 +313,17 @@ sandbox's to write, and git run there on this PC would carry out whatever
 hooks and settings the sandbox put into `.git`. So gh reaches GitHub's API
 only (issues, pull requests, Actions runs, releases, `gh api`), and the
 agent names the repository with `-R owner/repo`; cloning, pushing and
-checking out stay with the sandbox's own git. `gh auth` (it would print the
-token), `gh codespace`, and `gh alias`, `gh config` and `gh extension`
-(nothing gh keeps outlasts one run) are refused with exit code 126.
+checking out stay with the sandbox's own git. gh reads and writes files in
+the project folder only: a command with an argument that leads outside it
+(`-D ..\..`, `--input C:\x`, `-F body=@/etc/x`, a file to upload) is refused
+with exit code 126, since a file gh wrote elsewhere, such as in the Startup
+folder, would run outside the sandbox. The endpoint of `gh api` is an address
+and is not checked; text that starts with `/` or holds `..` goes in a file
+under `/workspace` (`--body-file`). `gh auth` (it would print the token),
+`gh codespace`, and `gh alias`, `gh config` and `gh extension` (nothing gh
+keeps outlasts one run) are refused too. When gh says it found no git, the
+app adds a line that says so is on purpose, so the agent does not ask for git
+to be installed.
 
 **Network.** The tools use this PC's proxy settings (Windows' own, a proxy
 script included), turned into `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` for

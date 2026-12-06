@@ -218,6 +218,12 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 	for i, a := range args {
 		args[i] = r.translate(a)
 	}
+	if tool == ghTool {
+		if place := ghOutside(args, dir, r.Workspace); place != "" {
+			return refuse(req, "gh reads and writes files in the project folder only, and "+strconv.Quote(place)+
+				" leads outside it. Text that starts with / or holds .. can go in a file under /workspace instead (--body-file)")
+		}
+	}
 
 	out, err := os.Create(filepath.Join(req, "out"))
 	if err != nil {
@@ -261,6 +267,9 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 	for {
 		select {
 		case err := <-done:
+			if err != nil && tool == ghTool {
+				ghHint(errOut)
+			}
 			var exit *exec.ExitError
 			switch {
 			case err == nil:
@@ -391,6 +400,12 @@ func (r *Runner) translate(arg string) string {
 	if i := strings.IndexByte(arg, '='); i > 0 && strings.HasPrefix(arg, "-") {
 		if path, ok := r.hostPath(arg[i+1:]); ok {
 			return arg[:i+1] + path
+		}
+	}
+	// A field read from a file: gh api -F body=@/workspace/body.md.
+	if i := strings.Index(arg, "=@"); i > 0 && !strings.HasPrefix(arg, "-") {
+		if path, ok := r.hostPath(arg[i+2:]); ok {
+			return arg[:i+2] + path
 		}
 	}
 	return arg
