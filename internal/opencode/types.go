@@ -39,6 +39,32 @@ type Message struct {
 	// back. After a compaction it is the summary that now stands for it.
 	Context int64  `json:"context,omitempty"`
 	Parts   []Part `json:"parts"`
+	// Usage is what the model request behind an assistant message used, once
+	// the message has ended; nil before that and for the user's messages.
+	Usage *Usage `json:"-"`
+}
+
+// Usage is what one model request used. OpenCode makes one assistant message
+// per request, so a turn with tool calls is several. Spark reports these
+// figures to the EFP Portal (internal/usage), and nothing of what was said.
+type Usage struct {
+	MessageID string
+	// Turn is the user's message the request answers. A subagent's session
+	// has turns of its own; the hub clears Turn for those, so that a turn
+	// counts once, in the conversation the user sees.
+	Turn  string
+	Model string // provider/model
+	// Input is the prompt without what was read from or written to the cache:
+	// OpenCode counts those apart.
+	Input      int64
+	CacheRead  int64
+	CacheWrite int64
+	Output     int64
+	Reasoning  int64
+	Cost       float64 // in US dollars, as OpenCode priced it; 0 when it has no price
+	Created    int64   // Unix milliseconds
+	Completed  int64
+	Failed     bool // ended with an error; a request the user stopped did not fail
 }
 
 // Part is a piece of a message: text, reasoning, a tool call or a file.
@@ -275,6 +301,23 @@ func ApplyInfo(msg *Message, info obj) {
 		msg.Context = msg.Tokens + int64(num(cache, "read")+num(cache, "write"))
 		if summary, _ := info["summary"].(bool); summary {
 			msg.Context = int64(num(tk, "output"))
+		}
+		if msg.Role == "assistant" && msg.Completed > 0 {
+			cache := asObj(tk["cache"])
+			msg.Usage = &Usage{
+				MessageID:  msg.ID,
+				Turn:       str(info, "parentID", "parentId"),
+				Model:      msg.Model,
+				Input:      int64(num(tk, "input")),
+				CacheRead:  int64(num(cache, "read")),
+				CacheWrite: int64(num(cache, "write")),
+				Output:     int64(num(tk, "output")),
+				Reasoning:  int64(num(tk, "reasoning")),
+				Cost:       msg.Cost,
+				Created:    msg.Created,
+				Completed:  msg.Completed,
+				Failed:     msg.Error != "" && msg.Error != Aborted,
+			}
 		}
 	}
 }

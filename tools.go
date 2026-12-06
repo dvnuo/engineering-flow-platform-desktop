@@ -87,6 +87,7 @@ func (a *App) toolbox() *hosttools.Manager {
 			local = a.main.Dir()
 		}
 		m.DataDir, m.BinDir = a.main.Dir(), filepath.Join(local, "Spark", "tools")
+		m.Ran = a.recordRun
 		m.OpenBrowser = func(address string) error {
 			runtime.BrowserOpenURL(a.ctx, address)
 			return nil

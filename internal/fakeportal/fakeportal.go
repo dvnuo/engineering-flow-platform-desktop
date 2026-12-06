@@ -2,8 +2,8 @@
 // talks to: the approval of a desktop sign-in, the member's connectors as the
 // tools want them configured, the tools for download, the assistant types
 // with their instructions and skills, the lists of the member's apps and
-// tasks, and the app's own builds. The demo mode runs it inside the app, and
-// the tests check the app against it.
+// tasks, the app's own builds, and the reports of what the app used. The
+// demo mode runs it inside the app, and the tests check the app against it.
 //
 // Nothing here is a credential of a real system: the addresses end in
 // .example and the secrets say that they are made up.
@@ -95,6 +95,7 @@ type Server struct {
 	Downloads  map[string]int // tool -> times fetched; "kit:<id>" for a type's kit
 	shares     map[string]*Share
 	forms      map[string]*connectorForm // the connectors the member may change from the app
+	reports    []UsageReport
 	mux        *http.ServeMux
 }
 
@@ -202,6 +203,7 @@ func New() *Server {
 	mux.HandleFunc("GET /api/desktop/connectors/{id}", s.connectorForm)
 	mux.HandleFunc("PUT /api/desktop/connectors/{id}", s.saveConnector)
 	mux.HandleFunc("POST /api/desktop/connectors/{id}/mode", s.connectorMode)
+	mux.HandleFunc("POST /api/desktop/usage", s.usage)
 	mux.HandleFunc("GET /", s.page)
 	s.mux = mux
 	return s
@@ -831,6 +833,50 @@ func (s *Server) tooOld(w http.ResponseWriter, r *http.Request) bool {
 	w.WriteHeader(http.StatusUpgradeRequired)
 	_, _ = w.Write([]byte(`{"detail":"This version of Spark is too old for this Portal."}`))
 	return true
+}
+
+// UsageReport is one report of what the app used, as the stand-in received it.
+type UsageReport struct {
+	Member bool // it came with a sign-in
+	Body   obj
+}
+
+// Reports lists the reports of what the app used, in the order they came.
+func (s *Server) Reports() []UsageReport {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]UsageReport{}, s.reports...)
+}
+
+// usage takes a report of what the app used: with a sign-in for its member,
+// without one for its installation alone. A sign-in it shows must be good.
+func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
+	if s.Old {
+		http.NotFound(w, r)
+		return
+	}
+	if s.tooOld(w, r) {
+		return
+	}
+	member := r.Header.Get("Authorization") != ""
+	if _, ok := s.signedIn(r); member && !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	var body obj
+	if err := json.NewDecoder(io.LimitReader(r.Body, 256<<10)).Decode(&body); err != nil {
+		refuse(w, http.StatusBadRequest, "Invalid JSON payload")
+		return
+	}
+	calls, _ := body["calls"].([]any)
+	if installation, _ := body["installation"].(string); installation == "" {
+		refuse(w, http.StatusBadRequest, "Invalid usage report")
+		return
+	}
+	s.mu.Lock()
+	s.reports = append(s.reports, UsageReport{Member: member, Body: body})
+	s.mu.Unlock()
+	writeJSON(w, obj{"accepted": len(calls), "known": 0, "refused": 0, "dropped": 0})
 }
 
 func writeJSON(w http.ResponseWriter, value any) {

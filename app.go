@@ -28,6 +28,7 @@ import (
 	"engineering-flow-platform-spark/internal/platform"
 	"engineering-flow-platform-spark/internal/selfupdate"
 	"engineering-flow-platform-spark/internal/store"
+	"engineering-flow-platform-spark/internal/usage"
 	"engineering-flow-platform-spark/internal/version"
 )
 
@@ -65,6 +66,8 @@ type App struct {
 	termMu    sync.Mutex
 	terms     map[string]*openTerminal // the terminals, by assistant; see terminal.go
 	termCount int                      // terminals started, for their ids
+
+	used *usage.Recorder // what was used, until the Portal has it; see usage.go
 }
 
 // NewApp opens the app's data folder.
@@ -73,7 +76,7 @@ func NewApp() (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &App{main: st, hubs: map[string]*chat.Hub{}}, nil
+	return &App{main: st, hubs: map[string]*chat.Hub{}, used: usage.Open(st.Dir(), Version, platform.Name())}, nil
 }
 
 func (a *App) startup(ctx context.Context) {
@@ -81,6 +84,7 @@ func (a *App) startup(ctx context.Context) {
 	go a.toolbox() // asks the Portal what there is, so the page has it when opened
 	go a.watchTools(ctx)
 	go a.watchUpdates(ctx)
+	go a.watchUsage(ctx)
 }
 
 func (a *App) shutdown(context.Context) {
@@ -109,6 +113,9 @@ func (a *App) shutdown(context.Context) {
 	}
 	ending.Wait()
 	a.resetTools()
+	if a.used != nil {
+		_ = a.used.Save()
+	}
 }
 
 func (a *App) emit(event string, payload any) {
@@ -359,6 +366,7 @@ func (a *App) hub(name string) (*chat.Hub, error) {
 	h := chat.New(agent.Name, agent.Workspace, lor, st, a.emit)
 	h.Tools = tools
 	h.Kit = a.kitSource(agent.Name)
+	h.Usage = a.recordCall
 	a.hubs[name] = h
 	return h, nil
 }

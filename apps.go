@@ -276,6 +276,7 @@ func (a *App) AppOpen(id string) (AppOpening, error) {
 		return AppOpening{}, fmt.Errorf("the app's page %s is not among its files", entry)
 	}
 	grant, _ := d.Store.Grant(app.ID)
+	a.recordOpen(app.ID)
 	return a.openSession(h, d, card, files, entry, apps.InForce(card.Permissions, grant.Permissions)), nil
 }
 
