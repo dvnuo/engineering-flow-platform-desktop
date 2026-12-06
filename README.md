@@ -532,6 +532,35 @@ opens on the Portal, which is where tasks are started and managed. They run
 on the assistants the Portal hosts, not on this computer, and the app
 schedules nothing itself.
 
+## Usage on the Portal
+
+Spark tells the EFP Portal how much it is used, so that the Portal's Usage
+pages count Spark with the assistants the Portal hosts (`usage.go`,
+`internal/usage`; the Portal's `docs/DESKTOP_CONTRACT.md`, section 14). It
+sends numbers only, never what was said:
+
+- each model request once it has ended: the message's id, the member's
+  message it answers (none for a subagent's request, so a turn counts once),
+  the model, the token counts as OpenCode gives them, OpenCode's price, how
+  long it took and whether it failed (a request the member stopped did not);
+- per day, how often each connector's tool ran (an assistant's or an app's)
+  and how often each Spark app from the Portal was opened;
+- the installation's id, Spark's version and the platform.
+
+The installation's id is a random UUID made on first use. A request recorded
+while Spark is signed in goes with the member's sign-in; one recorded while
+it is not goes for the installation alone, which the Portal shows as use
+without a sign-in; so does one Spark first sees more than ten minutes after
+it ended (in a conversation loaded later), which may be older than the
+sign-in. A tool request the app refused is not a run. Changing the Portal's
+address drops what waits: it is not the new Portal's to have. The records wait in `usage.json` in the app's folder,
+written every minute and when the app ends, and go up 30 seconds after the
+start and every 5 minutes after that, at most 500 requests to a report. A
+Portal that cannot be reached, or has no desktop side yet, leaves them to
+wait; what is older than 35 days, or past 5,000 requests, is dropped. The
+Portal prices the requests itself from the token counts. The demo mode
+records and sends nothing.
+
 ## Releases and updates
 
 **For the member.** The app asks the EFP Portal which build of it is on
@@ -785,6 +814,7 @@ skills is replaced, when no conversation is busy.
 | `tools.go`, `work.go` | what the page can call for them, and the demo's stand-in Portal |
 | `apps.go`, `internal/apps`, `frontend/src/apphost.ts` | Spark apps: download and check, the loopback server their frames load from, what they may ask for (storage, files, connectors) and the permissions; the SDK is `internal/apps/sdk`, the guide `docs/APPS.md`, an example `examples/apps/hello` |
 | `internal/selfupdate`, `update.go` | the app's own updates: the check, the download and what is checked of it, the swap and the restart |
+| `usage.go`, `internal/usage` | what was used, kept until the Portal has it (see "Usage on the Portal") |
 | `internal/version` | the version, in one place |
 | `internal/platform` | what differs between Windows and a Mac in the names of files and of the Portal's addresses |
 | `internal/archive` | unpacking a download and packing a Mac's app, with nothing let out of its folder |
@@ -1283,5 +1313,15 @@ closed input, lor failing, no python3; a shell in the demo sandbox through
 stand-ins (the tabs, the tree into Preview, the terminal, a stopped sandbox,
 the light and dark looks) and in the built app with `tools\smoke\panel.js`.
 Not tried: a real sandbox (see "Not verified yet") and a Mac.
+
+0.21.0 reports what Spark used to the Portal's Usage pages (see "Usage on
+the Portal"; Portal: `POST /api/desktop/usage`). It was tried in the Go
+tests: the figures of a request as OpenCode's messages give them, the hub
+telling each ended request from its events and from a loaded conversation,
+the records on disk, the batches with and without the sign-in, a sign-in the
+Portal ended, a refused report, the limits, and the app sending to the
+stand-in Portal outside the demo mode and recording nothing in it. Not tried:
+a real sandbox's OpenCode (whether its messages carry the same token fields),
+a deployed Portal and a Mac.
 
 The app starts no task and publishes no app.

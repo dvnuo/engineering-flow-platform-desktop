@@ -64,6 +64,13 @@ type recorder struct {
 	mu     sync.Mutex
 	events []recorded
 	wake   chan struct{}
+	used   []opencode.Usage // what the hub said each model request used
+}
+
+func (r *recorder) use(u opencode.Usage) {
+	r.mu.Lock()
+	r.used = append(r.used, u)
+	r.mu.Unlock()
 }
 
 type recorded struct {
@@ -143,6 +150,7 @@ func setup(t *testing.T, env ...string) *fixture {
 	rec := &recorder{wake: make(chan struct{}, 1)}
 	hub := New("demo", workspace, lor, st, rec.emit)
 	hub.FlushEvery = 10 * time.Millisecond
+	hub.Usage = rec.use
 	if len(env) > 0 {
 		hub.ReconcileEvery, hub.QuietAfter = 100*time.Millisecond, 200*time.Millisecond
 	}
@@ -267,6 +275,49 @@ func TestConversation(t *testing.T) {
 	// No request body is left in the project folder.
 	if left, _ := filepath.Glob(filepath.Join(f.hub.workspace, FolderName, "req-*.json")); len(left) != 0 {
 		t.Errorf("request files left behind: %v", left)
+	}
+}
+
+// Each model request's figures go to Usage once it has ended, with the turn
+// it belongs to; loading the conversation again tells them again.
+func TestUsageOfEachRequest(t *testing.T) {
+	f := setup(t)
+	s, err := f.hub.CreateSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.hub.Send(s.ID, "hello there", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.wait(t, 0, "the turn to end", idle(s.ID))
+	tr, err := f.hub.Transcript(s.ID)
+	if err != nil || len(tr.Messages) != 2 {
+		t.Fatalf("Transcript: %d messages, %v", len(tr.Messages), err)
+	}
+	user, reply := tr.Messages[0], tr.Messages[1]
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		f.rec.mu.Lock()
+		used := append([]opencode.Usage{}, f.rec.used...)
+		f.rec.mu.Unlock()
+		seen := 0
+		for _, u := range used {
+			if u.MessageID != reply.ID {
+				t.Fatalf("only the reply used anything: %+v", u)
+			}
+			if u.Turn != user.ID || u.Model != "google-vertex/gemini-3.7-flash" || u.Input != 5210 || u.Output != 386 || u.Reasoning != 92 || u.Failed || u.Completed == 0 {
+				t.Fatalf("usage: %+v", u)
+			}
+			seen++
+		}
+		if seen >= 2 { // the event, and the copy loaded when the turn ended
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("usage told %d times", seen)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

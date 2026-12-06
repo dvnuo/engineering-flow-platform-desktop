@@ -284,3 +284,32 @@ func TestContextWindowAndUse(t *testing.T) {
 		t.Fatalf("got %+v", list)
 	}
 }
+
+func TestUsageOfAnEndedRequest(t *testing.T) {
+	list := ParseMessages(decode(t, `[
+	 {"info":{"id":"msg_u","sessionID":"ses_1","role":"user","time":{"created":10},"model":{"providerID":"copilot","modelID":"gpt-6-sol"}},"parts":[]},
+	 {"info":{"id":"msg_a","sessionID":"ses_1","role":"assistant","parentID":"msg_u","providerID":"copilot","modelID":"gpt-6-sol",
+	          "time":{"created":11000,"completed":15000},"cost":0.02,
+	          "tokens":{"input":900,"output":120,"reasoning":40,"cache":{"read":30000,"write":200}}},"parts":[]},
+	 {"info":{"id":"msg_b","sessionID":"ses_1","role":"assistant","parentID":"msg_u","providerID":"copilot","modelID":"gpt-6-sol",
+	          "time":{"created":16000},"tokens":{"input":5,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}},"parts":[]},
+	 {"info":{"id":"msg_c","sessionID":"ses_1","role":"assistant","parentID":"msg_u","providerID":"copilot","modelID":"gpt-6-sol",
+	          "time":{"created":17000,"completed":17500},"error":{"name":"APIError","data":{"message":"boom"}},
+	          "tokens":{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}},"parts":[]},
+	 {"info":{"id":"msg_d","sessionID":"ses_1","role":"assistant","parentID":"msg_u","providerID":"copilot","modelID":"gpt-6-sol",
+	          "time":{"created":18000,"completed":18200},"error":{"name":"MessageAbortedError","data":{"message":"x"}},
+	          "tokens":{"input":10,"output":1,"reasoning":0,"cache":{"read":0,"write":0}}},"parts":[]}
+	]`))
+	if list[0].Usage != nil || list[2].Usage != nil {
+		t.Fatalf("a user message or an unfinished request used nothing yet: %+v %+v", list[0].Usage, list[2].Usage)
+	}
+	got := *list[1].Usage
+	want := Usage{MessageID: "msg_a", Turn: "msg_u", Model: "copilot/gpt-6-sol", Input: 900, CacheRead: 30000, CacheWrite: 200,
+		Output: 120, Reasoning: 40, Cost: 0.02, Created: 11000, Completed: 15000}
+	if got != want {
+		t.Errorf("usage:\n got %+v\nwant %+v", got, want)
+	}
+	if !list[3].Usage.Failed || list[4].Usage.Failed {
+		t.Errorf("an error fails a request, a stop does not: %+v %+v", list[3].Usage, list[4].Usage)
+	}
+}

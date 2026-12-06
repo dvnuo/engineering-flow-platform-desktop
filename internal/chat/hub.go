@@ -310,6 +310,12 @@ type Hub struct {
 	// skills come from. It is asked on every connect.
 	Kit KitSource
 
+	// Usage, when set before Connect, hears what each model request used
+	// once it has ended: from the events, and from every conversation the hub
+	// loads, so the same request comes more than once. It is called without
+	// the hub's lock and should return quickly.
+	Usage func(opencode.Usage)
+
 	// Timings; tests shorten them.
 	FlushEvery     time.Duration
 	ReconcileEvery time.Duration
@@ -1127,6 +1133,34 @@ func (h *Hub) root(id string) string {
 	return id
 }
 
+// usedLocked is what the ended model requests among msgs used, for Usage.
+// A subagent's requests belong to a turn of the conversation that started
+// it, so they carry none of their own. The caller holds the lock.
+func (h *Hub) usedLocked(sessionID string, msgs ...opencode.Message) []opencode.Usage {
+	if h.Usage == nil {
+		return nil
+	}
+	_, child := h.parents[sessionID]
+	var used []opencode.Usage
+	for i := range msgs {
+		if msgs[i].Usage == nil {
+			continue
+		}
+		u := *msgs[i].Usage
+		if child {
+			u.Turn = ""
+		}
+		used = append(used, u)
+	}
+	return used
+}
+
+func (h *Hub) report(used []opencode.Usage) {
+	for _, u := range used {
+		h.Usage(u)
+	}
+}
+
 // handle applies one server event. It runs on the event reader, so anything
 // slow is handed to another goroutine.
 func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
@@ -1143,6 +1177,11 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 		m := s.msg(d.SessionID, d.MessageID)
 		opencode.ApplyInfo(&m.Message, d.Info)
 		m.head, s.dirty, s.touched = true, true, now
+		if used := h.usedLocked(d.SessionID, m.Message); len(used) > 0 {
+			h.mu.Unlock()
+			h.report(used)
+			return
+		}
 
 	case opencode.KindMessageRemoved:
 		s := h.sess(d.SessionID)
@@ -1417,6 +1456,10 @@ func (h *Hub) dropWaiting(root string) {
 // refresh replaces a conversation in memory with the server's copy and sends
 // it to the UI whole.
 func (h *Hub) refresh(ctx context.Context, sessionID string) error {
+	if h.Usage != nil {
+		// Whether it is a subagent's decides the turns its requests belong to.
+		h.place(ctx, sessionID)
+	}
 	h.mu.Lock()
 	s := h.sess(sessionID)
 	if s.fetching {
@@ -1462,12 +1505,14 @@ func (h *Hub) refresh(ctx context.Context, sessionID string) error {
 	s.dirty, s.loaded = false, true
 	t := h.transcript(sessionID, s)
 	_, top := h.tops[sessionID]
+	used := h.usedLocked(sessionID, list...)
 	h.mu.Unlock()
 
 	if top {
 		h.store.SaveCache(h.name, sessionID, t.Messages)
 	}
 	h.emit(EvSnapshot, t)
+	h.report(used)
 	return nil
 }
 

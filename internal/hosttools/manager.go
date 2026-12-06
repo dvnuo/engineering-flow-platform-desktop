@@ -81,6 +81,9 @@ type Manager struct {
 	Emit        func(Status)           // something the UI shows changed
 	Changed     func()                 // the commands an agent can run changed
 	HTTP        *http.Client
+	// Ran, when set, hears of every tool run that Log records, an agent's or
+	// an app's; it should return quickly.
+	Ran func(Record)
 
 	// Stand, when set, is run in place of every tool, with StandEnv added to
 	// its environment: the demo mode has no real tools to run.
@@ -798,6 +801,9 @@ func (m *Manager) environmentLocked(c Connector, t Tool) []string {
 
 // Log appends one line to the record of what was run.
 func (m *Manager) Log(rec Record) {
+	if m.Ran != nil {
+		m.Ran(rec)
+	}
 	line, err := json.Marshal(rec)
 	if err != nil {
 		return

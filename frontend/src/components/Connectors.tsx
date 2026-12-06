@@ -317,6 +317,7 @@ function PortalPanel({ tools }: { tools: ToolsStatus }) {
         {tools.signedIn && <li>{t('portalNoteEdit')}</li>}
         <li>{t('portalNoteSecrets')}</li>
         <li>{t('portalNoteProxy')}</li>
+        <li data-note="usage">{t('portalNoteUsage')}</li>
       </ul>
       {tools.signedIn && tools.connectors.length === 0 && <div className="notice">{t('toolsNone')}</div>}
     </section>
