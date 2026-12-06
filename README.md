@@ -115,7 +115,8 @@ npm run dev          # http://localhost:5199
 What the stand-in shows is chosen in the address: `?lang=en|zh-Hans|zh-Hant-HK`,
 `?theme=light|dark`, `?os=mac`, `?lor=missing`, `?empty=1`, `?portal=in|none`,
 `?update=1|manual|must`, `?kit=error|pending`, `?apps=none|off|fail`,
-`?tasks=none|fail`.
+`?tasks=none|fail`, `?boot=<ms>|fail` (holds the start that long, or fails
+it, to show the start screen).
 
 ## Trying it without Lorica
 

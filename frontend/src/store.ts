@@ -384,10 +384,14 @@ let look: Look = keptLook();
 
 function applyAppearance(next: Look) {
   look = { theme: next.theme, language: next.language };
-  try {
-    localStorage.setItem(lookKey, JSON.stringify(look));
-  } catch {
-    // The look is applied all the same; only the next start may differ.
+  // The main window keeps it: a window of one conversation does not hear of
+  // a change made in Settings, and could keep an old look.
+  if (!state.single) {
+    try {
+      localStorage.setItem(lookKey, JSON.stringify(look));
+    } catch {
+      // The look is applied all the same; only the next start may differ.
+    }
   }
   // A saved choice is one of the app's language codes ("zh" from the first
   // version reads as Simplified); nothing saved follows the system.
