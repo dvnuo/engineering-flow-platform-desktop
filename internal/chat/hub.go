@@ -320,6 +320,7 @@ type Hub struct {
 	detail      string
 	ctx         context.Context // lives as long as the current connection
 	cancel      context.CancelFunc
+	owned       []chan struct{} // what connections started and that ends with them, each closed once it has ended
 	sessions    map[string]*session
 	tops        map[string]opencode.Session // top-level sessions
 	parents     map[string]string           // subagent session -> the session that started it
@@ -408,6 +409,16 @@ func (h *Hub) Connect() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	h.ctx, h.cancel = ctx, cancel
 	h.state, h.detail = StateStarting, "sandbox"
+	// What a lost connection started has ended, or is ending, by now.
+	kept := h.owned[:0]
+	for _, ch := range h.owned {
+		select {
+		case <-ch:
+		default:
+			kept = append(kept, ch)
+		}
+	}
+	h.owned = kept
 	h.reset()
 	h.mu.Unlock()
 
@@ -424,7 +435,11 @@ func (h *Hub) Connect() error {
 	if h.Tools != nil {
 		runner := &hosttools.Runner{Agent: h.name, Folder: filepath.Join(h.workspace, FolderName), Workspace: h.workspace,
 			Lookup: h.Tools.Lookup, Log: h.Tools.Log}
-		go runner.Run(ctx) // ends with the connection, and stops what it started
+		ended := h.own(ctx)
+		go func() {
+			defer ended()
+			runner.Run(ctx) // ends with the connection, and stops what it started
+		}()
 	}
 	go h.eventLoop(ctx)
 	go h.flushLoop(ctx)
@@ -433,6 +448,11 @@ func (h *Hub) Connect() error {
 }
 
 // Disconnect drops the connection. The sandbox itself is left as it is.
+//
+// What the connection started on this machine ends with it: the server's lor
+// exec and the tools it ran. Those are stopped from goroutines of os/exec
+// once the connection ends; Disconnect waits for them, for a few seconds at
+// most, so that an app that closes right after leaves none of them behind.
 func (h *Hub) Disconnect() {
 	h.mu.Lock()
 	ctx, cancel := h.ctx, h.cancel
@@ -441,8 +461,38 @@ func (h *Hub) Disconnect() {
 		return
 	}
 	h.setState(ctx, StateStopped, "")
+	// Taken and ended in one step: what own registers after this was never
+	// started (a command does not start once its context has ended).
+	h.mu.Lock()
+	owned := h.owned
+	h.owned = nil
 	cancel()
+	h.mu.Unlock()
 	h.keep()
+	deadline := time.After(disconnectWait)
+	for _, ch := range owned {
+		select {
+		case <-ch:
+		case <-deadline:
+			return
+		}
+	}
+}
+
+// disconnectWait is how long Disconnect waits for what the connection
+// started to end.
+const disconnectWait = 5 * time.Second
+
+// own registers something of the connection ctx that Disconnect waits for,
+// before it starts; the function it returns says it has ended.
+func (h *Hub) own(ctx context.Context) (ended func()) {
+	ch := make(chan struct{})
+	h.mu.Lock()
+	if h.ctx == ctx && ctx.Err() == nil {
+		h.owned = append(h.owned, ch)
+	}
+	h.mu.Unlock()
+	return sync.OnceFunc(func() { close(ch) })
 }
 
 // lost ends a connection that stopped working.
@@ -961,11 +1011,19 @@ func (h *Hub) launch(ctx context.Context) error {
 	cmd := h.lor.Exec(ctx, h.name, "bash", "-l", guestDir+"/serve.sh")
 	log := &tail{max: 4 << 10}
 	cmd.Stdout, cmd.Stderr = log, log
+	// Once the connection ends lor is stopped; what it may have left holding
+	// its output does not keep Wait, and Disconnect, waiting.
+	cmd.WaitDelay = time.Second
+	ended := h.own(ctx)
 	if err := cmd.Start(); err != nil {
+		ended()
 		return fmt.Errorf("start the OpenCode server: %w", err)
 	}
 	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
+	go func() {
+		exited <- cmd.Wait()
+		ended()
+	}()
 
 	deadline := time.Now().Add(2 * time.Minute)
 	for time.Now().Before(deadline) {

@@ -2,7 +2,9 @@ package chat
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -25,7 +27,37 @@ func TestMain(m *testing.M) {
 	if name := os.Getenv("EFP_TEST_MOCKTOOL"); name != "" { // and as a tool the app runs for an agent
 		os.Exit(mocktool.Main(name, os.Args[1:], os.Stdout, os.Stderr))
 	}
+	if dir := os.Getenv("EFP_TEST_CLOSING_APP"); dir != "" { // and as an app that is closed right after connecting
+		os.Exit(closingApp(dir))
+	}
 	os.Exit(m.Run())
+}
+
+// testLor is the stand-in lor of a test's folder.
+func testLor(dir string, env ...string) *lorica.Client {
+	self, _ := os.Executable()
+	lor := &lorica.Client{Path: self, Env: []string{
+		"EFP_TEST_MOCKLOR=1", "MOCKLOR_HOME=" + filepath.Join(dir, "lor"), "MOCKLOR_PACE_MS=1",
+		"MOCKLOR_NEED_CONSOLE=1"}} // like the real lor, `run` wants a console
+	lor.Env = append(lor.Env, env...)
+	return lor
+}
+
+// closingApp connects to the sandbox of dir, disconnects and exits at once,
+// as Spark does when its window is closed.
+func closingApp(dir string) int {
+	st, err := store.Open(filepath.Join(dir, "store"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	hub := New("demo", filepath.Join(dir, "project"), testLor(dir), st, func(string, any) {})
+	if err := hub.Connect(); err != nil {
+		fmt.Fprintln(os.Stderr, "connect:", err)
+		return 1
+	}
+	hub.Disconnect()
+	return 0
 }
 
 type recorder struct {
@@ -95,19 +127,12 @@ type fixture struct {
 
 func setup(t *testing.T, env ...string) *fixture {
 	t.Helper()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
 	workspace := filepath.Join(dir, "project")
 	if err := os.MkdirAll(workspace, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	lor := &lorica.Client{Path: self, Env: []string{
-		"EFP_TEST_MOCKLOR=1", "MOCKLOR_HOME=" + filepath.Join(dir, "lor"), "MOCKLOR_PACE_MS=1",
-		"MOCKLOR_NEED_CONSOLE=1"}} // like the real lor, `run` wants a console
-	lor.Env = append(lor.Env, env...)
+	lor := testLor(dir, env...)
 	if _, err := lor.Create(context.Background(), lorica.CreateOptions{Name: "demo", Workspace: workspace}); err != nil {
 		t.Fatal(err)
 	}
@@ -400,6 +425,61 @@ func TestHistorySurvivesDisconnect(t *testing.T) {
 	}
 	if list, _ := f.hub.Sessions(); len(list) != 0 {
 		t.Errorf("after delete: %+v", list)
+	}
+}
+
+// An app that is closed right after its assistant connected leaves no server
+// behind: the lor exec that runs it (here, the stand-in lor is the server
+// itself) is stopped from a goroutine of os/exec once the connection ends,
+// and an app that exited at once used to exit before it ran.
+func TestAnAppClosedRightAfterConnectingLeavesNoServer(t *testing.T) {
+	dir := t.TempDir()
+	workspace := filepath.Join(dir, "project")
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lor := testLor(dir)
+	if _, err := lor.Create(context.Background(), lorica.CreateOptions{Name: "demo", Workspace: workspace}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(dir, "store"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Whatever is left is stopped by the pid it wrote down, so that the
+	// temporary folder can go.
+	t.Cleanup(func() {
+		_, _ = lor.ExecOutput(context.Background(), "demo", "bash", "-c", retireScript)
+		time.Sleep(150 * time.Millisecond)
+	})
+
+	self, _ := os.Executable()
+	app := exec.Command(self)
+	app.Env = append(os.Environ(), "EFP_TEST_CLOSING_APP="+dir)
+	if out, err := app.CombinedOutput(); err != nil {
+		t.Fatalf("the app: %v: %s", err, out)
+	}
+
+	probe := New("demo", workspace, lor, st, func(string, any) {})
+	for until := time.Now().Add(2 * time.Second); probe.oc.Healthy(context.Background()); {
+		if time.Now().After(until) {
+			t.Fatal("the server the app started still answers after the app exited")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// Disconnect waits only for what is still running: a second one returns at once.
+func TestDisconnectWaitsOnlyForWhatRuns(t *testing.T) {
+	f := setup(t)
+	f.hub.Disconnect()
+	if f.hub.oc.Healthy(context.Background()) {
+		t.Fatal("the server still answers after Disconnect returned")
+	}
+	began := time.Now()
+	f.hub.Disconnect()
+	if took := time.Since(began); took > time.Second {
+		t.Fatalf("a second Disconnect took %s", took)
 	}
 }
 
