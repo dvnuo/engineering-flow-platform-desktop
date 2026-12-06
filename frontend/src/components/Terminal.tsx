@@ -56,10 +56,34 @@ export function TerminalTab({ agent, shown }: { agent: AgentView; shown: boolean
   const fit = useRef<FitAddon | null>(null);
   const id = useRef(''); // the shell drawn
   const at = useRef(0); // how much of what it drew is drawn here
+  // What goes to the shell, one call at a time: Wails runs each call on its
+  // own, so two calls sent together could reach the shell in either order.
+  const outbox = useRef<{ data: string; size: [number, number] | null; busy: boolean }>({ data: '', size: null, busy: false });
   const [shell, setShell] = useState<Shell | null>(null);
   const [error, setError] = useState('');
   const [restarts, setRestarts] = useState(0);
   const up = agent.sandbox === 'running';
+
+  const pump = () => {
+    const box = outbox.current;
+    const to = id.current;
+    if (box.busy || !to) return;
+    let call: Promise<unknown>;
+    if (box.data) {
+      call = api.TerminalWrite(to, box.data);
+      box.data = '';
+    } else if (box.size) {
+      call = api.TerminalResize(to, box.size[0], box.size[1]);
+      box.size = null;
+    } else {
+      return;
+    }
+    box.busy = true;
+    void call.catch(() => undefined).finally(() => {
+      box.busy = false;
+      pump();
+    });
+  };
 
   const refit = () => {
     const el = host.current;
@@ -105,10 +129,14 @@ export function TerminalTab({ agent, shown }: { agent: AgentView; shown: boolean
       return true;
     });
     t.onData((data) => {
-      if (id.current) void api.TerminalWrite(id.current, data).catch(() => undefined);
+      if (!id.current) return;
+      outbox.current.data += data;
+      pump();
     });
     t.onResize(({ cols, rows }) => {
-      if (id.current) void api.TerminalResize(id.current, cols, rows).catch(() => undefined);
+      if (!id.current) return;
+      outbox.current.size = [cols, rows];
+      pump();
     });
     const watch = new ResizeObserver(() => refit());
     watch.observe(host.current!);
@@ -136,6 +164,8 @@ export function TerminalTab({ agent, shown }: { agent: AgentView; shown: boolean
     if (!t || !up) return;
     let live = true;
     let waiting: TerminalOutput[] | null = []; // what came before the terminal was opened
+    const exits: TerminalExit[] = []; // and ends: a shell that ends at once may end before the answer
+    const replace = id.current; // the shell a new one takes the place of
     const draw = (out: TerminalOutput) => {
       if (out.id !== id.current) return;
       const data = bytes(out.data);
@@ -146,24 +176,30 @@ export function TerminalTab({ agent, shown }: { agent: AgentView; shown: boolean
     };
     const offOutput = on<TerminalOutput>('terminal:output', (out) => (waiting ? waiting.push(out) : draw(out)));
     const offExit = on<TerminalExit>('terminal:exit', (end) => {
-      if (live && end.id === id.current) setShell((s) => s && { ...s, running: false, code: end.code, note: end.note });
+      if (!live) return;
+      if (waiting) exits.push(end);
+      else if (end.id === id.current) setShell((s) => s && { ...s, running: false, code: end.code, note: end.note });
     });
     refit();
     setError('');
-    const open = restarts > 0 ? api.TerminalRestart : api.TerminalOpen;
-    open(agent.name, t.cols, t.rows).then(
+    const open = restarts > 0 ? api.TerminalRestart(agent.name, replace, t.cols, t.rows) : api.TerminalOpen(agent.name, t.cols, t.rows);
+    open.then(
       (view) => {
         if (!live) return;
         id.current = view.id;
         at.current = view.at;
+        outbox.current = { data: '', size: null, busy: false }; // what was typed for another shell goes nowhere
         t.reset();
         t.write(bytes(view.drawn));
         const before = waiting ?? [];
         waiting = null;
         before.forEach(draw);
-        setShell({ id: view.id, running: view.running, code: view.code, note: view.note });
-        if (view.running) {
-          void api.TerminalResize(view.id, t.cols, t.rows).catch(() => undefined);
+        const end = exits.find((e) => e.id === view.id);
+        const running = view.running && !end;
+        setShell({ id: view.id, running, code: end?.code ?? view.code, note: end?.note ?? view.note });
+        if (running) {
+          outbox.current.size = [t.cols, t.rows];
+          pump();
           if (shown) t.focus();
         }
       },

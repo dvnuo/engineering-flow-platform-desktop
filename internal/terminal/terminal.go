@@ -308,11 +308,15 @@ func (s *Session) Resize(cols, rows int) error {
 }
 
 // Close ends the shell: its input closes, which hangs its terminal up, and
-// what is still running a few seconds later is stopped.
+// what is still running a few seconds later is stopped. A write that lor does
+// not take (a sandbox that hangs) holds the input until lor is stopped, so the
+// input is closed on the side and the wait does not depend on it.
 func (s *Session) Close() {
-	s.writeMu.Lock()
-	_ = s.in.Close()
-	s.writeMu.Unlock()
+	go func() {
+		s.writeMu.Lock()
+		defer s.writeMu.Unlock()
+		_ = s.in.Close()
+	}()
 	select {
 	case <-s.done:
 	case <-time.After(5 * time.Second):

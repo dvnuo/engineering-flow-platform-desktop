@@ -27,6 +27,11 @@ func TestMain(m *testing.M) {
 	case "nopython":
 		fmt.Println("e python3 is not installed in the sandbox")
 		os.Exit(127)
+	case "deaf":
+		// A sandbox that hangs: it never reads what is typed.
+		fmt.Printf("o %s\n", base64.StdEncoding.EncodeToString([]byte("ready\r\n")))
+		time.Sleep(time.Minute)
+		os.Exit(0)
 	}
 	os.Exit(m.Run())
 }
@@ -186,6 +191,29 @@ func TestCloseHangsUp(t *testing.T) {
 	default:
 		t.Fatal("not done after Close")
 	}
+}
+
+// A write stuck in a sandbox that takes nothing does not keep Close waiting.
+func TestCloseWithAStuckWrite(t *testing.T) {
+	r, events := record()
+	s, err := Start(helper(t, "deaf"), events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.waitFor(t, "ready")
+	go func() { _ = s.Write(bytes.Repeat([]byte("x"), 8<<20)) }() // far more than a pipe holds
+	time.Sleep(300 * time.Millisecond)
+	closed := make(chan struct{})
+	go func() {
+		s.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(20 * time.Second):
+		t.Fatal("Close waited on the stuck write")
+	}
+	r.waitExit(t)
 }
 
 func TestLorFailing(t *testing.T) {

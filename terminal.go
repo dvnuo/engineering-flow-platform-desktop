@@ -79,10 +79,21 @@ func (a *App) TerminalOpen(agent string, cols, rows int) (TerminalView, error) {
 	return a.startTerminal(agent, cols, rows)
 }
 
-// TerminalRestart ends the assistant's terminal, if it has one, and starts a
-// new one.
-func (a *App) TerminalRestart(agent string, cols, rows int) (TerminalView, error) {
-	a.endTerminal(agent)
+// TerminalRestart ends the assistant's terminal replace, the one the page
+// shows, and starts a new one. When another page has put a new terminal in
+// its place already, that one is given instead: two windows that both ask for
+// a new shell get the same one, and neither ends the other's.
+func (a *App) TerminalRestart(agent, replace string, cols, rows int) (TerminalView, error) {
+	a.termMu.Lock()
+	t := a.terminals()[agent]
+	if t != nil && t.id != replace {
+		a.termMu.Unlock()
+		return viewOf(t), nil
+	}
+	a.termMu.Unlock()
+	if t != nil {
+		a.endTerminalID(agent, t.id)
+	}
 	return a.startTerminal(agent, cols, rows)
 }
 
@@ -171,13 +182,21 @@ func (a *App) startTerminal(agent string, cols, rows int) (TerminalView, error) 
 }
 
 func (a *App) endTerminal(agent string) {
+	a.endTerminalID(agent, "")
+}
+
+// endTerminalID ends the assistant's terminal if it is the one with that id,
+// or whichever it has when id is empty.
+func (a *App) endTerminalID(agent, id string) {
 	a.termMu.Lock()
 	t := a.terminals()[agent]
+	if t == nil || (id != "" && t.id != id) {
+		a.termMu.Unlock()
+		return
+	}
 	delete(a.terminals(), agent)
 	a.termMu.Unlock()
-	if t != nil {
-		t.session.Close()
-	}
+	t.session.Close()
 }
 
 // endTerminals ends every terminal: the app is closing, or switching between

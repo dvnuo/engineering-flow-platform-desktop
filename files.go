@@ -34,9 +34,10 @@ type FileList struct {
 // listUpTo is how many entries of one folder are listed.
 const listUpTo = 2000
 
-// unlisted are left out of the panel: the app's own folder, version
-// control's, and the notes systems keep about a folder.
-var unlisted = map[string]bool{chat.FolderName: true, ".git": true, ".DS_Store": true, "Thumbs.db": true, "desktop.ini": true}
+// unlisted are left out of the panel: version control's folder and the notes
+// systems keep about a folder. The app's own folder is left out of the
+// project folder itself only.
+var unlisted = map[string]bool{".git": true, ".DS_Store": true, "Thumbs.db": true, "desktop.ini": true}
 
 // ProjectFiles lists a folder of an assistant's project, by its path in the
 // sandbox: /workspace for the project folder itself. Folders come first.
@@ -62,24 +63,46 @@ func (a *App) ProjectFiles(agent, guest string) (FileList, error) {
 	if err != nil {
 		return FileList{}, err
 	}
-	list := FileList{Path: guest, Entries: []FileEntry{}}
+	// Sorted (folders first) before the cut, so that a folder is never left
+	// out for files; only what is listed is looked at further.
+	type found struct {
+		entry  fs.DirEntry
+		dir    bool
+		target fs.FileInfo // what a link (or a Windows junction) leads to
+	}
+	var all []found
 	for _, e := range entries {
 		name := e.Name()
-		if unlisted[name] {
+		if unlisted[name] || (name == chat.FolderName && guest == "/workspace") {
 			continue
 		}
-		if len(list.Entries) == listUpTo {
-			list.More = true
-			break
-		}
-		entry := FileEntry{Name: name, Path: guest + "/" + name, Dir: e.IsDir()}
-		st, err := e.Info()
+		f := found{entry: e, dir: e.IsDir()}
 		if e.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
-			// A link (or a Windows junction) is what it leads to; one that
-			// leads out of the project fails when it is opened.
-			if target, terr := os.Stat(filepath.Join(full, name)); terr == nil {
-				st, err, entry.Dir = target, nil, target.IsDir()
+			// A link is what it leads to; one that leads out of the project
+			// fails when it is opened.
+			if target, err := os.Stat(filepath.Join(full, name)); err == nil {
+				f.target, f.dir = target, target.IsDir()
 			}
+		}
+		all = append(all, f)
+	}
+	sort.SliceStable(all, func(i, j int) bool {
+		x, y := all[i], all[j]
+		if x.dir != y.dir {
+			return x.dir
+		}
+		return strings.ToLower(x.entry.Name()) < strings.ToLower(y.entry.Name())
+	})
+	list := FileList{Path: guest, Entries: []FileEntry{}}
+	if len(all) > listUpTo {
+		all, list.More = all[:listUpTo], true
+	}
+	for _, f := range all {
+		name := f.entry.Name()
+		entry := FileEntry{Name: name, Path: guest + "/" + name, Dir: f.dir}
+		st, err := f.target, error(nil)
+		if st == nil {
+			st, err = f.entry.Info()
 		}
 		if err == nil {
 			entry.Modified = st.ModTime().UnixMilli()
@@ -89,12 +112,5 @@ func (a *App) ProjectFiles(agent, guest string) (FileList, error) {
 		}
 		list.Entries = append(list.Entries, entry)
 	}
-	sort.SliceStable(list.Entries, func(i, j int) bool {
-		x, y := list.Entries[i], list.Entries[j]
-		if x.Dir != y.Dir {
-			return x.Dir
-		}
-		return strings.ToLower(x.Name) < strings.ToLower(y.Name)
-	})
 	return list, nil
 }

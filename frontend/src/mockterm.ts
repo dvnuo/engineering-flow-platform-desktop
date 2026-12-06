@@ -110,7 +110,9 @@ export function demoTerminals(emit: Emit) {
       const sh = shells.get(agent);
       return sh ? view(sh) : start(agent, cols, rows);
     },
-    async TerminalRestart(agent: string, cols: number, rows: number) {
+    async TerminalRestart(agent: string, replace: string, cols: number, rows: number) {
+      const sh = shells.get(agent);
+      if (sh && sh.id !== replace) return view(sh);
       shells.delete(agent);
       return start(agent, cols, rows);
     },

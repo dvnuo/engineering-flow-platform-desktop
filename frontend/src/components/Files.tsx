@@ -29,6 +29,8 @@ export function FilesTab({ agent }: { agent: AgentView }) {
   const working = useStore((s) => Object.entries(s.chats).some(([key, c]) => c.busy && key.startsWith(`${agent.name}\n`)));
   const openRef = useRef(open);
   openRef.current = open;
+  // The latest reading asked for, by folder: an answer to an older one that comes later is left out.
+  const asked = useRef(new Map<string, number>());
 
   useEffect(() => {
     openBefore.set(agent.name, open);
@@ -37,15 +39,18 @@ export function FilesTab({ agent }: { agent: AgentView }) {
   const read = useCallback(
     async (paths: string[]) => {
       const read = await Promise.all(
-        paths.map(async (path): Promise<[string, Folder]> => {
+        paths.map(async (path): Promise<[string, Folder, number]> => {
+          const n = (asked.current.get(path) ?? 0) + 1;
+          asked.current.set(path, n);
           try {
-            return [path, { list: await api.ProjectFiles(agent.name, path), error: '' }];
+            return [path, { list: await api.ProjectFiles(agent.name, path), error: '' }, n];
           } catch (e) {
-            return [path, { list: null, error: errorText(e) }];
+            return [path, { list: null, error: errorText(e) }, n];
           }
         }),
       );
-      setFolders((before) => ({ ...before, ...Object.fromEntries(read) }));
+      const latest = read.filter(([path, , n]) => asked.current.get(path) === n);
+      if (latest.length) setFolders((before) => ({ ...before, ...Object.fromEntries(latest.map(([path, folder]) => [path, folder])) }));
     },
     [agent.name],
   );

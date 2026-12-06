@@ -729,7 +729,8 @@ export interface Api {
   ProjectFiles(agent: string, path: string): Promise<FileList>;
   /** The assistant's terminal as it is, started when it has none; one that ended stays ended until TerminalRestart. */
   TerminalOpen(agent: string, cols: number, rows: number): Promise<TerminalView>;
-  TerminalRestart(agent: string, cols: number, rows: number): Promise<TerminalView>;
+  /** A new shell in place of replace, the one shown; when another page started one already, that one. */
+  TerminalRestart(agent: string, replace: string, cols: number, rows: number): Promise<TerminalView>;
   TerminalEnd(agent: string): Promise<void>;
   /** What was typed or pasted, as xterm.js gives it. */
   TerminalWrite(id: string, data: string): Promise<void>;

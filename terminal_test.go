@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -143,9 +144,14 @@ func TestTerminalInTheDemoSandbox(t *testing.T) {
 	if err := a.TerminalWrite(v.ID, "ls\r"); err == nil {
 		t.Fatal("typing into an ended terminal went through")
 	}
-	fresh, err := a.TerminalRestart("demo", 80, 24)
+	fresh, err := a.TerminalRestart("demo", v.ID, 80, 24)
 	if err != nil || fresh.ID == v.ID || !fresh.Running {
 		t.Fatalf("restart: %+v %v", fresh, err)
+	}
+	// A second window asking to replace the same ended shell gets the new one.
+	again, err := a.TerminalRestart("demo", v.ID, 80, 24)
+	if err != nil || again.ID != fresh.ID || !again.Running {
+		t.Fatalf("second restart of the ended shell: %+v %v (want %s)", again, err, fresh.ID)
 	}
 	a.TerminalEnd("demo")
 	if err := a.TerminalWrite(fresh.ID, "ls\r"); err == nil {
@@ -191,5 +197,22 @@ func TestProjectFiles(t *testing.T) {
 	}
 	if _, err := a.ProjectFiles("demo", "/workspace/missing"); err == nil {
 		t.Fatal("listed a folder that is not there")
+	}
+
+	// A .spark of the project's own, deeper down, is listed.
+	writeFiles(t, project, map[string]string{"src/.spark/notes.md": "n"})
+	if sub, err = a.ProjectFiles("demo", "/workspace/src"); err != nil || len(sub.Entries) != 2 || sub.Entries[0].Name != ".spark" {
+		t.Fatalf("src with its own .spark: %+v %v", sub, err)
+	}
+
+	// Past the limit, folders are kept and files are cut.
+	many := map[string]string{"big/zz-folder/x": ""}
+	for i := range listUpTo + 5 {
+		many[fmt.Sprintf("big/a%05d.txt", i)] = ""
+	}
+	writeFiles(t, project, many)
+	big, err := a.ProjectFiles("demo", "/workspace/big")
+	if err != nil || !big.More || len(big.Entries) != listUpTo || big.Entries[0].Name != "zz-folder" || !big.Entries[0].Dir {
+		t.Fatalf("big folder: more %v, %d entries, first %+v, %v", big.More, len(big.Entries), big.Entries[0], err)
 	}
 }
