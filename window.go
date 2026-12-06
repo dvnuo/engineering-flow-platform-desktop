@@ -154,6 +154,17 @@ func (w *Window) Call(method string, args []json.RawMessage) (json.RawMessage, e
 		}
 		paths, _ := json.Marshal(picked)
 		return w.forward("AttachPaths", []json.RawMessage{args[0], paths})
+	case "AttachFolder":
+		var agent, title string
+		if err := errors.Join(arg(0, &agent), arg(1, &title)); err != nil {
+			return nil, err
+		}
+		folder, err := pickFolder(w.ctx, title, "")
+		if err != nil || folder == "" {
+			return answer([]Attachment{}, err)
+		}
+		paths, _ := json.Marshal([]string{folder})
+		return w.forward("AttachPaths", []json.RawMessage{args[0], paths})
 	}
 	return w.forward(method, args)
 }

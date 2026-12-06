@@ -42,7 +42,6 @@ export const IconSidebar = (p: P) => <Icon {...p}><rect x="3" y="4" width="18" h
 export const IconPlay = (p: P) => <Icon {...p}><path d="M7 5v14l12-7Z" /></Icon>;
 export const IconPower = (p: P) => <Icon {...p}><path d="M12 3v9M6.3 7.3a8 8 0 1 0 11.4 0" /></Icon>;
 export const IconRefresh = (p: P) => <Icon {...p}><path d="M20 11a8 8 0 0 0-14.3-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.5L20 16M20 20v-4h-4" /></Icon>;
-export const IconClip = (p: P) => <Icon {...p}><path d="m20 11.5-8.2 8.2a5 5 0 0 1-7-7l8.500-8.500a3.300 3.300 0 0 1 4.700 4.700L9.700 17.200a1.700 1.700 0 0 1-2.400-2.400l7.700-7.700" /></Icon>;
 export const IconGlobe = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></Icon>;
 export const IconBrain = (p: P) => <Icon {...p}><path d="M12 3a7 7 0 0 0-4 12.700V18a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.300A7 7 0 0 0 12 3ZM9.500 22h5" /></Icon>;
 export const IconShield = (p: P) => <Icon {...p}><path d="M12 3 5 6v5c0 4.500 3 8.300 7 10 4-1.700 7-5.500 7-10V6Z" /><path d="m9.500 12 2 2 3.500-4" /></Icon>;

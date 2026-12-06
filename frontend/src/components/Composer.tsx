@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { api, type AgentView, type Attachment, type Command, type Model } from '../api';
 import {
-  abort, attachPasted, chatKey, dropQueued, effortLabel, effortOf, emptyDraft, fail, getState, modelChoices, modelOf, queueMessage, send,
+  abort, attachPasted, chatKey, compactChat, contextUse, effortLabel, effortOf, emptyDraft, fail, getState, modelChoices, modelOf, send,
   setDraft, setEffort, setModel, splitAttachments, useStore, useT, type Chat,
 } from '../store';
 import { builtInFor, builtIns, type BuiltIn } from '../commands';
 import type { Key } from '../i18n';
-import { IconArrowUp, IconClip, IconFile, IconStop, IconX } from '../icons';
+import { IconArrowUp, IconFile, IconFolder, IconPlus, IconStop } from '../icons';
 import { Menu, type MenuItem } from './Common';
 import { ComposerFile } from './Images';
 
@@ -31,10 +31,55 @@ function groupOf(source: string | undefined): Key {
   return 'skills';
 }
 
+/** 84k, 1M: a count of tokens as Claude Code shows one. */
+function tokensShort(n: number): string {
+  if (n >= 1e6) return `${+(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `${Math.round(n / 1e3)}k`;
+  return String(n);
+}
+
+/**
+ * How full the context window is, as a ring beside the model; its menu gives
+ * the numbers and compacts the conversation.
+ */
+function ContextGauge({ agent, session, busy }: { agent: string; session: string; busy: boolean }) {
+  const t = useT();
+  // Each on its own: a selector must give back the same value while nothing changed.
+  const used = useStore((s) => contextUse(s, agent, session).used);
+  const window = useStore((s) => contextUse(s, agent, session).window);
+  if (used <= 0) return null;
+  const share = window > 0 ? Math.min(1, used / window) : 0;
+  const percent = Math.round(share * 100);
+  const summary = window > 0
+    ? t('contextUsed', { used: tokensShort(used), window: tokensShort(window), percent: String(percent) })
+    : t('contextUsedOnly', { used: tokensShort(used) });
+  const level = share >= 0.95 ? 'full' : share >= 0.8 ? 'high' : '';
+  const r = 6.5;
+  const around = 2 * Math.PI * r;
+  const items: MenuItem[] = [
+    { label: t('contextTitle'), heading: true },
+    { label: summary, disabled: true, name: 'context-numbers' },
+    { label: '', divider: true },
+    { label: t('contextCompact'), hint: '/compact', disabled: busy, name: 'context-compact', onSelect: () => void compactChat() },
+  ];
+  return (
+    <Menu items={items} className={`context-btn ${level}`} up align="right" title={summary} data={{ 'data-percent': String(percent) }}>
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="8" cy="8" r={r} className="context-track" />
+        <circle
+          cx="8" cy="8" r={r} className="context-fill"
+          strokeDasharray={`${around * share} ${around}`} transform="rotate(-90 8 8)"
+        />
+      </svg>
+      {window > 0 && <span className="context-percent">{percent}%</span>}
+    </Menu>
+  );
+}
+
 /**
  * Where the user writes. What is written stays with its conversation while
- * the user looks at another one; files can be picked, dropped on the window
- * or pasted; while a turn runs, what is sent waits for it to end.
+ * the user looks at another one; files and folders can be picked, dropped on
+ * the window or pasted; what is sent while a turn runs joins it.
  */
 export function Composer({ agent, chat, session }: { agent: AgentView; chat: Chat; session: string }) {
   const t = useT();
@@ -53,6 +98,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
   const seed = useStore((s) => s.seed);
   const lang = useStore((s) => s.lang);
   const seeded = useRef(seed.nonce);
+  const [copying, setCopying] = useState(false); // a folder is being copied into the project
 
   // The draft as it is now: a handler may run before the next render.
   const current = () => getState().drafts[key] ?? emptyDraft;
@@ -150,9 +196,8 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
       return file;
     });
     setDraft(key, emptyDraft);
-    // While a turn runs, the message waits for it to end.
-    if (chat.busy) queueMessage(message, attached);
-    else void send(message, attached);
+    // While a turn runs, the message joins it: OpenCode reads it at the turn's next step.
+    void send(message, attached);
   };
 
   // What the user said last in this conversation, without its files.
@@ -208,16 +253,37 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
     }
   };
 
+  const addPicked = (picked: Attachment[] | null) => {
+    const old = current().files;
+    if (picked?.length) setFiles([...old, ...picked.filter((p) => !old.some((o) => o.path === p.path))]);
+  };
+
   const attach = async () => {
     try {
-      const picked = await api.AttachFiles(agent.name);
-      const old = current().files;
-      if (picked?.length) setFiles([...old, ...picked.filter((p) => !old.some((o) => o.path === p.path))]);
+      addPicked(await api.AttachFiles(agent.name));
     } catch (e) {
       fail(e);
     }
     area.current?.focus();
   };
+
+  // A folder from elsewhere is copied into the project, which can take a while.
+  const attachFolder = async () => {
+    setCopying(true);
+    try {
+      addPicked(await api.AttachFolder(agent.name, t('attachFolderTitle')));
+    } catch (e) {
+      fail(e);
+    } finally {
+      setCopying(false);
+    }
+    area.current?.focus();
+  };
+
+  const plus: MenuItem[] = [
+    { label: t('attachFiles'), icon: <IconFile size={15} />, name: 'attach-files', onSelect: () => void attach() },
+    { label: t('attachFolder'), hint: t('attachFolderHint'), icon: <IconFolder size={15} />, name: 'attach-folder', onSelect: () => void attachFolder() },
+  ];
 
   // A pasted screenshot or copied file is attached. Text that comes with a
   // picture of itself (cells copied from a spreadsheet) is pasted as text.
@@ -309,18 +375,6 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
           ))}
         </div>
       )}
-      {chat.queued.length > 0 && (
-        <div className="queued-list" aria-label={t('queuedTitle')}>
-          {chat.queued.map((q) => (
-            <div key={q.id} className="queued" title={q.text}>
-              <span className="queued-tag">{t('queuedTag')}</span>
-              <span className="queued-text">{q.text || q.files.map((f) => f.name).join(', ')}</span>
-              {q.files.length > 0 && q.text && <span className="queued-files"><IconFile size={13} />{q.files.length}</span>}
-              <button type="button" className="icon-btn sm" title={t('queuedDrop')} onClick={() => dropQueued(q.id)}><IconX size={13} /></button>
-            </div>
-          ))}
-        </div>
-      )}
       <div className="composer">
         {files.length > 0 && (
           <div className="attachments">
@@ -337,18 +391,13 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
           onPaste={onPaste}
         />
         <div className="composer-bar">
-          <button type="button" className="icon-btn" title={t('attach')} onClick={() => void attach()}><IconClip /></button>
-          {/* The level shows beside the model once one is picked; the model's default goes unsaid. */}
-          <Menu
-            items={menu} className="model-btn" up title={t('modelMenu')} disabled={menu.length === 0}
-            data={{ 'data-effort': levels.length > 0 ? effort : '' }}
-          >
-            <span className="model-name">{modelLabel}</span>
-            {levels.length > 0 && effort && <span className="model-effort">{effortLabel(effort, t)}</span>}
+          <Menu items={plus} className="icon-btn plus-btn" up title={t('attach')} disabled={copying}>
+            <IconPlus />
           </Menu>
+          {copying && <span className="composer-note">{t('attachCopying')}</span>}
           <span className="grow" />
           {chat.busy && canSend && (
-            <button type="button" className="send queue" title={t('queueSend')} onClick={submit}><IconArrowUp /></button>
+            <button type="button" className="send steer" title={t('sendNow')} onClick={submit}><IconArrowUp /></button>
           )}
           {chat.busy ? (
             <button type="button" className="send stop" title={`${t('stopTurn')} (Esc)`} onClick={() => void abort()}><IconStop /></button>
@@ -356,6 +405,19 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
             <button type="button" className="send" title={t('send')} disabled={!canSend} onClick={submit}><IconArrowUp /></button>
           )}
         </div>
+      </div>
+      {/* Outside the box, as in Claude Code: the model with its thinking level, and how full the context is. */}
+      <div className="composer-foot">
+        {/* The level shows beside the model once one is picked; the model's default goes unsaid. */}
+        <Menu
+          items={menu} className="model-btn" up title={t('modelMenu')} disabled={menu.length === 0}
+          data={{ 'data-effort': levels.length > 0 ? effort : '' }}
+        >
+          <span className="model-name">{modelLabel}</span>
+          {levels.length > 0 && effort && <span className="model-effort">{effortLabel(effort, t)}</span>}
+        </Menu>
+        <span className="grow" />
+        {session && <ContextGauge agent={agent.name} session={session} busy={chat.busy} />}
       </div>
     </div>
   );

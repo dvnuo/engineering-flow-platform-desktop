@@ -1695,19 +1695,20 @@ func (h *Hub) settle(sessionID string, turn int) {
 	}
 }
 
-// begin marks a session busy for a message the user just sent.
-func (h *Hub) begin(sessionID string) int {
+// begin marks a session busy for a message the user just sent. running says
+// it was busy already: the message joins the turn that runs.
+func (h *Hub) begin(sessionID string) (turn int, running bool) {
 	h.mu.Lock()
 	s := h.sess(sessionID)
-	changed := !s.busy
+	running = s.busy
 	s.turn++
-	turn := s.turn
+	turn = s.turn
 	s.busy, s.retry, s.touched = true, "", time.Now()
 	h.mu.Unlock()
-	if changed {
+	if !running {
 		h.emit(EvStatus, SessionStatus{Agent: h.name, SessionID: sessionID, Busy: true})
 	}
-	return turn
+	return turn, running
 }
 
 // --- what the UI asks for ---
@@ -1819,9 +1820,13 @@ func (h *Hub) Send(sessionID, text, model, variant string) error {
 		})
 		return nil
 	}
-	turn := h.begin(sessionID)
+	// A message sent while a turn runs joins it: OpenCode keeps it at once and
+	// the agent reads it when it has finished the step it is on.
+	turn, running := h.begin(sessionID)
 	if err := h.oc.Prompt(ctx, sessionID, text, model, variant); err != nil {
-		h.settle(sessionID, turn)
+		if !running {
+			h.settle(sessionID, turn)
+		}
 		return err
 	}
 	return nil
@@ -1867,7 +1872,7 @@ func (h *Hub) commandList(ctx context.Context) []opencode.Command {
 // inBackground marks a session busy and runs a call that lasts a whole turn (a
 // slash command, a compaction) without holding up the caller.
 func (h *Hub) inBackground(sessionID string, call func(context.Context) error) {
-	turn := h.begin(sessionID)
+	turn, _ := h.begin(sessionID)
 	h.mu.Lock()
 	conn := h.ctx
 	h.mu.Unlock()

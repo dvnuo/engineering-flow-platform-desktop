@@ -270,6 +270,58 @@ func TestConversation(t *testing.T) {
 	}
 }
 
+// A message sent while the agent works joins its turn: it is kept at once,
+// answered before the turn ends, and the turn does not end in between.
+func TestAMessageSentMidTurnJoinsTheTurn(t *testing.T) {
+	f := setup(t)
+	s, err := f.hub.CreateSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.hub.Send(s.ID, "hello there", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	_, from := f.rec.wait(t, 0, "the reply to start", func(name string, payload any) bool {
+		u, ok := payload.(MessageUpdate)
+		return ok && u.Message.Role == "assistant" && len(u.Message.Parts) > 0
+	})
+	if err := f.hub.Send(s.ID, "and keep it short", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.wait(t, from, "the second message to be kept", func(name string, payload any) bool {
+		u, ok := payload.(MessageUpdate)
+		return ok && u.Message.Role == "user" && text(u.Message) == "and keep it short"
+	})
+	_, end := f.rec.wait(t, from, "the turn to end", idle(s.ID))
+
+	f.rec.mu.Lock()
+	for _, e := range f.rec.events[:end-1] {
+		if st, ok := e.payload.(SessionStatus); ok && st.SessionID == s.ID && !st.Busy {
+			t.Errorf("the turn ended before the message sent during it was answered")
+		}
+	}
+	f.rec.mu.Unlock()
+
+	tr, err := f.hub.Transcript(s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roles := ""
+	for _, m := range tr.Messages {
+		roles += m.Role + " "
+	}
+	if roles != "user assistant user assistant " {
+		t.Fatalf("messages: %s", roles)
+	}
+	if last := tr.Messages[3]; !strings.Contains(text(last), "keep it short") || last.Error != "" {
+		t.Errorf("the second reply: %q %q", text(last), last.Error)
+	}
+	// Each reply says how full the context is, and it grows.
+	if a, b := tr.Messages[1].Context, tr.Messages[3].Context; a <= 0 || b <= a {
+		t.Errorf("context use: %d then %d", a, b)
+	}
+}
+
 func TestPermission(t *testing.T) {
 	f := setup(t)
 	s, _ := f.hub.CreateSession()

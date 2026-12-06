@@ -466,11 +466,6 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .drop-hint-box { padding: 9px 16px; border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); font-size: 13px; }
 
 /* Messages waiting for the turn to end, above the composer. */
-.queued-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
-.queued { display: flex; align-items: center; gap: 8px; padding: 3px 4px 3px 10px; border-radius: 10px; background: var(--sunken); border: 1px solid var(--border); font-size: 12.5px; min-width: 0; }
-.queued-tag { flex: 0 0 auto; font-size: 11px; color: var(--faint); }
-.queued-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.queued-files { display: inline-flex; align-items: center; gap: 3px; color: var(--faint); font-size: 11.5px; flex: 0 0 auto; }
 
 /* What a conversation in the list is doing. */
 .activity { display: inline-flex; align-items: center; justify-content: center; width: 14px; flex: 0 0 auto; }
@@ -559,8 +554,21 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .send { width: 30px; height: 30px; border-radius: 50%; border: none; background: var(--primary); color: var(--on-primary); display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
 .send:disabled { background: var(--border-strong); color: var(--surface); }
 .send:hover:not(:disabled) { background: var(--primary-hover); }
-.send.queue { margin-right: 4px; background: none; color: var(--text); border: 1px solid var(--border-strong); }
-.send.queue:hover { background: var(--hover); }
+.send.steer { margin-right: 4px; background: none; color: var(--text); border: 1px solid var(--border-strong); }
+.send.steer:hover { background: var(--hover); }
+.plus-btn[aria-expanded="true"], .plus-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.plus-btn:disabled { opacity: 0.5; }
+.composer-note { font-size: 12px; color: var(--faint); margin-left: 4px; }
+/* Below the box: the model and the context gauge. */
+.composer-foot { display: flex; align-items: center; gap: 4px; padding: 4px 2px 0; min-height: 28px; }
+.context-btn { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border: none; background: none; border-radius: 7px; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.context-btn:hover, .context-btn[aria-expanded="true"] { background: var(--hover); color: var(--muted); }
+.context-track { fill: none; stroke: var(--border-strong); stroke-width: 2.2; }
+.context-fill { fill: none; stroke: var(--muted); stroke-width: 2.2; stroke-linecap: round; }
+.context-btn.high .context-fill { stroke: var(--warn); }
+.context-btn.full .context-fill { stroke: var(--bad); }
+.context-btn.high .context-percent { color: var(--warn); }
+.context-btn.full .context-percent { color: var(--bad); }
 .attachments { display: flex; flex-wrap: wrap; padding: 0 0 5px; }
 
 .slash { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); max-height: 280px; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); padding: 5px; z-index: 20; }
@@ -629,6 +637,24 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .field small .bad { color: var(--bad); }
 .field input, .field select { width: 100%; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--control); background: var(--bg); outline: none; user-select: text; min-width: 0; }
 .field input:focus, .field select:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); }
+.field input:disabled, .field select:disabled { color: var(--muted); background: var(--sunken); }
+
+/* A connector's settings, as the Portal lays them out. */
+.conn-form { margin-top: 8px; }
+.conn-form .notice { margin-bottom: 12px; }
+.conn-heading { font-size: 13px; font-weight: 600; margin: 16px 0 8px; }
+.conn-rows { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; margin-bottom: 14px; }
+.conn-card { align-self: stretch; border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px 2px; background: var(--surface); }
+.conn-card-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; min-width: 0; }
+.conn-card-head b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); column-gap: 12px; }
+.toggle-field { display: flex; align-items: center; gap: 10px; }
+.toggle-field > span { margin-bottom: 0; }
+.conn-grid .toggle-field, .conn-grid .multi-field { grid-column: 1 / -1; }
+.conn-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.conn-choice { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 999px; font-size: 12.5px; cursor: pointer; }
+.conn-choice.on { border-color: var(--focus); background: var(--accent-soft); }
+.field .conn-choice input { width: auto; margin: 0; padding: 0; border: 0; box-shadow: none; }
 .row { display: flex; gap: 8px; align-items: center; }
 .row input { flex: 1 1 auto; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

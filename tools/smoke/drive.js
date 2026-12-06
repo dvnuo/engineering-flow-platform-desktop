@@ -49,6 +49,9 @@
     await report('reply has heading/code/list: ' + [/我做了什么/.test(reply), /func Health/.test(reply), /模拟错误/.test(reply)].join(' '));
     // Steps of a turn are folded into one line once it ends.
     await report('steps: ' + all('.msg.assistant .work-title, .msg.assistant .tool-name').map((e) => e.textContent).join(','));
+    // Below the box: the model, and how full the context window is after the reply.
+    await until('the context gauge', () => one('.composer-foot .context-btn'));
+    await report('context gauge: ' + one('.context-btn').dataset.percent + '% | ' + one('.context-btn').title + ' | + menu: ' + !!one('.composer-bar .plus-btn'));
     await until('the title', () => one('.session.open') && !/新对话|新對話|New chat/.test(one('.session.open').innerText));
     await report('session title: ' + one('.session.open').innerText.trim());
     await shot('3-reply');
@@ -104,24 +107,23 @@
     type('write a long answer');
     enter();
     await until('the answer to start', () => all('.msg.assistant').length > answersBefore && one('.send.stop'));
-    // What is written while a turn runs waits for it; a stopped turn hands it back.
-    type('queued while busy');
+    // What is written while a turn runs joins it at once, and the turn goes on.
+    type('added while busy');
     enter();
-    await until('the queued message', () => one('.queued-list') && box() === '');
-    await report('queued while busy: ' + all('.queued').length);
+    await until('the message sent mid-turn', () => box() === '' && all('.msg.user').some((m) => /added while busy/.test(m.innerText)));
+    await report('sent while busy: in the thread, turn still running = ' + !!one('.send.stop'));
+    expect(!!one('.send.stop'), 'a message sent mid-turn leaves the turn running');
     await sleep(600);
     one('.composer textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await until('the stopped turn to end', idle);
     await report('stopped marker: ' + !!one('.stopped'));
-    await until('the queued message back in the box', () => !one('.queued-list') && box() === 'queued while busy', 10000);
-    await report('queued message after Esc: back in the box');
     await report('mark at the end of the thread: ' + !!one('.presence .mark'));
 
     // The commands the app carries out itself. Enter on the menu's first match runs one.
     const shownBefore = all('.msg').length;
     type('/undo');
     enter();
-    await until('the undone message to leave', () => all('.msg').length < shownBefore && box() === 'write a long answer');
+    await until('the undone message to leave', () => all('.msg').length < shownBefore && box() === 'added while busy');
     await report('undo: ' + shownBefore + ' -> ' + all('.msg').length + ' messages, text back in the box, redo offered: ' + !!one('.notice .link-btn'));
     await shot('5a-undone');
     type('/redo');

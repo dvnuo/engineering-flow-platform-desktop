@@ -260,3 +260,27 @@ func TestDecode(t *testing.T) {
 		}
 	}
 }
+
+func TestContextWindowAndUse(t *testing.T) {
+	m := ParseModels(decode(t, `{"all":[{"id":"a","name":"A","models":{
+	  "big":{"name":"Big","limit":{"context":1048576,"output":65536}},
+	  "unknown":{"name":"Unknown"}}}]}`), "")
+	got := map[string]int64{}
+	for _, item := range m.Items {
+		got[item.ID] = item.Context
+	}
+	if got["a/big"] != 1048576 || got["a/unknown"] != 0 {
+		t.Fatalf("context windows: %v", got)
+	}
+
+	list := ParseMessages(decode(t, `[
+	 {"info":{"id":"msg_1","role":"assistant","tokens":{"input":1200,"output":300,"reasoning":50,"cache":{"read":40000,"write":800}}},"parts":[]},
+	 {"info":{"id":"msg_2","role":"assistant","summary":true,"tokens":{"input":42350,"output":900,"reasoning":0,"cache":{"read":0,"write":0}}},"parts":[]},
+	 {"info":{"id":"msg_3","role":"assistant","tokens":{"input":10,"output":5,"reasoning":0}},"parts":[]}
+	]`))
+	// Usage counts what was charged as before; the context counts the cache too,
+	// and after a compaction only the summary that now stands for the conversation.
+	if list[0].Tokens != 1550 || list[0].Context != 42350 || list[1].Context != 900 || list[2].Context != 15 {
+		t.Fatalf("got %+v", list)
+	}
+}

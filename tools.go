@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"net/http"
 	"os"
@@ -175,6 +176,30 @@ func (a *App) RefreshTools() (hosttools.Status, error) {
 	defer cancel()
 	err := m.Refresh(ctx)
 	return m.Status(), err
+}
+
+// ConnectorForm reads a connector's settings from the Portal as a form for
+// the page to draw (the Portal's DESKTOP_CONTRACT.md, section 13).
+func (a *App) ConnectorForm(id string) (json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	return a.toolbox().ConnectorForm(ctx, id)
+}
+
+// SaveConnector stores a connector's form on the Portal as the member's own
+// settings, the way the Portal's Connectors page does.
+func (a *App) SaveConnector(id string, body map[string]any) (hosttools.ConnectorSaved, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	return a.toolbox().SaveConnector(ctx, id, body)
+}
+
+// SetConnectorMode makes a connector follow the member's group's Default
+// connectors ("system") or the member's own ("custom").
+func (a *App) SetConnectorMode(id, mode string) (hosttools.ConnectorSaved, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	return a.toolbox().SetConnectorMode(ctx, id, mode)
 }
 
 // PortalSignIn opens the Portal's approval page in the browser and waits for
