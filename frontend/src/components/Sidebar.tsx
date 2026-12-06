@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 import type { AgentView, Session } from '../api';
 import { api } from '../api';
 import {
-  chatKey, connect, fail, newChat, openDialog, openSession, openWindow, refreshAgents, renameSession, selectAgent, sessionTitle,
-  stopAgent, useStore, useT, type Chat, type SessionsOf,
+  chatKey, connect, fail, inOrder, moveSession, newChat, openDialog, openSession, openWindow, orderByTime, refreshAgents, renameSession,
+  selectAgent, sessionTitle, stopAgent, useStore, useT, type Chat, type SessionsOf,
 } from '../store';
 import type { Key } from '../i18n';
 import {
@@ -63,7 +63,8 @@ export function AgentsPane() {
   const usable = !!env && (!!env.lorPath || env.settings.demo);
   const [query, setQuery] = useState('');
   const sessions = useStore((s) => s.sessions[s.agent]);
-  const found = query.trim() ? matching(sessions?.list ?? [], query) : [];
+  const kept = useStore((s) => s.order[s.agent]);
+  const found = query.trim() ? matching(inOrder(sessions?.list ?? [], kept), query) : [];
 
   return (
     <aside className="pane">
@@ -180,6 +181,14 @@ function groupOf(updated: number, now: number): Key {
   return 'earlier';
 }
 
+const sessionType = 'application/x-efp-session';
+
+/**
+ * An agent's conversations: by their latest activity under Today, Yesterday
+ * and so on, until the member drags one to another place. From then on the
+ * list is in the member's order (new ones on top) until they ask for the
+ * order by time again.
+ */
 function SessionList({ agent, sessions, query }: { agent: string; sessions: SessionsOf | undefined; query: string }) {
   const t = useT();
   const open = useStore((s) => s.session);
@@ -187,55 +196,117 @@ function SessionList({ agent, sessions, query }: { agent: string; sessions: Sess
   const unread = useStore((s) => s.unread);
   const elsewhere = useStore((s) => s.elsewhere);
   const member = useStore((s) => s.tools?.signedIn === true);
+  const kept = useStore((s) => s.order[agent]);
   const [renaming, setRenaming] = useState('');
+  const [dragged, setDragged] = useState('');
+  const [slot, setSlot] = useState(-1); // where the dragged one would land: before row `slot`, or after the last
   if (!sessions?.loaded) return null;
   if (sessions.list.length === 0) return <div className="session-empty">{t('noSessions')}</div>;
-  const list = query.trim() ? matching(sessions.list, query) : sessions.list;
+  const all = inOrder(sessions.list, kept);
+  const searching = query.trim() !== '';
+  const list = searching ? matching(all, query) : all;
   if (list.length === 0) return <div className="session-empty">{t('searchNone')}</div>;
 
+  // Only the whole list can be put in another order, not what a search found.
+  const movable = !searching && list.length > 1;
+  const from = list.findIndex((s) => s.id === dragged);
+  const ours = (e: DragEvent<HTMLDivElement>) => from >= 0 && e.dataTransfer.types.includes(sessionType);
+  // Where a drop at the pointer's height puts the dragged row, worked out from
+  // the rows as they are now (one may have come or gone since the drag began):
+  // before the first row whose middle is below the pointer, else after the last.
+  // A heading or the space below the last row is a place to drop as well.
+  const slotAt = (e: DragEvent<HTMLDivElement>) => {
+    for (const row of e.currentTarget.querySelectorAll<HTMLElement>('[data-slot]')) {
+      const box = row.getBoundingClientRect();
+      if (e.clientY < box.top + box.height / 2) return Number(row.dataset.slot);
+    }
+    return list.length;
+  };
+  const end = () => {
+    setDragged('');
+    setSlot(-1);
+  };
+  // A slot right before or after the dragged row would leave it where it is.
+  const shows = (s: number) => from >= 0 && slot === s && s !== from && s !== from + 1;
+
+  // One flat run of headings and rows: a row whose conversation moves under
+  // another heading while it is dragged is moved, not made anew, so the end
+  // of the drag still reaches it.
   const now = Date.now();
-  const groups: Array<{ key: Key; list: Session[] }> = [];
-  for (const s of list) {
+  let heading: Key | '' = '';
+  const headingOf = (s: Session): Key | '' => {
+    if (kept) return '';
     const key = groupOf(s.updated, now);
-    const last = groups[groups.length - 1];
-    if (last && last.key === key) last.list.push(s);
-    else groups.push({ key, list: [s] });
-  }
+    if (key === heading) return '';
+    heading = key;
+    return key;
+  };
   return (
-    <div className="sessions">
-      {groups.map((group) => (
-        <div key={group.key}>
-          <div className="session-group">{t(group.key)}</div>
-          {group.list.map((s) =>
-            renaming === s.id ? (
-              <RenameBox key={s.id} initial={sessionTitle(s, '')} onDone={(title) => {
-                setRenaming('');
-                if (title !== null) void renameSession(agent, s, title);
-              }} />
-            ) : (
-              <div key={s.id} className={`session${open === s.id ? ' open' : ''}`} onClick={() => openSession(agent, s.id)}>
-                <span className="session-title">{sessionTitle(s, t('untitled'))}</span>
-                {elsewhere[chatKey(agent, s.id)] && (
-                  <span className="session-elsewhere" title={t('inOwnWindow')}><IconWindow size={13} /></span>
-                )}
-                <ActivityMark activity={activityOf(chats[chatKey(agent, s.id)], !!unread[chatKey(agent, s.id)])} />
-                <Menu
-                  className="icon-btn sm row-more" align="left" title={t('rename')}
-                  items={[
-                    { label: t('openWindow'), icon: <IconWindow size={16} />, onSelect: () => void openWindow(agent, s.id) },
-                    { label: t('rename'), icon: <IconEdit size={16} />, onSelect: () => setRenaming(s.id), disabled: !sessions.live },
-                    ...(member ? [{ label: t('shareMenu'), icon: <IconShare size={16} />, onSelect: () => openDialog({ kind: 'share', agent, session: s }) }] : []),
-                    { label: t('delete'), icon: <IconTrash size={16} />, danger: true, disabled: !sessions.live,
-                      onSelect: () => openDialog({ kind: 'delete-session', agent, session: s }) },
-                  ]}
-                >
-                  <IconMore size={16} />
-                </Menu>
-              </div>
-            ),
-          )}
+    <div
+      className="sessions"
+      onDragOver={(e) => {
+        if (!ours(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        setSlot(slotAt(e));
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSlot(-1);
+      }}
+      onDrop={(e) => {
+        if (!ours(e)) return;
+        e.preventDefault();
+        const at = slotAt(e);
+        moveSession(agent, dragged, at > from ? at - 1 : at);
+        end();
+      }}
+    >
+      {kept && (
+        <div className="session-group own">
+          <span>{t('orderOwn')}</span>
+          <button type="button" className="link-btn" title={t('orderByTimeHint')} onClick={() => orderByTime(agent)}>{t('orderByTime')}</button>
         </div>
-      ))}
+      )}
+      {list.flatMap((s, i) => {
+        const group = headingOf(s);
+        const row = renaming === s.id ? (
+          <RenameBox key={s.id} initial={sessionTitle(s, '')} onDone={(title) => {
+            setRenaming('');
+            if (title !== null) void renameSession(agent, s, title);
+          }} />
+        ) : (
+          <div
+            key={s.id} data-slot={i} draggable={movable}
+            className={`session${open === s.id ? ' open' : ''}${s.id === dragged ? ' dragging' : ''}${i === 0 && shows(0) ? ' drop-before' : ''}${shows(i + 1) ? ' drop-after' : ''}`}
+            onClick={() => openSession(agent, s.id)}
+            onDragStart={(e) => {
+              e.dataTransfer.setData(sessionType, s.id);
+              e.dataTransfer.effectAllowed = 'move';
+              setDragged(s.id);
+            }}
+            onDragEnd={end}
+          >
+            <span className="session-title">{sessionTitle(s, t('untitled'))}</span>
+            {elsewhere[chatKey(agent, s.id)] && (
+              <span className="session-elsewhere" title={t('inOwnWindow')}><IconWindow size={13} /></span>
+            )}
+            <ActivityMark activity={activityOf(chats[chatKey(agent, s.id)], !!unread[chatKey(agent, s.id)])} />
+            <Menu
+              className="icon-btn sm row-more" align="left" title={t('rename')}
+              items={[
+                { label: t('openWindow'), icon: <IconWindow size={16} />, onSelect: () => void openWindow(agent, s.id) },
+                { label: t('rename'), icon: <IconEdit size={16} />, onSelect: () => setRenaming(s.id), disabled: !sessions.live },
+                ...(member ? [{ label: t('shareMenu'), icon: <IconShare size={16} />, onSelect: () => openDialog({ kind: 'share', agent, session: s }) }] : []),
+                { label: t('delete'), icon: <IconTrash size={16} />, danger: true, disabled: !sessions.live,
+                  onSelect: () => openDialog({ kind: 'delete-session', agent, session: s }) },
+              ]}
+            >
+              <IconMore size={16} />
+            </Menu>
+          </div>
+        );
+        return group ? [<div key={`group-${group}`} className="session-group">{t(group)}</div>, row] : [row];
+      })}
     </div>
   );
 }

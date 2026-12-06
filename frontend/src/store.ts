@@ -127,6 +127,7 @@ export interface State {
   // on; null in the main window.
   single: WindowTarget | null;
   elsewhere: Record<string, true>; // conversations open in windows of their own, by chatKey; the main window's
+  order: Record<string, string[]>; // by agent: the order the member dragged its conversations into; none is by latest activity
 }
 
 const emptyChat: Chat = {
@@ -143,7 +144,7 @@ let state: State = {
   sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, tools: null, toolsBusy: '', update: null,
   kits: {}, apps: noListing, tasks: noListing,
   view: 'agents', connector: '', app: '', task: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,
-  dialog: null, toasts: [], pane: true, single: null, elsewhere: {},
+  dialog: null, toasts: [], pane: true, single: null, elsewhere: {}, order: {},
 };
 
 const listeners = new Set<() => void>();
@@ -279,8 +280,11 @@ export function setDragging(dragging: boolean) {
 }
 
 /** Files dropped on the window: they are attached to the message being written. */
-export async function attachDropped(paths: string[]) {
+export async function attachDropped(dropped: string[]) {
   setDragging(false);
+  // A drag within the page that ends on it (a conversation moved in the list)
+  // can come as a drop with one empty path on a Mac: that is no file.
+  const paths = dropped.filter((p) => p !== '');
   const key = composerKey();
   if (!key || paths.length === 0) return;
   const agent = state.agent;
@@ -373,6 +377,7 @@ export async function boot() {
   wire();
   const single = await windowTarget().catch(() => null);
   if (single) set({ single, pane: false });
+  else set({ order: readOrder() });
   const env = await api.Environment();
   set({ env });
   applyAppearance(env.settings);
@@ -472,6 +477,8 @@ export async function removeAgent(name: string, deleteSandbox: boolean): Promise
     return false;
   }
   if (state.agent === name) set({ agent: '', session: '' });
+  // Its conversations go with the sandbox; one kept can be adopted again, with them.
+  if (deleteSandbox) orderByTime(name);
   await refreshAgents();
   if (!state.agent) {
     const first = state.agents.find((a) => a.managed);
@@ -730,21 +737,77 @@ export function dropQueued(id: string) {
   updateChat(state.agent, state.session, (c) => ({ ...c, queued: c.queued.filter((q) => q.id !== id) }));
 }
 
-/** Moves a waiting message of the open conversation so that it goes out at place `to` (0 is next). */
-export function moveQueued(id: string, to: number) {
-  updateChat(state.agent, state.session, (c) => {
-    const from = c.queued.findIndex((q) => q.id === id);
-    if (from < 0) return c;
-    const rest = c.queued.filter((q) => q.id !== id);
-    const at = Math.max(0, Math.min(rest.length, to));
-    if (at === from) return c;
-    return { ...c, queued: [...rest.slice(0, at), c.queued[from], ...rest.slice(at)] };
-  });
+// --- the order of the conversations ---
+
+const orderKey = 'efp.order';
+
+/** The orders the member gave the lists, as kept on this computer. */
+function readOrder(): Record<string, string[]> {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(orderKey) ?? '{}');
+    if (!kept || typeof kept !== 'object' || Array.isArray(kept)) return {};
+    const order: Record<string, string[]> = {};
+    for (const [agent, ids] of Object.entries(kept)) {
+      if (Array.isArray(ids)) order[agent] = ids.filter((id): id is string => typeof id === 'string');
+    }
+    return order;
+  } catch {
+    return {};
+  }
+}
+
+function putOrder(order: Record<string, string[]>) {
+  set({ order });
+  // The main window keeps it; a window of one conversation has no list.
+  if (!state.single) localStorage.setItem(orderKey, JSON.stringify(order));
+}
+
+/**
+ * An agent's conversations as its list shows them: the latest first, or, once
+ * the member moved one, in the member's order, with the ones started since on
+ * top (the latest first).
+ */
+export function inOrder(list: Session[], order: string[] | undefined): Session[] {
+  if (!order) return list;
+  const place = new Map(order.map((id, i) => [id, i]));
+  const since = list.filter((s) => !place.has(s.id));
+  const placed = list.filter((s) => place.has(s.id)).sort((a, b) => place.get(a.id)! - place.get(b.id)!);
+  return [...since, ...placed];
+}
+
+/** Puts a conversation at place `to` of its agent's list as shown; the list keeps the member's order from then on. */
+export function moveSession(agent: string, id: string, to: number) {
+  const kept = state.order[agent];
+  const shown = inOrder(state.sessions[agent]?.list ?? [], kept).map((s) => s.id);
+  const from = shown.indexOf(id);
+  if (from < 0) return;
+  const rest = shown.filter((x) => x !== id);
+  const at = Math.max(0, Math.min(rest.length, to));
+  if (at === from) return;
+  // A list read from the copy on this computer may lack some: they stay in the
+  // order, after the ones it shows. A live list has them all.
+  const unseen = state.sessions[agent]?.live ? [] : (kept ?? []).filter((x) => !shown.includes(x));
+  putOrder({ ...state.order, [agent]: [...rest.slice(0, at), id, ...rest.slice(at), ...unseen] });
+}
+
+/** Lists an agent's conversations by their latest activity again. */
+export function orderByTime(agent: string) {
+  if (!state.order[agent]) return;
+  const order = { ...state.order };
+  delete order[agent];
+  putOrder(order);
+}
+
+/** A conversation that is gone leaves the member's order too. */
+function dropFromOrder(agent: string, id: string) {
+  const kept = state.order[agent];
+  if (kept?.includes(id)) putOrder({ ...state.order, [agent]: kept.filter((x) => x !== id) });
 }
 
 function onSession(u: SessionUpdate) {
   putSession(u.agent, u.session, u.removed);
   if (u.removed && state.agent === u.agent && state.session === u.session.id) set({ session: '' });
+  if (u.removed) dropFromOrder(u.agent, u.session.id);
 }
 
 function onChatError(e: ChatError) {
@@ -942,6 +1005,7 @@ export async function deleteSession(agent: string, id: string): Promise<boolean>
   const current = state.sessions[agent];
   if (current) set({ sessions: { ...state.sessions, [agent]: { ...current, list: current.list.filter((s) => s.id !== id) } } });
   if (state.agent === agent && state.session === id) set({ session: '' });
+  dropFromOrder(agent, id);
   return true;
 }
 

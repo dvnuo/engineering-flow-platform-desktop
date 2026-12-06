@@ -224,7 +224,15 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 
 .sessions { padding: 1px 0 6px; }
 .session-group { font-size: 11.5px; color: var(--faint); padding: 7px 8px 2px 24px; }
-.session { display: flex; align-items: center; gap: 4px; padding: 0 4px 0 24px; border-radius: 8px; color: var(--muted); height: 28px; }
+.session-group.own { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 5px; padding-bottom: 0; }
+.session-group.own .link-btn { font-size: 11.5px; color: var(--faint); }
+.session-group.own .link-btn:hover { color: var(--text); }
+.session { position: relative; display: flex; align-items: center; gap: 4px; padding: 0 4px 0 24px; border-radius: 8px; color: var(--muted); height: 28px; }
+/* Dragged to another place in the list: the row goes faint, and a line shows where it would land. */
+.session.dragging { opacity: 0.45; }
+.session.drop-before::before, .session.drop-after::after { content: ''; position: absolute; left: 20px; right: 4px; height: 2px; border-radius: 1px; background: var(--focus); pointer-events: none; }
+.session.drop-before::before { top: -1px; }
+.session.drop-after::after { bottom: -1px; }
 .session:hover { background: var(--hover); color: var(--text); }
 .session.open { background: var(--active); color: var(--text); }
 .session-title { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -452,13 +460,6 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .queued-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
 .queued { display: flex; align-items: center; gap: 8px; padding: 3px 4px 3px 10px; border-radius: 10px; background: var(--sunken); border: 1px solid var(--border); font-size: 12.5px; min-width: 0; }
 .queued-tag { flex: 0 0 auto; font-size: 11px; color: var(--faint); }
-.queued.movable { position: relative; padding-left: 2px; cursor: grab; }
-.queued.dragging { opacity: 0.45; }
-.queued.drop-before::before, .queued.drop-after::after { content: ''; position: absolute; left: 6px; right: 6px; height: 2px; border-radius: 1px; background: var(--focus); pointer-events: none; }
-.queued.drop-before::before { top: -4px; }
-.queued.drop-after::after { bottom: -4px; }
-.queued-grip { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 18px; height: 22px; padding: 0; border: none; border-radius: 5px; background: none; color: var(--faint); cursor: grab; }
-.queued-grip:hover, .queued-grip:focus-visible { color: var(--text); background: var(--hover); }
 .queued-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queued-files { display: inline-flex; align-items: center; gap: 3px; color: var(--faint); font-size: 11.5px; flex: 0 0 auto; }
 
