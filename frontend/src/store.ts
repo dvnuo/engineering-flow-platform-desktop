@@ -140,6 +140,8 @@ export interface PreviewState {
   shown: Preview | null;
   error: string;
   loading: boolean;
+  /** The version of the file that was read last, or tried: the panel reads it again when it changes. */
+  stamp: string;
 }
 
 const emptyChat: Chat = {
@@ -246,7 +248,7 @@ export async function showPreview(source: PreviewSource) {
   const again = sameSource(before?.source, source);
   // Another file leaves the panel at once; the same one stays shown until its new version is read.
   if (!again && before?.shown?.id) void api.PreviewEnd(before.shown.id).catch(() => undefined);
-  set({ preview: { source, shown: again ? before?.shown ?? null : null, error: '', loading: true } });
+  set({ preview: { source, shown: again ? before?.shown ?? null : null, error: '', loading: true, stamp: before?.stamp ?? '' } });
   try {
     let shown: Preview;
     if (source.kind === 'file') shown = await api.PreviewFile(source.agent, source.path);
@@ -256,9 +258,11 @@ export async function showPreview(source: PreviewSource) {
       if (shown.id) void api.PreviewEnd(shown.id).catch(() => undefined);
       return;
     }
-    set({ preview: { source, shown, error: '', loading: false } });
+    set({ preview: { source, shown, error: '', loading: false, stamp: shown.stamp ?? '' } });
   } catch (e) {
-    if (mine === previewAsked) set({ preview: { source, shown: null, error: errorText(e), loading: false } });
+    // What could not be shown is tried again only once the file changes.
+    const stamp = source.kind === 'file' ? await api.PreviewStamp(source.agent, source.path).catch(() => '') : '';
+    if (mine === previewAsked) set({ preview: { source, shown: null, error: errorText(e), loading: false, stamp } });
   }
   if (again && before?.shown?.id) void api.PreviewEnd(before.shown.id).catch(() => undefined);
 }

@@ -159,7 +159,7 @@ const linkOpen =
   md.renderer.rules.link_open ?? ((tokens, index, options, _env, self) => self.renderToken(tokens, index, options));
 md.renderer.rules.link_open = (tokens, index, options, env, self) => {
   const token = tokens[index];
-  const file = linkedFile(String(token.attrGet('href') ?? ''));
+  const file = linkedFile(String(token.attrGet('href') ?? ''), (env as Env).folder);
   if (file) {
     token.attrSet('data-file', file);
     token.attrSet('title', file);
@@ -178,15 +178,19 @@ md.renderer.rules.code_inline = (tokens, index) => {
   return `<code class="file-ref" data-file="${escapeHtml(file)}" title="${escapeHtml(file)}">${escapeHtml(text)}</code>`;
 };
 
-/** The file of the project folder a link leads to: workspace:output/x.pptx, /workspace/..., or a relative path. */
-export function linkedFile(href: string): string {
+/**
+ * The file of the project folder a link leads to: workspace:output/x.pptx
+ * (from the project folder), /workspace/..., or a path relative to `folder`.
+ */
+export function linkedFile(href: string, folder = ROOT): string {
   let path = href.trim();
   if (/^workspace:/i.test(path)) {
     path = path.slice('workspace:'.length).replace(/^\/+/, '');
+    folder = ROOT;
     path = path.startsWith('workspace/') ? `/${path}` : path;
   }
   path = path.replace(/[?#].*$/, ''); // a file has no query or anchor
-  return path ? workspacePath(path) : '';
+  return path ? workspacePath(path, folder) : '';
 }
 
 /** What files are known to be, by their extension: code that ends in one names a file. */
@@ -217,8 +221,8 @@ function mathHtml(tex: string, display: boolean): string {
 /**
  * Math in a line: $...$, $$...$$, \(...\). A dollar sign opens math only
  * before something other than a space, and closes it only after something
- * other than a space and before no digit, so that prices ($5 and $10) stay
- * text.
+ * other than a space and before no letter or digit, so that prices ($5 and
+ * $10) and variables ($HOME/$USER) stay text.
  */
 function mathInline(state: StateInline, silent: boolean): boolean {
   const { src, pos, posMax } = state;
@@ -238,10 +242,8 @@ function mathInline(state: StateInline, silent: boolean): boolean {
       end += 1; // an escaped dollar sign is part of the math
       continue;
     }
-    if (open === '$' && (/\s/.test(src[end - 1]) || /[0-9]/.test(src[end + 1] ?? ''))) {
-      end += 1;
-      continue;
-    }
+    // The first dollar sign closes it or nothing does: $HOME/$PATH is no math.
+    if (open === '$' && (/\s/.test(src[end - 1]) || /[0-9A-Za-z]/.test(src[end + 1] ?? ''))) return false;
     break;
   }
   if (end === start) return false;
@@ -266,6 +268,9 @@ function mathBlock(state: StateBlock, startLine: number, endLine: number, silent
   let last = startLine;
   if (rest.endsWith(close)) {
     content = rest.slice(0, -close.length);
+  } else if (rest.includes(close)) {
+    // $$a$$ and more, or \[1\] as a reference: math in a line, or none, not a block.
+    return false;
   } else {
     // Until the line that closes it; one that never comes, as while a reply
     // is being written, leaves the lines as text.
@@ -303,33 +308,52 @@ md.renderer.rules.math_block = (tokens, index) => `<div class="math">${mathHtml(
 const image = md.renderer.rules.image!;
 md.renderer.rules.image = (tokens, index, options, env, self) => {
   const token = tokens[index];
-  const guest = workspacePath(String(token.attrGet('src') ?? ''));
+  const guest = workspacePath(String(token.attrGet('src') ?? ''), (env as Env).folder);
   if (!guest) return image(tokens, index, options, env, self);
   const alt = self.renderInlineAsText(token.children ?? [], options, env);
   return `<img data-workspace-src="${escapeHtml(guest)}" alt="${escapeHtml(alt)}">`;
 };
 
-/** The path in the sandbox a picture's address names, or '' when it is not one in the project folder. */
-export function workspacePath(src: string): string {
+/** The folder of the project a reply's relative paths start from. */
+const ROOT = '/workspace';
+
+/**
+ * The path in the sandbox an address names, or '' when it is not one in the
+ * project folder. A relative one starts from `folder`: the project folder
+ * for a reply, the file's own folder for a Markdown file shown.
+ */
+export function workspacePath(src: string, folder = ROOT): string {
   let path = src.trim();
   try {
     path = decodeURI(path); // markdown-it percent-encodes what is not ASCII
   } catch {
     return '';
   }
-  if (path.startsWith('/workspace/')) return path;
+  if (path.startsWith(`${ROOT}/`)) return path;
   // Anything with a scheme (https:, data:), an absolute path elsewhere, or an anchor is not.
   if (!path || /^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith('/') || path.startsWith('#') || path.startsWith('\\')) return '';
-  return `/workspace/${path.replace(/^(\.\/)+/, '')}`;
+  const parts = folder.split('/').filter(Boolean);
+  for (const part of path.split('/')) {
+    if (part === '..') parts.pop();
+    else if (part && part !== '.') parts.push(part);
+  }
+  const joined = `/${parts.join('/')}`;
+  return joined.startsWith(`${ROOT}/`) ? joined : ''; // not above the project folder
 }
+
+/** What a render is given: the folder relative paths start from. */
+type Env = { folder?: string };
 
 const cache = new Map<string, string>();
 
-export function renderMarkdown(source: string): string {
-  const hit = cache.get(source);
+/** Markdown as HTML; `folder` is where its relative links and pictures start (the project folder by default). */
+export function renderMarkdown(source: string, folder = ROOT): string {
+  const key = `${folder}\n${source}`;
+  const hit = cache.get(key);
   if (hit !== undefined) return hit;
-  const html = md.render(source);
+  const env: Env = { folder };
+  const html = md.render(source, env);
   if (cache.size > 400) cache.clear();
-  cache.set(source, html);
+  cache.set(key, html);
   return html;
 }

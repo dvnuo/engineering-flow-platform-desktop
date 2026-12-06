@@ -248,8 +248,9 @@ people know:
   only from the project folder, so the panel shows what an assistant built
   and sends nothing anywhere. A file shown is shown anew when the assistant
   writes it again. The panel's buttons read it again, open it in the
-  computer's own app (documents and media only, never a program or a
-  script), show it in its folder, and close it; its left edge sets its
+  computer's own app (documents and media only: never a program, a script,
+  or a page, whose scripts a browser would run with the network), show it
+  in its folder, and close it; its left edge sets its
   width. A presentation is not drawn: it opens in PowerPoint.
 - **Fork.** Under a reply, Fork copies the conversation up to that reply into
   a new one. On a message of the member, it copies what came before the

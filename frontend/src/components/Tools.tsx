@@ -17,12 +17,19 @@ import { copyText, Spinner } from './Common';
 import { showPictures } from './Images';
 import { showDiagrams } from '../diagrams';
 
-export const Markdown = memo(function Markdown({ text, streaming }: { text: string; streaming: boolean }) {
-  const agent = useStore((s) => s.agent);
+/**
+ * Markdown of a reply, or of a file shown in the preview panel: then `agent`
+ * is the assistant whose project holds it, and `folder` its folder, where its
+ * relative links and pictures start.
+ */
+export const Markdown = memo(function Markdown(props: { text: string; streaming: boolean; agent?: string; folder?: string }) {
+  const { text, streaming, folder } = props;
+  const selected = useStore((s) => s.agent);
+  const agent = props.agent ?? selected;
   const dark = useStore((s) => s.dark);
   const box = useRef<HTMLDivElement>(null);
   const shown = useSmoothText(text, streaming);
-  const html = useMemo(() => renderMarkdown(shown), [shown]);
+  const html = useMemo(() => renderMarkdown(shown, folder), [shown, folder]);
   // A picture of the project folder the text shows is read once it is drawn.
   useEffect(() => showPictures(box.current, agent), [html, agent]);
   // A diagram is drawn once its source is whole: when the reply is written.

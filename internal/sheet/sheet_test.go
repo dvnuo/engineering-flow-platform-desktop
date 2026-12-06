@@ -117,6 +117,15 @@ func TestTheLimitsAreKept(t *testing.T) {
 	if len(got) != 1 || len(got[0].Rows) != 10 || len(got[0].Rows[0]) != 2 || !got[0].More {
 		t.Fatalf("got %d sheets, %d rows, %d columns, more=%v", len(got), len(got[0].Rows), len(got[0].Rows[0]), got[0].More)
 	}
+	// The cells of all the sheets together: a sheet past them is named and not read.
+	file = workbook(t, basic(sheetXML(rows.String()), sheetXML(`<row><c><v>9</v></c></row>`)))
+	got, err = Read(file, Limits{Cells: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || len(got[0].Rows) != 10 || !got[0].More || len(got[1].Rows) != 0 || !got[1].More {
+		t.Fatalf("got %+v", got)
+	}
 	// A row far down does not fill the rows up to it.
 	file = workbook(t, basic(sheetXML(`<row r="1"><c><v>1</v></c></row><row r="1000000"><c><v>2</v></c></row>`), sheetXML("")))
 	got, err = Read(file, Limits{Rows: 100})

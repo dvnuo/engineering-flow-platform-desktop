@@ -45,7 +45,7 @@ const (
 	maxPreviewDoc   = 32 << 20
 )
 
-var sheetLimits = sheet.Limits{Rows: 5000, Cols: 200, Sheets: 40}
+var sheetLimits = sheet.Limits{Rows: 5000, Cols: 200, Sheets: 40, Cells: 500_000}
 
 // The kinds the panel shows, by extension. Anything else is text when it reads
 // as text, and otherwise only named.
@@ -67,13 +67,13 @@ var previewKinds = map[string]string{
 // openable are the files the computer's own app may open from the panel:
 // documents and media. Never a program, a script or a shortcut, which would
 // run what an assistant wrote outside its sandbox, nor a document that can
-// carry macros.
+// carry macros, nor a page or an SVG picture, whose scripts the browser would
+// run with the network the panel keeps from them.
 var openable = map[string]bool{
 	".pdf": true, ".docx": true, ".xlsx": true, ".pptx": true, ".csv": true, ".tsv": true, ".txt": true, ".md": true,
 	".json": true, ".xml": true, ".log": true,
-	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".bmp": true, ".svg": true,
+	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".bmp": true,
 	".mp4": true, ".webm": true, ".mov": true, ".mp3": true, ".wav": true, ".ogg": true,
-	".html": true, ".htm": true,
 }
 
 var errNotPreviewable = errors.New("only a file in the project folder can be shown")

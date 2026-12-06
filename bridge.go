@@ -53,6 +53,7 @@ type windowSpec struct {
 	Target WindowTarget `json:"target"`
 	Data   string       `json:"data"`  // the app's data folder, whose web view data the window shares
 	Theme  string       `json:"theme"` // what the window shows before its page has drawn
+	Frames string       `json:"frames"` // the origin its page may hold frames from: the apps' server
 }
 
 // WindowsOpen is what evWindows says.
@@ -67,6 +68,7 @@ type bridge struct {
 	url     string
 	srv     *http.Server
 	changed func(WindowsOpen) // told when a window opens or closes
+	frames  string            // the origin the windows' pages may hold frames from
 	start   func(spec windowSpec) (pid int, wait func(), err error)
 	telling sync.Mutex // one list told at a time, so the last told is the latest
 
@@ -157,7 +159,7 @@ func (b *bridge) open(target WindowTarget, data, theme string) error {
 	b.peers[id] = p
 	b.mu.Unlock()
 
-	pid, wait, err := b.start(windowSpec{Bridge: b.url, Secret: b.secret, ID: id, Target: target, Data: data, Theme: theme})
+	pid, wait, err := b.start(windowSpec{Bridge: b.url, Secret: b.secret, ID: id, Target: target, Data: data, Theme: theme, Frames: b.frames})
 	if err != nil {
 		b.forget(id, p)
 		return err
@@ -465,6 +467,10 @@ func (a *App) windows() (*bridge, error) {
 	b, err := newBridge(a, func(open WindowsOpen) { a.emit(evWindows, open) })
 	if err != nil {
 		return nil, err
+	}
+	// The preview panel's frames come from the apps' server, as in the main window.
+	if h, err := a.appsHost(); err == nil {
+		b.frames = h.server.Origin()
 	}
 	a.bridge.Store(b)
 	return b, nil

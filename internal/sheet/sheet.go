@@ -34,6 +34,7 @@ type Limits struct {
 	Rows   int // per sheet
 	Cols   int // per row
 	Sheets int
+	Cells  int // in all the sheets together: a sheet past them is named, and not read
 }
 
 // What any one part may hold, uncompressed: a part over it is not read.
@@ -61,6 +62,7 @@ type book struct {
 	dates    map[int]dateKind // style index -> what its number format shows
 	percent  map[int]bool
 	date1904 bool
+	cells    int // read so far, in all the sheets
 }
 
 func read(z *zip.Reader, limits Limits) ([]Sheet, error) {
@@ -84,7 +86,9 @@ func read(z *zip.Reader, limits Limits) ([]Sheet, error) {
 			break
 		}
 		s := Sheet{Name: e.name, Hidden: e.hidden, Rows: [][]string{}}
-		if f := b.files[e.part]; f != nil {
+		if b.full(limits) {
+			s.More = true
+		} else if f := b.files[e.part]; f != nil {
 			if err := b.readSheet(f, &s, limits); err != nil {
 				return nil, fmt.Errorf("sheet %s: %w", e.name, err)
 			}
@@ -399,6 +403,9 @@ func dateOf(code string) dateKind {
 	return notDate
 }
 
+// full says whether the workbook's cells have all been read that are to be.
+func (b *book) full(limits Limits) bool { return limits.Cells > 0 && b.cells >= limits.Cells }
+
 // readSheet reads one sheet's cells, up to the limits.
 func (b *book) readSheet(f *zip.File, s *Sheet, limits Limits) error {
 	if f.UncompressedSize64 > maxSheet {
@@ -439,6 +446,7 @@ func (b *book) readSheet(f *zip.File, s *Sheet, limits Limits) error {
 			s.Rows = append(s.Rows, []string{})
 		}
 		s.Rows = append(s.Rows, row)
+		b.cells += len(row)
 		row = nil
 	}
 	for {
@@ -457,7 +465,7 @@ func (b *book) readSheet(f *zip.File, s *Sheet, limits Limits) error {
 				if n, err := strconv.Atoi(attr(el, "r")); err == nil && n-1 > rowAt {
 					next = n - 1
 				}
-				if limits.Rows > 0 && next >= limits.Rows {
+				if limits.Rows > 0 && next >= limits.Rows || b.full(limits) {
 					s.More = true
 					trimRows(s)
 					return nil

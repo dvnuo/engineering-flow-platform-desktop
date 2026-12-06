@@ -110,7 +110,8 @@ function ResizeHandle({ onMouseDown }: { onMouseDown: (e: ReactMouseEvent) => vo
 function useWatch(preview: PreviewState | null) {
   const source = preview?.source;
   const file = source?.kind === 'file' ? source : null;
-  const stamp = preview?.shown?.stamp ?? '';
+  // The version last read, or last tried: one that could not be shown is not read again until it changes.
+  const stamp = preview?.stamp ?? '';
   const loading = preview?.loading ?? false;
   useEffect(() => {
     if (!file || loading) return;
@@ -194,7 +195,7 @@ function PreviewBody({ preview }: { preview: PreviewState }) {
       return (
         <div className="preview-doc" onClick={(e) => previewClick(e, agent) || followLink(e)}>
           {cut}
-          <Markdown text={shown.text ?? ''} streaming={false} />
+          <Markdown text={shown.text ?? ''} streaming={false} agent={agent} folder={folderOf(shown.path)} />
         </div>
       );
     case 'text':
@@ -210,6 +211,11 @@ function PreviewBody({ preview }: { preview: PreviewState }) {
     default:
       return <OtherView shown={shown} source={source} />;
   }
+}
+
+/** The folder of a file in the sandbox, where its relative links start. */
+function folderOf(path: string | undefined): string | undefined {
+  return path ? path.slice(0, path.lastIndexOf('/')) || undefined : undefined;
 }
 
 /** A link in a document shown: one to a file of the project opens here, one to the web in the browser. */

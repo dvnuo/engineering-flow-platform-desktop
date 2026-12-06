@@ -29,7 +29,7 @@ function reportPage(final: boolean): string {
 }
 
 const files = new Map<string, DemoFile>([
-  ['/workspace/output/report.html', { kind: 'page', text: reportPage(true), mime: 'text/html', openable: true }],
+  ['/workspace/output/report.html', { kind: 'page', text: reportPage(true), mime: 'text/html' }],
   ['/workspace/output/sales.csv', { kind: 'csv', text: 'Quarter,Region,Sales,Growth\nQ1,East,42,"1,5%"\nQ2,East,55,31%\nQ3,"West, coast",61,11%\nQ4,West,73,20%\n', openable: true }],
   ['/workspace/output/sales.xlsx', {
     kind: 'sheet', openable: true,
@@ -38,11 +38,11 @@ const files = new Map<string, DemoFile>([
       { name: 'Raw', hidden: true, rows: Array.from({ length: 700 }, (_, i) => [`row ${i + 1}`, String((i * 37) % 100), `${(i % 9) + 1}.5%`]) },
     ],
   }],
-  ['/workspace/output/summary.md', { kind: 'markdown', openable: true, text: '# Summary\n\nSales grew **74%** over the year. The trend fits $s(t) = 42 \\cdot 1.2^t$.\n\n| Quarter | Sales |\n|---|---|\n| Q1 | 42 |\n| Q4 | 73 |\n\nSee [the data](output/sales.csv).\n' }],
+  ['/workspace/output/summary.md', { kind: 'markdown', openable: true, text: '# Summary\n\nSales grew **74%** over the year. The trend fits $s(t) = 42 \\cdot 1.2^t$.\n\n| Quarter | Sales |\n|---|---|\n| Q1 | 42 |\n| Q4 | 73 |\n\nSee [the data](sales.csv).\n' }],
   ['/workspace/output/flow.mmd', { kind: 'diagram', text: 'flowchart LR\n  A[Collect data] --> B{Clean?}\n  B -- yes --> C[Analyse]\n  B -- no --> D[Fix] --> B\n  C --> E[Report]\n' }],
   ['/workspace/output/memo.docx', { kind: 'docx', openable: true, data: memoDocx() }],
   ['/workspace/output/deck.pptx', { kind: 'other', openable: true }],
-  ['/workspace/output/chart.svg', { kind: 'image', mime: 'image/svg+xml', openable: true, text: '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120"><rect width="240" height="120" fill="#f0f0f0"/><circle cx="60" cy="60" r="40" fill="#525252"/><text x="120" y="66" font-size="16" font-family="sans-serif">chart.svg</text></svg>' }],
+  ['/workspace/output/chart.svg', { kind: 'image', mime: 'image/svg+xml', text: '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120"><rect width="240" height="120" fill="#f0f0f0"/><circle cx="60" cy="60" r="40" fill="#525252"/><text x="120" y="66" font-size="16" font-family="sans-serif">chart.svg</text></svg>' }],
   ['/workspace/src/server.go', { kind: 'text', language: 'go', text: 'package main\n\nimport "net/http"\n\nfunc main() {\n\thttp.ListenAndServe(":9090", nil)\n}\n' }],
 ]);
 

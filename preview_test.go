@@ -57,7 +57,8 @@ func TestTheFilesOfAProjectArePreviewedByKind(t *testing.T) {
 		}
 		switch want {
 		case "page":
-			if !strings.Contains(p.URL, "/preview/"+p.ID+"/output/report.html") || !p.Openable {
+			// A page is not opened in the browser, where its scripts would have the network.
+			if !strings.Contains(p.URL, "/preview/"+p.ID+"/output/report.html") || p.Openable {
 				t.Errorf("the page: %+v", p)
 			}
 		case "markdown":
@@ -91,8 +92,10 @@ func TestTheFilesOfAProjectArePreviewedByKind(t *testing.T) {
 	}
 
 	// A program or a script is never opened from Spark.
-	if err := app.OpenFile("demo", "/workspace/output/run.bat"); err == nil || !strings.Contains(err.Error(), "not opened from Spark") {
-		t.Errorf("a script was opened: %v", err)
+	for _, guest := range []string{"/workspace/output/run.bat", "/workspace/output/report.html"} {
+		if err := app.OpenFile("demo", guest); err == nil || !strings.Contains(err.Error(), "not opened from Spark") {
+			t.Errorf("%s was opened: %v", guest, err)
+		}
 	}
 
 	// A new version of a file has a new stamp.
