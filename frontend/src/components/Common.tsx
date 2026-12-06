@@ -104,6 +104,8 @@ export function Menu(props: {
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const later = useRef(0);
+  const shown = useRef(sub); // the submenu as the handlers below see it
+  shown.current = sub;
 
   useLayoutEffect(() => {
     if (!open || !button.current || !list.current) return;
@@ -126,10 +128,19 @@ export function Menu(props: {
   useEffect(() => {
     if (!open) return;
     const away = (e: Event) => {
-      // The submenu is inside the menu's element, so a click in it is a click in the menu.
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !list.current?.contains(e.target as Node) && !button.current?.contains(e.target as Node)) {
-        close();
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== 'Escape') return;
+        // Escape closes an open submenu first, and gives the focus back to its item.
+        const open = shown.current;
+        if (open) {
+          window.clearTimeout(later.current);
+          setSub(null);
+          open.anchor.focus();
+        } else close();
+        return;
       }
+      // The submenu is inside the menu's element, so a click in it is a click in the menu.
+      if (!list.current?.contains(e.target as Node) && !button.current?.contains(e.target as Node)) close();
     };
     document.addEventListener('mousedown', away);
     document.addEventListener('keydown', away);
@@ -144,6 +155,7 @@ export function Menu(props: {
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => () => window.clearTimeout(later.current), []);
+
   const pick = (item: MenuItem) => {
     close();
     item.onSelect?.();
@@ -159,8 +171,12 @@ export function Menu(props: {
   };
   const toggle = (i: number, e: MouseEvent<HTMLButtonElement>) => {
     window.clearTimeout(later.current);
-    // A click from the keyboard (Enter, Space) has no pointer behind it.
-    setSub(sub?.index === i ? null : { index: i, anchor: e.currentTarget, focus: e.detail === 0 });
+    // A click from the keyboard (Enter, Space) has no pointer behind it, and
+    // opens or closes the submenu. Pointing has opened it already: a click
+    // with the pointer keeps it open.
+    const keys = e.detail === 0;
+    if (keys && sub?.index === i) setSub(null);
+    else if (sub?.index !== i) setSub({ index: i, anchor: e.currentTarget, focus: keys });
   };
 
   const opened = sub ? props.items[sub.index]?.submenu : undefined;
