@@ -285,6 +285,93 @@ func TestSwitchingOnFetchesTheToolAndHandsItItsSettings(t *testing.T) {
 	}
 }
 
+func TestGitHubCLIGetsASignInForItsHostAloneForOneRun(t *testing.T) {
+	// The member's own GitHub CLI settings are not the agent's.
+	t.Setenv("GH_TOKEN", "members-own-token")
+	t.Setenv("GITHUB_TOKEN", "members-own-token")
+	t.Setenv("GH_HOST", "elsewhere.example")
+	t.Setenv("GH_CONFIG_DIR", filepath.Join(t.TempDir(), "members-own"))
+	d := newDesk(t)
+
+	// A sign-in a run left when the app ended under it goes when the app starts.
+	leftover := filepath.Join(d.data, "tools", "gh", "run-left")
+	if err := os.MkdirAll(leftover, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d.open()
+	if _, err := os.Stat(leftover); !os.IsNotExist(err) {
+		t.Fatalf("the leftover sign-in is still there (%v)", err)
+	}
+
+	d.signIn()
+	row := d.switchOn("github")
+	if len(row.Tools) != 1 || row.Tools[0].Command != "gh" || !strings.Contains(commands(d.m), "gh") {
+		t.Fatalf("%+v; commands %q", row, commands(d.m))
+	}
+
+	launch, err := d.m.Lookup("gh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := env(launch, "GH_CONFIG_DIR")
+	if !strings.HasPrefix(dir, filepath.Join(d.data, "tools", "gh")) {
+		t.Fatalf("GH_CONFIG_DIR = %q", dir)
+	}
+	hosts, err := os.ReadFile(filepath.Join(dir, "hosts.yml"))
+	if err != nil || string(hosts) != "\"github.com\":\n    oauth_token: \"made-up-github-token\"\n    git_protocol: https\n" {
+		t.Fatalf("hosts.yml (%v):\n%s", err, hosts)
+	}
+	if config, _ := os.ReadFile(filepath.Join(dir, "config.yml")); string(config) != "version: \"1\"\n" {
+		t.Fatalf("config.yml:\n%s", config)
+	}
+	want := map[string]string{
+		"GH_HOST": "github.com", "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1",
+		// The token is in the sign-in for its host, never where gh would send it anywhere.
+		"GH_TOKEN": "", "GITHUB_TOKEN": "", "GH_ENTERPRISE_TOKEN": "", "EFPD_S1": "", "EFP_CONFIG": "",
+	}
+	for name, value := range want {
+		if got := env(launch, name); got != value {
+			t.Errorf("%s = %q, want %q", name, got, value)
+		}
+	}
+	for _, name := range []string{"XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"} {
+		if got := env(launch, name); !strings.HasPrefix(got, dir) {
+			t.Errorf("%s = %q, want a folder of this run's", name, got)
+		}
+	}
+	// Its PATH is its own folder alone: no git for it to find.
+	installed, _ := filepath.Glob(filepath.Join(d.bin, "gh", "*", "gh", platform.Executable("gh", platform.Name())))
+	if len(installed) != 1 || env(launch, "PATH") != filepath.Dir(installed[0]) {
+		t.Errorf("PATH = %q, installed %v", env(launch, "PATH"), installed)
+	}
+	launch.Cleanup()
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("the sign-in outlived the run (%v)", err)
+	}
+
+	// Through the runner: the sign-in is there while gh runs and gone after,
+	// and gh auth, which would print the token, is not run.
+	workspace := t.TempDir()
+	runner := &hosttools.Runner{Agent: "demo", Folder: filepath.Join(workspace, ".efp-desktop"), Workspace: workspace,
+		Poll: 20 * time.Millisecond, Lookup: d.m.Lookup, Log: d.m.Log}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { runner.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	time.Sleep(80 * time.Millisecond)
+	answer, err := hosttools.Call(context.Background(), runner.Folder, []string{"gh", "hosts", "-R", "o/r"}, "/workspace", nil)
+	if err != nil || answer.Exit != 0 || !strings.Contains(answer.Out, `oauth_token: \"made-up-github-token\"`) {
+		t.Fatalf("%v, %+v", err, answer)
+	}
+	answer, _ = hosttools.Call(context.Background(), runner.Folder, []string{"gh", "auth", "token"}, "/workspace", nil)
+	if answer.Exit != hosttools.ExitRefused || !strings.Contains(answer.Err, "gh auth") || strings.Contains(answer.Out+answer.Err, "made-up") {
+		t.Fatalf("%+v", answer)
+	}
+	if left, _ := os.ReadDir(filepath.Join(d.data, "tools", "gh")); len(left) != 0 {
+		t.Fatalf("runs left %d folders behind", len(left))
+	}
+}
+
 func TestConnectorWithSeveralToolsAndAnArchive(t *testing.T) {
 	d := newDesk(t)
 	d.portal.Configure("aws", true)

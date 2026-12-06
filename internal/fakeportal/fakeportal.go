@@ -91,13 +91,14 @@ type Server struct {
 	mux        *http.ServeMux
 }
 
-// New returns a Portal whose member has Jira, Confluence, Jenkins and HEET set
-// up, and has not set up the rest.
+// New returns a Portal whose member has Jira, Confluence, GitHub, Jenkins and
+// HEET set up, and has not set up the rest.
 func New() *Server {
 	s := &Server{codes: map[string]string{}, tokens: map[string]bool{}, files: map[string]File{}, Downloads: map[string]int{}}
 	for _, f := range []File{
 		{Name: "jira", About: "Jira issues: read, search, comment, move", Config: true},
 		{Name: "confluence", About: "Confluence pages: read, search, write", Config: true},
+		{Name: "gh", About: "GitHub CLI for GitHub's API: issues, pull requests, Actions runs, releases and gh api. Always name the repository with -R owner/repo", Config: true, Zip: true},
 		{Name: "jenkins", About: "Jenkins jobs, builds and logs", Config: true},
 		{Name: "nexus", About: "Nexus components and artifacts", Config: true},
 		{Name: "splunk", About: "Splunk searches", Config: true},
@@ -124,6 +125,10 @@ func New() *Server {
 			"tools": []string{"confluence"}, "hosts": []string{"https://wiki.demo.example"},
 			"config":  obj{"version": 1, "confluence": obj{"default_instance": "wiki", "instances": []obj{instance("wiki", "https://wiki.demo.example", "EFPD_S1")}}},
 			"secrets": obj{"EFPD_S1": "made-up-confluence-token"}},
+		{"id": "github", "title": "GitHub", "about": "Repositories, issues and pull requests", "configured": true, "source": "member",
+			"tools": []string{"gh"}, "hosts": []string{"https://github.com", "https://api.github.com"},
+			"config":  obj{"github": obj{"host": "github.com", "token": "${EFPD_S1}"}},
+			"secrets": obj{"EFPD_S1": "made-up-github-token"}},
 		{"id": "jenkins", "title": "Jenkins", "about": "Jobs, builds and logs", "configured": true, "source": "platform",
 			"tools": []string{"jenkins"}, "hosts": []string{"https://ci.demo.example"},
 			"config": obj{"version": 1, "jenkins": obj{"default_instance": "ci", "instances": []obj{

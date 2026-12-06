@@ -26,6 +26,9 @@ const (
 type Launch struct {
 	Path string   // the executable
 	Env  []string // the whole environment of the process
+	// Cleanup, when set, removes what was made for this one run once it has
+	// ended (gh's sign-in).
+	Cleanup func()
 }
 
 // Record is one line of the log of what was run.
@@ -193,9 +196,15 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 	if !safeName(tool) {
 		return refuse(req, "not a tool name: "+strconv.Quote(tool))
 	}
+	if why := refusedCommand(tool, args); why != "" {
+		return refuse(req, why)
+	}
 	launch, err := r.Lookup(tool)
 	if err != nil {
 		return refuse(req, err.Error())
+	}
+	if launch.Cleanup != nil {
+		defer launch.Cleanup()
 	}
 
 	guestDir, _ := os.ReadFile(filepath.Join(req, "cwd"))
@@ -208,6 +217,12 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 	rec.Dir = dir
 	for i, a := range args {
 		args[i] = r.translate(a)
+	}
+	if tool == ghTool {
+		if place := ghOutside(args, dir, r.Workspace); place != "" {
+			return refuse(req, "gh reads and writes files in the project folder only, and "+strconv.Quote(place)+
+				" leads outside it. Text that starts with / or holds .. can go in a file under /workspace instead (--body-file)")
+		}
 	}
 
 	out, err := os.Create(filepath.Join(req, "out"))
@@ -252,6 +267,9 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 	for {
 		select {
 		case err := <-done:
+			if err != nil && tool == ghTool {
+				ghHint(errOut)
+			}
 			var exit *exec.ExitError
 			switch {
 			case err == nil:
@@ -382,6 +400,12 @@ func (r *Runner) translate(arg string) string {
 	if i := strings.IndexByte(arg, '='); i > 0 && strings.HasPrefix(arg, "-") {
 		if path, ok := r.hostPath(arg[i+1:]); ok {
 			return arg[:i+1] + path
+		}
+	}
+	// A field read from a file: gh api -F body=@/workspace/body.md.
+	if i := strings.Index(arg, "=@"); i > 0 && !strings.HasPrefix(arg, "-") {
+		if path, ok := r.hostPath(arg[i+2:]); ok {
+			return arg[:i+2] + path
 		}
 	}
 	return arg

@@ -14,10 +14,10 @@ this PC, on its own network, and the agent in the sandbox calls them through
 the app (see "Tools on this PC"). The app keeps itself current from the EFP
 Portal (see "Releases and updates").
 
-Built with Wails v2 (Go) and React (TypeScript). Version 0.12.1 is an early
+Built with Wails v2 (Go) and React (TypeScript). Version 0.13.0 is an early
 version: its tests run end to end against a stand-in for `lor`. Version 0.2.0
 was used on a real Lorica installation, where it creates and starts sandboxes
-itself; what 0.3.0 to 0.12.1 add has not been tried there yet. The Mac build
+itself; what 0.3.0 to 0.13.0 add has not been tried there yet. The Mac build
 came with 0.6.0 and was written on Windows: it has not been built or run on a
 Mac (see "On a Mac" and "Not verified yet").
 
@@ -253,8 +253,8 @@ They need no Portal.
 **EFP Portal** is below them. Until someone signs in it is one row, marked
 optional, whose page says what a sign-in adds. Signed in, the row carries the
 member's name and is followed by the connectors they have on the Portal:
-Jira, Confluence, Jenkins, Nexus, HEET, AWS, Splunk and PostgreSQL. Each has
-a switch, off to begin with. The next section says how they work.
+Jira, Confluence, GitHub, Jenkins, Nexus, HEET, AWS, Splunk and PostgreSQL.
+Each has a switch, off to begin with. The next section says how they work.
 
 ## Tools on this PC
 
@@ -300,6 +300,30 @@ credentials (`tools\config\<connector>.yaml`, read-only) and the credentials
 in its environment, and only those of its own connector. AWS credentials and
 the kubeconfig that `aws-auth` writes are kept in `tools\aws` and
 `tools\kube`, apart from the member's own `~\.aws` and `~\.kube`.
+
+**GitHub** is the GitHub CLI, `gh`, which the Portal offers as it is
+published (its build is the Portal's administrator's to give). It reads no
+configuration file of the tools: for each run the app makes a folder under
+`tools\gh` with the sign-in for the connector's host alone (github.com, or
+the GitHub Enterprise Server the connector names) and removes it when the run
+ends, so gh sends the token to that host and to no other one a command names,
+and never uses the member's own sign-in, aliases or extensions. Its PATH is
+its own folder alone, so it finds no git: the project folder is the
+sandbox's to write, and git run there on this PC would carry out whatever
+hooks and settings the sandbox put into `.git`. So gh reaches GitHub's API
+only (issues, pull requests, Actions runs, releases, `gh api`), and the
+agent names the repository with `-R owner/repo`; cloning, pushing and
+checking out stay with the sandbox's own git. gh reads and writes files in
+the project folder only: a command with an argument that leads outside it
+(`-D ..\..`, `--input C:\x`, `-F body=@/etc/x`, a file to upload) is refused
+with exit code 126, since a file gh wrote elsewhere, such as in the Startup
+folder, would run outside the sandbox. The endpoint of `gh api` is an address
+and is not checked; text that starts with `/` or holds `..` goes in a file
+under `/workspace` (`--body-file`). `gh auth` (it would print the token),
+`gh codespace`, and `gh alias`, `gh config` and `gh extension` (nothing gh
+keeps outlasts one run) are refused too. When gh says it found no git, the
+app adds a line that says so is on purpose, so the agent does not ask for git
+to be installed.
 
 **Network.** The tools use this PC's proxy settings (Windows' own, a proxy
 script included), turned into `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` for
@@ -619,7 +643,8 @@ The host cannot reach ports inside a sandbox, so everything goes through
 
 Jira and Confluence can be reached two ways, each with its own switch: the
 MCP servers the platform provides inside the sandbox, and the tools on this
-PC (see "Connectors"). GitHub is not part of this version.
+PC (see "Connectors"). GitHub is reached through the tools on this PC only
+(`gh`, see "Tools on this PC").
 
 The app writes down what it started an agent's OpenCode with
 (`.efp-desktop\server.gen`: the way it starts servers, a mark of the
@@ -831,7 +856,13 @@ Portal's own code with the real `jira` tool and a stand-in Jira. Not tried:
   `lor exec` starts;
 - a deployed Portal with the company's sign-in in front of the approval page;
 - the real tools other than `jira`, and `aws-auth` with its AWS and
-  kubeconfig files kept apart;
+  kubeconfig files kept apart. The real `gh` (2.93.0) was run by hand with a
+  sign-in laid out as the app lays it out and made-up tokens: it sent the
+  token to the connector's host and not to another host named by
+  `--hostname`, `-R` or an address, `gh auth token` printed it (so the app
+  refuses `gh auth`), and without git on its PATH it refused to read the
+  local repository. Not tried: the app running it against GitHub or a GitHub
+  Enterprise Server with a real token;
 - a proxy that asks for a password (NTLM or Kerberos): the tools get the
   proxy's address and cannot answer its challenge;
 - a PC whose policy refuses programs started from the user's own folders
@@ -959,6 +990,13 @@ window's process keeps the pick and tells every window. It was tried in the
 Go tests through the windows' bridge, in the built app with a main window and
 a window of one conversation picking in turn (`effort.js`), and in the browser
 against the scripted stand-in, whose tabs share a pick.
+
+0.13.0 adds the GitHub connector: the agent gets the GitHub CLI, `gh`, which
+runs on this PC with a sign-in for the connector's host alone, made for each
+run and removed after it, and without git (see "Tools on this PC"). The
+Portal offers `gh` once its administrator gives the build the GitHub CLI's
+published zip. It was tried in the Go tests against the stand-in Portal and
+a stand-in program; the real `gh` was tried by hand (see "Not verified yet").
 
 Not in this version: a files panel and a terminal. Connectors are still set
 up on the Portal only, and the app starts no task and publishes no app.

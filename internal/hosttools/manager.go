@@ -127,6 +127,8 @@ func (m *Manager) Open(portal string) {
 	defer m.mu.Unlock()
 	m.on, m.paths, m.jobs, m.failed = map[string]bool{}, map[string]string{}, map[string]*job{}, map[string]string{}
 	m.portal = portal
+	// No gh runs yet: a folder there is the sign-in of a run the app's end cut short.
+	_ = os.RemoveAll(m.ghRuns())
 
 	var state struct {
 		On []string `json:"on"`
@@ -698,6 +700,11 @@ func (m *Manager) Lookup(tool string) (Launch, error) {
 				return Launch{}, fmt.Errorf("%s is not on this PC yet. The member can switch the %s connector off and on in EFP Desktop to fetch it", tool, c.Title)
 			}
 			launch := Launch{Path: m.paths[tool], Env: m.environmentLocked(c, t)}
+			if tool == ghTool {
+				if err := m.ghLocked(c, &launch); err != nil {
+					return Launch{}, err
+				}
+			}
 			if m.Stand != "" {
 				launch.Path = m.Stand
 				if m.StandEnv != nil {
@@ -719,8 +726,13 @@ func inherited(name string) bool {
 		// configuration and then ignore the file they are pointed at.
 		return false
 	}
+	if strings.HasPrefix(upper, "GH_") {
+		// The member's own GitHub CLI settings and sign-in (gh.go).
+		return false
+	}
 	switch upper {
-	case "ATLASSIAN_CONFIG", "KUBECONFIG", "AWS_SHARED_CREDENTIALS_FILE", "AWS_CONFIG_FILE", "AWS_PROFILE", "AWS_DEFAULT_PROFILE",
+	case "GITHUB_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
+		"ATLASSIAN_CONFIG", "KUBECONFIG", "AWS_SHARED_CREDENTIALS_FILE", "AWS_CONFIG_FILE", "AWS_PROFILE", "AWS_DEFAULT_PROFILE",
 		"AD_PASS", "SAML2AWS_PASSWORD", "PATH",
 		"HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY":
 		return false
@@ -759,7 +771,8 @@ func (m *Manager) environmentLocked(c Connector, t Tool) []string {
 	_ = os.MkdirAll(m.dir("aws"), 0o700)
 	_ = os.MkdirAll(m.dir("kube"), 0o700)
 
-	if t.Config && c.hasConfig() {
+	// gh reads none of it: it gets its sign-in in its own form (gh.go).
+	if t.Config && c.hasConfig() && t.Name != ghTool {
 		env = append(env, "EFP_CONFIG="+m.dir("config", c.ID+".yaml"))
 		for name, value := range c.Secrets {
 			if secretName.MatchString(name) && value != "" {

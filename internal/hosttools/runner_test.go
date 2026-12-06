@@ -39,6 +39,9 @@ func helper(args []string) int {
 		return 0
 	}
 	switch args[0] {
+	case "hosts": // what gh reads as its sign-in while it runs
+		data, err := os.ReadFile(filepath.Join(os.Getenv("GH_CONFIG_DIR"), "hosts.yml"))
+		fmt.Printf("hosts=%q err=%v\n", data, err)
 	case "stdin":
 		data, _ := io.ReadAll(os.Stdin)
 		fmt.Printf("stdin=%s\n", data)
@@ -156,7 +159,7 @@ func TestRunsToolWithArgumentsDirectoryAndInput(t *testing.T) {
 	g.start()
 
 	got := g.call(context.Background(), "/workspace/docs/notes", []byte("piped in"),
-		"echo", "stdin", "--file=/workspace/a b.json", "/workspace/src/main.go", "@/workspace/body.json", "--jql", "summary ~ \"x y\"", "/etc/passwd", "/workspace/../outside")
+		"echo", "stdin", "--file=/workspace/a b.json", "/workspace/src/main.go", "@/workspace/body.json", "--jql", "summary ~ \"x y\"", "/etc/passwd", "/workspace/../outside", "body=@/workspace/b.md")
 	if got.Exit != 0 {
 		t.Fatalf("exit %d, stderr %q", got.Exit, got.Err)
 	}
@@ -172,6 +175,7 @@ func TestRunsToolWithArgumentsDirectoryAndInput(t *testing.T) {
 		"arg5":   `summary ~ "x y"`,
 		"arg6":   "/etc/passwd",           // not in the shared folder: left alone
 		"arg7":   "/workspace/../outside", // climbs out of it: left alone
+		"arg8":   "body=@" + filepath.Join(g.workspace, "b.md"),
 		"stdin":  "piped in",
 	}
 	for key, value := range want {
