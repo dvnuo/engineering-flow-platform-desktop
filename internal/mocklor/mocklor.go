@@ -35,7 +35,7 @@ func home() string {
 	if dir := os.Getenv("MOCKLOR_HOME"); dir != "" {
 		return dir
 	}
-	return filepath.Join(os.TempDir(), "efp-desktop-mocklor")
+	return filepath.Join(os.TempDir(), "spark-mocklor")
 }
 
 func load() *state {
@@ -297,7 +297,7 @@ func execIn(args []string, stdout, stderr io.Writer) int {
 			return serve(name, sb.Workspace, stderr)
 		}
 		// The script that stops the running server.
-		if len(argv) == 3 && argv[1] == "-c" && strings.Contains(argv[2], "efp-desktop-serve.pid") {
+		if len(argv) == 3 && argv[1] == "-c" && strings.Contains(argv[2], "spark-serve.pid") {
 			if data, err := os.ReadFile(filepath.Join(home(), name+".pid")); err == nil {
 				if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
 					if process, err := os.FindProcess(pid); err == nil {
@@ -335,7 +335,7 @@ func serve(name, workspace string, stderr io.Writer) int {
 	_ = os.WriteFile(filepath.Join(home(), name+".pid"), []byte(strconv.Itoa(os.Getpid())), 0o600)
 	server := fakeopencode.New()
 	server.StatePath = filepath.Join(home(), name+".conversations.json")
-	server.HostFolder = filepath.Join(workspace, ".efp-desktop")
+	server.HostFolder = filepath.Join(workspace, ".spark")
 	if ms, _ := strconv.Atoi(os.Getenv("MOCKLOR_PACE_MS")); ms > 0 {
 		server.Pace = time.Duration(ms) * time.Millisecond
 	}

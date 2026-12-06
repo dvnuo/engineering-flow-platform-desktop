@@ -1,5 +1,5 @@
 // Package kit puts an agent's instructions and skills where the OpenCode
-// server in its sandbox reads them: the folder <project>/.efp-desktop/kit.
+// server in its sandbox reads them: the folder <project>/.spark/kit.
 //
 // A kit is read from a folder laid out the way the EFP Portal hands one out
 // for an assistant type, which is also how a member lays out a folder of
@@ -231,7 +231,7 @@ func quoted(text string) string {
 // of them: a project that lies inside a skill would otherwise have the kit
 // copied into itself.
 var skippedDirs = map[string]bool{".git": true, "__pycache__": true, ".pytest_cache": true, ".mypy_cache": true,
-	"node_modules": true, ".efp-desktop": true}
+	"node_modules": true, ".spark": true}
 
 // skill copies one skill folder into the kit, with the file OpenCode reads.
 func (b *builder) skill(dir, folderName string, taken map[string]string) error {

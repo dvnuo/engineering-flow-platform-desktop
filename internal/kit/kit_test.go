@@ -343,7 +343,7 @@ func TestProjectInsideItsKit(t *testing.T) {
 		"skills/a/notes.md": "notes\n",
 	})
 	project := filepath.Join(src, "skills", "a")
-	dst := filepath.Join(project, ".efp-desktop", "kit")
+	dst := filepath.Join(project, ".spark", "kit")
 	for i := 0; i < 3; i++ { // every build would otherwise copy the one before it
 		got, err := Build(src, dst)
 		if err != nil || len(got.Skills) != 1 {
@@ -353,7 +353,7 @@ func TestProjectInsideItsKit(t *testing.T) {
 	if read(t, dst, "skills/a/notes.md") != "notes\n" {
 		t.Error("the skill's own file is missing")
 	}
-	missing(t, dst, "skills/a/.efp-desktop")
+	missing(t, dst, "skills/a/.spark")
 }
 
 // A skill that cannot be copied is left out, and the others are there.

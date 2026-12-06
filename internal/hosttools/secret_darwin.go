@@ -21,7 +21,7 @@ import (
 // the keychain then lets read the item without asking.
 const (
 	keychainTool    = "/usr/bin/security"
-	keychainService = "efp-desktop"
+	keychainService = "com.efp.spark"
 	keychainAccount = "data-key"
 )
 

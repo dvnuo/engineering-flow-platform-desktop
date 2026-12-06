@@ -150,13 +150,13 @@ func TestAgentStartsWithItsKit(t *testing.T) {
 	c := f.config(t)
 	if !reflect.DeepEqual(c.Instructions, []string{
 		hosttools.InstructionsPath,
-		"/workspace/.efp-desktop/kit/AGENTS.md",
-		"/workspace/.efp-desktop/kit/instructions/*.md",
-		"/workspace/.efp-desktop/DESKTOP.md",
+		"/workspace/.spark/kit/AGENTS.md",
+		"/workspace/.spark/kit/instructions/*.md",
+		"/workspace/.spark/DESKTOP.md",
 	}) {
 		t.Errorf("instructions: %v", c.Instructions)
 	}
-	if c.Skills == nil || !reflect.DeepEqual(c.Skills.Paths, []string{"/workspace/.efp-desktop/kit/skills"}) {
+	if c.Skills == nil || !reflect.DeepEqual(c.Skills.Paths, []string{"/workspace/.spark/kit/skills"}) {
 		t.Errorf("skills: %+v", c.Skills)
 	}
 	for _, name := range []string{"kit/AGENTS.md", "kit/instructions/git.instructions.md", "kit/skills/review-pull-request/SKILL.md",

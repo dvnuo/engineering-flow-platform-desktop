@@ -74,7 +74,7 @@ func DefaultDir() string {
 	if err != nil {
 		base = os.TempDir()
 	}
-	return filepath.Join(base, "EFP Desktop")
+	return filepath.Join(base, "Spark")
 }
 
 func (s *Store) read(name string, into any) error {

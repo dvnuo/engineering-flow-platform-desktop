@@ -248,7 +248,7 @@ func TestSwitchingOnFetchesTheToolAndHandsItItsSettings(t *testing.T) {
 
 	// And through the runner, as an agent would call it.
 	workspace := t.TempDir()
-	runner := &hosttools.Runner{Agent: "demo", Folder: filepath.Join(workspace, ".efp-desktop"), Workspace: workspace,
+	runner := &hosttools.Runner{Agent: "demo", Folder: filepath.Join(workspace, ".spark"), Workspace: workspace,
 		Poll: 20 * time.Millisecond, Lookup: d.m.Lookup, Log: d.m.Log}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -352,7 +352,7 @@ func TestGitHubCLIGetsASignInForItsHostAloneForOneRun(t *testing.T) {
 	// Through the runner: the sign-in is there while gh runs and gone after,
 	// and gh auth, which would print the token, is not run.
 	workspace := t.TempDir()
-	runner := &hosttools.Runner{Agent: "demo", Folder: filepath.Join(workspace, ".efp-desktop"), Workspace: workspace,
+	runner := &hosttools.Runner{Agent: "demo", Folder: filepath.Join(workspace, ".spark"), Workspace: workspace,
 		Poll: 20 * time.Millisecond, Lookup: d.m.Lookup, Log: d.m.Log}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

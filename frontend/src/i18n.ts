@@ -229,7 +229,7 @@ const hans = {
   kitProblem: '没能更新到最新',
   kitPending: '助手正在工作，暂时继续使用下面这一套。新选的那一套要等这一轮结束后才生效：到时点“立即更新”，或等下次启动助手。',
   kitUpdate: '立即更新',
-  kitNoteCopy: '启动助手时，它们会被复制到项目文件夹的 .efp-desktop/kit 里。要修改请改来源，不要改那里。',
+  kitNoteCopy: '启动助手时，它们会被复制到项目文件夹的 .spark/kit 里。要修改请改来源，不要改那里。',
   kitNoteRestart: 'OpenCode 在启动时读取技能，所以保存后会重新启动它。正在进行的一轮不会被打断。',
 
   removeTitle: '移除 {name}',
@@ -617,7 +617,7 @@ const hant: typeof hans = {
   kitProblem: '未能更新至最新',
   kitPending: '助手正在工作，暫時繼續使用下面這一套。新選的那一套要等這一輪結束後才生效：屆時按「立即更新」，或等下次啟動助手。',
   kitUpdate: '立即更新',
-  kitNoteCopy: '啟動助手時，它們會被複製到項目資料夾的 .efp-desktop/kit。要修改請改來源，不要改那裏。',
+  kitNoteCopy: '啟動助手時，它們會被複製到項目資料夾的 .spark/kit。要修改請改來源，不要改那裏。',
   kitNoteRestart: 'OpenCode 在啟動時讀取技能，所以儲存後會重新啟動它。進行中的一輪不會被中斷。',
 
   removeTitle: '移除 {name}',
@@ -1005,7 +1005,7 @@ const en: typeof hans = {
   kitProblem: 'They could not be brought up to date',
   kitPending: 'The assistant is in the middle of a turn, so it keeps the set below for now. The new one takes effect once the turn is over: choose Update now then, or wait until the assistant is next started.',
   kitUpdate: 'Update now',
-  kitNoteCopy: 'When the assistant starts they are copied into .efp-desktop/kit in the project folder. Change them at their source, not there.',
+  kitNoteCopy: 'When the assistant starts they are copied into .spark/kit in the project folder. Change them at their source, not there.',
   kitNoteRestart: 'OpenCode reads skills when it starts, so saving starts it again. A turn that is running is not interrupted.',
 
   removeTitle: 'Remove {name}',

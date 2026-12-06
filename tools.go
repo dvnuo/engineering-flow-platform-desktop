@@ -85,7 +85,7 @@ func (a *App) toolbox() *hosttools.Manager {
 		if err != nil {
 			local = a.main.Dir()
 		}
-		m.DataDir, m.BinDir = a.main.Dir(), filepath.Join(local, "EFP Desktop", "tools")
+		m.DataDir, m.BinDir = a.main.Dir(), filepath.Join(local, "Spark", "tools")
 		m.OpenBrowser = func(address string) error {
 			runtime.BrowserOpenURL(a.ctx, address)
 			return nil
@@ -104,7 +104,7 @@ type named struct{ next http.RoundTripper }
 
 func (n named) RoundTrip(req *http.Request) (*http.Response, error) {
 	req = req.Clone(req.Context())
-	req.Header.Set("User-Agent", "EFP-Desktop/"+Version)
+	req.Header.Set("User-Agent", "Spark/"+Version)
 	return n.next.RoundTrip(req)
 }
 

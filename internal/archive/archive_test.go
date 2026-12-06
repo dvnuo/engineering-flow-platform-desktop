@@ -168,7 +168,7 @@ func TestUnzipKeepsLinksInsideTheFolderAndRefusesTheOthers(t *testing.T) {
 
 func TestZipFolderPacksAnAppThatUnzipGivesBack(t *testing.T) {
 	root := t.TempDir()
-	app := filepath.Join(root, "EFP Desktop.app")
+	app := filepath.Join(root, "Spark.app")
 	files := map[string]string{
 		"Contents/Info.plist":              "<plist/>",
 		"Contents/MacOS/Spark":             "\xcf\xfa\xed\xfe the program",
@@ -204,10 +204,10 @@ func TestZipFolderPacksAnAppThatUnzipGivesBack(t *testing.T) {
 		modes[f.Name] = f.Mode()
 	}
 	reader.Close()
-	if modes["EFP Desktop.app/Contents/MacOS/Spark"].Perm() != 0o755 || modes["EFP Desktop.app/Contents/Resources/run.sh"].Perm() != 0o755 {
+	if modes["Spark.app/Contents/MacOS/Spark"].Perm() != 0o755 || modes["Spark.app/Contents/Resources/run.sh"].Perm() != 0o755 {
 		t.Errorf("a program is not recorded as one that may be run: %v", modes)
 	}
-	if modes["EFP Desktop.app/Contents/Info.plist"].Perm() != 0o644 || !modes["EFP Desktop.app/Contents/"].IsDir() {
+	if modes["Spark.app/Contents/Info.plist"].Perm() != 0o644 || !modes["Spark.app/Contents/"].IsDir() {
 		t.Errorf("modes: %v", modes)
 	}
 
@@ -216,12 +216,12 @@ func TestZipFolderPacksAnAppThatUnzipGivesBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, data := range files {
-		if read(t, filepath.Join(into, "EFP Desktop.app", filepath.FromSlash(name))) != data {
+		if read(t, filepath.Join(into, "Spark.app", filepath.FromSlash(name))) != data {
 			t.Errorf("%s came back changed", name)
 		}
 	}
 	if linked && runtime.GOOS != "windows" {
-		if to, err := os.Readlink(filepath.Join(into, "EFP Desktop.app", "Contents", "program")); err != nil || to != "MacOS/Spark" {
+		if to, err := os.Readlink(filepath.Join(into, "Spark.app", "Contents", "program")); err != nil || to != "MacOS/Spark" {
 			t.Errorf("the link came back as %q: %v", to, err)
 		}
 	}

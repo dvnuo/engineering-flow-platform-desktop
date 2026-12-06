@@ -593,7 +593,7 @@ func secure(portal string) bool {
 // writable says whether files can be made in a folder. An app that was put
 // under Program Files cannot replace itself, and says so before it tries.
 func writable(dir string) bool {
-	f, err := os.CreateTemp(dir, ".efp-desktop-*")
+	f, err := os.CreateTemp(dir, ".spark-*")
 	if err != nil {
 		return false
 	}
