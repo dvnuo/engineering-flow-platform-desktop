@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
-import { openDialog, useT } from '../store';
+import { fail, openDialog, showPreview, useT } from '../store';
 import { IconFile, IconFolder, IconX } from '../icons';
 
 /** Names of the pictures that are shown, not only named: raster formats, never SVG. */
@@ -68,10 +68,21 @@ export function FileChip({ name, title }: { name: string; title?: string }) {
   return <span className="file-chip" title={title}><KindIcon path={title} /><span className="file-name">{name}</span></span>;
 }
 
-/** A file of a message: a picture shown small, which opens at full size, or the file's name. */
+/**
+ * A file of a message: a picture shown small, which opens at full size, or
+ * the file's name, which opens it in the preview panel (a folder in the file
+ * manager).
+ */
 export function Attached({ agent, name, path }: { agent: string; name: string; path: string }) {
-  if (!isPicture(name)) return <FileChip name={name} title={path} />;
-  return <Thumb agent={agent} name={name} path={path} />;
+  const t = useT();
+  if (isPicture(name)) return <Thumb agent={agent} name={name} path={path} />;
+  const open = () =>
+    isFolder(path) ? void api.OpenFile(agent, path).catch(fail) : void showPreview({ kind: 'file', agent, path });
+  return (
+    <button type="button" className="file-chip openable" title={isFolder(path) ? path : `${path}\n${t('previewOpenFile')}`} onClick={open}>
+      <KindIcon path={path} /><span className="file-name">{name}</span>
+    </button>
+  );
 }
 
 function Thumb({ agent, name, path }: { agent: string; name: string; path: string }) {

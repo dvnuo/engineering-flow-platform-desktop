@@ -12,6 +12,7 @@ import { Mark, type MarkState } from '../brand';
 import { copyText, Spinner } from './Common';
 import { Composer } from './Composer';
 import { Attached, FileChip } from './Images';
+import { PreviewPanel, previewClick } from './Preview';
 import { stateLabel } from './Sidebar';
 import { DiffView, Markdown, Reasoning, TodoCard, ToolRow, useToolLabel, WorkGroup } from './Tools';
 
@@ -39,33 +40,38 @@ export function ChatView() {
   return (
     <>
       <Header title={title} agent={agent} session={current} />
-      {fresh ? (
-        <div className="home">
-          <div className="home-inner">
-            <div className="home-mark"><Mark size={48} state={agent.state === 'starting' ? 'thinking' : agent.state === 'stopped' ? 'sleep' : 'idle'} /></div>
-            <h1>{t('greeting')}</h1>
-            <p className="home-sub">{t('greetingSub', { agent: agent.name, folder: agent.workspace })}</p>
-            <Composer key={`${agentName}\n`} agent={agent} chat={chat} session="" />
-            {/* A suggestion is sent as it is, as a message the user could have written. */}
-            <div className="chips">
-              {(['suggest1', 'suggest2', 'suggest3'] as const).map((key) => (
-                <button key={key} type="button" className="chip" disabled={agent.sandbox === 'missing'} onClick={() => void send(t(key))}>
-                  {t(key)}
-                </button>
-              ))}
+      <div className="chat-body">
+        <div className="chat-col">
+          {fresh ? (
+            <div className="home">
+              <div className="home-inner">
+                <div className="home-mark"><Mark size={48} state={agent.state === 'starting' ? 'thinking' : agent.state === 'stopped' ? 'sleep' : 'idle'} /></div>
+                <h1>{t('greeting')}</h1>
+                <p className="home-sub">{t('greetingSub', { agent: agent.name, folder: agent.workspace })}</p>
+                <Composer key={`${agentName}\n`} agent={agent} chat={chat} session="" />
+                {/* A suggestion is sent as it is, as a message the user could have written. */}
+                <div className="chips">
+                  {(['suggest1', 'suggest2', 'suggest3'] as const).map((key) => (
+                    <button key={key} type="button" className="chip" disabled={agent.sandbox === 'missing'} onClick={() => void send(t(key))}>
+                      {t(key)}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
-          </div>
+          ) : (
+            <>
+              <Thread key={`${agentName}\n${session}`} chat={chat} agent={agent} revert={current?.revert} />
+              <div className="dock">
+                <div className="column">
+                  <Composer key={`${agentName}\n${session}`} agent={agent} chat={chat} session={session} />
+                </div>
+              </div>
+            </>
+          )}
         </div>
-      ) : (
-        <>
-          <Thread key={`${agentName}\n${session}`} chat={chat} agent={agent} revert={current?.revert} />
-          <div className="dock">
-            <div className="column">
-              <Composer key={`${agentName}\n${session}`} agent={agent} chat={chat} session={session} />
-            </div>
-          </div>
-        </>
-      )}
+        <PreviewPanel />
+      </div>
     </>
   );
 }
@@ -274,6 +280,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
       });
       return;
     }
+    if (previewClick(e, agent.name)) return;
     const link = target.closest<HTMLAnchorElement>('a[href]');
     if (link) {
       e.preventDefault();

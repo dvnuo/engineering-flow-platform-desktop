@@ -16,6 +16,7 @@ import type {
   AppCard, AppList, AppOpening, PortalTasks, QuestionRequest, Session, Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState,
   WindowTarget, ConnectorBody, ConnectorForm, FormField, FormItem, FormRows, FormValue,
 } from './api';
+import { demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './mockfiles';
 
 type Handler = (payload: unknown) => void;
 
@@ -34,7 +35,7 @@ let settings: Settings = {
   portalUrl: '',
 };
 
-let appVersion = '0.16.1';
+let appVersion = '0.17.0';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -312,6 +313,54 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
     await stream('reasoning', '用户想看出错时的样子。');
     reply.error = '模型服务返回 503：上游暂时不可用（预设的错误）。';
     emit('chat:error', { agent, sessionId, message: reply.error });
+  } else if (/报告|report|图表|chart/i.test(text)) {
+    // A deliverable written in two goes: the panel shows the draft, then reads the whole of it again by itself.
+    await stream('reasoning', '先写出报告的草稿，再补齐后两个季度。');
+    const write = (path: string) => ({ input: JSON.stringify({ filePath: path, content: '…' }, null, 2) });
+    writeDemoReport(false);
+    await tool('write', 'output/report.html', 'Wrote file successfully.', undefined, write('/workspace/output/report.html'));
+    await tool('write', 'output/sales.csv', 'Wrote file successfully.', undefined, write('/workspace/output/sales.csv'));
+    setTimeout(() => writeDemoReport(true), 6000);
+    if (!c.stop) {
+      await stream('text', [
+        '报告已写好：[report.html](workspace:output/report.html)，数据在 `output/sales.csv` 和 `output/sales.xlsx`，备忘录在 [memo.docx](workspace:output/memo.docx)。',
+        '',
+        '## 流程',
+        '',
+        '```mermaid',
+        'flowchart LR',
+        '  A[收集数据] --> B{数据干净?}',
+        '  B -- 是 --> C[分析]',
+        '  B -- 否 --> D[清洗] --> B',
+        '  C --> E[报告]',
+        '```',
+        '',
+        '## 增长',
+        '',
+        '全年增长率 $g = \\frac{73 - 42}{42} \\approx 73.8\\%$，按季度复合：',
+        '',
+        '$$',
+        '\\bar{r} = \\left(\\frac{S_{Q4}}{S_{Q1}}\\right)^{1/3} - 1',
+        '$$',
+        '',
+        '价格不会被当成公式：本季 $5 起，下季 $10 起。',
+        '',
+        '```csv',
+        'Quarter,Region,Sales,Growth',
+        'Q1,East,42,',
+        'Q2,East,55,31%',
+        'Q3,"West, coast",61,11%',
+        'Q4,West,73,20%',
+        '```',
+        '',
+        '```html',
+        '<h2 style="font-family:sans-serif">Hello from a reply</h2><p id="t"></p>',
+        '<script>document.getElementById("t").textContent = "Scripts run, sandboxed: " + (typeof fetch)</script>',
+        '```',
+        '',
+        '其他文件：`output/flow.mmd`、`output/summary.md`、`output/chart.svg`、`output/deck.pptx`、`src/server.go:5`。',
+      ].join('\n'));
+    }
   } else if (/push|commit|提交|推送/i.test(text)) {
     await stream('reasoning', '推送会改动远端仓库，按策略要先问用户。');
     await tool('bash', 'git status --short', ' M src/server.go\n M src/server_test.go\n');
@@ -653,7 +702,7 @@ async function mockDownload(id: string) {
 
 const offered = query.get('update');
 let update: UpdateState = {
-  version: appVersion, available: offered ? '0.17.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
+  version: appVersion, available: offered ? '0.18.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
   blocked: offered === 'manual' ? 'folder' : '', page: 'https://portal.demo.example/desktop/download', phase: '', progress: 0, error: '',
   checked: Math.floor(Date.now() / 1000),
 };
@@ -1052,6 +1101,26 @@ const mock: Api = {
     }
     c.session = { ...c.session, revert: messageId };
     emit('chat:session', { agent, session: c.session, removed: false });
+  },
+  async PreviewFile(_agent, path) {
+    await sleep(150);
+    return demoPreviewFile(path);
+  },
+  async PreviewPage(kind, content) {
+    return demoPreviewPage(kind, content);
+  },
+  async PreviewEnd(id) {
+    endDemoPreview(id);
+  },
+  async PreviewStamp(_agent, path) {
+    return demoStamp(path);
+  },
+  async OpenFile(_agent, path) {
+    if (/\.(bat|exe|ps1|sh)$/i.test(path)) throw `${path.split('/').pop()} is not opened from Spark: show it in its folder and open it from there if you trust it`;
+    console.info(`[mock] opened ${path} in its app`);
+  },
+  async RevealFile(_agent, path) {
+    console.info(`[mock] showed ${path} in its folder`);
   },
   async OpenWorkspace() { /* nothing to open in a browser */ },
   async OpenExternal(url) { window.open(url, '_blank', 'noreferrer'); },

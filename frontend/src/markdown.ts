@@ -1,7 +1,17 @@
 // Markdown to HTML for assistant text. Raw HTML in the source is escaped, so
-// the result is safe to set as innerHTML.
+// the result is safe to set as innerHTML. Beyond plain Markdown it draws:
+//
+//   - math, $...$ and \(...\) in a line, $$...$$ and \[...\] as a block, with KaTeX
+//     (which refuses \href and the like: trust is off);
+//   - a mermaid block as a diagram, once the reply is written (diagrams.ts);
+//   - a csv or tsv block as a table;
+//   - an HTML or SVG block with a Preview button, for the preview panel;
+//   - a path of the project folder, as a link or in code, as something the
+//     preview panel opens (data-file holds its path in the sandbox).
 
-import MarkdownIt from 'markdown-it';
+import MarkdownIt, { type StateBlock, type StateInline } from 'markdown-it';
+import katex from 'katex';
+import 'katex/dist/katex.min.css';
 import hljs from 'highlight.js/lib/core';
 import bash from 'highlight.js/lib/languages/bash';
 import cpp from 'highlight.js/lib/languages/cpp';
@@ -44,37 +54,247 @@ md.use(cjkFriendly);
 
 const escapeHtml = md.utils.escapeHtml;
 
+/** Code as highlighted HTML, by the name of its language or an alias of it; escaped when it is none known. */
+export function highlight(code: string, label: string): string {
+  const language = aliases[label.toLowerCase()] ?? label.toLowerCase();
+  try {
+    if (hljs.getLanguage(language)) return hljs.highlight(code, { language, ignoreIllegals: true }).value;
+  } catch {
+    // shown as it is
+  }
+  return escapeHtml(code);
+}
+
+/** The most rows a table block of a reply shows. */
+const BLOCK_ROWS = 200;
+
 md.renderer.rules.fence = (tokens, index) => {
   const token = tokens[index];
   const label = token.info.trim().split(/\s+/)[0] ?? '';
-  const language = aliases[label.toLowerCase()] ?? label.toLowerCase();
-  let body: string;
-  try {
-    body = hljs.getLanguage(language)
-      ? hljs.highlight(token.content, { language, ignoreIllegals: true }).value
-      : escapeHtml(token.content);
-  } catch {
-    body = escapeHtml(token.content);
+  const kind = label.toLowerCase();
+  const head = (extra = '') =>
+    `<div class="code-head"><span>${escapeHtml(label)}</span><span class="code-tools">${extra}` +
+    `<button type="button" class="code-copy" data-copy></button></span></div>`;
+  // The source stays in the block: it is what Copy copies, and what is shown
+  // while a diagram is drawn or when it cannot be.
+  const source = (body: string) => `<pre><code class="hljs">${body}</code></pre>`;
+  if (kind === 'mermaid') {
+    return (
+      `<div class="code diagram" data-diagram>${head('<button type="button" class="code-preview" data-preview="mermaid"></button>')}` +
+      `<div class="diagram-view"></div>${source(escapeHtml(token.content))}</div>\n`
+    );
   }
-  return (
-    `<div class="code"><div class="code-head"><span>${escapeHtml(label)}</span>` +
-    `<button type="button" class="code-copy" data-copy></button></div>` +
-    `<pre><code class="hljs">${body}</code></pre></div>\n`
-  );
+  if (kind === 'csv' || kind === 'tsv') {
+    const rows = parseTable(token.content, kind === 'tsv' ? '\t' : separatorOf(token.content));
+    return `<div class="code sheet">${head()}${tableHtml(rows, BLOCK_ROWS)}<pre hidden><code>${escapeHtml(token.content)}</code></pre></div>\n`;
+  }
+  const page = kind === 'html' || kind === 'htm' ? 'html' : kind === 'svg' ? 'svg' : '';
+  const preview = page ? `<button type="button" class="code-preview" data-preview="${page}"></button>` : '';
+  return `<div class="code">${head(preview)}${source(highlight(token.content, label))}</div>\n`;
 };
+
+// --- tables of comma-separated values ---
+
+/** The separator of comma-separated values: a semicolon where Excel of some languages writes one. */
+export function separatorOf(text: string): string {
+  const end = text.indexOf('\n');
+  const first = end < 0 ? text : text.slice(0, end);
+  const count = (c: string) => first.split(c).length - 1;
+  if (count('\t') > 0 && count('\t') >= count(',')) return '\t';
+  return count(';') > count(',') ? ';' : ',';
+}
+
+/** Rows of comma-separated values: quoted fields may hold the separator, quotes doubled and line breaks. */
+export function parseTable(text: string, separator: string, limit = Infinity): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let quoted = false;
+  let i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  for (; i < text.length && rows.length < limit; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else if (c === '"') quoted = false;
+      else field += c;
+    } else if (c === '"' && field === '') quoted = true;
+    else if (c === separator) {
+      row.push(field);
+      field = '';
+    } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else field += c;
+  }
+  if ((field !== '' || row.length > 0) && rows.length < limit) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows;
+}
+
+/** A table of rows, the first its head, at most `limit` rows of the rest. */
+export function tableHtml(rows: string[][], limit: number): string {
+  if (rows.length === 0) return '';
+  const width = Math.max(...rows.slice(0, limit + 1).map((r) => r.length));
+  const cells = (row: string[], tag: string) =>
+    Array.from({ length: width }, (_, i) => `<${tag}>${escapeHtml(row[i] ?? '')}</${tag}>`).join('');
+  const body = rows.slice(1, limit + 1).map((r) => `<tr>${cells(r, 'td')}</tr>`).join('');
+  const more = rows.length - 1 > limit ? `<div class="table-more">+${rows.length - 1 - limit}</div>` : '';
+  return `<div class="table-wrap"><table><thead><tr>${cells(rows[0], 'th')}</tr></thead><tbody>${body}</tbody></table></div>${more}`;
+}
 
 // A wide table scrolls inside its own box instead of stretching the chat.
 md.renderer.rules.table_open = () => '<div class="table-wrap"><table>\n';
 md.renderer.rules.table_close = () => '</table></div>\n';
 
-// Links open in the system browser; the click is handled by the chat view.
+// Links open in the system browser, and a link to a file of the project
+// folder in the preview panel; the click is handled by the view.
 const linkOpen =
   md.renderer.rules.link_open ?? ((tokens, index, options, _env, self) => self.renderToken(tokens, index, options));
 md.renderer.rules.link_open = (tokens, index, options, env, self) => {
-  tokens[index].attrSet('target', '_blank');
-  tokens[index].attrSet('rel', 'noreferrer');
+  const token = tokens[index];
+  const file = linkedFile(String(token.attrGet('href') ?? ''));
+  if (file) {
+    token.attrSet('data-file', file);
+    token.attrSet('title', file);
+  } else {
+    token.attrSet('target', '_blank');
+    token.attrSet('rel', 'noreferrer');
+  }
   return linkOpen(tokens, index, options, env, self);
 };
+
+// Code that names a file of the project folder opens it in the preview panel.
+md.renderer.rules.code_inline = (tokens, index) => {
+  const text = tokens[index].content;
+  const file = codeFile(text);
+  if (!file) return `<code>${escapeHtml(text)}</code>`;
+  return `<code class="file-ref" data-file="${escapeHtml(file)}" title="${escapeHtml(file)}">${escapeHtml(text)}</code>`;
+};
+
+/** The file of the project folder a link leads to: workspace:output/x.pptx, /workspace/..., or a relative path. */
+export function linkedFile(href: string): string {
+  let path = href.trim();
+  if (/^workspace:/i.test(path)) {
+    path = path.slice('workspace:'.length).replace(/^\/+/, '');
+    path = path.startsWith('workspace/') ? `/${path}` : path;
+  }
+  path = path.replace(/[?#].*$/, ''); // a file has no query or anchor
+  return path ? workspacePath(path) : '';
+}
+
+/** What files are known to be, by their extension: code that ends in one names a file. */
+const FILE_EXT =
+  /\.(html?|pdf|png|jpe?g|gif|webp|bmp|svg|mp4|webm|mov|mp3|wav|ogg|md|markdown|csv|tsv|xlsx|xlsm|docx|pptx|mmd|mermaid|txt|log|json|ya?ml|xml|toml|ini|go|ts|tsx|js|jsx|mjs|py|java|kt|rs|cs|cpp|cc|h|hpp|sh|ps1|bat|sql|css|scss|groovy|gradle|properties)$/i;
+
+/** The path in the sandbox a piece of code names (src/app.ts, src/app.ts:42, /workspace/...); '' when it names none. */
+export function codeFile(text: string): string {
+  const path = text.trim().replace(/:\d+(?::\d+)?$/, ''); // a line, and a column
+  if (!path || path.length > 260 || /[\s*?<>|"'`$]/.test(path) || !FILE_EXT.test(path)) return '';
+  if (path.startsWith('/workspace/')) return path;
+  // Not a path elsewhere on the computer, nor an address.
+  if (/^([a-z][a-z0-9+.-]*:|[/\\~])/i.test(path)) return '';
+  return workspacePath(path);
+}
+
+// --- math ---
+
+/** Math as KaTeX draws it; what KaTeX cannot read is shown in its colour for errors, and nothing it reads runs. */
+function mathHtml(tex: string, display: boolean): string {
+  try {
+    return katex.renderToString(tex, { displayMode: display, throwOnError: false, trust: false, strict: 'ignore', maxExpand: 500 });
+  } catch {
+    return `<code>${escapeHtml(tex)}</code>`;
+  }
+}
+
+/**
+ * Math in a line: $...$, $$...$$, \(...\). A dollar sign opens math only
+ * before something other than a space, and closes it only after something
+ * other than a space and before no digit, so that prices ($5 and $10) stay
+ * text.
+ */
+function mathInline(state: StateInline, silent: boolean): boolean {
+  const { src, pos, posMax } = state;
+  let open: string;
+  let close: string;
+  if (src.startsWith('\\(', pos)) [open, close] = ['\\(', '\\)'];
+  else if (src.startsWith('$$', pos)) [open, close] = ['$$', '$$'];
+  else if (src.charCodeAt(pos) === 0x24) [open, close] = ['$', '$'];
+  else return false;
+  const start = pos + open.length;
+  if (open === '$' && (start >= posMax || /\s/.test(src[start]))) return false;
+  let end = start;
+  for (;;) {
+    end = src.indexOf(close, end);
+    if (end < 0 || end + close.length > posMax) return false;
+    if (src[end - 1] === '\\' && close !== '\\)') {
+      end += 1; // an escaped dollar sign is part of the math
+      continue;
+    }
+    if (open === '$' && (/\s/.test(src[end - 1]) || /[0-9]/.test(src[end + 1] ?? ''))) {
+      end += 1;
+      continue;
+    }
+    break;
+  }
+  if (end === start) return false;
+  if (!silent) {
+    const token = state.push('math_inline', 'math', 0);
+    token.content = src.slice(start, end);
+    token.markup = open;
+  }
+  state.pos = end + close.length;
+  return true;
+}
+
+/** Math as a block: lines from one that starts with $$ or \[ to one that ends with $$ or \]. */
+function mathBlock(state: StateBlock, startLine: number, endLine: number, silent: boolean): boolean {
+  if (state.sCount[startLine] - state.blkIndent >= 4) return false;
+  const lineOf = (n: number) => state.src.slice(state.bMarks[n] + state.tShift[n], state.eMarks[n]);
+  const first = lineOf(startLine);
+  const close = first.startsWith('$$') ? '$$' : first.startsWith('\\[') ? '\\]' : '';
+  if (!close) return false;
+  const rest = first.slice(2).trimEnd();
+  let content: string;
+  let last = startLine;
+  if (rest.endsWith(close)) {
+    content = rest.slice(0, -close.length);
+  } else {
+    // Until the line that closes it; one that never comes, as while a reply
+    // is being written, leaves the lines as text.
+    const lines = [rest];
+    for (last = startLine + 1; ; last++) {
+      if (last >= endLine) return false;
+      const line = lineOf(last).trimEnd();
+      if (line.endsWith(close)) {
+        lines.push(line.slice(0, -close.length));
+        break;
+      }
+      lines.push(line);
+    }
+    content = lines.join('\n');
+  }
+  if (!content.trim()) return false;
+  if (silent) return true;
+  const token = state.push('math_block', 'math', 0);
+  token.block = true;
+  token.content = content;
+  token.map = [startLine, last + 1];
+  state.line = last + 1;
+  return true;
+}
+
+md.inline.ruler.before('escape', 'math_inline', mathInline);
+md.block.ruler.before('fence', 'math_block', mathBlock, { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
+md.renderer.rules.math_inline = (tokens, index) => mathHtml(tokens[index].content, tokens[index].markup === '$$');
+md.renderer.rules.math_block = (tokens, index) => `<div class="math">${mathHtml(tokens[index].content, true)}</div>\n`;
 
 // A picture in the project folder, as /workspace/... or a path relative to it,
 // is not something the page can load: it is drawn without an address and the

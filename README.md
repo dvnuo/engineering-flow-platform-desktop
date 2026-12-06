@@ -227,6 +227,30 @@ people know:
   small picture in the message, and so does a picture a reply shows from the
   project folder; a click opens it full size. Only pictures inside the project
   folder are shown.
+- **Rich replies.** A reply draws math (`$...$` and `\(...\)` in a line,
+  `$$...$$` and `\[...\]` as a block, with KaTeX; a dollar sign before a
+  number stays a price), a `mermaid` block as a diagram once the reply is
+  written (mermaid in its strict mode, on this PC, following the light or
+  dark look), and a `csv` or `tsv` block as a table. An `html` or `svg`
+  block has a **Preview** button. A file of the project folder named in a
+  reply opens in the preview panel: a link to it (`workspace:output/x.pptx`,
+  `/workspace/...` or a path relative to the project folder), and code that
+  names one (`src/app.ts`, `src/app.ts:42`).
+- **Preview.** A panel beside the conversation shows a file of the project
+  folder, opened from a reply, from a file attached to a message, or from
+  the button of a step that wrote one: a page (HTML, with its styles,
+  scripts and pictures from the project folder), a PDF in the browser's own
+  viewer, a picture, a video or a sound, Markdown, code and text, a table of
+  values, an Excel workbook (`.xlsx`, read on this PC: the values as Excel
+  shows them, a tab for each sheet, at most 5,000 rows and 200 columns), a
+  Word document (`.docx`, turned into HTML on this PC and cleaned), and a
+  mermaid file. A page runs its scripts sandboxed, with no network: it loads
+  only from the project folder, so the panel shows what an assistant built
+  and sends nothing anywhere. A file shown is shown anew when the assistant
+  writes it again. The panel's buttons read it again, open it in the
+  computer's own app (documents and media only, never a program or a
+  script), show it in its folder, and close it; its left edge sets its
+  width. A presentation is not drawn: it opens in PowerPoint.
 - **Fork.** Under a reply, Fork copies the conversation up to that reply into
   a new one. On a message of the member, it copies what came before the
   message and puts the message in the new conversation's box, to change and
@@ -702,6 +726,7 @@ skills is replaced, when no conversation is busy.
 | `main.go`, `app.go` | the window and the methods the page can call |
 | `bridge.go`, `window.go` | a conversation in a window of its own: the main window's bridge, and the second process that draws the window |
 | `images.go`, `share.go`, `internal/share` | pictures from the project folder, and the copy of a conversation shared on the Portal |
+| `preview.go`, `internal/apps/preview.go`, `internal/sheet` | the preview panel: what it is given of a file, pages and PDFs served to its frame by the apps' loopback server, and Excel workbooks read with the standard library |
 | `internal/lorica` | running `lor`: list, create, start, stop, remove, exec |
 | `internal/opencode` | OpenCode's HTTP API and event stream, over a `lor exec` runner |
 | `internal/chat` | one hub per agent: connect, sessions, messages, permissions, questions, the agent's instructions and skills, recovery |
@@ -885,6 +910,14 @@ tools\smoke\effort-window.js` the window picks a thinking level and the main
 window must show it, the main window picks another and the window must show
 that, and the window goes back to the default. A failure in either half
 ends the run at once, with a picture of each window.
+
+`-Script tools\smoke\preview.js` asks the demo's assistant for a report: it
+writes files of each kind into the project's `output` folder and answers
+with a diagram, math, a table of values and links. The script checks the
+reply and opens each file in the preview panel, with pictures of the page
+(which must say "Network: blocked"), the PDF in WebView2's viewer, the
+workbook and the document; the csv is written again while it is shown and
+must be shown anew.
 
 An update of the built app is driven the same way. It needs a Portal that
 offers a newer build (`tools\e2e\portal.py` serves the Portal's own code
@@ -1132,6 +1165,18 @@ sandbox and a deployed Portal.
 0.16.1 moves the model button to the right below the box, beside the
 context ring, as in Claude Code; its menu opens towards the left. It was
 tried in the browser against the stand-in.
+
+0.17.0 draws diagrams, math and tables of values in replies and adds the
+preview panel beside the conversation. It was tried in the Go tests (the
+workbook reader: dates, percentages, shared and inline strings, hidden
+sheets, the 1904 system and the limits; the server: a preview serves its
+own folder only, refuses a way up and a link out of it, sandboxes a page
+and serves a PDF without one; the kinds of file, the refusals and opening
+in the computer's app), in the browser against the stand-in (each kind of
+file, a page of a reply, the light and dark looks, a file shown anew) and
+in the built app with `tools\smoke\preview.js`, WebView2's PDF viewer
+included. Not tried: a real sandbox's files and a Mac (WKWebView's PDF
+viewer and the frame's sandbox).
 
 Not in this version: a files panel and a terminal. The app starts no task
 and publishes no app.
