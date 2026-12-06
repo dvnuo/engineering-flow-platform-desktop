@@ -6,7 +6,7 @@ import {
   api, on, errorText, windowShows, windowTarget,
   type AgentChoice, type AgentKitView, type AgentStatus, type AgentView, type Attachment, type ChatError, type Command, type Environment,
   type KitChoice, type KitStatus, type McpServer, type Message, type MessageUpdate, type Model, type Models, type Part, type Permission,
-  type PermissionRequest, type PermissionResolved, type PortalApps, type PortalTasks, type QuestionAsked, type QuestionRequest,
+  type AppCard, type AppList, type AppOpening, type PermissionRequest, type PermissionResolved, type PortalTasks, type QuestionAsked, type QuestionRequest,
   type QuestionResolved, type Session, type SessionStatus, type SessionUpdate, type Settings, type ToolsStatus, type Transcript,
   type UpdateState, type WindowsOpen, type WindowTarget,
 } from './api';
@@ -62,7 +62,10 @@ export type Dialog =
   | { kind: 'help' }
   | { kind: 'update' }
   | { kind: 'image'; src: string; name: string }
-  | { kind: 'share'; agent: string; session: Session };
+  | { kind: 'share'; agent: string; session: Session }
+  | { kind: 'app-allow'; app: AppCard }
+  | { kind: 'app-link'; app: string; url: string; answer: (open: boolean) => void }
+  | { kind: 'app-grants'; app: AppCard };
 
 /**
  * What the rail switches between: the agents with their conversations, the
@@ -110,7 +113,10 @@ export interface State {
   toolsBusy: string; // what was just asked for: 'signin', 'refresh', or a connector's id
   update: UpdateState | null; // the app's own version, and the newer build on offer
   kits: Record<string, AgentKitView>; // the instructions and skills of an agent, as last read
-  apps: Listing<PortalApps>;
+  apps: Listing<AppList>;
+  running: AppOpening | null; // the app open full-page in the Apps view
+  opening: string; // the app being opened: its files may be on their way
+  icons: Record<string, string>; // app id -> its icon as a data: address
   tasks: Listing<PortalTasks>;
   view: View;
   connector: string; // what is open in the Connectors view: "portal", "tool:<id>" or "mcp:<name>"; '' for the first there is
@@ -142,7 +148,7 @@ let state: State = {
   booted: false, env: null, lang: systemLang(), dark: false,
   agents: [], agentsError: '', agent: '', session: '',
   sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, tools: null, toolsBusy: '', update: null,
-  kits: {}, apps: noListing, tasks: noListing,
+  kits: {}, apps: noListing, running: null, opening: '', icons: {}, tasks: noListing,
   view: 'agents', connector: '', app: '', task: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,
   dialog: null, toasts: [], pane: true, single: null, elsewhere: {}, order: {},
 };
@@ -239,6 +245,102 @@ export function openConnector(id: string) {
 
 export function openApp(id: string) {
   set({ app: id });
+}
+
+// --- Spark apps: open full-page in the Apps view (apphost.ts carries their calls) ---
+
+/** Opens an app; asks the member first when they have not allowed it what it asks for now. */
+export async function runApp(card: AppCard) {
+  if (state.opening) return;
+  set({ app: card.id, opening: card.id });
+  try {
+    const opened = card.local ? await api.AppOpenFolder(card.folder) : await api.AppOpen(card.id);
+    if (opened.ask) {
+      set({ dialog: { kind: 'app-allow', app: opened.app } });
+      return;
+    }
+    if (state.running) void api.AppClose(state.running.session);
+    set({ running: opened, view: 'apps' });
+  } catch (e) {
+    fail(e);
+    void loadApps(); // an app no longer listed leaves the list too
+  } finally {
+    set({ opening: '' });
+  }
+}
+
+/** Opens an app from a folder on this computer, for its author to try. */
+export async function runAppFolder() {
+  if (state.opening) return;
+  set({ opening: 'folder' });
+  try {
+    const opened = await api.AppOpenFolder('');
+    if (!opened.app.id) return; // the member cancelled
+    if (opened.ask) {
+      set({ dialog: { kind: 'app-allow', app: opened.app } });
+      return;
+    }
+    if (state.running) void api.AppClose(state.running.session);
+    set({ running: opened, app: opened.app.id, view: 'apps' });
+  } catch (e) {
+    fail(e);
+  } finally {
+    set({ opening: '' });
+  }
+}
+
+/** The member allowed the app what it asks for: it opens. */
+export async function allowApp(card: AppCard) {
+  try {
+    await api.AppAllow(card.id);
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+  set({ dialog: null });
+  await runApp({ ...card, allowed: true });
+  return true;
+}
+
+/** Closes the open app: its tools stop and the links it made stop working. */
+export function closeApp() {
+  const running = state.running;
+  if (!running) return;
+  set({ running: null });
+  void api.AppClose(running.session).catch(() => undefined);
+}
+
+/** Opens the open app again, in a new session. */
+export function reloadApp() {
+  const running = state.running;
+  if (!running) return;
+  closeApp();
+  void runApp(running.app);
+}
+
+/** Takes back what the member allowed the app; it closes, and asks again next time. */
+export async function forgetApp(card: AppCard) {
+  if (state.running?.app.id === card.id) closeApp();
+  try {
+    await api.AppForget(card.id);
+  } catch (e) {
+    fail(e);
+  }
+  set({ dialog: null });
+  void loadApps();
+}
+
+/** Fetches the icons of the listed apps that have one, once each. */
+async function loadIcons(list: AppList) {
+  for (const app of list.apps) {
+    if (!app.hasIcon || state.icons[`${app.id}@${app.version}`] !== undefined) continue;
+    try {
+      const url = await api.AppIcon(app.id);
+      set({ icons: { ...state.icons, [`${app.id}@${app.version}`]: url } });
+    } catch {
+      set({ icons: { ...state.icons, [`${app.id}@${app.version}`]: '' } });
+    }
+  }
 }
 
 export function openTask(id: string) {
@@ -1196,6 +1298,10 @@ function putTools(tools: ToolsStatus) {
   if (!tools.signedIn) {
     patch.apps = noListing;
     patch.tasks = noListing;
+    if (state.running) {
+      void api.AppClose(state.running.session).catch(() => undefined);
+      patch.running = null;
+    }
     asked.apps++; // a list still on its way belongs to the sign-in that ended
     asked.tasks++;
     if (state.view === 'apps' || state.view === 'tasks') {
@@ -1250,8 +1356,13 @@ export async function loadApps() {
   const mine = ++asked.apps;
   set({ apps: { ...state.apps, loading: true } });
   try {
-    const data = await api.PortalApps();
-    if (mine === asked.apps) set({ apps: { data, loading: false, error: '' } });
+    const data = await api.AppList();
+    if (mine !== asked.apps) return;
+    set({ apps: { data, loading: false, error: '' } });
+    // An app the list no longer holds was taken down or is no longer shared: it closes.
+    const running = state.running;
+    if (running && !running.app.local && !data.apps.some((a) => a.id === running.app.id)) closeApp();
+    void loadIcons(data);
   } catch (e) {
     // What was read before stays on screen; the reason is shown above it.
     if (mine === asked.apps) set({ apps: { data: state.apps.data, loading: false, error: errorText(e) } });

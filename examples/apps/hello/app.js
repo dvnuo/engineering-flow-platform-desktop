@@ -1,0 +1,125 @@
+// Hello Spark: the three things an app of the base can do, in a page of its own.
+(function () {
+  "use strict";
+
+  var words = {
+    en: {
+      title: "Hello Spark", intro: "This app runs in Spark on your computer. It reaches past this page only by asking Spark.",
+      noteTitle: "A note it keeps", save: "Save", saved: "Saved.",
+      folderTitle: "A folder you give it", pick: "Pick a folder", write: "Write hello.txt there", empty: "Nothing in it yet.",
+      noFolder: "No folder yet",
+      jiraTitle: "A Jira issue, looked up as you", lookup: "Look it up",
+    },
+    "zh-Hans": {
+      title: "你好，Spark", intro: "这个应用在你电脑上的 Spark 中运行，只能通过 Spark 访问页面以外的东西。",
+      noteTitle: "它保存的一条笔记", save: "保存", saved: "已保存。",
+      folderTitle: "你交给它的文件夹", pick: "选择文件夹", write: "在那里写入 hello.txt", empty: "里面还没有东西。",
+      noFolder: "还没有文件夹",
+      jiraTitle: "以你的身份查一个 Jira 工单", lookup: "查询",
+    },
+    "zh-Hant-HK": {
+      title: "你好，Spark", intro: "這個應用程式在你電腦上的 Spark 中運行，只能透過 Spark 存取頁面以外的東西。",
+      noteTitle: "它儲存的一則筆記", save: "儲存", saved: "已儲存。",
+      folderTitle: "你交給它的資料夾", pick: "選擇資料夾", write: "在那裏寫入 hello.txt", empty: "裏面還沒有東西。",
+      noFolder: "還沒有資料夾",
+      jiraTitle: "以你的身份查一張 Jira 工單", lookup: "查詢",
+    },
+  };
+  var lang = "en";
+  function w(key) { return (words[lang] || words.en)[key] || words.en[key]; }
+  function translate(context) {
+    lang = words[context.language] ? context.language : "en";
+    document.querySelectorAll("[data-text]").forEach(function (el) { el.textContent = w(el.getAttribute("data-text")); });
+    document.title = w("title");
+  }
+
+  var $ = function (id) { return document.getElementById(id); };
+  function problem(err) {
+    $("problem").hidden = !err;
+    $("problem").textContent = err ? String(err.message || err) : "";
+  }
+
+  async function showFolders(selected) {
+    var folders = await spark.files.folders();
+    var select = $("folders");
+    select.innerHTML = "";
+    if (!folders.length) {
+      select.add(new Option(w("noFolder"), ""));
+    }
+    folders.forEach(function (f) { select.add(new Option(f.name, f.id, false, f.id === selected)); });
+    await showFiles();
+  }
+
+  async function showFiles() {
+    var folder = $("folders").value;
+    var list = $("files");
+    var preview = $("preview");
+    list.innerHTML = "";
+    preview.innerHTML = "";
+    if (!folder) return;
+    var answer = await spark.files.list(folder, "");
+    if (!answer.entries.length) {
+      list.innerHTML = "<li class='muted'></li>";
+      list.firstChild.textContent = w("empty");
+    }
+    for (var entry of answer.entries.slice(0, 200)) {
+      var li = document.createElement("li");
+      li.textContent = (entry.dir ? "📁 " : "") + entry.name;
+      var size = document.createElement("span");
+      size.className = "faint";
+      size.textContent = entry.dir ? "" : Math.ceil(entry.size / 1024) + " KB";
+      li.appendChild(size);
+      list.appendChild(li);
+      if (!entry.dir && /\.(png|jpe?g|gif|webp)$/i.test(entry.name) && preview.childElementCount < 12) {
+        var figure = document.createElement("figure");
+        var img = document.createElement("img");
+        img.alt = entry.name;
+        img.src = await spark.files.url(folder, entry.name);
+        var caption = document.createElement("figcaption");
+        caption.textContent = entry.name;
+        figure.append(img, caption);
+        preview.appendChild(figure);
+      }
+    }
+  }
+
+  spark.onContext(translate);
+  spark.ready.then(async function (info) {
+    translate(spark.context);
+    var note = await spark.storage.get("note");
+    $("note").value = typeof note === "string" ? note : "";
+    if (info.permissions.indexOf("files") >= 0) {
+      await showFolders();
+    }
+  }).catch(problem);
+
+  $("save").onclick = function () {
+    problem(null);
+    spark.storage.set("note", $("note").value).then(function () { $("saved").textContent = w("saved"); }, problem);
+  };
+  $("pick").onclick = function () {
+    problem(null);
+    spark.files.pickFolder().then(function (folder) { if (folder) return showFolders(folder.id); }).catch(problem);
+  };
+  $("folders").onchange = function () { showFiles().catch(problem); };
+  $("writeFile").onclick = function () {
+    problem(null);
+    var folder = $("folders").value;
+    if (!folder) return;
+    spark.files.writeText(folder, "hello.txt", "Hello from " + w("title") + " at " + new Date().toISOString() + "\n")
+      .then(showFiles).catch(problem);
+  };
+  $("lookup").onclick = function () {
+    problem(null);
+    var key = $("issue").value.trim();
+    if (!key) return;
+    $("jira").hidden = false;
+    $("jira").textContent = "…";
+    spark.connector.run("jira", ["issue", "view", key, "--json"]).then(function (answer) {
+      $("jira").textContent = answer.exit === 0 ? answer.out : (answer.err || answer.out || "exit " + answer.exit);
+    }, function (err) {
+      $("jira").hidden = true;
+      problem(err);
+    });
+  };
+})();

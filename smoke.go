@@ -32,6 +32,10 @@ func (s *Smoke) Report(line string) {
 
 func hooks(o *options.App) { hooksFrom(o, "EFP_DESKTOP_SMOKE_SCRIPT") }
 
+// smokePick is the folder EFP_DESKTOP_SMOKE_PICK names, given in place of the
+// member's pick in a folder dialog, which a script cannot answer.
+func smokePick() string { return os.Getenv("EFP_DESKTOP_SMOKE_PICK") }
+
 // windowHooks does the same for a window of one conversation, with the script
 // named by EFP_DESKTOP_SMOKE_WINDOW_SCRIPT; without one, the window runs none.
 func windowHooks(o *options.App) { hooksFrom(o, "EFP_DESKTOP_SMOKE_WINDOW_SCRIPT") }

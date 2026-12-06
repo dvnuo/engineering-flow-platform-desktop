@@ -18,6 +18,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -27,6 +28,7 @@ import (
 	"sync"
 	"time"
 
+	exampleapps "engineering-flow-platform-spark/examples/apps"
 	"engineering-flow-platform-spark/internal/platform"
 )
 
@@ -72,6 +74,10 @@ type Server struct {
 	KitProblem string
 	// NoApps makes this a Portal whose apps are switched off.
 	NoApps bool
+	// TamperApp makes the Spark apps' bundles differ from the digest the list names.
+	TamperApp bool
+	// HideApp leaves an app out of the list and answers 404 for its files, as a take-down does.
+	HideApp string
 	// NoAnyone makes it a Portal that allows no link for anyone.
 	NoAnyone bool
 	// Old makes this a Portal from before assistant types, apps and tasks
@@ -173,6 +179,8 @@ func New() *Server {
 	mux.HandleFunc("GET /api/desktop/release/{file}", s.program)
 	mux.HandleFunc("GET /api/desktop/kits/{id}", s.kit)
 	mux.HandleFunc("GET /api/desktop/apps", s.apps)
+	mux.HandleFunc("GET /api/desktop/apps/{id}/bundle", s.appBundle)
+	mux.HandleFunc("GET /api/desktop/apps/{id}/icon", s.appIcon)
 	mux.HandleFunc("GET /api/desktop/tasks", s.tasks)
 	mux.HandleFunc("GET /api/desktop/shares/{key}", s.shareState)
 	mux.HandleFunc("PUT /api/desktop/shares/{key}", s.putShare)
@@ -307,14 +315,109 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, obj{"enabled": false, "page": "", "apps": []obj{}})
 		return
 	}
-	writeJSON(w, obj{"enabled": true, "page": "/app#/apps", "apps": []obj{
-		{"id": "app-1", "name": "Release dashboard", "description": "What is deployed where, by environment", "owner": "Demo Member",
-			"mine": true, "ready": true, "url": "/demo-apps/release-dashboard/", "page": "/app#/apps/app-1"},
-		{"id": "app-2", "name": "Sprint planner", "description": "", "owner": "Demo Member",
-			"mine": true, "ready": false, "url": "/demo-apps/sprint-planner/", "page": "/app#/apps/app-2"},
-		{"id": "app-3", "name": "Mind map", "description": "Draw a mind map and share it with your group", "owner": "Chan Tai Man",
-			"mine": false, "ready": true, "url": "/demo-apps/mind-map/", "page": "/app#/apps/app-3"},
-	}})
+	list := []obj{}
+	for _, app := range sparkApps() {
+		if app.id == s.HideApp {
+			continue
+		}
+		sum := sha256.Sum256(app.bundle)
+		list = append(list, obj{
+			"id": app.id, "name": app.name, "description": app.description, "owner": app.owner, "mine": app.mine,
+			"version": "1a2b3c4d5e6f", "entry": "index.html", "permissions": app.permissions,
+			"bundle": obj{"size": len(app.bundle), "sha256": hex.EncodeToString(sum[:]), "url": "/api/desktop/apps/" + app.id + "/bundle"},
+			"icon":   "/api/desktop/apps/" + app.id + "/icon?v=1", "page": "/app#/apps/" + app.id,
+		})
+	}
+	writeJSON(w, obj{"enabled": true, "page": "/app#/apps", "apps": list})
+}
+
+// sparkApp is a Spark app of the stand-in Portal: the example app, as the
+// member's own and as one shared with them.
+type sparkApp struct {
+	id, name, description, owner string
+	mine                         bool
+	permissions                  []string
+	bundle, icon                 []byte
+}
+
+var (
+	sparkOnce sync.Once
+	sparkList []sparkApp
+)
+
+func sparkApps() []sparkApp {
+	sparkOnce.Do(func() {
+		hello := exampleapps.Hello()
+		bundle := zipOf(hello)
+		icon, _ := fs.ReadFile(hello, "icon.png")
+		sparkList = []sparkApp{
+			{id: "app-1", name: "Hello Spark", description: "A note, a folder and a Jira issue", owner: "Demo Member",
+				mine: true, permissions: []string{"files", "connector:jira"}, bundle: bundle, icon: icon},
+			{id: "app-3", name: "Team checklist", description: "The same example, shared by a colleague", owner: "Chan Tai Man",
+				permissions: []string{}, bundle: bundle, icon: icon},
+		}
+	})
+	return sparkList
+}
+
+// zipOf packs an app's files as the Portal does: plain files, one fixed time.
+func zipOf(files fs.FS) []byte {
+	var buf bytes.Buffer
+	out := zip.NewWriter(&buf)
+	_ = fs.WalkDir(files, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(files, path)
+		if err != nil {
+			return err
+		}
+		header := &zip.FileHeader{Name: path, Method: zip.Deflate, Modified: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)}
+		f, err := out.CreateHeader(header)
+		if err != nil {
+			return err
+		}
+		_, err = f.Write(data)
+		return err
+	})
+	_ = out.Close()
+	return buf.Bytes()
+}
+
+func (s *Server) sparkApp(w http.ResponseWriter, r *http.Request) (sparkApp, bool) {
+	if !s.member(w, r) {
+		return sparkApp{}, false
+	}
+	id := r.PathValue("id")
+	for _, app := range sparkApps() {
+		if app.id == id && id != s.HideApp && !s.NoApps {
+			return app, true
+		}
+	}
+	http.NotFound(w, r)
+	return sparkApp{}, false
+}
+
+func (s *Server) appBundle(w http.ResponseWriter, r *http.Request) {
+	app, ok := s.sparkApp(w, r)
+	if !ok {
+		return
+	}
+	data := app.bundle
+	if s.TamperApp {
+		data = append(append([]byte{}, data[:len(data)-1]...), data[len(data)-1]^0xff)
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	_, _ = w.Write(data)
+}
+
+func (s *Server) appIcon(w http.ResponseWriter, r *http.Request) {
+	app, ok := s.sparkApp(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	_, _ = w.Write(app.icon)
 }
 
 func (s *Server) tasks(w http.ResponseWriter, r *http.Request) {

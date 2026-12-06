@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <script>
+    // What goes wrong as the page loads, for apps.js to report: the page's own script may never run.
+    (function () {
+      var say = function (text) { parent.postMessage({ jsonrpc: "2.0", id: 999998, method: "smoke.diag", params: { text: String(text) } }, "*"); };
+      window.violations = [];
+      document.addEventListener("securitypolicyviolation", function (e) {
+        window.violations.push(e.violatedDirective);
+        say("policy " + e.violatedDirective + " " + e.blockedURI);
+      });
+      window.addEventListener("error", function (e) { say("error " + (e.message || (e.target && (e.target.src || e.target.href)))); }, true);
+      say("inline script ran at " + location.href);
+    })();
+  </script>
+  <title>Smoke probe</title>
+  <link rel="stylesheet" href="./_spark/spark-app.css">
+</head>
+<body>
+  <main class="page stack">
+    <h1>Smoke probe</h1>
+    <pre id="out">running…</pre>
+  </main>
+  <script src="./_spark/spark-app.js"></script>
+  <script src="./probe.js"></script>
+</body>
+</html>

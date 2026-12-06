@@ -326,27 +326,66 @@ export interface AssistantType {
   icon: string;
 }
 
-/** One app on the Portal the member can open. */
-export interface PortalApp {
+/** One Spark app the member may open: pages that run in Spark, from the Portal or a folder of theirs. */
+export interface AppCard {
   id: string;
   name: string;
   description: string;
   owner: string;
   mine: boolean;
-  /** Opening it leads somewhere now. */
-  ready: boolean;
-  /** The app itself. */
-  url: string;
-  /** Its page on the Portal. */
+  /** The start of the commit it runs; "local" for one from a folder. */
+  version: string;
+  /** What it asks for: "files", "connector:<id>". */
+  permissions: string[];
+  hasIcon: boolean;
+  /** Its page on the Portal; "" for one from a folder. */
   page: string;
+  /** The member allowed what it asks for now. */
+  allowed: boolean;
+  /** Opened from a folder on this computer (developer mode). */
+  local: boolean;
+  folder: string;
 }
 
-export interface PortalApps {
+export interface AppList {
   /** False: this Portal has no apps. */
   enabled: boolean;
   /** The Portal's own list. */
   page: string;
-  apps: PortalApp[];
+  apps: AppCard[];
+}
+
+/** Opening an app: the question to ask the member first, or the open session and its frame's address. */
+export interface AppOpening {
+  ask: boolean;
+  app: AppCard;
+  session: string;
+  url: string;
+  allowed: string[];
+}
+
+export interface AppError {
+  code: number;
+  message: string;
+}
+
+/** What one call of an app answers. */
+export interface AppAnswer {
+  result?: unknown;
+  error?: AppError;
+}
+
+export interface AppFolder {
+  id: string;
+  path: string;
+  name: string;
+}
+
+/** What the member allowed an app, and the folders they gave it. */
+export interface AppGrant {
+  allowed: boolean;
+  permissions: string[];
+  folders: AppFolder[];
 }
 
 /** One of the member's tasks on the Portal. */
@@ -470,8 +509,22 @@ export interface Api {
   PortalSignOut(): Promise<ToolsStatus>;
   /** Switching on downloads the connector's tools in the background. */
   SetToolConnector(id: string, on: boolean): Promise<ToolsStatus>;
-  /** The member's apps on the Portal; needs the sign-in. */
-  PortalApps(): Promise<PortalApps>;
+  /** The Spark apps the member may open; needs the sign-in. */
+  AppList(): Promise<AppList>;
+  /** An app's icon as a data: address; "" for none. */
+  AppIcon(id: string): Promise<string>;
+  /** Opens an app of a list read afresh; ask is true while the member has not allowed it what it asks for. */
+  AppOpen(id: string): Promise<AppOpening>;
+  /** Opens an app from a folder on this computer; "" asks for the folder. */
+  AppOpenFolder(folder: string): Promise<AppOpening>;
+  /** Records that the member allowed the app what it asks for now. */
+  AppAllow(id: string): Promise<void>;
+  /** One call of an app's frame; params is JSON text. */
+  AppCall(session: string, method: string, params: string): Promise<AppAnswer>;
+  AppClose(session: string): Promise<void>;
+  AppGrants(id: string): Promise<AppGrant>;
+  /** Takes back what the member allowed the app; it asks again next time. */
+  AppForget(id: string): Promise<void>;
   /** The member's own tasks on the Portal; needs the sign-in. */
   PortalTasks(): Promise<PortalTasks>;
   UpdateState(): Promise<UpdateState>;

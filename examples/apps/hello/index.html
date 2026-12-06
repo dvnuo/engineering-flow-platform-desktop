@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Hello Spark</title>
+  <link rel="stylesheet" href="./_spark/spark-app.css">
+  <style>
+    .preview { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+    .preview figure { margin: 0; }
+    .preview img { width: 100%; height: 90px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); }
+    .preview figcaption { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    ul.files { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; }
+    ul.files li { padding: 4px 0; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; gap: 8px; }
+    textarea { width: 100%; }
+    pre { max-height: 260px; }
+  </style>
+</head>
+<body>
+  <main class="page stack">
+    <header>
+      <h1 data-text="title">Hello Spark</h1>
+      <p class="muted" data-text="intro">This app runs in Spark on your computer. It reaches past this page only by asking Spark.</p>
+    </header>
+
+    <section class="card stack">
+      <h2 data-text="noteTitle">A note it keeps</h2>
+      <textarea id="note" rows="3"></textarea>
+      <div class="row">
+        <button class="primary" id="save" data-text="save">Save</button>
+        <span class="muted" id="saved"></span>
+      </div>
+    </section>
+
+    <section class="card stack">
+      <h2 data-text="folderTitle">A folder you give it</h2>
+      <div class="row">
+        <button id="pick" data-text="pick">Pick a folder</button>
+        <select id="folders"></select>
+        <button id="writeFile" data-text="write">Write hello.txt there</button>
+      </div>
+      <ul class="files" id="files"></ul>
+      <div class="preview" id="preview"></div>
+    </section>
+
+    <section class="card stack">
+      <h2 data-text="jiraTitle">A Jira issue, looked up as you</h2>
+      <div class="row">
+        <input id="issue" placeholder="DEMO-1" size="14">
+        <button id="lookup" data-text="lookup">Look it up</button>
+      </div>
+      <pre id="jira" hidden></pre>
+    </section>
+
+    <p id="problem" class="notice bad" hidden></p>
+  </main>
+  <script src="./_spark/spark-app.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

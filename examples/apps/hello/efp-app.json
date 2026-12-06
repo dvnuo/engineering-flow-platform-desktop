@@ -1,0 +1,8 @@
+{
+  "name": "Hello Spark",
+  "description": "A small example: a note it keeps, a folder you give it, and a Jira issue looked up as you.",
+  "icon": "icon.png",
+  "type": "spark",
+  "entry": "index.html",
+  "permissions": ["files", "connector:jira"]
+}
