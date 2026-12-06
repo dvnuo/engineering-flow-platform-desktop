@@ -788,7 +788,8 @@ conversation and closes with it, and takes a picture of each window.
 reports into the same file. With `-Script tools\smoke\effort.js -WindowScript
 tools\smoke\effort-window.js` the window picks a thinking level and the main
 window must show it, the main window picks another and the window must show
-that, and the window goes back to the default.
+that, and the window goes back to the default. A failure in either half
+ends the run at once, with a picture of each window.
 
 An update of the built app is driven the same way. It needs a Portal that
 offers a newer build (`tools\e2e\portal.py` serves the Portal's own code

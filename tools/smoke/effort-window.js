@@ -1,5 +1,6 @@
 // The window's half of effort.js: picks the highest thinking level, waits for
-// the main window to pick another, shows it, and goes back to the default.
+// the main window to pick another, shows it, and goes back to the default. A
+// failure here ends the whole run.
 (async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   while (!(window.go && window.go.main && window.go.main.Smoke)) await sleep(100);
@@ -42,6 +43,11 @@
     await until('the default', () => level() === first, 5000);
     await report('back to the default: ' + first);
   } catch (e) {
+    // The main window's half would only wait for this window until it timed
+    // out: the run ends here, with a picture of every window.
     await report('FAILED ' + (e && e.message ? e.message : e));
+    await window.go.main.Smoke.Report('SHOT failed');
+    await sleep(4500);
+    await window.go.main.Smoke.Report('DONE');
   }
 })();
