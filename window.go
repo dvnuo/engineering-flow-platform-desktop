@@ -46,7 +46,7 @@ func runWindow(raw string) int {
 	if spec.Theme == "dark" {
 		background = &options.RGBA{R: 25, G: 25, B: 25, A: 255}
 	}
-	err := wails.Run(&options.App{
+	opts := &options.App{
 		Title:            "EFP Desktop",
 		Width:            960,
 		Height:           780,
@@ -65,8 +65,9 @@ func runWindow(raw string) int {
 			Theme:               windows.SystemDefault,
 		},
 		Mac: &mac.Options{TitleBar: mac.TitleBarDefault()},
-	})
-	if err != nil {
+	}
+	windowHooks(opts) // the end-to-end check's script, in a smoke build only
+	if err := wails.Run(opts); err != nil {
 		fmt.Fprintln(os.Stderr, "EFP Desktop:", err)
 		return 1
 	}

@@ -79,6 +79,13 @@ export interface AgentList {
   error: string;
 }
 
+/** The model or thinking level of an agent changed, in this window or another; a field left out did not change. */
+export interface AgentChoice {
+  name: string;
+  model?: string;
+  effort?: string;
+}
+
 export interface AgentStatus {
   name: string;
   state: ConnState;

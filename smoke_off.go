@@ -4,5 +4,6 @@ package main
 
 import "github.com/wailsapp/wails/v2/pkg/options"
 
-// hooks adds nothing to a normal build; see smoke.go.
-func hooks(*options.App) {}
+// hooks and windowHooks add nothing to a normal build; see smoke.go.
+func hooks(*options.App)       {}
+func windowHooks(*options.App) {}

@@ -560,15 +560,23 @@ func (a *App) RemoveAgent(name string, deleteSandbox bool) error {
 	return st.RemoveAgent(name)
 }
 
+// evAgentChoice tells every page, the main window's and those of the windows
+// of one conversation, that the model or thinking level of an agent changed,
+// whichever window changed it.
+const evAgentChoice = "agent:choice"
+
+// AgentChoice is what evAgentChoice says: the agent, and what changed; a
+// field left out did not.
+type AgentChoice struct {
+	Name   string  `json:"name"`
+	Model  *string `json:"model,omitempty"`
+	Effort *string `json:"effort,omitempty"`
+}
+
 // SetAgentModel remembers the model the user picked for an agent.
 func (a *App) SetAgentModel(name, model string) error {
-	st := a.data()
-	agent, ok := st.Agent(name)
-	if !ok {
-		return fmt.Errorf("no assistant named %q", name)
-	}
-	agent.Model = model
-	return st.PutAgent(agent)
+	return a.setChoice(name, func(agent *store.Agent) { agent.Model = model },
+		AgentChoice{Name: name, Model: &model})
 }
 
 // SetAgentEffort remembers the thinking level the user picked for an agent:
@@ -576,13 +584,22 @@ func (a *App) SetAgentModel(name, model string) error {
 // stays when the model changes; a model without that level gets the nearest
 // one below it, which the page works out when it sends.
 func (a *App) SetAgentEffort(name, effort string) error {
-	st := a.data()
-	agent, ok := st.Agent(name)
-	if !ok {
-		return fmt.Errorf("no assistant named %q", name)
+	effort = strings.TrimSpace(effort)
+	return a.setChoice(name, func(agent *store.Agent) { agent.Effort = effort },
+		AgentChoice{Name: name, Effort: &effort})
+}
+
+// setChoice stores a change of an agent's model or level and tells the pages.
+func (a *App) setChoice(name string, change func(*store.Agent), told AgentChoice) error {
+	_, ok, err := a.data().UpdateAgent(name, change)
+	if !ok && err == nil {
+		err = fmt.Errorf("no assistant named %q", name)
 	}
-	agent.Effort = strings.TrimSpace(effort)
-	return st.PutAgent(agent)
+	if err != nil {
+		return err
+	}
+	a.emit(evAgentChoice, told)
+	return nil
 }
 
 // --- conversations ---

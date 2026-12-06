@@ -12,7 +12,7 @@
 // splash (?boot=fail: the start fails).
 
 import type {
-  AgentKitView, AgentView, Api, AssistantType, Attachment, Environment, KitChoice, KitStatus, McpServer, Message, Part, Permission,
+  AgentChoice, AgentKitView, AgentView, Api, AssistantType, Attachment, Environment, KitChoice, KitStatus, McpServer, Message, Part, Permission,
   PortalApps, PortalTasks, QuestionRequest, Session, Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState,
   WindowTarget,
 } from './api';
@@ -34,7 +34,7 @@ let settings: Settings = {
   portalUrl: '',
 };
 
-let appVersion = '0.12.0';
+let appVersion = '0.12.1';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -642,8 +642,8 @@ const mock: Api = {
   async StartAgent(name) { void startAgent(name); },
   async StopAgent(name) { await sleep(400); setAgent(name, { state: 'stopped', detail: '', sandbox: 'stopped' }); },
   async RemoveAgent(name) { agents = agents.filter((a) => a.name !== name); },
-  async SetAgentModel(name, model) { agents = agents.map((a) => (a.name === name ? { ...a, model } : a)); },
-  async SetAgentEffort(name, effort) { agents = agents.map((a) => (a.name === name ? { ...a, effort } : a)); },
+  async SetAgentModel(name, model) { setChoice({ name, model }); },
+  async SetAgentEffort(name, effort) { setChoice({ name, effort: effort.trim() }); },
   async ListSessions(agent) {
     const list = [...conversations(agent).values()].map((c) => c.session).sort((a, b) => b.updated - a.updated);
     return { sessions: list, live: agents.find((a) => a.name === agent)?.state === 'ready' };
@@ -856,6 +856,26 @@ const mock: Api = {
     tellWindows();
   },
 };
+
+// A model or thinking level picked is told to every page, as the app's main
+// process tells the main window and the windows of one conversation. Here the
+// windows are browser tabs, each with a demo of its own, so a picked choice
+// also goes to the other tabs.
+const choices = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('efp-demo-agent-choice');
+
+function keepChoice(c: AgentChoice) {
+  agents = agents.map((a) => (a.name === c.name ? {
+    ...a, ...(c.model !== undefined ? { model: c.model } : {}), ...(c.effort !== undefined ? { effort: c.effort } : {}),
+  } : a));
+  emit('agent:choice', c);
+}
+
+function setChoice(c: AgentChoice) {
+  keepChoice(c);
+  choices?.postMessage(c);
+}
+
+if (choices) choices.onmessage = (e: MessageEvent<AgentChoice>) => keepChoice(e.data);
 
 const windowsOpen: Array<{ target: WindowTarget; tab: Window }> = [];
 

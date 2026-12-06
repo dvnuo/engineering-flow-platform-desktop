@@ -1,0 +1,74 @@
+// The thinking level is the assistant's, whichever window picks it: run with
+// -WindowScript effort-window.js. The main window opens a conversation in a
+// window of its own; the window picks the highest level and the main window
+// must show it; the main window picks another and the window must show that;
+// the window goes back to the default and the main window must show that too.
+(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  while (!(window.go && window.go.main && window.go.main.Smoke)) await sleep(100);
+  const report = (line) => window.go.main.Smoke.Report('main: ' + String(line));
+  const until = async (what, test, timeout = 90000) => {
+    const start = Date.now();
+    while (Date.now() - start < timeout) {
+      try { const v = test(); if (v) return v; } catch (e) {}
+      await sleep(200);
+    }
+    throw new Error('timed out waiting for ' + what + ' | page: ' + document.body.innerText.slice(0, 400).replace(/\n/g, ' / '));
+  };
+  const shot = async (name) => { await window.go.main.Smoke.Report('SHOT ' + name); await sleep(4500); };
+  const one = (sel) => document.querySelector(sel);
+  const all = (sel) => [...document.querySelectorAll(sel)];
+  const click = (pattern) => { const b = all('button').find((b) => pattern.test(b.textContent) && !b.disabled); if (!b) throw new Error('no button ' + pattern); b.click(); };
+  const type = (text) => {
+    const el = one('.composer textarea');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, text);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const enter = () => one('.composer textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  const idle = () => !one('.send.stop') && !one('.working');
+  const level = () => one('.effort-btn').textContent.trim();
+  const expect = (ok, what) => { if (!ok) throw new Error('not as expected: ' + what); };
+  // The level menu's choices, the model's default first.
+  const levels = async () => {
+    one('.effort-btn').click();
+    const items = await until('the level menu', () => all('.menu .menu-item').length > 1 && all('.menu .menu-item'), 5000);
+    return items;
+  };
+  try {
+    await until('the page', () => one('.app'));
+    click(/演示|示範|demo/i);
+    await until('the agent to connect', () => one('.pill.ready'));
+    type('这个项目是做什么的？');
+    enter();
+    await until('the turn to end', () => all('.msg.assistant .md').length > 0 && idle());
+    await until('the level button', () => one('.effort-btn'));
+    const first = level();
+    await report('level before: ' + first);
+
+    one('[data-action=open-window]').click();
+    await until('the window to listen', () => one('.session-elsewhere'), 30000);
+
+    // 1. The window picks the highest level.
+    const fromWindow = await until('the level the window picked', () => level() !== first && level(), 60000);
+    const items = await levels();
+    expect(items[items.length - 1].classList.contains('checked'), 'the highest level is checked here');
+    const ownPick = items[2].querySelector('.menu-label').textContent;
+    await report('shows the window\'s pick: ' + fromWindow);
+
+    // 2. This window picks another; the window waits for it.
+    items[2].click();
+    await until('the own pick', () => level() === ownPick, 5000);
+    await report('picked: ' + ownPick);
+
+    // 3. The window goes back to the default.
+    const back = await until("the window's default", () => level() !== ownPick && level(), 60000);
+    expect(back === first, 'back to the level shown at first, not ' + back);
+    await report('shows the window\'s default: ' + back);
+    await shot('effort');
+    await window.go.main.Smoke.Report('DONE');
+  } catch (e) {
+    await report('FAILED ' + (e && e.message ? e.message : e));
+    await shot('failed');
+    await window.go.main.Smoke.Report('DONE');
+  }
+})();

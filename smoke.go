@@ -30,8 +30,14 @@ func (s *Smoke) Report(line string) {
 	_, _ = f.WriteString(line + "\n")
 }
 
-func hooks(o *options.App) {
-	script, err := os.ReadFile(os.Getenv("EFP_DESKTOP_SMOKE_SCRIPT"))
+func hooks(o *options.App) { hooksFrom(o, "EFP_DESKTOP_SMOKE_SCRIPT") }
+
+// windowHooks does the same for a window of one conversation, with the script
+// named by EFP_DESKTOP_SMOKE_WINDOW_SCRIPT; without one, the window runs none.
+func windowHooks(o *options.App) { hooksFrom(o, "EFP_DESKTOP_SMOKE_WINDOW_SCRIPT") }
+
+func hooksFrom(o *options.App, env string) {
+	script, err := os.ReadFile(os.Getenv(env))
 	if err != nil {
 		return
 	}

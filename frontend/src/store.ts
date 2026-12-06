@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from 'react';
 import {
   api, on, errorText, windowShows, windowTarget,
-  type AgentKitView, type AgentStatus, type AgentView, type Attachment, type ChatError, type Command, type Environment,
+  type AgentChoice, type AgentKitView, type AgentStatus, type AgentView, type Attachment, type ChatError, type Command, type Environment,
   type KitChoice, type KitStatus, type McpServer, type Message, type MessageUpdate, type Model, type Models, type Part, type Permission,
   type PermissionRequest, type PermissionResolved, type PortalApps, type PortalTasks, type QuestionAsked, type QuestionRequest,
   type QuestionResolved, type Session, type SessionStatus, type SessionUpdate, type Settings, type ToolsStatus, type Transcript,
@@ -962,6 +962,14 @@ function onQuestionResolved(r: QuestionResolved) {
   updateChat(r.agent, r.sessionId, (c) => ({ ...c, questions: c.questions.filter((q) => q.id !== r.id) }));
 }
 
+/** A model or thinking level picked in any window: every window shows it and sends with it. */
+function onAgentChoice(c: AgentChoice) {
+  const patch: Partial<AgentView> = {};
+  if (c.model !== undefined) patch.model = c.model;
+  if (c.effort !== undefined) patch.effort = c.effort;
+  patchAgent(c.name, patch);
+}
+
 function onKit(status: KitStatus) {
   const choice = state.kits[status.agent]?.choice ?? agentOf(state, status.agent)?.kit ?? { kind: '' };
   set({ kits: { ...state.kits, [status.agent]: { choice, status } } });
@@ -973,6 +981,7 @@ function wire() {
   if (wired) return;
   wired = true;
   on<AgentStatus>('agent:status', onAgentStatus);
+  on<AgentChoice>('agent:choice', onAgentChoice);
   on<MessageUpdate>('chat:message', onMessage);
   on<Transcript>('chat:snapshot', applyTranscript);
   on<SessionStatus>('chat:status', onStatus);
