@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react';
 import {
   api, on, errorText, windowShows, windowTarget,
   type AgentKitView, type AgentStatus, type AgentView, type Attachment, type ChatError, type Command, type Environment,
-  type KitChoice, type KitStatus, type McpServer, type Message, type MessageUpdate, type Models, type Part, type Permission,
+  type KitChoice, type KitStatus, type McpServer, type Message, type MessageUpdate, type Model, type Models, type Part, type Permission,
   type PermissionRequest, type PermissionResolved, type PortalApps, type PortalTasks, type QuestionAsked, type QuestionRequest,
   type QuestionResolved, type Session, type SessionStatus, type SessionUpdate, type Settings, type ToolsStatus, type Transcript,
   type UpdateState, type WindowsOpen, type WindowTarget,
@@ -597,6 +597,96 @@ export async function setModel(agent: string, model: string) {
   }
 }
 
+// --- thinking level ---
+// OpenCode calls a model's thinking levels its variants and lists them with
+// the model; a message names the one to use. The level picked belongs to the
+// assistant, like its model, and stays when the model changes.
+
+/** OpenCode's level names, from least to most thinking. */
+const effortLadder = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+
+const effortKeys: Record<string, Key> = {
+  none: 'effortOff', minimal: 'effortMinimal', low: 'effortLow', medium: 'effortMedium',
+  high: 'effortHigh', xhigh: 'effortXhigh', max: 'effortMax', thinking: 'effortOn',
+};
+
+/** What a level is called; empty is the model's default. A name of a model's own shows as it is. */
+export function effortLabel(name: string, tr: (key: Key) => string = t): string {
+  if (!name) return tr('effortDefault');
+  const key = effortKeys[name];
+  return key ? tr(key) : name;
+}
+
+/** The model a message to the agent goes to: the one picked, else the platform's default. */
+export function modelOf(s: State, agent: string): Model | undefined {
+  const models = s.models[agent];
+  if (!models) return undefined;
+  const picked = agentOf(s, agent)?.model;
+  return models.items.find((m) => m.id === picked) ?? models.items.find((m) => m.id === models.default);
+}
+
+/**
+ * The thinking level a message to the agent goes with: the one picked, when
+ * its model has it. A model without it gets the nearest level below it that
+ * still thinks, as Claude Code does, and its default when there is none. Until
+ * the models are known, the level picked goes as it is (OpenCode ignores a
+ * name the model does not have).
+ */
+export function effortOf(s: State, agent: string): string {
+  const wanted = agentOf(s, agent)?.effort ?? '';
+  const model = modelOf(s, agent);
+  if (!wanted || !model) return wanted;
+  const levels = model.variants ?? [];
+  if (levels.includes(wanted)) return wanted;
+  for (let i = effortLadder.indexOf(wanted) - 1; i > 0; i--) {
+    if (levels.includes(effortLadder[i])) return effortLadder[i];
+  }
+  return '';
+}
+
+export async function setEffort(agent: string, effort: string) {
+  patchAgent(agent, { effort });
+  try {
+    await api.SetAgentEffort(agent, effort);
+  } catch (e) {
+    fail(e);
+  }
+}
+
+/**
+ * /effort, as in Claude Code: with a level (its name, or what the page calls
+ * it), picks it; "auto" or "default" goes back to the model's default; with
+ * nothing, says which level is in use and which the model has.
+ */
+export function effortCommand(args: string) {
+  const agent = state.agent;
+  if (!state.models[agent]) {
+    toast(t('effortLoading'));
+    return;
+  }
+  const model = modelOf(state, agent);
+  const levels = model?.variants ?? [];
+  if (!model || levels.length === 0) {
+    toast(t('effortNoChoice', { model: model?.name ?? t('model') }));
+    return;
+  }
+  const choices = ['', ...levels].map((v) => effortLabel(v)).join(t('effortSep'));
+  const word = args.trim().toLowerCase();
+  if (!word) {
+    toast(t('effortNow', { level: effortLabel(effortOf(state, agent)), model: model.name, choices }));
+    return;
+  }
+  const pick = ['auto', 'default', effortLabel('').toLowerCase()].includes(word)
+    ? ''
+    : levels.find((v) => v === word || effortLabel(v).toLowerCase() === word);
+  if (pick === undefined) {
+    toast(t('effortUnknown', { level: args.trim(), model: model.name, choices }), 'error');
+    return;
+  }
+  void setEffort(agent, pick);
+  toast(t('effortSet', { level: effortLabel(pick) }));
+}
+
 // --- conversations ---
 
 export async function loadSessions(agent: string) {
@@ -934,7 +1024,7 @@ async function sendTo(agent: string, session: string, text: string, attachments:
       }
       set({ chats, drafts, ...(state.agent === agent && state.session === draft ? { session } : {}) });
     }
-    await api.SendMessage(agent, session, full, agentOf(state, agent)?.model ?? '');
+    await api.SendMessage(agent, session, full, agentOf(state, agent)?.model ?? '', effortOf(state, agent));
   } catch (e) {
     updateChat(agent, session, (c) => ({
       ...c,

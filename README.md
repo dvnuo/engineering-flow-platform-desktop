@@ -14,10 +14,10 @@ this PC, on its own network, and the agent in the sandbox calls them through
 the app (see "Tools on this PC"). The app keeps itself current from the EFP
 Portal (see "Releases and updates").
 
-Built with Wails v2 (Go) and React (TypeScript). Version 0.11.2 is an early
+Built with Wails v2 (Go) and React (TypeScript). Version 0.12.0 is an early
 version: its tests run end to end against a stand-in for `lor`. Version 0.2.0
 was used on a real Lorica installation, where it creates and starts sandboxes
-itself; what 0.3.0 to 0.11.2 add has not been tried there yet. The Mac build
+itself; what 0.3.0 to 0.12.0 add has not been tried there yet. The Mac build
 came with 0.6.0 and was written on Windows: it has not been built or run on a
 Mac (see "On a Mac" and "Not verified yet").
 
@@ -182,6 +182,13 @@ people know:
   project folder's `uploads`). With the box empty, `↑` brings back the last
   message. A message written while a turn runs waits for it and goes out when
   it ends; stopping the turn hands it back to the box.
+- **Model and thinking effort.** Below the box, the model menu and, for a
+  model that has them, its thinking levels: the ones OpenCode lists for it
+  (its variants: for example off, low, medium, high, extra high, max), so the
+  choice differs from model to model. Each assistant keeps its own model and
+  level. The level stays when the model changes; a model without it gets the
+  nearest lower level that still thinks, and its default when it has none,
+  which the menu says. `/effort` shows or changes it, as in Claude Code.
 - **The messages.** A message of the member can be copied, or changed and
   sent again, which takes back what followed it (OpenCode's revert). The last
   reply can be written again. The new message goes to the top of the window
@@ -211,8 +218,8 @@ people know:
   tools they run) show as they happen and fold into one line once the turn
   ends. A tool row says what it did in words, with its input and output when
   opened; an edit shows its diff, a to-do list its items, and the model's
-  reasoning stays folded. Under a reply: the model, how long the turn took,
-  and, on hover, its tokens and cost.
+  reasoning stays folded. Under a reply: the model, its thinking level when
+  one was picked, how long the turn took, and, on hover, its tokens and cost.
 - **What the agent waits for.** A permission request or a question comes
   right after the step that asks it and takes the keys: `Enter` answers with
   the button that has them, `Esc` refuses a permission. When a turn ends or
@@ -563,6 +570,7 @@ the server call the terminal interface uses (`frontend/src/commands.ts`):
 | `/undo`, `/redo` | takes the last message and its reply back (the text returns to the message box), and brings it back |
 | `/fork` | copies the conversation into a new one |
 | `/rename <title>` | renames the conversation |
+| `/effort [level]` | shows the thinking level and those the model has, or picks one; `auto` goes back to the model's default (Claude Code's command; OpenCode's terminal cycles the levels with `Ctrl+T`) |
 | `/export`, `/copy` | the conversation as Markdown, to a file or the clipboard |
 | `/mcps` (`/mcp`, `/status`) | opens the Connectors view |
 | `/help` | the list of commands and keys |
@@ -927,6 +935,14 @@ tagline and "Starting…", and starts in the theme and language last used. It
 was tried in the browser against the scripted stand-in (`?boot=` holds or
 fails the start), light and dark; not tried in the built app, where the
 start screen usually shows only for a moment.
+
+0.12.0 adds the thinking effort beside the model: the levels come from the
+model's variants in OpenCode's `GET /provider`, and a message names one as
+`variant` (prompt and command alike), which OpenCode 1.19.3 takes. It was
+tried in the Go tests against the scripted OpenCode, which lists variants and
+records the level on both messages as OpenCode does, and in the browser
+against the scripted stand-in. Not tried: the levels a real sandbox's models
+list, and a reply's thinking with a real model.
 
 Not in this version: a files panel and a terminal. Connectors are still set
 up on the Portal only, and the app starts no task and publishes no app.

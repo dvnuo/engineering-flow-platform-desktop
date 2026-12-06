@@ -64,6 +64,8 @@ export interface AgentView {
   name: string;
   workspace: string;
   model: string;
+  /** The thinking level picked, an OpenCode variant name such as high; empty for the model's default. */
+  effort: string;
   kit: KitChoice;
   managed: boolean;
   sandbox: string; // running, stopped, unknown, missing
@@ -136,6 +138,8 @@ export interface Message {
   created: number;
   completed: number;
   model?: string;
+  /** The thinking level the message was answered with; missing for the model's default. */
+  variant?: string;
   error?: string;
   cost?: number;
   tokens?: number;
@@ -243,6 +247,8 @@ export interface Model {
   name: string;
   provider: string;
   providerName: string;
+  /** Its thinking levels (OpenCode's variants), from least to most thinking; empty when it has no such choice. */
+  variants: string[];
 }
 
 export interface Models {
@@ -431,12 +437,15 @@ export interface Api {
   StopAgent(name: string): Promise<void>;
   RemoveAgent(name: string, deleteSandbox: boolean): Promise<void>;
   SetAgentModel(name: string, model: string): Promise<void>;
+  /** An OpenCode variant name, or empty for the model's default. */
+  SetAgentEffort(name: string, effort: string): Promise<void>;
   ListSessions(agent: string): Promise<SessionList>;
   CreateSession(agent: string): Promise<Session>;
   RenameSession(agent: string, id: string, title: string): Promise<void>;
   DeleteSession(agent: string, id: string): Promise<void>;
   GetTranscript(agent: string, id: string): Promise<Transcript>;
-  SendMessage(agent: string, sessionId: string, text: string, model: string): Promise<void>;
+  /** Model and thinking level are empty for the defaults. */
+  SendMessage(agent: string, sessionId: string, text: string, model: string, effort: string): Promise<void>;
   Abort(agent: string, sessionId: string): Promise<void>;
   ReplyPermission(agent: string, permissionId: string, response: string): Promise<void>;
   /** One list of answers per question, in the order they were asked. */

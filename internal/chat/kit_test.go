@@ -414,7 +414,7 @@ func TestServerStartedWithAnotherKitIsReplacedWhenIdle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.hub.Send(session.ID, "ask me before you start", ""); err != nil {
+	if err := f.hub.Send(session.ID, "ask me before you start", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	f.rec.wait(t, 0, "a question", isQuestion)

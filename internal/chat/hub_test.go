@@ -154,7 +154,7 @@ func TestConversation(t *testing.T) {
 	if err != nil || s.ID == "" {
 		t.Fatalf("CreateSession: %+v, %v", s, err)
 	}
-	if err := f.hub.Send(s.ID, "hello there", ""); err != nil {
+	if err := f.hub.Send(s.ID, "hello there", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	f.rec.wait(t, 0, "the turn to end", idle(s.ID))
@@ -217,15 +217,26 @@ func TestConversation(t *testing.T) {
 		t.Errorf("sessions: %+v live=%v", list, live)
 	}
 
-	// A second turn with a chosen model.
+	// A second turn with a chosen model and thinking level.
 	from := f.rec.count()
-	if err := f.hub.Send(s.ID, "再来一次", "github-copilot/auto"); err != nil {
+	if err := f.hub.Send(s.ID, "再来一次", "github-copilot/gpt-5.5", "xhigh"); err != nil {
 		t.Fatal(err)
 	}
 	f.rec.wait(t, from, "the second turn to end", idle(s.ID))
 	tr, _ = f.hub.Transcript(s.ID)
-	if len(tr.Messages) != 4 || tr.Messages[3].Model != "github-copilot/auto" || !strings.Contains(text(tr.Messages[3]), "演示模式") {
+	if len(tr.Messages) != 4 || tr.Messages[3].Model != "github-copilot/gpt-5.5" || !strings.Contains(text(tr.Messages[3]), "演示模式") {
 		t.Errorf("second turn: %d messages, last %+v", len(tr.Messages), tr.Messages[len(tr.Messages)-1])
+	} else if tr.Messages[2].Variant != "xhigh" || tr.Messages[3].Variant != "xhigh" || tr.Messages[1].Variant != "" {
+		t.Errorf("thinking levels: %q %q %q", tr.Messages[1].Variant, tr.Messages[2].Variant, tr.Messages[3].Variant)
+	}
+	if models, err := f.hub.Models(); err != nil {
+		t.Error(err)
+	} else {
+		for _, m := range models.Items {
+			if m.ID == "github-copilot/gpt-5.5" && strings.Join(m.Variants, ",") != "none,low,medium,high,xhigh" {
+				t.Errorf("gpt-5.5 levels: %v", m.Variants)
+			}
+		}
 	}
 
 	// No request body is left in the project folder.
@@ -243,7 +254,7 @@ func TestPermission(t *testing.T) {
 		{"reject", "error", "nothing was pushed"},
 	} {
 		from := f.rec.count()
-		if err := f.hub.Send(s.ID, "please push this", ""); err != nil {
+		if err := f.hub.Send(s.ID, "please push this", "", ""); err != nil {
 			t.Fatal(err)
 		}
 		payload, _ := f.rec.wait(t, from, "a permission request", func(name string, _ any) bool { return name == EvPermission })
@@ -290,7 +301,7 @@ func TestSlashCommandAndAbort(t *testing.T) {
 	if err != nil || len(commands) == 0 {
 		t.Fatalf("Commands: %v, %v", commands, err)
 	}
-	if err := f.hub.Send(s.ID, "/explain-code main.go", ""); err != nil {
+	if err := f.hub.Send(s.ID, "/explain-code main.go", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	f.rec.wait(t, 0, "the command to end", idle(s.ID))
@@ -301,14 +312,14 @@ func TestSlashCommandAndAbort(t *testing.T) {
 
 	// An unknown /word is ordinary text.
 	from := f.rec.count()
-	if err := f.hub.Send(s.ID, "/etc/hosts 是什么", ""); err != nil {
+	if err := f.hub.Send(s.ID, "/etc/hosts 是什么", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	f.rec.wait(t, from, "the turn to end", idle(s.ID))
 
 	// Stop a turn half way.
 	from = f.rec.count()
-	if err := f.hub.Send(s.ID, "write something long", ""); err != nil {
+	if err := f.hub.Send(s.ID, "write something long", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	f.rec.wait(t, from, "the reply to start", func(name string, p any) bool {
@@ -331,7 +342,7 @@ func TestSlashCommandAndAbort(t *testing.T) {
 
 	// A failing turn is reported.
 	from = f.rec.count()
-	if err := f.hub.Send(s.ID, "simulate error", ""); err != nil {
+	if err := f.hub.Send(s.ID, "simulate error", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	payload, _ := f.rec.wait(t, from, "the error", func(name string, _ any) bool { return name == EvError })
@@ -344,7 +355,7 @@ func TestSlashCommandAndAbort(t *testing.T) {
 func TestHistorySurvivesDisconnect(t *testing.T) {
 	f := setup(t)
 	s, _ := f.hub.CreateSession()
-	if err := f.hub.Send(s.ID, "remember this", ""); err != nil {
+	if err := f.hub.Send(s.ID, "remember this", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	f.rec.wait(t, 0, "the turn to end", idle(s.ID))
@@ -357,7 +368,7 @@ func TestHistorySurvivesDisconnect(t *testing.T) {
 	if got := f.hub.Status().State; got != StateStopped {
 		t.Fatalf("state after Disconnect: %s", got)
 	}
-	if err := f.hub.Send(s.ID, "x", ""); err != ErrNotConnected {
+	if err := f.hub.Send(s.ID, "x", "", ""); err != ErrNotConnected {
 		t.Errorf("Send while disconnected: %v", err)
 	}
 	// History is readable from the copy on this machine.
@@ -416,7 +427,7 @@ func TestConnectStartsAStoppedSandbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.hub.Send(s.ID, "hello", ""); err != nil {
+	if err := f.hub.Send(s.ID, "hello", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	f.rec.wait(t, 0, "the turn to end", idle(s.ID))
@@ -439,7 +450,7 @@ func TestConnectFailsForUnknownSandbox(t *testing.T) {
 func TestWorksWithoutLiveEvents(t *testing.T) {
 	f := setup(t, "MOCKLOR_HOLD_STREAM=1")
 	s, _ := f.hub.CreateSession()
-	if err := f.hub.Send(s.ID, "please push this", ""); err != nil {
+	if err := f.hub.Send(s.ID, "please push this", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	payload, _ := f.rec.wait(t, 0, "a permission request", func(name string, _ any) bool { return name == EvPermission })

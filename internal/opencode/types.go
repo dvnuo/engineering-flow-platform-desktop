@@ -30,6 +30,7 @@ type Message struct {
 	Created   int64   `json:"created"`
 	Completed int64   `json:"completed"`
 	Model     string  `json:"model,omitempty"`
+	Variant   string  `json:"variant,omitempty"` // how hard the model was asked to think; empty for its default
 	Error     string  `json:"error,omitempty"`
 	Cost      float64 `json:"cost,omitempty"`
 	Tokens    int64   `json:"tokens,omitempty"`
@@ -109,12 +110,15 @@ type QuestionRequest struct {
 	CallID    string     `json:"callId,omitempty"`
 }
 
-// Model is one selectable model, id in provider/model form.
+// Model is one selectable model, id in provider/model form. Variants are the
+// names of its thinking levels (OpenCode's variants of a model, such as low,
+// high or max), from least to most thinking; none when it has no such choice.
 type Model struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Provider     string `json:"provider"`
-	ProviderName string `json:"providerName"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Provider     string   `json:"provider"`
+	ProviderName string   `json:"providerName"`
+	Variants     []string `json:"variants"`
 }
 
 // Models is the model menu.
@@ -238,11 +242,16 @@ func ApplyInfo(msg *Message, info obj) {
 	}
 	model := str(info, "modelID")
 	provider := str(info, "providerID")
-	if m := asObj(info["model"]); m != nil { // user messages carry {providerID, modelID}
-		model, provider = str(m, "modelID"), str(m, "providerID")
+	variant := str(info, "variant")
+	if m := asObj(info["model"]); m != nil { // user messages carry {providerID, modelID, variant}
+		model, provider, variant = str(m, "modelID"), str(m, "providerID"), str(m, "variant")
 	}
-	if model != "" {
+	if model != "" { // the level goes with the model it was asked of
 		msg.Model = strings.TrimPrefix(provider+"/"+model, "/")
+		msg.Variant = variant
+		if variant == "default" {
+			msg.Variant = ""
+		}
 	}
 	if e := asObj(info["error"]); e != nil {
 		msg.Error = errorText(e)
@@ -517,7 +526,8 @@ func ParseModels(raw any, fallback string) Models {
 			if name == "" {
 				name = mid
 			}
-			models.Items = append(models.Items, Model{ID: pid + "/" + mid, Name: name, Provider: pid, ProviderName: pname})
+			models.Items = append(models.Items, Model{ID: pid + "/" + mid, Name: name, Provider: pid, ProviderName: pname,
+				Variants: variantsOf(asObj(mv))})
 		}
 	}
 	sort.Slice(models.Items, func(i, j int) bool {
@@ -528,6 +538,39 @@ func ParseModels(raw any, fallback string) Models {
 		return a.Name < b.Name
 	})
 	return models
+}
+
+// Thinking levels in OpenCode's names, from least to most thinking. A model
+// lists some of them, or names of its own (such as "thinking"), which come
+// after these.
+var variantLadder = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+
+// variantsOf reads the names of a model's variants, from least to most
+// thinking. A variant the configuration turned off is left out.
+func variantsOf(model obj) []string {
+	names := []string{}
+	for name, v := range asObj(model["variants"]) {
+		if off, _ := asObj(v)["disabled"].(bool); off || name == "" || name == "default" {
+			continue
+		}
+		names = append(names, name)
+	}
+	rank := func(name string) int {
+		for i, n := range variantLadder {
+			if n == name {
+				return i
+			}
+		}
+		return len(variantLadder)
+	}
+	sort.Slice(names, func(i, j int) bool {
+		a, b := rank(names[i]), rank(names[j])
+		if a != b {
+			return a < b
+		}
+		return names[i] < names[j]
+	})
+	return names
 }
 
 // ParseCommands reads GET /command.

@@ -12,7 +12,8 @@
 
 import type { Key } from './i18n';
 import {
-  chatMarkdown, compactChat, exportChat, forkChat, getState, newChat, openDialog, redoChat, renameChat, setView, toast, undoChat,
+  chatMarkdown, compactChat, effortCommand, exportChat, forkChat, getState, newChat, openDialog, redoChat, renameChat, setView, toast,
+  undoChat,
 } from './store';
 
 export interface BuiltIn {
@@ -44,6 +45,8 @@ export const builtIns: BuiltIn[] = [
   { name: 'redo', about: 'cmdRedo', run: () => redoChat() },
   { name: 'fork', about: 'cmdFork', run: () => forkChat() },
   { name: 'rename', about: 'cmdRename', takes: 'cmdRenameTakes', run: (args) => renameChat(args) },
+  // Claude Code's command; OpenCode's terminal cycles the levels with Ctrl+T instead.
+  { name: 'effort', about: 'cmdEffort', takes: 'cmdEffortTakes', run: (args) => effortCommand(args) },
   { name: 'export', about: 'cmdExport', run: () => exportChat() },
   { name: 'copy', about: 'cmdCopy', run: (_args, tell) => copyTranscript(tell) },
   { name: 'mcps', aliases: ['mcp', 'status'], about: 'cmdMcps', run: () => setView('connectors'), mainOnly: true },
