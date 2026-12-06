@@ -454,7 +454,9 @@ func TestAnAppClosedRightAfterConnectingLeavesNoServer(t *testing.T) {
 	})
 
 	self, _ := os.Executable()
-	app := exec.Command(self)
+	running, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	app := exec.CommandContext(running, self)
 	app.Env = append(os.Environ(), "EFP_TEST_CLOSING_APP="+dir)
 	if out, err := app.CombinedOutput(); err != nil {
 		t.Fatalf("the app: %v: %s", err, out)

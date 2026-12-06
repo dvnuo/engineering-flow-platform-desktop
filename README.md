@@ -1078,7 +1078,8 @@ built app. Not tried: the families a real sandbox's models list.
 assistant connected. The connection stops the `lor exec` that runs the
 OpenCode server, and the tools it ran, from goroutines of Go's `os/exec`;
 an app that exited at once could exit before they ran, and the demo mode's
-server lived on. Disconnecting now waits for them, five seconds at most. It
+server lived on. Disconnecting now waits for them, five seconds at most,
+and the app disconnects its assistants at once rather than in turn. It
 was tried in the Go tests, with a process that connects, disconnects and
 exits at once (the test fails without the wait), and in the built app on
 Windows. Not tried: the real lor, where what ends in the sandbox with

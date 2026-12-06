@@ -452,7 +452,8 @@ func (h *Hub) Connect() error {
 // What the connection started on this machine ends with it: the server's lor
 // exec and the tools it ran. Those are stopped from goroutines of os/exec
 // once the connection ends; Disconnect waits for them, for a few seconds at
-// most, so that an app that closes right after leaves none of them behind.
+// most (a lor that leaves something holding its output keeps Wait waiting),
+// so that an app that closes right after leaves none of them behind.
 func (h *Hub) Disconnect() {
 	h.mu.Lock()
 	ctx, cancel := h.ctx, h.cancel
@@ -1011,9 +1012,6 @@ func (h *Hub) launch(ctx context.Context) error {
 	cmd := h.lor.Exec(ctx, h.name, "bash", "-l", guestDir+"/serve.sh")
 	log := &tail{max: 4 << 10}
 	cmd.Stdout, cmd.Stderr = log, log
-	// Once the connection ends lor is stopped; what it may have left holding
-	// its output does not keep Wait, and Disconnect, waiting.
-	cmd.WaitDelay = time.Second
 	ended := h.own(ctx)
 	if err := cmd.Start(); err != nil {
 		ended()

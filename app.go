@@ -96,9 +96,12 @@ func (a *App) shutdown(context.Context) {
 	hubs := a.hubs
 	a.hubs = map[string]*chat.Hub{}
 	a.mu.Unlock()
+	// Each waits a moment for what its connection started: all at once.
+	var ending sync.WaitGroup
 	for _, h := range hubs {
-		h.Disconnect()
+		ending.Go(h.Disconnect)
 	}
+	ending.Wait()
 	a.resetTools()
 }
 
