@@ -132,13 +132,6 @@ func (a *App) SetAgentKit(name string, choice store.KitChoice) (AgentKitView, er
 	return AgentKitView{Choice: choice, Status: h.ApplyKit()}, nil
 }
 
-// PortalApps lists the member's apps on the Portal, for a signed-in member.
-func (a *App) PortalApps() (hosttools.PortalApps, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	return a.toolbox().Apps(ctx)
-}
-
 // PortalTasks lists the member's own tasks on the Portal.
 func (a *App) PortalTasks() (hosttools.PortalTasks, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

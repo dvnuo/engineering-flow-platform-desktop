@@ -18,8 +18,8 @@ import (
 )
 
 // What a signed-in member gets from the Portal besides connectors and tools:
-// the assistant types with their instructions and skills, and a look at
-// their apps and tasks. The app shows the last two and opens them in the
+// the assistant types with their instructions and skills, the Spark apps they
+// may open (apps.go), and a look at their tasks, which the app opens in the
 // browser; it starts nothing on the Portal.
 
 // AssistantType is a preset the Portal's administrators keep for one kind of
@@ -188,25 +188,6 @@ func (m *Manager) KitFolder(ctx context.Context, id string) (string, error) {
 	return files, nil
 }
 
-// PortalApp is one app on the Portal the member can open.
-type PortalApp struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Owner       string `json:"owner"`
-	Mine        bool   `json:"mine"`
-	Ready       bool   `json:"ready"` // opening it leads somewhere now
-	URL         string `json:"url"`   // the app itself
-	Page        string `json:"page"`  // its page on the Portal
-}
-
-// PortalApps is the member's apps and the ones shared with them.
-type PortalApps struct {
-	Enabled bool        `json:"enabled"` // false: this Portal has no apps
-	Page    string      `json:"page"`    // the Portal's own list
-	Apps    []PortalApp `json:"apps"`
-}
-
 // PortalTask is one of the member's tasks on the Portal.
 type PortalTask struct {
 	ID        string `json:"id"`
@@ -262,24 +243,6 @@ func (m *Manager) read(ctx context.Context, path string, out any) (portal string
 		err = errors.New("this EFP Portal does not offer that to Spark yet (it answered 404)")
 	}
 	return s.Portal, err
-}
-
-// Apps asks the Portal for the member's apps.
-func (m *Manager) Apps(ctx context.Context) (PortalApps, error) {
-	list := PortalApps{Apps: []PortalApp{}}
-	portal, err := m.read(ctx, "/api/desktop/apps", &list)
-	if err != nil {
-		return PortalApps{Apps: []PortalApp{}}, err
-	}
-	if list.Apps == nil {
-		list.Apps = []PortalApp{}
-	}
-	list.Page = onPortal(portal, list.Page)
-	for i := range list.Apps {
-		list.Apps[i].URL = onPortal(portal, list.Apps[i].URL)
-		list.Apps[i].Page = onPortal(portal, list.Apps[i].Page)
-	}
-	return list, nil
 }
 
 // Tasks asks the Portal for the member's tasks.

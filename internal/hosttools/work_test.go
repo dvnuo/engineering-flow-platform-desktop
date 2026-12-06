@@ -202,17 +202,38 @@ func TestAppsAndTasksOfTheMember(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !apps.Enabled || apps.Page != d.web.URL+"/app#/apps" || len(apps.Apps) != 3 {
+	if !apps.Enabled || apps.Page != d.web.URL+"/app#/apps" || len(apps.Apps) != 2 {
 		t.Fatalf("apps: %+v", apps)
 	}
-	first, third := apps.Apps[0], apps.Apps[2]
-	if first.Name != "Release dashboard" || !first.Mine || !first.Ready || first.Owner == "" ||
-		first.URL != d.web.URL+"/demo-apps/release-dashboard/" || first.Page != d.web.URL+"/app#/apps/app-1" {
+	first, second := apps.Apps[0], apps.Apps[1]
+	if first.Name != "Hello Spark" || !first.Mine || first.Owner == "" || first.Entry != "index.html" ||
+		strings.Join(first.Permissions, ",") != "files,connector:jira" || first.Page != d.web.URL+"/app#/apps/app-1" {
 		t.Fatalf("the first app: %+v", first)
 	}
-	if apps.Apps[1].Ready || third.Mine || third.Owner != "Chan Tai Man" {
-		t.Fatalf("the others: %+v %+v", apps.Apps[1], third)
+	if second.Mine || second.Owner != "Chan Tai Man" || second.Permissions == nil || len(second.Permissions) != 0 {
+		t.Fatalf("the second: %+v", second)
 	}
+	bundle, err := d.m.AppBundle(ctx, first)
+	if err != nil || int64(len(bundle)) != first.Bundle.Size {
+		t.Fatalf("the bundle: %d bytes, %v", len(bundle), err)
+	}
+	if icon, kind, err := d.m.AppIcon(ctx, first); err != nil || kind != "image/png" || len(icon) == 0 {
+		t.Fatalf("the icon: %s %v", kind, err)
+	}
+	// What is not what the list named is refused, and so is an app taken down.
+	d.portal.TamperApp = true
+	if _, err := d.m.AppBundle(ctx, first); err == nil || !strings.Contains(err.Error(), "not the ones it listed") {
+		t.Fatalf("a tampered bundle: %v", err)
+	}
+	d.portal.TamperApp = false
+	d.portal.HideApp = "app-1"
+	if _, err := d.m.AppBundle(ctx, first); !errors.Is(err, hosttools.ErrAppGone) {
+		t.Fatalf("a taken-down app: %v", err)
+	}
+	if apps, _ := d.m.Apps(ctx); len(apps.Apps) != 1 {
+		t.Fatalf("a taken-down app is still listed: %+v", apps)
+	}
+	d.portal.HideApp = ""
 
 	tasks, err := d.m.Tasks(ctx)
 	if err != nil {

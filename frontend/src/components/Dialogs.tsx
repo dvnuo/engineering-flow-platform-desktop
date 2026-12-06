@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { api, errorText, type KitChoice, type Settings } from '../api';
+import { useEffect, useState } from 'react';
+import { api, errorText, type AppGrant, type KitChoice, type Settings } from '../api';
 import { isMac } from '../platform';
 import {
-  addAgent, checkForUpdate, deleteSession, installUpdate, openDialog, removeAgent, saveSettings, sessionTitle, updating, useStore, useT,
+  addAgent, allowApp, checkForUpdate, forgetApp, deleteSession, installUpdate, openDialog, removeAgent, saveSettings, sessionTitle, updating, useStore, useT,
   type Dialog,
 } from '../store';
 import { builtIns } from '../commands';
@@ -13,6 +13,7 @@ import { PictureView } from './Images';
 import { ShareDialog } from './Share';
 import { KitDialog, KitPicker, kitValid, noKit } from './Kit';
 import { Mark } from '../brand';
+import { permissionText } from './Apps';
 
 export function DialogHost() {
   const dialog = useStore((s) => s.dialog);
@@ -28,6 +29,9 @@ export function DialogHost() {
     case 'update': return <UpdateDialog />;
     case 'image': return <PictureView src={dialog.src} name={dialog.name} />;
     case 'share': return <ShareDialog agent={dialog.agent} session={dialog.session} />;
+    case 'app-allow': return <AppAllow dialog={dialog} />;
+    case 'app-link': return <AppLink dialog={dialog} />;
+    case 'app-grants': return <AppGrants dialog={dialog} />;
   }
 }
 
@@ -548,5 +552,128 @@ export function Welcome() {
         </div>
       </div>
     </div>
+  );
+}
+
+// --- Spark apps ---
+
+/** The member's say before an app opens: who shares it, and what it asks to use. */
+function AppAllow({ dialog }: { dialog: Extract<Dialog, { kind: 'app-allow' }> }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const app = dialog.app;
+  const allow = async () => {
+    setBusy(true);
+    if (!(await allowApp(app))) setBusy(false);
+  };
+  return (
+    <Modal
+      title={t('appAllowTitle', { name: app.name })} onClose={close} busy={busy}
+      footer={
+        <>
+          <span className="grow" />
+          <button type="button" className="btn" onClick={close} disabled={busy}>{t('cancel')}</button>
+          <button type="button" className="btn primary" data-action="app-allow" onClick={() => void allow()} disabled={busy} data-autofocus>
+            {busy ? <Spinner /> : null} {t('appAllow')}
+          </button>
+        </>
+      }
+    >
+      <p className="lead">
+        {app.local ? t('appAllowLocal') : app.mine ? t('appAllowMine') : t('appAllowShared', { owner: app.owner })}
+      </p>
+      {app.permissions.length > 0 ? (
+        <>
+          <p>{t('appAllowAsks')}</p>
+          <ul className="app-asks-list">
+            {app.permissions.map((p) => <li key={p}>{permissionText(t, p)}</li>)}
+          </ul>
+        </>
+      ) : (
+        <p>{t('appAllowNothing')}</p>
+      )}
+      <p className="muted">{t('appAllowNote')}</p>
+    </Modal>
+  );
+}
+
+/** An app asks to open an address in the browser: the member sees where it leads first. */
+function AppLink({ dialog }: { dialog: Extract<Dialog, { kind: 'app-link' }> }) {
+  const t = useT();
+  const answer = (open: boolean) => {
+    dialog.answer(open);
+    close();
+  };
+  let host = dialog.url;
+  try {
+    host = new URL(dialog.url).host;
+  } catch {
+    // shown as it is
+  }
+  return (
+    <Modal
+      title={t('appLinkTitle', { host })} onClose={() => answer(false)}
+      footer={
+        <>
+          <span className="grow" />
+          <button type="button" className="btn" onClick={() => answer(false)} data-autofocus>{t('cancel')}</button>
+          <button type="button" className="btn primary" onClick={() => answer(true)}>{t('appLinkOpen')}</button>
+        </>
+      }
+    >
+      <p className="lead">{t('appLinkBody', { app: dialog.app })}</p>
+      <p className="selectable app-link-url">{dialog.url}</p>
+    </Modal>
+  );
+}
+
+/** What the member allowed an app, the folders they gave it, and taking it all back. */
+function AppGrants({ dialog }: { dialog: Extract<Dialog, { kind: 'app-grants' }> }) {
+  const t = useT();
+  const app = dialog.app;
+  const [grant, setGrant] = useState<AppGrant | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.AppGrants(app.id).then(setGrant, (e) => setError(errorText(e)));
+  }, [app.id]);
+  const forget = async () => {
+    setBusy(true);
+    await forgetApp(app);
+    setBusy(false);
+  };
+  return (
+    <Modal
+      title={t('appGrantsTitle', { name: app.name })} onClose={close} busy={busy}
+      footer={
+        <>
+          <button type="button" className="btn danger" onClick={() => void forget()} disabled={busy || !grant?.allowed}>{t('appForget')}</button>
+          <span className="grow" />
+          <button type="button" className="btn primary" onClick={close} disabled={busy} data-autofocus>{t('done')}</button>
+        </>
+      }
+    >
+      {error && <div className="callout error"><IconAlert size={16} /><div>{error}</div></div>}
+      {!grant && !error && <Spinner />}
+      {grant && (
+        <>
+          <p className="lead">{grant.permissions.length ? t('appGrantsAllowed') : t('appAllowNothing')}</p>
+          {grant.permissions.length > 0 && (
+            <ul className="app-asks-list">{grant.permissions.map((p) => <li key={p}>{permissionText(t, p)}</li>)}</ul>
+          )}
+          {grant.permissions.includes('files') && (
+            <>
+              <p>{t('appGrantsFolders')}</p>
+              {grant.folders.length ? (
+                <ul className="app-asks-list selectable">{grant.folders.map((f) => <li key={f.id} title={f.path}>{f.path}</li>)}</ul>
+              ) : (
+                <p className="muted">{t('appGrantsNoFolders')}</p>
+              )}
+            </>
+          )}
+          <p className="muted">{t('appForgetNote')}</p>
+        </>
+      )}
+    </Modal>
   );
 }

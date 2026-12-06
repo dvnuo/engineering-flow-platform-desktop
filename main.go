@@ -4,6 +4,7 @@ package main
 import (
 	"embed"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 
@@ -79,7 +80,7 @@ func main() {
 		// Files dropped on the window are attached to the message being written:
 		// the page hears of their paths (App.tsx).
 		DragAndDrop: &options.DragAndDrop{EnableFileDrop: true},
-		AssetServer: &assetserver.Options{Assets: assets},
+		AssetServer: &assetserver.Options{Assets: assets, Middleware: framePolicy(app)},
 		OnStartup:   app.startup,
 		OnShutdown:  app.shutdown,
 		Bind:        []interface{}{app},
@@ -102,5 +103,21 @@ func main() {
 	if err := wails.Run(opts); err != nil {
 		fmt.Fprintln(os.Stderr, "Spark:", err)
 		os.Exit(1)
+	}
+}
+
+// framePolicy lets Spark's own page hold frames of Spark apps only, served by
+// the apps' own server (internal/apps).
+func framePolicy(app *App) assetserver.Middleware {
+	frames := "'none'"
+	if h, err := app.appsHost(); err == nil {
+		frames = h.server.Origin()
+	}
+	policy := "frame-src " + frames + "; frame-ancestors 'none'"
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Security-Policy", policy)
+			next.ServeHTTP(w, r)
+		})
 	}
 }

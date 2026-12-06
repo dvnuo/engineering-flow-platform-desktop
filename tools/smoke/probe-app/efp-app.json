@@ -1,0 +1,7 @@
+{
+  "name": "Smoke probe",
+  "description": "Tries, from inside an app's frame, what an app must not reach, and what it may.",
+  "type": "spark",
+  "entry": "index.html",
+  "permissions": ["files"]
+}

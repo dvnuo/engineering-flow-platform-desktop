@@ -1,0 +1,110 @@
+package apps
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"strings"
+)
+
+// Manifest is what Spark reads of an app's efp-app.json when it opens one
+// from a folder on this computer (developer mode). An app from the Portal
+// comes with what the Portal read of it; the rules are the Portal's
+// (docs/DESKTOP_CONTRACT.md of the Portal, section 11).
+type Manifest struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Type        string   `json:"type"`
+	Entry       string   `json:"entry"`
+	Permissions []string `json:"permissions"`
+}
+
+// DefaultEntry is the page an app opens with when its manifest names none.
+const DefaultEntry = "index.html"
+
+// ReadManifest reads and checks the efp-app.json at the top of an app's files.
+func ReadManifest(files fs.FS) (Manifest, error) {
+	data, err := fs.ReadFile(files, "efp-app.json")
+	if err != nil {
+		return Manifest{}, errors.New("the folder has no efp-app.json")
+	}
+	var m Manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return Manifest{}, fmt.Errorf("efp-app.json is not JSON Spark can read: %v", err)
+	}
+	if m.Type != "spark" {
+		return Manifest{}, errors.New(`efp-app.json does not say "type": "spark"`)
+	}
+	if strings.TrimSpace(m.Name) == "" {
+		return Manifest{}, errors.New(`efp-app.json names no "name"`)
+	}
+	if m.Entry == "" {
+		m.Entry = DefaultEntry
+	}
+	m.Entry = strings.TrimPrefix(m.Entry, "./")
+	lower := strings.ToLower(m.Entry)
+	if !validName(m.Entry) || !(strings.HasSuffix(lower, ".html") || strings.HasSuffix(lower, ".htm")) {
+		return Manifest{}, fmt.Errorf("%q is not an HTML page of the app's folder", m.Entry)
+	}
+	if _, err := fs.Stat(files, m.Entry); err != nil {
+		return Manifest{}, fmt.Errorf("the page %s is not in the folder", m.Entry)
+	}
+	for _, p := range m.Permissions {
+		if !isKnown(p) {
+			return Manifest{}, fmt.Errorf("%q is not a permission Spark knows; it knows %s", p, strings.Join(Known(), ", "))
+		}
+	}
+	m.Permissions = Declared(m.Permissions)
+	return m, nil
+}
+
+func isKnown(permission string) bool {
+	for _, k := range Known() {
+		if k == permission {
+			return true
+		}
+	}
+	return false
+}
+
+// Declared is what Spark takes of the permissions an app names: those it
+// knows, each once, in the order it shows them.
+func Declared(permissions []string) []string {
+	named := map[string]bool{}
+	for _, p := range permissions {
+		named[p] = true
+	}
+	out := []string{}
+	for _, k := range Known() {
+		if named[k] {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// InForce is what an app may use now: what it names and the member allowed.
+func InForce(declared, granted []string) []string {
+	allowed := map[string]bool{}
+	for _, g := range granted {
+		allowed[g] = true
+	}
+	out := []string{}
+	for _, d := range declared {
+		if allowed[d] {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// MustAsk says whether the member has to be asked before the app opens: they
+// never allowed it, it has another owner now, or it names something they did
+// not allow.
+func MustAsk(grant Grant, allowed bool, owner string, declared []string) bool {
+	if !allowed || grant.Owner != owner {
+		return true
+	}
+	return len(InForce(declared, grant.Permissions)) != len(declared)
+}

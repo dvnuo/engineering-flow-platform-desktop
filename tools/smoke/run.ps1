@@ -2,7 +2,8 @@ param(
   [string]$Exe = "$PSScriptRoot\..\..\build\bin\efp-smoke.exe",
   [string]$Run = "$env:TEMP\efp-smoke",
   [string]$Script = "$PSScriptRoot\drive.js",
-  [string]$WindowScript = ""
+  [string]$WindowScript = "",
+  [string]$Pick = ""
 )
 # Runs the smoke build of the app (go tool wails build -tags smoke -o efp-smoke.exe)
 # in demo mode with its own data folder, lets drive.js use the window as a
@@ -15,6 +16,7 @@ param(
 # -WindowScript runs a script in each window of one conversation as well, which
 # reports into the same file: -Script effort.js -WindowScript effort-window.js
 # changes the thinking level in each kind of window and checks the other.
+# -Pick answers every folder dialog with that folder: -Script apps.js -Pick probe-app.
 # Every run starts as a first run: what the last one left in its data folder is dropped.
 foreach ($old in "$Run\appdata", "$Run\shots") {
   if (Test-Path $old) { Remove-Item $old -Recurse -Force -Confirm:$false }
@@ -26,6 +28,7 @@ $env:APPDATA = "$Run\appdata"
 $env:EFP_DESKTOP_SMOKE_SCRIPT = (Resolve-Path $Script).Path
 $env:EFP_DESKTOP_SMOKE_WINDOW_SCRIPT = if ($WindowScript) { (Resolve-Path $WindowScript).Path } else { '' }
 $env:EFP_DESKTOP_SMOKE_REPORT = $report
+$env:EFP_DESKTOP_SMOKE_PICK = if ($Pick) { (Resolve-Path $Pick).Path } else { '' }
 $proc = Start-Process -FilePath $Exe -PassThru
 $name = [IO.Path]::GetFileNameWithoutExtension($Exe)
 $seen = 0

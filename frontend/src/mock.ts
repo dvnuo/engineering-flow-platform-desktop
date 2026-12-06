@@ -13,7 +13,7 @@
 
 import type {
   AgentChoice, AgentKitView, AgentView, Api, AssistantType, Attachment, Environment, KitChoice, KitStatus, McpServer, Message, Part, Permission,
-  PortalApps, PortalTasks, QuestionRequest, Session, Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState,
+  AppCard, AppList, AppOpening, PortalTasks, QuestionRequest, Session, Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState,
   WindowTarget,
 } from './api';
 
@@ -34,7 +34,7 @@ let settings: Settings = {
   portalUrl: '',
 };
 
-let appVersion = '0.14.0';
+let appVersion = '0.15.0';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -460,22 +460,70 @@ const toolsStatus = (): ToolsStatus => ({
 
 const portalAt = 'https://portal.demo.example';
 
-function portalApps(): PortalApps {
+const sampleApps: AppCard[] = [
+  { id: 'app-1', name: 'Hello Spark', description: 'A note, a folder and a Jira issue', owner: 'Demo Member', mine: true,
+    version: '1a2b3c4d5e6f', permissions: ['files', 'connector:jira'], hasIcon: false, page: `${portalAt}/app#/apps/app-1`,
+    allowed: false, local: false, folder: '' },
+  { id: 'app-3', name: 'Team checklist', description: 'The same example, shared by a colleague', owner: 'Chan Tai Man', mine: false,
+    version: '1a2b3c4d5e6f', permissions: [], hasIcon: false, page: `${portalAt}/app#/apps/app-3`,
+    allowed: false, local: false, folder: '' },
+];
+const allowedApps = new Set<string>();
+const appStorage = new Map<string, unknown>();
+
+function appList(): AppList {
   if (!portalSignedIn) throw 'sign in to the EFP Portal first';
   const kind = query.get('apps');
   if (kind === 'fail') throw 'the EFP Portal cannot be reached: dial tcp: lookup portal.demo.example: no such host';
   if (kind === 'off') return { enabled: false, page: '', apps: [] };
   return {
     enabled: true, page: `${portalAt}/app#/apps`,
-    apps: kind === 'none' ? [] : [
-      { id: 'app-1', name: 'Release dashboard', description: 'What is deployed where, by environment', owner: 'Demo Member', mine: true, ready: true,
-        url: `${portalAt}/a/release-dashboard/`, page: `${portalAt}/app#/apps/app-1` },
-      { id: 'app-2', name: 'Sprint planner', description: '', owner: 'Demo Member', mine: true, ready: false,
-        url: `${portalAt}/a/sprint-planner/`, page: `${portalAt}/app#/apps/app-2` },
-      { id: 'app-3', name: 'Mind map', description: 'Draw a mind map and share it with your group', owner: 'Chan Tai Man', mine: false, ready: true,
-        url: `${portalAt}/a/mind-map/`, page: `${portalAt}/app#/apps/app-3` },
-    ],
+    apps: kind === 'none' ? [] : sampleApps.map((a) => ({ ...a, allowed: allowedApps.has(a.id) })),
   };
+}
+
+// The preview's app: a page of its own that speaks to the page as the SDK does.
+const samplePage = `<!doctype html><html><head><meta charset="utf-8"><style>
+body{font:14px 'Segoe UI',system-ui,sans-serif;margin:24px;color:#212121;background:#fff}
+:root[data-theme=dark] body{color:#f5f5f5;background:#191919}
+button{font:inherit;padding:4px 12px;margin-right:6px}pre{background:rgba(127,127,127,.12);padding:8px;border-radius:6px}
+</style></head><body><h2>Hello Spark (preview)</h2>
+<button id="a">Save a note</button><button id="b">Pick a folder</button><button id="c">Run jira</button><button id="d">Open a link</button>
+<pre id="out">…</pre><script>
+var n=1,w={};addEventListener('message',function(e){if(e.source!==parent)return;var m=e.data;
+if(m.method==='spark.context'){document.documentElement.dataset.theme=m.params.theme;return}
+if(w[m.id]){w[m.id](m.error?{error:m.error}:m.result);delete w[m.id]}});
+function call(method,params){return new Promise(function(r){var id=n++;w[id]=r;parent.postMessage({jsonrpc:'2.0',id:id,method:method,params:params||{}},'*')})}
+function show(x){document.getElementById('out').textContent=JSON.stringify(x,null,2)}
+call('spark.initialize').then(function(i){document.documentElement.dataset.theme=i.context.theme;show(i)});
+document.getElementById('a').onclick=function(){call('spark.storage.set',{key:'note',value:new Date().toISOString()}).then(function(){return call('spark.storage.get',{key:'note'})}).then(show)};
+document.getElementById('b').onclick=function(){call('spark.files.pickFolder').then(show)};
+document.getElementById('c').onclick=function(){call('spark.connector.run',{connector:'jira',args:['issue','view','DEMO-1','--json']}).then(show)};
+document.getElementById('d').onclick=function(){call('spark.ui.openLink',{url:'https://jira.demo.example/browse/DEMO-1'}).then(show)};
+<\/script></body></html>`;
+
+let appSessions = 0;
+
+function openSample(card: AppCard): AppOpening {
+  if (!allowedApps.has(card.id)) return { ask: true, app: card, session: '', url: '', allowed: [] };
+  return {
+    ask: false, app: { ...card, allowed: true }, session: `s${++appSessions}`, url: `data:text/html;charset=utf-8,${encodeURIComponent(samplePage)}`,
+    allowed: card.permissions,
+  };
+}
+
+function appCall(method: string, params: Record<string, unknown>): unknown {
+  switch (method) {
+    case 'spark.storage.get': return { value: appStorage.get(String(params.key)) ?? null };
+    case 'spark.storage.set': appStorage.set(String(params.key), params.value); return {};
+    case 'spark.storage.delete': appStorage.delete(String(params.key)); return {};
+    case 'spark.storage.keys': return { keys: [...appStorage.keys()].sort() };
+    case 'spark.files.pickFolder': return { folder: { id: 'f1', name: 'evidence', path: 'C:\\Users\\demo\\evidence' } };
+    case 'spark.files.folders': return { folders: [{ id: 'f1', name: 'evidence', path: 'C:\\Users\\demo\\evidence' }] };
+    case 'spark.connector.run':
+      return { out: JSON.stringify({ key: 'DEMO-1', summary: 'Login fails on the second try', status: 'In Progress' }, null, 2), err: '', exit: 0, truncated: false };
+  }
+  throw { code: -32601, message: `Spark has no method ${method}` };
 }
 
 function portalTasks(): PortalTasks {
@@ -512,7 +560,7 @@ async function mockDownload(id: string) {
 
 const offered = query.get('update');
 let update: UpdateState = {
-  version: appVersion, available: offered ? '0.15.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
+  version: appVersion, available: offered ? '0.16.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
   blocked: offered === 'manual' ? 'folder' : '', page: 'https://portal.demo.example/desktop/download', phase: '', progress: 0, error: '',
   checked: Math.floor(Date.now() / 1000),
 };
@@ -625,9 +673,40 @@ const mock: Api = {
     }
     return kitView(name);
   },
-  async PortalApps() {
+  async AppList() {
     await sleep(350);
-    return portalApps();
+    return appList();
+  },
+  async AppIcon() {
+    return '';
+  },
+  async AppOpen(appId) {
+    await sleep(400);
+    const card = appList().apps.find((a) => a.id === appId);
+    if (!card) throw 'this app is no longer available to you on the EFP Portal';
+    return openSample(card);
+  },
+  async AppOpenFolder() {
+    return { ask: false, app: { ...sampleApps[0], id: '' }, session: '', url: '', allowed: [] };
+  },
+  async AppAllow(appId) {
+    allowedApps.add(appId);
+  },
+  async AppCall(_session, method, params) {
+    await sleep(method === 'spark.connector.run' ? 700 : 60);
+    try {
+      return { result: appCall(method, JSON.parse(params) as Record<string, unknown>) };
+    } catch (e) {
+      return { error: e as { code: number; message: string } };
+    }
+  },
+  async AppClose() {},
+  async AppGrants(appId) {
+    const card = sampleApps.find((a) => a.id === appId);
+    return { allowed: allowedApps.has(appId), permissions: allowedApps.has(appId) ? card?.permissions ?? [] : [], folders: [] };
+  },
+  async AppForget(appId) {
+    allowedApps.delete(appId);
   },
   async PortalTasks() {
     await sleep(350);

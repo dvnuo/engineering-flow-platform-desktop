@@ -19,6 +19,7 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"engineering-flow-platform-spark/internal/apps"
 	"engineering-flow-platform-spark/internal/chat"
 	"engineering-flow-platform-spark/internal/hosttools"
 	"engineering-flow-platform-spark/internal/lorica"
@@ -55,6 +56,10 @@ type App struct {
 	bridge   atomic.Pointer[bridge] // the windows of one conversation, once one was opened; see bridge.go
 
 	choiceMu sync.Mutex // picks of a model or level are stored and told in one order
+
+	appsMu    sync.Mutex
+	apps      *appHost            // Spark apps, once one was listed or opened; see apps.go
+	localApps map[string]localApp // apps opened from a folder, by id (under apps.mu)
 }
 
 // NewApp opens the app's data folder.
@@ -74,6 +79,16 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) shutdown(context.Context) {
+	a.appsMu.Lock()
+	if a.apps != nil {
+		// Open apps end, and their tools with them; the server stays for the
+		// next mode (this is also a switch of the demo mode or of lor).
+		a.apps.server.EndAll()
+		a.apps.mu.Lock()
+		a.apps.sessions = map[string]*apps.Dispatcher{}
+		a.apps.mu.Unlock()
+	}
+	a.appsMu.Unlock()
 	if b := a.bridge.Load(); b != nil {
 		b.close() // its windows end with it
 	}
@@ -263,6 +278,9 @@ func pickLor(ctx context.Context) (string, error) {
 }
 
 func pickFolder(ctx context.Context, title, start string) (string, error) {
+	if folder := smokePick(); folder != "" {
+		return folder, nil
+	}
 	opts := runtime.OpenDialogOptions{Title: title, CanCreateDirectories: true}
 	if info, err := os.Stat(start); err == nil && info.IsDir() {
 		opts.DefaultDirectory = start

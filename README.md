@@ -402,13 +402,18 @@ connects to the agent.
 
 ## Apps and tasks
 
-Two views that a sign-in to the Portal adds. Both are windows onto the
-Portal, and neither starts anything.
+Two views that a sign-in to the Portal adds.
 
-**Apps** shows the member's apps on the Portal and the ones shared with
-them, as cards. Open opens the app in the browser, where the Portal's own sign-in
-applies; an app that cannot be opened yet says so. The app center itself
-(publishing, sharing, settings) is on the Portal, one click away.
+**Apps** shows the member's Spark apps on the Portal and the ones shared
+with them, as cards. A Spark app is a fixed flow in a page of its own (a
+form, a few steps, a report), with no chat box. Open runs it here, full-page
+in the main window: the first time, Spark names what it asks to use (folders
+the member picks, a connector as them) and the member allows it or not. The
+app reaches past its page only by asking Spark, which checks each request
+(`apps.go`, `internal/apps`). Publishing and sharing are on the Portal, one
+click away; **Open an app from a folder…** runs one from this computer, for
+its author. How to write one: `docs/APPS.md`; a whole example:
+`examples/apps/hello`.
 
 **Tasks** lists the member's tasks on the Portal, newest first, with their
 state, and reads the list again every 20 seconds while it is open. A task
@@ -665,6 +670,7 @@ skills is replaced, when no conversation is busy.
 | `internal/store` | settings, the agent list (with each agent's source of instructions and skills) and cached transcripts |
 | `internal/hosttools` | what a sign-in to the Portal brings: the sign-in itself, tools on this PC (downloads, the sandbox's `efp` script, the runner, the proxy, the call log), assistant types, and the lists of apps and tasks |
 | `tools.go`, `work.go` | what the page can call for them, and the demo's stand-in Portal |
+| `apps.go`, `internal/apps`, `frontend/src/apphost.ts` | Spark apps: download and check, the loopback server their frames load from, what they may ask for (storage, files, connectors) and the permissions; the SDK is `internal/apps/sdk`, the guide `docs/APPS.md`, an example `examples/apps/hello` |
 | `internal/selfupdate`, `update.go` | the app's own updates: the check, the download and what is checked of it, the swap and the restart |
 | `internal/version` | the version, in one place |
 | `internal/platform` | what differs between Windows and a Mac in the names of files and of the Portal's addresses |
@@ -822,6 +828,14 @@ powershell -File tools\smoke\run.ps1
 The `smoke` tag adds a hook that runs `tools/smoke/drive.js` in the page and
 writes a report; it is never part of a normal build.
 
+`-Script tools\smoke\apps.js -Pick tools\smoke\probe-app` opens Spark apps
+in the built window: Hello Spark from the stand-in Portal (the allow dialog,
+the frame, Back), then the probe app from a folder (`-Pick` answers the
+folder dialogs). From inside its frame the probe tries what an app must not
+reach (the network, Spark's page and bindings, a connector it was not
+allowed, a path out of its folder) and what it may (storage, a picked
+folder, a file link), and the run fails on any wrong answer.
+
 `-Script tools\smoke\window.js` drives a conversation forked and opened in a
 window of its own: it checks that the window starts, hears the main window's
 conversation and closes with it, and takes a picture of each window.
@@ -846,6 +860,11 @@ powershell -File tools\smoke\run.ps1 -Script tools\smoke\update.js -Exe <folder>
 The report ends with the newer version running and nothing newer on offer.
 
 ## Not verified yet
+
+Spark apps (0.15.0) ran in the built app on Windows against the stand-in
+Portal. Not tried: a Mac (a sandboxed frame from the loopback address in
+WKWebView, its policy and the SDK's messages), and an app deployed on a
+real Portal.
 
 These depend on a real Lorica installation and were built from its
 documentation:
