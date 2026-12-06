@@ -90,6 +90,12 @@ func Main(name string, args []string, stdout, stderr io.Writer) int {
 			{"id": "880231", "title": "Release checklist", "space": "DEMO"},
 			{"id": "880544", "title": "Proxy settings for build agents", "space": "DEMO"},
 		}})
+	case name == "inspect-image" && has("inspect"):
+		return say(obj{"result": obj{
+			"answer":       "A login page with an error banner: the request to the sign-in service timed out after 30 seconds.",
+			"visible_text": "Sign in\nRequest timed out (504). Try again later.",
+			"model":        "gpt-5.4",
+		}})
 	case name == "jenkins":
 		return say(obj{"job": "demo/main", "last_build": obj{"number": 412, "result": "SUCCESS", "duration_seconds": 318}})
 	}

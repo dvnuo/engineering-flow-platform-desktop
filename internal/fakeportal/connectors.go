@@ -9,9 +9,10 @@ import (
 )
 
 // The member changes their connectors from the app (the Portal's
-// docs/DESKTOP_CONTRACT.md, section 13). The stand-in has forms for Jira, its
-// own; Confluence, which follows the group's Default connectors until the
-// member makes it theirs; HEET; and Nexus, not set up yet. The other
+// docs/DESKTOP_CONTRACT.md, section 13). The stand-in has forms for Image
+// analysis and Jira, the member's own; Confluence, which follows the group's
+// Default connectors until the member makes it theirs; HEET; and Nexus, not
+// set up yet. The other
 // connectors answer 404, as a connector the Portal does not let the app
 // change, so the app's way back to the Portal page is shown too.
 
@@ -66,6 +67,20 @@ func copyState(st formState) formState {
 
 func newForms() map[string]*connectorForm {
 	return map[string]*connectorForm{
+		"image_analysis": {
+			managed: true, mode: "custom",
+			items: []obj{
+				field("toggle", "image_analysis_enabled", "Enabled"),
+				field("text", "image_analysis_ai_platform_username", "Username"),
+				field("secret", "image_analysis_ai_platform_password", "Password"),
+				field("text", "image_analysis_ai_platform_usercase", "Usercase"),
+				field("select", "image_analysis_model", "Model", "options", []obj{{"value": "gpt-5.4", "label": "gpt-5.4"}, {"value": "gpt-6-luna", "label": "gpt-6-luna"}}),
+				field("note", "", "This AI Platform account signs in for image analysis only; the Model provider connector keeps its own."),
+			},
+			own: formState{values: obj{"image_analysis_enabled": true, "image_analysis_ai_platform_username": "demo",
+				"image_analysis_ai_platform_password": "made-up-ai-platform-password", "image_analysis_ai_platform_usercase": "efp-demo",
+				"image_analysis_model": "gpt-5.4"}},
+		},
 		"jira": {
 			managed: true, mode: "custom",
 			items: []obj{field("toggle", "jira_enabled", "Enabled"), instanceRows("jira", "Jira", "https://yourcompany.atlassian.net")},

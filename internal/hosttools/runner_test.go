@@ -3,6 +3,7 @@ package hosttools
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -42,6 +43,31 @@ func helper(args []string) int {
 	case "hosts": // what gh reads as its sign-in while it runs
 		data, err := os.ReadFile(filepath.Join(os.Getenv("GH_CONFIG_DIR"), "hosts.yml"))
 		fmt.Printf("hosts=%q err=%v\n", data, err)
+	case "renew": // what inspect-image does when it gets a new AI Platform token
+		path := os.Getenv("EFP_CONFIG")
+		data, err := os.ReadFile(path)
+		fmt.Printf("config=%s err=%v\n", data, err)
+		var config struct {
+			AIPlatform struct {
+				Auth struct {
+					TokenFile string `json:"token_file"`
+				} `json:"auth"`
+			} `json:"ai_platform"`
+		}
+		if err := json.Unmarshal(data, &config); err != nil || config.AIPlatform.Auth.TokenFile == "" {
+			fmt.Printf("token_file=none err=%v\n", err)
+			return 1
+		}
+		if err := os.WriteFile(path, append(data, '\n'), 0o600); err != nil {
+			fmt.Printf("rewrite=%v\n", err)
+			return 1
+		}
+		_ = os.MkdirAll(filepath.Dir(config.AIPlatform.Auth.TokenFile), 0o700)
+		if err := os.WriteFile(config.AIPlatform.Auth.TokenFile, []byte("token: made-up-jwt\n"), 0o600); err != nil {
+			fmt.Printf("token=%v\n", err)
+			return 1
+		}
+		fmt.Println("renewed")
 	case "stdin":
 		data, _ := io.ReadAll(os.Stdin)
 		fmt.Printf("stdin=%s\n", data)

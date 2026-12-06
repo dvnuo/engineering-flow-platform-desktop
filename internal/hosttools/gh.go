@@ -42,9 +42,17 @@ var ghRefused = map[string]string{
 
 // refusedCommand says why a tool is not run with these arguments, or "" when it is.
 func refusedCommand(tool string, args []string) string {
-	if tool != ghTool {
-		return ""
+	switch tool {
+	case ghTool:
+		return ghRefusedCommand(args)
+	case inspectImageTool:
+		return inspectImageRefused(args)
 	}
+	return ""
+}
+
+// ghRefusedCommand says why gh is not run with these arguments, or "" when it is.
+func ghRefusedCommand(args []string) string {
 	for _, arg := range args {
 		if strings.HasPrefix(arg, "-") {
 			continue
