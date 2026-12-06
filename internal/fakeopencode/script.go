@@ -72,6 +72,16 @@ func (r *run) play(text string) string {
 			"好，按 **"+choice+"** 來寫。\n\n> 這是示範模式的預設回答；真實的助手會帶着你的選擇繼續工作。\n",
 			"Right, **"+choice+"** it is.\n\n> This is a scripted answer of the demo mode; a real assistant goes on with your choice in mind.\n"))
 
+	case mentions(text, "报告", "報告", "report"):
+		if !r.stream("reasoning", say("把报告和数据写进 output 文件夹。", "把報告和數據寫進 output 資料夾。", "Write the report and its data into the output folder.")) {
+			break
+		}
+		if !r.s.writeReport() {
+			return say("没有项目文件夹可写。", "沒有項目資料夾可寫。", "There is no project folder to write to.")
+		}
+		_ = r.tool("write", obj{"filePath": "/workspace/output/report.html", "content": reportFiles["output/report.html"]}, "output/report.html", "Wrote file successfully.", nil) &&
+			r.stream("text", reportReply(say("报告写好了：", "報告寫好了：", "The report is written:")))
+
 	case mentions(text, "push", "commit", "推送", "提交", "许可", "許可", "permission"):
 		command := "git push origin HEAD"
 		allowed := false

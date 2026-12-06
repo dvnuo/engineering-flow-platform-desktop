@@ -74,28 +74,38 @@ func hostPath(workspace, guest string) string {
 var errOutside = errors.New("only a picture in the project folder can be shown")
 
 // imagePath is where a picture in the project folder is on this computer,
-// with every link on the way followed: a link in the folder (one an agent
-// made) must not lead to a picture elsewhere on this computer.
+// as projectPath finds it.
 func imagePath(workspace, guest string) (string, error) {
+	full, ok := projectPath(workspace, guest)
+	if !ok {
+		return "", errOutside
+	}
+	return full, nil
+}
+
+// projectPath is where a file in the project folder is on this computer,
+// with every link on the way followed: a link in the folder (one an agent
+// made) must not lead to a file elsewhere on this computer.
+func projectPath(workspace, guest string) (string, bool) {
 	full := hostPath(workspace, guest)
 	if full == "" {
-		return "", errOutside
+		return "", false
 	}
 	resolved, err := filepath.EvalSymlinks(full)
 	if err != nil {
 		// Not every link can be followed here (Go leaves a Windows junction
 		// be, and a path through one fails): the path as written, checked
 		// above, is opened then, and a file that is not there says so.
-		return full, nil
+		return full, true
 	}
 	root, err := filepath.EvalSymlinks(workspace)
 	if err != nil {
 		root = workspace
 	}
 	if !within(root, resolved) {
-		return "", errOutside
+		return "", false
 	}
-	return resolved, nil
+	return resolved, true
 }
 
 // readImage reads a raster picture in the project folder: its bytes and its

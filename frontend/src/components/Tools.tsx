@@ -7,7 +7,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { Part, Step, Todo } from '../api';
 import { renderMarkdown } from '../markdown';
-import { useStore, useT } from '../store';
+import { showPreview, useStore, useT } from '../store';
 import type { Key } from '../i18n';
 import {
   IconBox, IconBrain, IconCheck, IconChevron, IconCopy, IconFile, IconGlobe, IconHelp, IconList, IconPlug, IconSearch,
@@ -15,14 +15,27 @@ import {
 } from '../icons';
 import { copyText, Spinner } from './Common';
 import { showPictures } from './Images';
+import { showDiagrams } from '../diagrams';
 
-export const Markdown = memo(function Markdown({ text, streaming }: { text: string; streaming: boolean }) {
-  const agent = useStore((s) => s.agent);
+/**
+ * Markdown of a reply, or of a file shown in the preview panel: then `agent`
+ * is the assistant whose project holds it, and `folder` its folder, where its
+ * relative links and pictures start.
+ */
+export const Markdown = memo(function Markdown(props: { text: string; streaming: boolean; agent?: string; folder?: string }) {
+  const { text, streaming, folder } = props;
+  const selected = useStore((s) => s.agent);
+  const agent = props.agent ?? selected;
+  const dark = useStore((s) => s.dark);
   const box = useRef<HTMLDivElement>(null);
   const shown = useSmoothText(text, streaming);
-  const html = useMemo(() => renderMarkdown(shown), [shown]);
+  const html = useMemo(() => renderMarkdown(shown, folder), [shown, folder]);
   // A picture of the project folder the text shows is read once it is drawn.
   useEffect(() => showPictures(box.current, agent), [html, agent]);
+  // A diagram is drawn once its source is whole: when the reply is written.
+  useEffect(() => {
+    if (!streaming) showDiagrams(box.current, dark);
+  }, [html, dark, streaming]);
   return <div ref={box} className={`md${streaming ? ' streaming' : ''}`} dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
@@ -401,9 +414,13 @@ function Fields({ input }: { input: Input }) {
 }
 
 /** One tool call: what it is and its state on one line, what went in and came out when opened. */
+/** The tools that write a file, by its path in the input. */
+const WRITES = new Set(['write', 'edit', 'multiedit']);
+
 export function ToolRow({ part, stale, nested }: { part: Part; stale: boolean; nested?: boolean }) {
   const label = useToolLabel();
   const t = useT();
+  const agent = useStore((s) => s.agent);
   const [open, setOpen] = useState(false);
   const input = useMemo(() => parseInput(part.input), [part.input]);
   const diff = useMemo(() => diffOf(part, input), [part, input]);
@@ -412,8 +429,11 @@ export function ToolRow({ part, stale, nested }: { part: Part; stale: boolean; n
   let summary = part.summary || part.title || '';
   if (todos?.length) summary = t('todoProgress', { done: String(done(todos)), total: String(todos.length) });
   else if (part.tool === 'task' && part.steps?.length) summary = `${summary} · ${stepsText(t, part.steps.length)}`;
+  // A file the step wrote opens in the preview panel.
+  const written = part.status === 'completed' && WRITES.has(part.tool ?? '') && typeof input?.filePath === 'string' ? input.filePath : '';
+  const file = written.startsWith('/workspace/') ? written : '';
   return (
-    <div className={`tool${open ? ' open' : ''}${part.status === 'error' ? ' failed' : ''}${nested ? ' nested' : ''}`}>
+    <div className={`tool${open ? ' open' : ''}${part.status === 'error' ? ' failed' : ''}${nested ? ' nested' : ''}${file ? ' has-file' : ''}`}>
       <button type="button" className="tool-head" onClick={() => setOpen(!open)} title={part.tool}>
         <span className="tool-icon">{toolIcon(part.tool ?? '')}</span>
         <span className="tool-name">{label(part.tool ?? '')}</span>
@@ -422,6 +442,14 @@ export function ToolRow({ part, stale, nested }: { part: Part; stale: boolean; n
         <span className="tool-state"><StateMark status={part.status} stale={stale} /></span>
         <span className="chev"><IconChevron size={14} /></span>
       </button>
+      {file && (
+        <button
+          type="button" className="icon-btn sm tool-file" title={t('previewOpenFile')} data-action="tool-preview"
+          onClick={() => void showPreview({ kind: 'file', agent, path: file })}
+        >
+          <IconFile size={14} />
+        </button>
+      )}
       {open && <ToolDetail part={part} input={input} diff={diff} stale={stale} />}
     </div>
   );

@@ -870,3 +870,74 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border: 1px
 /* Under a page's panel: what the page is, and the way to the Portal's own. */
 .page-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 14px 2px 0; color: var(--faint); font-size: 12.5px; }
 .page-callout { margin-bottom: 12px; }
+
+/* --- rich replies: diagrams, math, tables of values, files (0.17.0) --- */
+.code-tools { display: inline-flex; align-items: center; gap: 2px; }
+.code-preview { border: none; background: none; color: var(--muted); padding: 2px 7px; border-radius: 6px; font-size: 11.5px; }
+.code-preview:hover { background: var(--hover); color: var(--text); }
+.code-preview::after { content: 'Preview'; }
+:lang(zh) .code-preview::after { content: '预览'; }
+:lang(zh-Hant) .code-preview::after { content: '預覽'; }
+.md .diagram .diagram-view { display: none; padding: 12px; overflow-x: auto; text-align: center; background: var(--surface); }
+.md .diagram.drawn .diagram-view { display: block; }
+.md .diagram.drawn pre { display: none; }
+.md .diagram-view svg { max-width: 100%; height: auto; }
+.md .sheet .table-wrap { margin: 0; border: none; border-radius: 0; background: var(--surface); }
+.md .sheet td { font-variant-numeric: tabular-nums; }
+.md .table-more { padding: 4px 12px; font-size: 12px; color: var(--faint); border-top: 1px solid var(--border); }
+.md .math { margin: 0 0 10px; overflow-x: auto; overflow-y: hidden; }
+.md .katex-display { margin: 0; padding: 2px 0; }
+.md .katex { font-size: 1.08em; }
+.md .file-ref { cursor: pointer; text-decoration: underline dotted var(--faint); text-underline-offset: 3px; }
+.md .file-ref:hover { text-decoration-color: currentColor; color: var(--text); }
+.file-chip.openable { cursor: pointer; color: inherit; font: inherit; font-size: 12px; }
+.file-chip.openable:hover { border-color: var(--border-strong); }
+.tool { position: relative; }
+.tool.has-file > .tool-head { padding-right: 34px; }
+.tool-file { position: absolute; top: 3px; right: 5px; }
+.tool.nested.has-file > .tool-head { padding-right: 28px; }
+.tool.nested .tool-file { top: 1px; right: 0; }
+
+/* --- the preview panel beside a conversation --- */
+.chat-body { flex: 1 1 auto; min-height: 0; display: flex; }
+.chat-col { flex: 1 1 auto; min-width: 320px; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.preview-panel { position: relative; flex: 0 0 auto; min-width: 300px; max-width: calc(100% - 320px); display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--border); background: var(--surface); animation: fade 0.14s ease-out; }
+.preview-resize { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 3; }
+.preview-resize:hover { background: var(--border); }
+body.resizing { cursor: col-resize; user-select: none; }
+body.resizing iframe { pointer-events: none; }
+.preview-head { display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--border); color: var(--muted); flex: 0 0 auto; }
+.preview-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; color: var(--text); font-size: 13px; font-weight: 500; }
+.preview-name > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preview-size { font-size: 11.5px; font-weight: 400; color: var(--faint); white-space: nowrap; }
+.preview-body { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; user-select: text; }
+.preview-frame { flex: 1 1 auto; width: 100%; min-height: 0; border: none; background: #fff; }
+.preview-media { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--sunken); }
+.preview-media img, .preview-media video { max-width: 100%; max-height: 100%; border-radius: 6px; }
+.preview-media audio { width: 100%; max-width: 420px; }
+.preview-note { display: flex; align-items: center; gap: 8px; padding: 14px 16px; color: var(--muted); font-size: 13px; }
+.preview-note.error { color: var(--bad); }
+.preview-cut { padding: 6px 14px; font-size: 12px; color: var(--faint); background: var(--sunken); border-bottom: 1px solid var(--border); flex: 0 0 auto; }
+.preview-doc { padding: 16px 20px 24px; }
+.preview-doc.docx img { max-height: none; cursor: default; }
+.preview-code { flex: 1 1 auto; }
+.preview-code pre { margin: 0; padding: 12px 14px; }
+.preview-code pre code { font-family: var(--mono); font-size: 12.5px; line-height: 1.55; white-space: pre; }
+.preview-diagram { padding: 16px; text-align: center; }
+.preview-diagram svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+.preview-table { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.preview-table table { border-collapse: separate; border-spacing: 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.preview-table th, .preview-table td { padding: 3px 9px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); text-align: left; white-space: pre; max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
+.preview-table thead th { position: sticky; top: 0; z-index: 1; background: var(--sunken); font-weight: 600; }
+.preview-table .row-no { position: sticky; left: 0; background: var(--sunken); color: var(--faint); font-weight: 400; text-align: right; min-width: 36px; }
+.preview-table thead .row-no { z-index: 2; }
+.preview-table .table-more { margin: 8px 10px; font-size: 12.5px; }
+.sheet-view { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.sheet-tabs { display: flex; gap: 2px; padding: 4px 8px; border-top: 1px solid var(--border); background: var(--sunken); overflow-x: auto; flex: 0 0 auto; }
+.sheet-tab { border: none; background: none; padding: 3px 10px; border-radius: 6px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.sheet-tab:hover { background: var(--hover); color: var(--text); }
+.sheet-tab.on { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+.sheet-tab.hidden-sheet { font-style: italic; opacity: 0.7; }
+.preview-other { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 48px 20px; text-align: center; color: var(--muted); }
+.preview-other-name { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
+.preview-other-actions { display: flex; gap: 8px; margin-top: 8px; }

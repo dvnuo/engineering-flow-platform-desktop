@@ -55,7 +55,7 @@ func runWindow(raw string) int {
 		Frameless:        platform.IsWindows(platform.Name()),
 		BackgroundColour: background,
 		DragAndDrop:      &options.DragAndDrop{EnableFileDrop: true},
-		AssetServer:      &assetserver.Options{Assets: assets},
+		AssetServer:      &assetserver.Options{Assets: assets, Middleware: framesFrom(spec.Frames)},
 		OnStartup:        w.startup,
 		Bind:             []interface{}{w},
 		Windows: &windows.Options{

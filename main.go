@@ -106,14 +106,24 @@ func main() {
 	}
 }
 
-// framePolicy lets Spark's own page hold frames of Spark apps only, served by
-// the apps' own server (internal/apps).
+// framePolicy lets Spark's own page hold frames of Spark apps and of the
+// preview panel only, served by the apps' own server (internal/apps).
 func framePolicy(app *App) assetserver.Middleware {
-	frames := "'none'"
+	frames := ""
 	if h, err := app.appsHost(); err == nil {
 		frames = h.server.Origin()
 	}
-	policy := "frame-src " + frames + "; frame-ancestors 'none'"
+	return framesFrom(frames)
+}
+
+// framesFrom lets a page hold frames from that origin only, none when it is
+// empty: a frame cannot be led to another address, not by a link in a PDF it
+// shows either.
+func framesFrom(origin string) assetserver.Middleware {
+	if origin == "" {
+		origin = "'none'"
+	}
+	policy := "frame-src " + origin + "; frame-ancestors 'none'"
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Security-Policy", policy)

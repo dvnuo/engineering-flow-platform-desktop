@@ -23,6 +23,43 @@ export interface Environment {
   portalDefault: string;
 }
 
+/** A sheet of a workbook, as Excel shows its cells. */
+export interface Sheet {
+  name: string;
+  hidden?: boolean;
+  rows: string[][];
+  /** Only the first rows or columns are here. */
+  more?: boolean;
+}
+
+export type PreviewKind =
+  | 'page' | 'pdf' | 'image' | 'video' | 'audio' | 'markdown' | 'text' | 'csv' | 'sheet' | 'docx' | 'diagram' | 'other';
+
+/** What the preview panel shows: a file of the project folder, or a page a reply wrote out. */
+export interface Preview {
+  /** A preview served to the panel's frame; ended with PreviewEnd. */
+  id?: string;
+  kind: PreviewKind;
+  name: string;
+  /** Its path in the sandbox, /workspace/...; none for a page of a reply. */
+  path?: string;
+  size: number;
+  /** Which version of the file this is. */
+  stamp?: string;
+  /** Where a page, a PDF, a picture or a video is served. */
+  url?: string;
+  text?: string;
+  /** What text is written in, by its extension. */
+  language?: string;
+  /** A document's bytes, base64. */
+  data?: string;
+  sheets?: Sheet[];
+  /** Only the start of the file is here. */
+  more?: boolean;
+  /** The computer's own app for it may open it. */
+  openable?: boolean;
+}
+
 export type ConnState = 'stopped' | 'starting' | 'ready' | 'error';
 
 /** Where an agent's instructions and skills come from. */
@@ -629,6 +666,18 @@ export interface Api {
   Unshare(agent: string, session: string): Promise<void>;
   /** Asks for the user's eye while the window is behind others (Windows flashes the taskbar button). */
   Attention(): Promise<void>;
+  /** A file of the project folder, by its path in the sandbox, for the preview panel. */
+  PreviewFile(agent: string, path: string): Promise<Preview>;
+  /** A page or a picture a reply wrote out (an html or svg block), served for the preview panel. */
+  PreviewPage(kind: 'html' | 'svg', content: string): Promise<Preview>;
+  /** Stops serving what the panel no longer shows. */
+  PreviewEnd(id: string): Promise<void>;
+  /** Which version of a file is in the folder now: changes when it is written anew. */
+  PreviewStamp(agent: string, path: string): Promise<string>;
+  /** Opens a file of the project folder in the computer's own app for it; only documents and media. */
+  OpenFile(agent: string, path: string): Promise<void>;
+  /** Shows a file of the project folder in the file manager. */
+  RevealFile(agent: string, path: string): Promise<void>;
   OpenWorkspace(agent: string): Promise<void>;
   OpenExternal(url: string): Promise<void>;
   /** Shows a conversation in a window of its own, or brings forward the one that shows it. */

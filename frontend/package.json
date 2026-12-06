@@ -9,8 +9,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "dompurify": "3.5.0",
     "highlight.js": "^11.12.0",
+    "katex": "0.18.11",
+    "mammoth": "1.12.3",
     "markdown-it": "^15.0.3",
+    "mermaid": "12.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

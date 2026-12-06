@@ -94,6 +94,8 @@ type Server struct {
 
 	mu       sync.Mutex
 	sessions map[string]*Session
+	previews map[string]*preview // what the preview panel shows (preview.go)
+	opened   uint64              // previews opened so far
 }
 
 func randomID(n int) string {
@@ -257,7 +259,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// A sandboxed frame has no origin: everything it loads is a request from elsewhere.
 	h.Set("Access-Control-Allow-Origin", "*")
-	if origin := r.Header.Get("Origin"); origin != "" && origin != "null" {
+	// No web page may read what is served here, apps' pages or previews.
+	origin := r.Header.Get("Origin")
+	if strings.HasPrefix(origin, "http://") || strings.HasPrefix(origin, "https://") {
 		http.Error(w, "not for this page", http.StatusForbidden)
 		return
 	}
@@ -270,7 +274,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "read only", http.StatusMethodNotAllowed)
 		return
 	}
-	// /<token>/app/<session>/<file>
+	// /<token>/app/<session>/<file> or /<token>/preview/<id>/<file>
 	rest := strings.TrimPrefix(r.URL.Path, "/")
 	token, rest, _ := strings.Cut(rest, "/")
 	if subtle.ConstantTimeCompare([]byte(token), []byte(s.token)) != 1 {
@@ -279,6 +283,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	kind, rest, _ := strings.Cut(rest, "/")
 	sessionID, file, _ := strings.Cut(rest, "/")
+	if kind == "preview" {
+		// The browser's own PDF viewer asks from an origin of its own.
+		s.servePreview(w, r, sessionID, file)
+		return
+	}
+	// An app's page is asked for by its sandboxed frame alone.
+	if origin != "" && origin != "null" {
+		http.Error(w, "not for this page", http.StatusForbidden)
+		return
+	}
 	sess, ok := s.Session(sessionID)
 	if kind != "app" || !ok {
 		http.NotFound(w, r)
