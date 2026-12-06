@@ -4,7 +4,7 @@ import {
   attachDropped, boot, getState, newChat, openDialog, sessionTitle, setDragging, setView, togglePane, useStore, useT, windowFocused,
 } from './store';
 import { isMac } from './platform';
-import { Mark } from './brand';
+import { Mark, reducedMotion } from './brand';
 import { Rail } from './components/Rail';
 import { AgentsPane } from './components/Sidebar';
 import { ConnectorsPane, ConnectorsView } from './components/Connectors';
@@ -14,28 +14,37 @@ import { DialogHost, Welcome } from './components/Dialogs';
 import { Toasts } from './components/Common';
 import { WindowControls } from './components/Window';
 
-/** How often the mark winks while the app starts, in milliseconds (a wink lasts 0.52 s). */
+/**
+ * When the mark winks while the app starts, in milliseconds (a wink lasts
+ * 0.52 s). The first comes once the screen has faded in, so a start quicker
+ * than that shows the mark at rest rather than half closed.
+ */
+const FIRST_WINK = 400;
 const WINK_EVERY = 2200;
 
 /**
  * What shows while the app starts: the mark winking now and then, the
- * product's name under it, and under that what is going on (or why it could
- * not start). With animation effects turned off the mark stays still.
+ * product's name and tagline under it, and under them what is going on (or
+ * why it could not start). With animation effects turned off the mark stays
+ * still.
  */
 function Splash({ error }: { error: string }) {
   const t = useT();
-  const [round, setRound] = useState(0);
+  const [round, setRound] = useState(0); // 0: at rest; each round after it, a wink
   useEffect(() => {
-    if (error) return;
-    const timer = setInterval(() => setRound((r) => r + 1), WINK_EVERY);
-    return () => clearInterval(timer);
+    if (error || reducedMotion()) return;
+    let timer = setTimeout(function next() {
+      setRound((r) => r + 1);
+      timer = setTimeout(next, WINK_EVERY);
+    }, FIRST_WINK);
+    return () => clearTimeout(timer);
   }, [error]);
   return (
     <div className="splash">
       <div className="drag-top" />
       <div className="splash-body">
         {/* A new mark each round: its motion starts over. */}
-        <Mark key={round} size={64} state={error ? 'still' : 'wink'} />
+        <Mark key={round} size={64} state={error || round === 0 ? 'still' : 'wink'} />
         <div className="splash-name">Engineering Flow Platform Desktop</div>
         {/* The tagline is the brand's, in English in every language. */}
         <div className="splash-tagline" lang="en">Think it. Build it.</div>
