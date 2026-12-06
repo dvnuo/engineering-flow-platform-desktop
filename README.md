@@ -153,7 +153,8 @@ or done with a reply not read yet.
 The list shows the latest first, under Today, Yesterday and so on, until a
 conversation is dragged to another place in it. From then on that
 assistant's list keeps the member's order: a reply does not move a
-conversation, and a new one comes on top. *Sort by time* at its top goes back
+conversation placed in it, and conversations started since come on top, the
+latest first, until one is dragged too. *Sort by time* at its top goes back
 to the latest first. The order is kept on this computer (the app's
 `localStorage`), one for each assistant.
 

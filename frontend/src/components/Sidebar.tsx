@@ -210,95 +210,103 @@ function SessionList({ agent, sessions, query }: { agent: string; sessions: Sess
   // Only the whole list can be put in another order, not what a search found.
   const movable = !searching && list.length > 1;
   const from = list.findIndex((s) => s.id === dragged);
-  const over = (e: DragEvent<HTMLDivElement>, i: number) => {
-    if (!dragged || !e.dataTransfer.types.includes(sessionType)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    const box = e.currentTarget.getBoundingClientRect();
-    setSlot(e.clientY > box.top + box.height / 2 ? i + 1 : i);
+  const ours = (e: DragEvent<HTMLDivElement>) => from >= 0 && e.dataTransfer.types.includes(sessionType);
+  // Where a drop at the pointer's height puts the dragged row, worked out from
+  // the rows as they are now (one may have come or gone since the drag began):
+  // before the first row whose middle is below the pointer, else after the last.
+  // A heading or the space below the last row is a place to drop as well.
+  const slotAt = (e: DragEvent<HTMLDivElement>) => {
+    for (const row of e.currentTarget.querySelectorAll<HTMLElement>('[data-slot]')) {
+      const box = row.getBoundingClientRect();
+      if (e.clientY < box.top + box.height / 2) return Number(row.dataset.slot);
+    }
+    return list.length;
   };
   const end = () => {
     setDragged('');
     setSlot(-1);
   };
-  const drop = (e: DragEvent<HTMLDivElement>) => {
-    if (!dragged || from < 0 || slot < 0) return end();
-    e.preventDefault();
-    moveSession(agent, dragged, slot > from ? slot - 1 : slot);
-    end();
-  };
   // A slot right before or after the dragged row would leave it where it is.
-  const shows = (s: number) => dragged !== '' && slot === s && s !== from && s !== from + 1;
+  const shows = (s: number) => from >= 0 && slot === s && s !== from && s !== from + 1;
 
+  // One flat run of headings and rows: a row whose conversation moves under
+  // another heading while it is dragged is moved, not made anew, so the end
+  // of the drag still reaches it.
   const now = Date.now();
-  const groups: Array<{ key: Key; list: Session[] }> = [];
-  if (kept) groups.push({ key: 'orderOwn', list });
-  else {
-    for (const s of list) {
-      const key = groupOf(s.updated, now);
-      const last = groups[groups.length - 1];
-      if (last && last.key === key) last.list.push(s);
-      else groups.push({ key, list: [s] });
-    }
-  }
-  const index = new Map(list.map((s, i) => [s.id, i]));
+  let heading: Key | '' = '';
+  const headingOf = (s: Session): Key | '' => {
+    if (kept) return '';
+    const key = groupOf(s.updated, now);
+    if (key === heading) return '';
+    heading = key;
+    return key;
+  };
   return (
-    <div className="sessions" onDragLeave={(e) => {
-      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSlot(-1);
-    }}>
-      {groups.map((group) => (
-        <div key={group.key}>
-          {kept ? (
-            <div className="session-group own">
-              <span>{t('orderOwn')}</span>
-              <button type="button" className="link-btn" title={t('orderByTimeHint')} onClick={() => orderByTime(agent)}>{t('orderByTime')}</button>
-            </div>
-          ) : (
-            <div className="session-group">{t(group.key)}</div>
-          )}
-          {group.list.map((s) => {
-            const i = index.get(s.id) ?? 0;
-            return renaming === s.id ? (
-              <RenameBox key={s.id} initial={sessionTitle(s, '')} onDone={(title) => {
-                setRenaming('');
-                if (title !== null) void renameSession(agent, s, title);
-              }} />
-            ) : (
-              <div
-                key={s.id} draggable={movable}
-                className={`session${open === s.id ? ' open' : ''}${s.id === dragged ? ' dragging' : ''}${shows(i) ? ' drop-before' : ''}${i === list.length - 1 && shows(i + 1) ? ' drop-after' : ''}`}
-                onClick={() => openSession(agent, s.id)}
-                onDragStart={(e) => {
-                  e.dataTransfer.setData(sessionType, s.id);
-                  e.dataTransfer.effectAllowed = 'move';
-                  setDragged(s.id);
-                }}
-                onDragOver={(e) => over(e, i)}
-                onDrop={drop}
-                onDragEnd={end}
-              >
-                <span className="session-title">{sessionTitle(s, t('untitled'))}</span>
-                {elsewhere[chatKey(agent, s.id)] && (
-                  <span className="session-elsewhere" title={t('inOwnWindow')}><IconWindow size={13} /></span>
-                )}
-                <ActivityMark activity={activityOf(chats[chatKey(agent, s.id)], !!unread[chatKey(agent, s.id)])} />
-                <Menu
-                  className="icon-btn sm row-more" align="left" title={t('rename')}
-                  items={[
-                    { label: t('openWindow'), icon: <IconWindow size={16} />, onSelect: () => void openWindow(agent, s.id) },
-                    { label: t('rename'), icon: <IconEdit size={16} />, onSelect: () => setRenaming(s.id), disabled: !sessions.live },
-                    ...(member ? [{ label: t('shareMenu'), icon: <IconShare size={16} />, onSelect: () => openDialog({ kind: 'share', agent, session: s }) }] : []),
-                    { label: t('delete'), icon: <IconTrash size={16} />, danger: true, disabled: !sessions.live,
-                      onSelect: () => openDialog({ kind: 'delete-session', agent, session: s }) },
-                  ]}
-                >
-                  <IconMore size={16} />
-                </Menu>
-              </div>
-            );
-          })}
+    <div
+      className="sessions"
+      onDragOver={(e) => {
+        if (!ours(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        setSlot(slotAt(e));
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSlot(-1);
+      }}
+      onDrop={(e) => {
+        if (!ours(e)) return;
+        e.preventDefault();
+        const at = slotAt(e);
+        moveSession(agent, dragged, at > from ? at - 1 : at);
+        end();
+      }}
+    >
+      {kept && (
+        <div className="session-group own">
+          <span>{t('orderOwn')}</span>
+          <button type="button" className="link-btn" title={t('orderByTimeHint')} onClick={() => orderByTime(agent)}>{t('orderByTime')}</button>
         </div>
-      ))}
+      )}
+      {list.flatMap((s, i) => {
+        const group = headingOf(s);
+        const row = renaming === s.id ? (
+          <RenameBox key={s.id} initial={sessionTitle(s, '')} onDone={(title) => {
+            setRenaming('');
+            if (title !== null) void renameSession(agent, s, title);
+          }} />
+        ) : (
+          <div
+            key={s.id} data-slot={i} draggable={movable}
+            className={`session${open === s.id ? ' open' : ''}${s.id === dragged ? ' dragging' : ''}${i === 0 && shows(0) ? ' drop-before' : ''}${shows(i + 1) ? ' drop-after' : ''}`}
+            onClick={() => openSession(agent, s.id)}
+            onDragStart={(e) => {
+              e.dataTransfer.setData(sessionType, s.id);
+              e.dataTransfer.effectAllowed = 'move';
+              setDragged(s.id);
+            }}
+            onDragEnd={end}
+          >
+            <span className="session-title">{sessionTitle(s, t('untitled'))}</span>
+            {elsewhere[chatKey(agent, s.id)] && (
+              <span className="session-elsewhere" title={t('inOwnWindow')}><IconWindow size={13} /></span>
+            )}
+            <ActivityMark activity={activityOf(chats[chatKey(agent, s.id)], !!unread[chatKey(agent, s.id)])} />
+            <Menu
+              className="icon-btn sm row-more" align="left" title={t('rename')}
+              items={[
+                { label: t('openWindow'), icon: <IconWindow size={16} />, onSelect: () => void openWindow(agent, s.id) },
+                { label: t('rename'), icon: <IconEdit size={16} />, onSelect: () => setRenaming(s.id), disabled: !sessions.live },
+                ...(member ? [{ label: t('shareMenu'), icon: <IconShare size={16} />, onSelect: () => openDialog({ kind: 'share', agent, session: s }) }] : []),
+                { label: t('delete'), icon: <IconTrash size={16} />, danger: true, disabled: !sessions.live,
+                  onSelect: () => openDialog({ kind: 'delete-session', agent, session: s }) },
+              ]}
+            >
+              <IconMore size={16} />
+            </Menu>
+          </div>
+        );
+        return group ? [<div key={`group-${group}`} className="session-group">{t(group)}</div>, row] : [row];
+      })}
     </div>
   );
 }

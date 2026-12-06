@@ -280,8 +280,11 @@ export function setDragging(dragging: boolean) {
 }
 
 /** Files dropped on the window: they are attached to the message being written. */
-export async function attachDropped(paths: string[]) {
+export async function attachDropped(dropped: string[]) {
   setDragging(false);
+  // A drag within the page that ends on it (a conversation moved in the list)
+  // can come as a drop with one empty path on a Mac: that is no file.
+  const paths = dropped.filter((p) => p !== '');
   const key = composerKey();
   if (!key || paths.length === 0) return;
   const agent = state.agent;
@@ -781,7 +784,8 @@ export function moveSession(agent: string, id: string, to: number) {
   const rest = shown.filter((x) => x !== id);
   const at = Math.max(0, Math.min(rest.length, to));
   if (at === from) return;
-  // A list read from the copy on this computer may lack some: their places are kept. A live list has them all.
+  // A list read from the copy on this computer may lack some: they stay in the
+  // order, after the ones it shows. A live list has them all.
   const unseen = state.sessions[agent]?.live ? [] : (kept ?? []).filter((x) => !shown.includes(x));
   putOrder({ ...state.order, [agent]: [...rest.slice(0, at), id, ...rest.slice(at), ...unseen] });
 }
