@@ -2,6 +2,7 @@ package opencode
 
 import (
 	"encoding/json"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -151,6 +152,56 @@ func TestParseModelsVariantsInOrder(t *testing.T) {
 	}
 	if got["a/deep"] != "none,low,high,xhigh,max,thinking" || got["a/flat"] != "" || got["a/old"] != "" {
 		t.Fatalf("got %v", got)
+	}
+}
+
+func TestParseModelsLatestOfEachFamily(t *testing.T) {
+	m := ParseModels(decode(t, `{"all":[
+	  {"id":"g","name":"G","models":{
+	    "gemini-3.7-flash":{"family":"gemini-flash","release_date":"2026-09-01"},
+	    "gemini-3.5-flash":{"family":"gemini-flash","release_date":"2026-03-01"},
+	    "gemini-3.5-flash-lite":{"family":"gemini-flash-lite","release_date":"2026-03-01"},
+	    "gemini-3.7-pro":{"family":"gemini-pro","release_date":"2026-09-01"},
+	    "gemini-3.5-pro":{"family":"gemini-pro","release_date":"2026-03-01"}}},
+	  {"id":"c","name":"C","models":{
+	    "auto":{},
+	    "gpt-5.5":{"release_date":"2026-08-01"},
+	    "gpt-5":{"release_date":"2025-08-07"},
+	    "gpt-5.10-mini":{},
+	    "gpt-5.9-mini":{},
+	    "o3":{}}},
+	  {"id":"v","name":"V","models":{
+	    "gemini-3.5-flash":{"family":"gemini-flash","release_date":"2026-03-01"}}}]}`), "")
+	latest := []string{}
+	for _, item := range m.Items {
+		if item.Latest {
+			latest = append(latest, item.ID)
+		}
+	}
+	sort.Strings(latest)
+	// Without a family, one is read from the id; without a date, the greater
+	// version is the newer; a family is the provider's own.
+	want := "c/auto,c/gpt-5.10-mini,c/gpt-5.5,c/o3,g/gemini-3.5-flash-lite,g/gemini-3.7-flash,g/gemini-3.7-pro,v/gemini-3.5-flash"
+	if got := strings.Join(latest, ","); got != want {
+		t.Fatalf("latest:\n got %s\nwant %s", got, want)
+	}
+}
+
+func TestNaturalLess(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		less bool
+	}{
+		{"gpt-5.9", "gpt-5.10", true},
+		{"gpt-5.10", "gpt-5.9", false},
+		{"gpt-5", "gpt-5.5", true},
+		{"a-02", "a-2", false},
+		{"a-2", "a-02", false},
+		{"claude-sonnet", "claude-opus", false},
+	} {
+		if got := naturalLess(c.a, c.b); got != c.less {
+			t.Errorf("naturalLess(%q, %q) = %v", c.a, c.b, got)
+		}
 	}
 }
 

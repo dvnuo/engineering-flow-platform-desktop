@@ -34,7 +34,7 @@ let settings: Settings = {
   portalUrl: '',
 };
 
-let appVersion = '0.15.1';
+let appVersion = '0.15.2';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -101,12 +101,16 @@ seed();
 // OpenCode in internal/fakeopencode lists them.
 const models = {
   default: 'google-vertex/gemini-3.7-flash',
+  // latest: the newest of its family, which Spark works out from OpenCode's family and release_date.
   items: [
-    { id: 'github-copilot/auto', name: 'Auto', provider: 'github-copilot', providerName: 'GitHub Copilot', variants: [] },
-    { id: 'github-copilot/gpt-5.5', name: 'GPT-5.5', provider: 'github-copilot', providerName: 'GitHub Copilot', variants: ['none', 'low', 'medium', 'high', 'xhigh'] },
-    { id: 'google-vertex/gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash Lite', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: [] },
-    { id: 'google-vertex/gemini-3.7-flash', name: 'Gemini 3.7 Flash', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['minimal', 'low', 'medium', 'high'] },
-    { id: 'google-vertex/gemini-3.7-pro', name: 'Gemini 3.7 Pro', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['low', 'medium', 'high'] },
+    { id: 'github-copilot/auto', name: 'Auto', provider: 'github-copilot', providerName: 'GitHub Copilot', variants: [], latest: true },
+    { id: 'github-copilot/gpt-5.2', name: 'GPT-5.2', provider: 'github-copilot', providerName: 'GitHub Copilot', variants: ['none', 'low', 'medium', 'high'], latest: false },
+    { id: 'github-copilot/gpt-5.5', name: 'GPT-5.5', provider: 'github-copilot', providerName: 'GitHub Copilot', variants: ['none', 'low', 'medium', 'high', 'xhigh'], latest: true },
+    { id: 'google-vertex/gemini-3.5-flash', name: 'Gemini 3.5 Flash', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['low', 'medium', 'high'], latest: false },
+    { id: 'google-vertex/gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash Lite', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: [], latest: true },
+    { id: 'google-vertex/gemini-3.5-pro', name: 'Gemini 3.5 Pro', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['low', 'high'], latest: false },
+    { id: 'google-vertex/gemini-3.7-flash', name: 'Gemini 3.7 Flash', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['minimal', 'low', 'medium', 'high'], latest: true },
+    { id: 'google-vertex/gemini-3.7-pro', name: 'Gemini 3.7 Pro', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['low', 'medium', 'high'], latest: true },
   ],
 };
 

@@ -119,6 +119,9 @@ type Model struct {
 	Provider     string   `json:"provider"`
 	ProviderName string   `json:"providerName"`
 	Variants     []string `json:"variants"`
+	// Latest is set on the newest model of its family at its provider: the
+	// menu shows these and keeps the others under "More models".
+	Latest bool `json:"latest"`
 }
 
 // Models is the model menu.
@@ -498,6 +501,8 @@ func ParsePermission(p obj) Permission {
 // are offered; fallback is the configured default model, "" when unknown.
 func ParseModels(raw any, fallback string) Models {
 	models := Models{Default: fallback, Items: []Model{}}
+	seen := []release{}        // by the index of the item
+	newest := map[string]int{} // provider and family -> the index of its newest model
 	m := asObj(raw)
 	all, _ := m["all"].([]any)
 	if all == nil {
@@ -522,13 +527,24 @@ func ParseModels(raw any, fallback string) Models {
 			pname = pid
 		}
 		for mid, mv := range asObj(provider["models"]) {
-			name := str(asObj(mv), "name")
+			model := asObj(mv)
+			name := str(model, "name")
 			if name == "" {
 				name = mid
 			}
+			// The newest of each family so far, by the provider.
+			this := release{mid, str(model, "release_date")}
+			key := pid + "\x00" + familyOf(mid, str(model, "family"))
+			if at, ok := newest[key]; !ok || this.after(seen[at]) {
+				newest[key] = len(models.Items)
+			}
+			seen = append(seen, this)
 			models.Items = append(models.Items, Model{ID: pid + "/" + mid, Name: name, Provider: pid, ProviderName: pname,
-				Variants: variantsOf(asObj(mv))})
+				Variants: variantsOf(model)})
 		}
+	}
+	for _, at := range newest {
+		models.Items[at].Latest = true
 	}
 	sort.Slice(models.Items, func(i, j int) bool {
 		a, b := models.Items[i], models.Items[j]
@@ -538,6 +554,73 @@ func ParseModels(raw any, fallback string) Models {
 		return a.Name < b.Name
 	})
 	return models
+}
+
+// release is what tells a newer model of a family from an older one, as
+// OpenCode itself does: the later release_date (YYYY-MM-DD), then the
+// greater id, read with its numbers as numbers.
+type release struct{ id, date string }
+
+func (r release) after(o release) bool {
+	if r.date != o.date {
+		return r.date > o.date
+	}
+	return naturalLess(o.id, r.id)
+}
+
+// familyOf is the family OpenCode gives a model (from models.dev), else one
+// read from its id without the parts that hold a number, so that
+// gemini-3.7-flash and gemini-3.5-flash are one family and
+// gemini-3.5-flash-lite another. An id of numbers alone is a family of its own.
+func familyOf(id, family string) string {
+	if family != "" {
+		return family
+	}
+	words := []string{}
+	for _, w := range strings.FieldsFunc(strings.ToLower(id), func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
+	}) {
+		if !strings.ContainsAny(w, "0123456789") {
+			words = append(words, w)
+		}
+	}
+	if len(words) == 0 {
+		return id
+	}
+	return strings.Join(words, "-")
+}
+
+// naturalLess orders strings with their runs of digits read as numbers, so
+// that gpt-5.10 comes after gpt-5.9.
+func naturalLess(a, b string) bool {
+	for a != "" && b != "" {
+		da, db := digits(a), digits(b)
+		if da > 0 && db > 0 {
+			na, nb := strings.TrimLeft(a[:da], "0"), strings.TrimLeft(b[:db], "0")
+			if len(na) != len(nb) {
+				return len(na) < len(nb)
+			}
+			if na != nb {
+				return na < nb
+			}
+			a, b = a[da:], b[db:]
+			continue
+		}
+		if a[0] != b[0] {
+			return a[0] < b[0]
+		}
+		a, b = a[1:], b[1:]
+	}
+	return len(a) < len(b)
+}
+
+// digits is how many digits s starts with.
+func digits(s string) int {
+	n := 0
+	for n < len(s) && s[n] >= '0' && s[n] <= '9' {
+		n++
+	}
+	return n
 }
 
 // Thinking levels in OpenCode's names, from least to most thinking. A model

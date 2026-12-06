@@ -118,14 +118,26 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.Serve
 var providers = obj{
 	"all": []obj{
 		// Variants as OpenCode lists them: a map of name to the options it sends.
+		// Family and release_date as models.dev gives them: the menu offers the
+		// newest of each family and keeps the older ones under "More models".
 		{"id": "google-vertex", "name": "Google Vertex AI", "models": obj{
-			"gemini-3.7-flash":      obj{"name": "Gemini 3.7 Flash", "variants": levels("minimal", "low", "medium", "high")},
-			"gemini-3.7-pro":        obj{"name": "Gemini 3.7 Pro", "variants": levels("low", "medium", "high")},
-			"gemini-3.5-flash-lite": obj{"name": "Gemini 3.5 Flash Lite", "variants": obj{}},
+			"gemini-3.7-flash": obj{"name": "Gemini 3.7 Flash", "family": "gemini-flash", "release_date": "2026-09-16",
+				"variants": levels("minimal", "low", "medium", "high")},
+			"gemini-3.7-pro": obj{"name": "Gemini 3.7 Pro", "family": "gemini-pro", "release_date": "2026-09-16",
+				"variants": levels("low", "medium", "high")},
+			"gemini-3.5-flash": obj{"name": "Gemini 3.5 Flash", "family": "gemini-flash", "release_date": "2026-03-10",
+				"variants": levels("low", "medium", "high")},
+			"gemini-3.5-pro": obj{"name": "Gemini 3.5 Pro", "family": "gemini-pro", "release_date": "2026-03-10",
+				"variants": levels("low", "high")},
+			"gemini-3.5-flash-lite": obj{"name": "Gemini 3.5 Flash Lite", "family": "gemini-flash-lite", "release_date": "2026-03-10",
+				"variants": obj{}},
 		}},
 		{"id": "github-copilot", "name": "GitHub Copilot", "models": obj{
-			"auto":    obj{"name": "Auto"},
-			"gpt-5.5": obj{"name": "GPT-5.5", "variants": levels("none", "low", "medium", "high", "xhigh")},
+			"auto": obj{"name": "Auto"},
+			"gpt-5.5": obj{"name": "GPT-5.5", "family": "gpt", "release_date": "2026-08-20",
+				"variants": levels("none", "low", "medium", "high", "xhigh")},
+			"gpt-5.2": obj{"name": "GPT-5.2", "family": "gpt", "release_date": "2025-12-11",
+				"variants": levels("none", "low", "medium", "high")},
 		}},
 		{"id": "not-connected", "name": "Not connected", "models": obj{"x": obj{"name": "X"}}},
 	},

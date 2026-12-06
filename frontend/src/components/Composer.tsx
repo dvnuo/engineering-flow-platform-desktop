@@ -47,7 +47,6 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
   const area = useRef<HTMLTextAreaElement>(null);
   const commands = useStore((s) => s.commands[agent.name]) ?? noCommands;
   const models = useStore((s) => s.models[agent.name]);
-  const recentModels = useStore((s) => s.recentModels);
   // The thinking levels of the model a message goes to, and the one it goes with.
   const levels = useStore((s) => modelOf(s, agent.name)?.variants) ?? noLevels;
   const effort = useStore((s) => effortOf(s, agent.name));
@@ -236,12 +235,12 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
   };
 
   // One button for the model and its thinking level, as in Claude Code: the
-  // menu lists the models in use, the others under "More models", and the
-  // level in a submenu of its own when the model has levels.
+  // menu lists the newest model of each family, the older ones under "More
+  // models", and the level in a submenu of its own when the model has levels.
   const menu: MenuItem[] = [];
   let modelLabel = t('model');
   if (models) {
-    const { fallback, inUse, more } = modelChoices(models, agent.model, recentModels);
+    const { fallback, shown, more } = modelChoices(models, agent.model);
     const current = models.items.find((m) => m.id === agent.model);
     modelLabel = current?.name ?? fallback?.name ?? t('defaultModel');
     // Two providers may offer a model of one name: the provider tells them apart.
@@ -250,7 +249,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
       label: fallback?.name ?? t('defaultModel'), hint: fallback ? t('modelDefault') : undefined, name: 'model-default',
       checked: !current || current === fallback, onSelect: () => void setModel(agent.name, ''),
     });
-    for (const m of inUse) {
+    for (const m of shown) {
       menu.push({
         label: m.name, hint: named(m) ? m.providerName : undefined, checked: m === current,
         onSelect: () => void setModel(agent.name, m.id),
