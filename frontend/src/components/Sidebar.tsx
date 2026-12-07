@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
-import type { AgentView, Session } from '../api';
+import type { AgentView, SearchHit, SearchResult, Session } from '../api';
 import { api } from '../api';
 import {
-  chatKey, connect, fail, inOrder, moveSession, newChat, openDialog, openSession, openWindow, orderByTime, refreshAgents, renameSession,
+  chatKey, connect, fail, inOrder, moveSession, newChat, openDialog, openFound, openSession, openWindow, orderByTime, refreshAgents, renameSession,
   selectAgent, sessionTitle, stopAgent, useStore, useT, type Chat, type SessionsOf,
 } from '../store';
 import type { Key } from '../i18n';
@@ -62,9 +62,11 @@ export function AgentsPane() {
   const others = agents.filter((a) => !a.managed);
   const usable = !!env && (!!env.lorPath || env.settings.demo);
   const [query, setQuery] = useState('');
-  const sessions = useStore((s) => s.sessions[s.agent]);
-  const kept = useStore((s) => s.order[s.agent]);
-  const found = query.trim() ? matching(inOrder(sessions?.list ?? [], kept), query) : [];
+  const [cursor, setCursor] = useState(0);
+  const found = useFound(selected, query);
+  const hits = found?.hits ?? [];
+  const at = Math.min(cursor, hits.length - 1);
+  useEffect(() => setCursor(0), [query, selected]);
 
   return (
     <aside className="pane">
@@ -82,7 +84,7 @@ export function AgentsPane() {
         <IconEdit size={16} />
         <span>{t('newChat')}</span>
       </button>
-      {/* The selected agent's conversations, by their titles. */}
+      {/* The selected agent's conversations, by their titles and by what was said in them. */}
       <label className="side-search">
         <IconSearch size={14} />
         <input
@@ -93,9 +95,11 @@ export function AgentsPane() {
             if (e.key === 'Escape') {
               setQuery('');
               e.currentTarget.blur();
-            } else if (e.key === 'Enter' && found[0]) {
-              openSession(selected, found[0].id);
-              setQuery('');
+            } else if (e.key === 'Enter' && hits[at]) {
+              openFound(selected, hits[at], query);
+            } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && hits.length > 0) {
+              e.preventDefault();
+              setCursor((at + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length);
             }
           }}
         />
@@ -104,7 +108,7 @@ export function AgentsPane() {
 
       <div className="side-scroll">
         {managed.map((agent) => (
-          <AgentItem key={agent.name} agent={agent} selected={agent.name === selected} query={query} />
+          <AgentItem key={agent.name} agent={agent} selected={agent.name === selected} found={found} cursor={at} />
         ))}
         {managed.length === 0 && usable && (
           <button type="button" className="side-empty" onClick={() => openDialog({ kind: 'new-agent' })}>
@@ -134,16 +138,51 @@ export function AgentsPane() {
   );
 }
 
-/** Conversations whose titles have the words of the query in them, in any order. */
-function matching(list: Session[], query: string): Session[] {
-  const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  return list.filter((s) => {
-    const title = sessionTitle(s, '').toLocaleLowerCase();
-    return words.every((w) => title.includes(w));
-  });
+/** What a search of the conversations found, as the list shows it. */
+interface Found {
+  query: string;
+  words: string[];
+  hits: SearchHit[];
+  /** The search of what was said; null while it is on its way, when the hits are the titles that match. */
+  result: SearchResult | null;
 }
 
-function AgentItem({ agent, selected, query }: { agent: AgentView; selected: boolean; query: string }) {
+/**
+ * Searches the agent's conversations as the member types. The titles of the
+ * list are matched at once; the search of what was said in them runs on the
+ * Go side, which reads the copies of the conversations on this computer, and
+ * runs again when more of them have been fetched or the list changes.
+ */
+function useFound(agent: string, query: string): Found | null {
+  const [result, setResult] = useState<SearchResult | null>(null);
+  const indexed = useStore((s) => s.indexed[agent] ?? 0);
+  const list = useStore((s) => s.sessions[agent]?.list);
+  const kept = useStore((s) => s.order[agent]);
+  const q = query.trim();
+  useEffect(() => {
+    if (!agent || !q) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      // A search that fails (no lor, say) leaves the titles found; it is asked again as the member types.
+      api.SearchChats(agent, q).then((r) => live && setResult(r), () => undefined);
+    }, 140);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [agent, q, indexed, list]);
+  if (!agent || !q) return null;
+  const words = q.split(/\s+/);
+  if (result && result.agent === agent && result.query === q) return { query: q, words, hits: result.hits, result };
+  const lowered = words.map((w) => w.toLocaleLowerCase());
+  const titled = inOrder(list ?? [], kept).filter((s) => {
+    const title = sessionTitle(s, '').toLocaleLowerCase();
+    return lowered.every((w) => title.includes(w));
+  });
+  return { query: q, words, hits: titled.map((s) => ({ sessionId: s.id, title: s.title, updated: s.updated, matches: 0 })), result: null };
+}
+
+function AgentItem({ agent, selected, found, cursor }: { agent: AgentView; selected: boolean; found: Found | null; cursor: number }) {
   const t = useT();
   const sessions = useStore((s) => s.sessions[agent.name]);
   const activity = useAgentActivity(agent.name);
@@ -167,7 +206,7 @@ function AgentItem({ agent, selected, query }: { agent: AgentView; selected: boo
         {!selected && <ActivityMark activity={activity} />}
         <Menu items={items} className="icon-btn sm row-more" align="left" title={agent.name}><IconMore size={16} /></Menu>
       </div>
-      {selected && <SessionList agent={agent.name} sessions={sessions} query={query} />}
+      {selected && (found ? <FoundList agent={agent} sessions={sessions} found={found} cursor={cursor} /> : <SessionList agent={agent.name} sessions={sessions} />)}
     </div>
   );
 }
@@ -183,13 +222,70 @@ function groupOf(updated: number, now: number): Key {
 
 const sessionType = 'application/x-efp-session';
 
+/** The words of a search, marked where they are in a piece of text. */
+function Marked({ text, words }: { text: string; words: string[] }) {
+  const sorted = words.filter(Boolean).sort((a, b) => b.length - a.length);
+  if (sorted.length === 0) return <>{text}</>;
+  const pieces = text.split(new RegExp(`(${sorted.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'giu'));
+  return <>{pieces.map((piece, i) => (i % 2 === 1 ? <mark key={i}>{piece}</mark> : piece))}</>;
+}
+
+/**
+ * What a search of an agent's conversations found, newest first: each with
+ * its title and the first message that has the words, a piece of it around
+ * them. Opening one goes to that message with the find bar on the words.
+ */
+function FoundList({ agent, sessions, found, cursor }: { agent: AgentView; sessions: SessionsOf | undefined; found: Found; cursor: number }) {
+  const t = useT();
+  const open = useStore((s) => s.session);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current?.querySelector('.hit.cursor')?.scrollIntoView({ block: 'nearest' });
+  }, [cursor]);
+  if (!sessions?.loaded) return null;
+  const { result } = found;
+  const pending = result?.pending ?? 0;
+  return (
+    <div className="sessions found" ref={box}>
+      {found.hits.length === 0 && result && !result.fetching && <div className="session-empty">{t('searchNone')}</div>}
+      {found.hits.map((hit, i) => (
+        <div
+          key={hit.sessionId} className={`hit${open === hit.sessionId ? ' open' : ''}${i === cursor ? ' cursor' : ''}`}
+          onClick={() => openFound(agent.name, hit, found.query)}
+        >
+          <div className="hit-head">
+            <span className="hit-title">
+              <Marked text={sessionTitle({ id: hit.sessionId, title: hit.title, created: 0, updated: hit.updated }, t('untitled'))} words={found.words} />
+            </span>
+            {hit.matches > 1 && <span className="hit-more">{t('searchMatches', { count: String(hit.matches - 1) })}</span>}
+          </div>
+          {hit.snippet && (
+            <div className="hit-snippet">
+              {hit.role === 'user' && <span className="hit-who">{t('you')}: </span>}
+              <Marked text={hit.snippet} words={found.words} />
+            </div>
+          )}
+        </div>
+      ))}
+      {pending > 0 && (
+        <div className="hit-note">
+          {result?.fetching && <Spinner size={11} />}
+          <span>
+            {t(result?.fetching || agent.state === 'starting' ? 'searchFetching' : agent.state === 'ready' ? 'searchUnread' : 'searchNotHere', { count: String(pending) })}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /**
  * An agent's conversations: by their latest activity under Today, Yesterday
  * and so on, until the member drags one to another place. From then on the
  * list is in the member's order (new ones on top) until they ask for the
  * order by time again.
  */
-function SessionList({ agent, sessions, query }: { agent: string; sessions: SessionsOf | undefined; query: string }) {
+function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf | undefined }) {
   const t = useT();
   const open = useStore((s) => s.session);
   const chats = useStore((s) => s.chats);
@@ -202,13 +298,8 @@ function SessionList({ agent, sessions, query }: { agent: string; sessions: Sess
   const [slot, setSlot] = useState(-1); // where the dragged one would land: before row `slot`, or after the last
   if (!sessions?.loaded) return null;
   if (sessions.list.length === 0) return <div className="session-empty">{t('noSessions')}</div>;
-  const all = inOrder(sessions.list, kept);
-  const searching = query.trim() !== '';
-  const list = searching ? matching(all, query) : all;
-  if (list.length === 0) return <div className="session-empty">{t('searchNone')}</div>;
-
-  // Only the whole list can be put in another order, not what a search found.
-  const movable = !searching && list.length > 1;
+  const list = inOrder(sessions.list, kept);
+  const movable = list.length > 1;
   const from = list.findIndex((s) => s.id === dragged);
   const ours = (e: DragEvent<HTMLDivElement>) => from >= 0 && e.dataTransfer.types.includes(sessionType);
   // Where a drop at the pointer's height puts the dragged row, worked out from

@@ -47,6 +47,7 @@ const (
 	EvPermissionResolved = "chat:permission-resolved" // PermissionResolved
 	EvQuestion           = "chat:question"            // QuestionAsked
 	EvQuestionResolved   = "chat:question-resolved"   // QuestionResolved
+	EvIndexed            = "chat:indexed"             // SearchIndexed
 )
 
 // Where the app's folder and the server are, as the sandbox sees them.
@@ -337,7 +338,13 @@ type Hub struct {
 	settled     map[string]bool // requests and questions that wait no longer: a list the server gave before does not bring them back
 	commands    []opencode.Command
 	haveCmds    bool
-	streaming   bool // an event has arrived on this connection
+	streaming   bool            // an event has arrived on this connection
+	listed      bool            // tops holds the server's list, read on this connection
+	fetching    bool            // conversations are being fetched for the search
+	unfetched   map[string]bool // conversations the server would not give for the search
+
+	searchMu sync.Mutex            // one search at a time reads and keeps docs
+	docs     map[string]*searchDoc // the searchable text of each conversation's copy, by session id
 
 	upMu       sync.Mutex  // one start at a time has the project folder
 	kitMu      sync.Mutex  // one build of the kit at a time
@@ -372,7 +379,8 @@ func (h *Hub) reset() {
 	h.questions = map[string]asked{}
 	h.settled = map[string]bool{}
 	h.commands, h.haveCmds = nil, false
-	h.streaming = false
+	h.streaming, h.listed = false, false
+	h.unfetched = map[string]bool{}
 }
 
 // Status returns the connection state.
@@ -1063,6 +1071,7 @@ func (h *Hub) rememberSessions(list []opencode.Session) {
 	for _, s := range list {
 		h.tops[s.ID] = s
 	}
+	h.listed = true
 	h.mu.Unlock()
 	h.store.SaveCache(h.name, "sessions", list)
 }

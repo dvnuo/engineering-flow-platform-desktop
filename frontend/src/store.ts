@@ -7,7 +7,7 @@ import {
   type AgentChoice, type AgentKitView, type AgentStatus, type AgentView, type Attachment, type ChatError, type Command, type Environment,
   type KitChoice, type KitStatus, type McpServer, type Message, type MessageUpdate, type Model, type Models, type Part, type Permission,
   type AppCard, type AppDraft, type AppList, type AppOpening, type AppVisibility, type PermissionRequest, type Published, type PublishStep, type PermissionResolved, type PortalTasks, type QuestionAsked, type QuestionRequest,
-  type QuestionResolved, type Session, type SessionStatus, type SessionUpdate, type Settings, type ToolsStatus, type Transcript,
+  type QuestionResolved, type SearchHit, type SearchIndexed, type Session, type SessionStatus, type SessionUpdate, type Settings, type ToolsStatus, type Transcript,
   type UpdateState, type WindowsOpen, type WindowTarget, type Preview,
 } from './api';
 import { langForTag, systemLang, translate, type Key, type Lang } from './i18n';
@@ -84,6 +84,18 @@ export interface McpOf {
   switching: string; // the server whose switch was just used
 }
 
+/**
+ * What the find bar of a conversation is asked to look for when the
+ * conversation opens from a search: the words, and the message to go to.
+ */
+export interface FindRequest {
+  agent: string;
+  session: string;
+  query: string;
+  message: string;
+  nonce: number;
+}
+
 export interface Toast {
   id: number;
   text: string;
@@ -134,6 +146,8 @@ export interface State {
   panel: Panel | null; // the tab the panel beside the conversation shows; null when it is closed
   preview: PreviewState | null; // what its Preview tab shows
   trial: Trial | null; // the app being made, tried in its App tab (trial.ts)
+  find: FindRequest | null; // what the find bar of the conversation opened from a search looks for
+  indexed: Record<string, number>; // by agent: counts the times more of its conversations became searchable
 }
 
 /**
@@ -224,6 +238,7 @@ let state: State = {
   kits: {}, apps: noListing, running: null, opening: '', icons: {}, making: [], publish: null, tasks: noListing,
   view: 'agents', connector: '', app: '', task: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,
   dialog: null, toasts: [], pane: true, single: null, elsewhere: {}, order: {}, panel: null, preview: null, trial: null,
+  find: null, indexed: {},
 };
 
 const listeners = new Set<() => void>();
@@ -826,6 +841,28 @@ export function openSession(agent: string, id: string) {
   selectAgent(agent, id);
 }
 
+let findNonce = 0;
+
+/** Opens a conversation a search found, with its find bar on the words, at the message that has them. */
+export function openFound(agent: string, hit: SearchHit, query: string) {
+  openSession(agent, hit.sessionId);
+  set({ find: { agent, session: hit.sessionId, query: query.trim(), message: hit.messageId ?? '', nonce: ++findNonce } });
+}
+
+/** The find bar of the conversation took the request; it is not taken again. */
+export function clearFind() {
+  if (state.find) set({ find: null });
+}
+
+/** Gives the message box of the open conversation the keys. */
+export function focusComposer() {
+  set({ seed: { nonce: state.seed.nonce + 1 } });
+}
+
+function onIndexed(e: SearchIndexed) {
+  set({ indexed: { ...state.indexed, [e.agent]: (state.indexed[e.agent] ?? 0) + 1 } });
+}
+
 export async function connect(name: string) {
   try {
     patchAgent(name, { state: 'starting', detail: 'sandbox' });
@@ -1331,6 +1368,7 @@ function wire() {
   on<UpdateState>('update:state', onUpdate);
   on<WindowsOpen>('windows:changed', onWindows);
   on<PublishStep>('apps:publish', onPublishStep);
+  on<SearchIndexed>('chat:indexed', onIndexed);
 }
 
 let localId = 0;

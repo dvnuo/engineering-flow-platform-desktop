@@ -6,6 +6,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -210,6 +211,18 @@ func (s *Store) LoadCache(agent, name string, into any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_ = s.read(cachePath(agent, name), into)
+}
+
+// CacheStamp names the version of a copy saved by SaveCache, by its size and
+// the time it was written; empty when there is none.
+func (s *Store) CacheStamp(agent, name string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	info, err := os.Stat(filepath.Join(s.dir, cachePath(agent, name)))
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%d-%d", info.Size(), info.ModTime().UnixNano())
 }
 
 // DropCache removes one cached session.

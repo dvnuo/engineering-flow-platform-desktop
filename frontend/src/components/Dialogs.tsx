@@ -514,6 +514,7 @@ function Help() {
         <div><dt><kbd>Esc</kbd></dt><dd>{t('keyEscape')}</dd></div>
         <div><dt><kbd>{mod}</kbd> <kbd>N</kbd></dt><dd>{t('newChat')}</dd></div>
         <div><dt><kbd>{mod}</kbd> <kbd>K</kbd></dt><dd>{t('searchChats')}</dd></div>
+        <div><dt><kbd>{mod}</kbd> <kbd>F</kbd></dt><dd>{t('keyFind')}</dd></div>
         <div><dt><kbd>{mod}</kbd> <kbd>B</kbd></dt><dd>{t('keyPane')}</dd></div>
         <div><dt><kbd>Ctrl</kbd> <kbd>`</kbd></dt><dd>{t('panelTerminal')}</dd></div>
         <div><dt><kbd>{mod}</kbd> <kbd>,</kbd></dt><dd>{t('settings')}</dd></div>

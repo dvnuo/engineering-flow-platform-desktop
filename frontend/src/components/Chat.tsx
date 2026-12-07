@@ -1,16 +1,19 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent } from 'react';
 import { api, type AgentView, type Attachment, type Message, type Part, type Permission, type QuestionRequest, type Session } from '../api';
 import {
-  abort, agentOf, chatOf, connect, dropPending, effortLabel, fail, forkChat, getState, openDialog, openWindow, redoChat, rejectQuestion, replyPermission,
-  replyQuestion, resend, resendFrom, send, sessionTitle, shownMessages, splitAttachments, togglePanel, useStore, useT, type Chat, type Pending,
+  abort, agentOf, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, openDialog, openWindow, redoChat, rejectQuestion,
+  replyPermission, replyQuestion, resend, resendFrom, send, sessionTitle, shownMessages, splitAttachments, togglePanel, useStore, useT, type Chat,
+  type Pending,
 } from '../store';
 import {
   IconAlert, IconArrowDown, IconCheck, IconCopy, IconEdit, IconFiles, IconFolder, IconFork, IconHelp, IconPlus, IconRefresh, IconShare, IconShield,
   IconGrid, IconTerminal, IconWindow,
 } from '../icons';
 import { Mark, type MarkState } from '../brand';
+import { isMac } from '../platform';
 import { copyText, Spinner } from './Common';
 import { Composer } from './Composer';
+import { FindBar, type FindStart } from './Find';
 import { Attached, FileChip } from './Images';
 import { SidePanel } from './Panel';
 import { previewClick } from './Preview';
@@ -166,6 +169,9 @@ function NoAgent() {
 /** Leaves room above a message the view is moved to. */
 const ABOVE = 12;
 
+/** The room the find bar takes above the conversation: .thread.finding's padding over .thread's. */
+const FIND_ROOM = 46;
+
 function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert: string | undefined }) {
   const t = useT();
   const scroller = useRef<HTMLDivElement>(null);
@@ -261,6 +267,47 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
     el.scrollTo({ top: to, behavior: still ? 'auto' : 'smooth' });
   }, [waiting]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Ctrl+F (⌘F on a Mac) finds in the conversation, from anywhere but the
+  // terminal, whose shell has its own Ctrl+F; a few words selected are what
+  // it looks for. A conversation opened from a search opens with the bar on
+  // the search's words.
+  const [finding, setFinding] = useState<FindStart | null>(null);
+  const finds = useRef(0);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(isMac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || e.isComposing || (e.key.toLowerCase() !== 'f' && e.code !== 'KeyF')) return;
+      if (getState().dialog || document.activeElement?.closest('.side-panel')) return;
+      e.preventDefault();
+      const picked = window.getSelection()?.toString().trim() ?? '';
+      const query = picked.length <= 100 && !picked.includes('\n') ? picked : '';
+      setFinding({ nonce: ++finds.current, query, message: '', focus: true });
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+  const session = useStore((s) => s.session);
+  const request = useStore((s) => s.find);
+  useEffect(() => {
+    if (!request || request.agent !== agent.name || request.session !== session) return;
+    clearFind();
+    setFinding({ nonce: ++finds.current, query: request.query, message: request.message, focus: false });
+  }, [request]); // eslint-disable-line react-hooks/exhaustive-deps
+  const jumped = () => {
+    held.current = false;
+    follow.current = false;
+    fit();
+  };
+  // While the bar is open the conversation has room above it, so that its
+  // first message is not under the bar; what is in view stays where it is.
+  const barOpen = finding !== null;
+  const wasOpen = useRef(barOpen);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (wasOpen.current === barOpen || !el) return;
+    wasOpen.current = barOpen;
+    if (el.scrollTop > 0) el.scrollTop += barOpen ? FIND_ROOM : -FIND_ROOM;
+  }, [barOpen]);
+
   const onScroll = () => {
     const el = scroller.current;
     if (!el) return;
@@ -333,7 +380,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
 
   return (
     <div className="thread-wrap">
-      <div className={`thread${settled ? ' settled' : ''}`} ref={scroller} onScroll={onScroll} onClick={onClick}>
+      <div className={`thread${settled ? ' settled' : ''}${barOpen ? ' finding' : ''}`} ref={scroller} onScroll={onScroll} onClick={onClick}>
         <div className="column" ref={column}>
           {chat.loaded && !chat.live && chat.messages.length > 0 && (
             <div className="notice">
@@ -374,6 +421,11 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
         </div>
         <div ref={room} className="room" aria-hidden="true" />
       </div>
+      {finding && (
+        <FindBar
+          start={finding} scroller={scroller} column={column} loaded={chat.loaded} onJump={jumped} onClose={() => setFinding(null)}
+        />
+      )}
       {away && (
         <button type="button" className="jump" title={t('jumpToLatest')} onClick={toEnd}>
           <IconArrowDown size={16} />
@@ -547,7 +599,7 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
     );
   }
   return (
-    <div className="msg user">
+    <div className="msg user" data-msg={message.id}>
       <div className="bubble">
         {body}
         {(files.length > 0 || own.length > 0) && (
@@ -684,7 +736,7 @@ function Reply(props: { user?: Message; replies: Message[]; live: boolean; again
   };
 
   return (
-    <div className="msg assistant">
+    <div className="msg assistant" data-msg={replies.map((m) => m.id).join(' ')}>
       {pieces.map((piece, i) => {
         const lastOne = i === pieces.length - 1;
         switch (piece.kind) {

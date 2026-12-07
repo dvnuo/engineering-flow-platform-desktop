@@ -148,8 +148,8 @@ Three columns, as in the EFP Portal:
 - the page the list opens: a conversation, the connectors (the one picked,
   then all of them, each with its switch), the apps as cards, or the tasks.
 
-The list of conversations has a search over their titles (`Ctrl+K`), and a
-conversation's row shows what it is doing: working, waiting for an answer,
+The list of conversations has a search (`Ctrl+K`, see "Conversations"), and
+a conversation's row shows what it is doing: working, waiting for an answer,
 or done with a reply not read yet.
 
 The list shows the latest first, under Today, Yesterday and so on, until a
@@ -300,6 +300,35 @@ people know:
   opened; an edit shows its diff, a to-do list its items, and the model's
   reasoning stays folded. Under a reply: the model, its thinking level when
   one was picked, how long the turn took, and, on hover, its tokens and cost.
+- **Search.** The search above the list finds the selected assistant's
+  conversations by their titles and by what was said in them, the member's
+  words and the assistant's: every word, in any order and any case, in the
+  title or in one message (a piece of a Chinese sentence is found as it is).
+  Each conversation found shows the first message with the words, a piece of
+  it around them with the words marked, and how many more messages have
+  them, newest conversation first; `↑` `↓` and `Enter` pick one from the
+  box. Opening one goes to that message with the find bar on the words. The
+  search runs on the Go side (`internal/chat/search.go`) over the copies of
+  the conversations kept on this computer, which the app writes when a
+  conversation is opened and when a turn ends, so it is quick and works
+  while the assistant is stopped; their text stays in memory between
+  searches and is read again only when a copy changes. Folded steps (what a
+  tool printed, the model's reasoning) are not searched. A conversation with
+  no copy yet has only its title searched: while the assistant is connected
+  the app fetches those in the background, newest first, and the results
+  fill in as they come; while it is stopped the list says how many were left
+  out.
+- **Find in the conversation.** `Ctrl+F` (`⌘F` on a Mac) opens a small bar
+  over the conversation, as a browser's find does: the words in that order,
+  in any case, marked where they are, with the count; `Enter` and
+  `Shift+Enter` go to the next and the previous, `Esc` closes it. It starts
+  at the first place in view and follows the conversation as a reply is
+  written. It looks through the conversation as it is drawn, so what an open
+  step shows is found and what a folded step holds is not. Words selected in
+  the conversation are what it looks for. In the terminal `Ctrl+F` stays the
+  shell's. The marks use the CSS Custom Highlight API, which leaves the
+  page's elements alone; a web view without it selects the place found
+  instead.
 - **What the agent waits for.** A permission request or a question comes
   right after the step that asks it and takes the keys: `Enter` answers with
   the button that has them, `Esc` refuses a permission. When a turn ends or
@@ -308,8 +337,8 @@ people know:
 
 Keys: `Enter` sends, `Shift+Enter` breaks the line, `/` opens the command
 menu, `Esc` stops the turn or closes a menu or dialog, and with `Ctrl` (`⌘`
-on a Mac) `N` a new conversation, `K` the search, `B` folds the list column,
-`,` Settings.
+on a Mac) `N` a new conversation, `K` the search, `F` finds in the open
+conversation, `B` folds the list column, `,` Settings.
 
 **Settings** has the language and the look, which take effect when picked,
 and under Advanced, open by itself only while `lor` has not been found,
@@ -1409,5 +1438,21 @@ runner, the error a click caused, the picture cropped to the app and the
 marks' picture, a change on disk loaded again; on a screen at 100% scale).
 Not tried: a screen scaled above 100%, a real sandbox and a Mac, where
 `efp app shot` and the marks' picture are not available yet.
+
+0.24.0 searches what was said in the conversations, not only their titles,
+and finds in the open conversation with `Ctrl+F` (see "Conversations"). It
+was tried in the Go tests (the member's and the assistant's words in any
+order and case, Chinese, markdown's marks and tables, titles and untitled
+ones, a subagent's conversation left out, a rolled-back message, a copy that
+changed or is gone, the snippet's ends and widths, and, connected, a
+conversation with no copy fetched in the background and found) and in the
+browser against the stand-in (results with their snippets, the keys, a
+result opened at its message with the find bar on its words or on the
+longest of them, a phrase across bold text, next and previous, the count
+following a reply as it streams, words selected before `Ctrl+F`, the
+conversations not on this computer yet and the results filling in once
+connected; light and dark, English and Chinese). Not tried: the built app's
+WebView2, a real sandbox and a Mac (the marks need Safari 17.2's Highlight
+API; an older one selects the place found instead).
 
 The app starts no task.
