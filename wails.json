@@ -12,7 +12,7 @@
   "info": {
     "companyName": "EFP",
     "productName": "Spark",
-    "productVersion": "0.27.6",
+    "productVersion": "0.27.7",
     "comments": "Desktop app for OpenCode agents in Lorica sandboxes"
   }
 }

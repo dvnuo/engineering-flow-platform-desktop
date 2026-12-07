@@ -184,7 +184,7 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
 
-.column { width: 100%; max-width: 816px; margin: 0 auto; padding: 0 24px; }
+.column { width: 100%; max-width: var(--chat-width, 816px); margin: 0 auto; padding: 0 24px; }
 
 /* ---------- rail ---------- */
 
@@ -1112,3 +1112,28 @@ body.resizing iframe { pointer-events: none; }
 .browser-empty svg { color: var(--faint); }
 .browser-empty p { margin: 0; max-width: 340px; }
 .browser-empty small { max-width: 340px; color: var(--faint); font-size: 12px; }
+
+/* Reading zoom changes text, not coordinate systems. Keep the chrome, side
+   panel, native browser placement and iframe overlays in ordinary CSS pixels. */
+.chat-col { --reading-scale: var(--chat-text-scale, 1); font-size: calc(13px * var(--reading-scale)); }
+.chat-col .home-inner:has(.composer) { max-width: var(--chat-home-width, 680px); }
+.chat-col :is(.msg, .composer textarea, .edit-box textarea, .md h4) { font-size: calc(15px * var(--reading-scale)); }
+.chat-col .md h1 { font-size: calc(19px * var(--reading-scale)); }
+.chat-col .md h2 { font-size: calc(17px * var(--reading-scale)); }
+.chat-col .md h3 { font-size: calc(15.5px * var(--reading-scale)); }
+.chat-col .md table { font-size: calc(14px * var(--reading-scale)); }
+.chat-col :is(.msg-skill-text, .question-text) { font-size: calc(13.5px * var(--reading-scale)); }
+.chat-col :is(.presence, .reasoning-head, .reasoning-body, .work-head, .todos, .subtask-result, .md pre code, .callout, .drop-hint-box) { font-size: calc(13px * var(--reading-scale)); }
+.chat-col :is(.tool-head, .reasoning.nested > .reasoning-head, .tool-body .todos, .todo-head, .notice, .model-btn, .chip, .home-sub, .slash-name, .slash-desc, .permission-text, .permission-detail, .question-desc, .btn.small) { font-size: calc(12.5px * var(--reading-scale)); }
+.chat-col :is(.tool-summary, .tool-pre pre, .fields, .fields pre, .diff-head, .diff-body, .command code, .substeps, .work-failed, .todo-count, .msg-skill-head, .send-error, .stopped, .file-chip, .composer-note, .context-btn, .edit-hint, .question-hint) { font-size: calc(12px * var(--reading-scale)); }
+.chat-col :is(.msg-meta, .tool-label, .diff-stat, .md .code-head, .code-copy, .code-preview, .slash-title, .permission-tool, .tag) { font-size: calc(11.5px * var(--reading-scale)); }
+.chat-col .home h1 { font-size: calc(22px * var(--reading-scale)); }
+.chat-col .md .table-more { font-size: calc(12px * var(--reading-scale)); }
+/* At larger reading sizes controls and question options may wrap instead of clipping. */
+.chat-col .composer-bar, .chat-col .composer-foot, .chat-col .question-option { flex-wrap: wrap; }
+.chat-col .question-label { overflow-wrap: anywhere; }
+/* The find bar is chrome: it keeps its size whatever the reading zoom. */
+.chat-col .find-bar { font-size: 13px; }
+.reading-controls { flex: 0 0 auto; }
+.reading-controls output { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+.reading-reset { padding-top: 10px; text-align: right; }
