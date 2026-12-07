@@ -437,9 +437,35 @@ func TestSlashCommandAndAbort(t *testing.T) {
 	if len(tr.Messages) != 2 || !strings.Contains(text(tr.Messages[1]), "explain-code") {
 		t.Fatalf("command turn: %+v", tr.Messages)
 	}
+	// A skill: the message is what was typed, and the skill goes with it
+	// unseen, shown as a part of its own.
+	asked := tr.Messages[0]
+	if text(asked) != "/explain-code main.go" || len(asked.Parts) != 2 || asked.Parts[0].Type != "skill" ||
+		asked.Parts[0].Title != "explain-code" || !strings.HasPrefix(asked.Parts[0].Text, "# Explain code") {
+		t.Fatalf("the skill's message: %+v", asked)
+	}
+
+	// Another command is OpenCode's to run: its message is its template, which
+	// the list says how to tell.
+	var review opencode.Command
+	for _, c := range commands {
+		if c.Name == "review" {
+			review = c
+		}
+	}
+	from := f.rec.count()
+	if err := f.hub.Send(s.ID, "/review the parser", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.wait(t, from, "the command to end", idle(s.ID))
+	tr, _ = f.hub.Transcript(s.ID)
+	if review.Lead == "" || len(tr.Messages) != 4 || !strings.HasPrefix(text(tr.Messages[2]), review.Lead) ||
+		!strings.HasSuffix(text(tr.Messages[2]), "Focus on: the parser") {
+		t.Fatalf("review: %+v, %+v", review, tr.Messages)
+	}
 
 	// An unknown /word is ordinary text.
-	from := f.rec.count()
+	from = f.rec.count()
 	if err := f.hub.Send(s.ID, "/etc/hosts 是什么", "", ""); err != nil {
 		t.Fatal(err)
 	}

@@ -191,7 +191,8 @@ export interface SessionList {
 
 export interface Part {
   id: string;
-  type: 'text' | 'reasoning' | 'tool' | 'file' | string;
+  /** "skill" is the skill a user's message called: title is its name, text what was sent of it. */
+  type: 'text' | 'reasoning' | 'tool' | 'file' | 'skill' | string;
   text?: string;
   tool?: string;
   status?: string;
@@ -439,6 +440,10 @@ export interface Command {
   description: string;
   /** Where the server has it from: skill, mcp (a prompt of an MCP server) or command. */
   source?: string;
+  /** How the message OpenCode makes of the command begins: such a message shows as the command. */
+  lead?: string;
+  /** What follows the lead in such a message is the words typed after the command. */
+  words?: boolean;
 }
 
 export interface McpServer {

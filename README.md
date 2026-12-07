@@ -203,8 +203,12 @@ people know:
 - **Model and thinking effort.** Below the box on the right, beside the
   context ring, one button names the model
   and the thinking level picked, as in Claude Code. Its menu lists the
-  platform's default, the newest model of each family and the one picked;
-  the older ones are under **More models**, by provider. A family and its
+  platform's default, then under each provider's name the newest model of
+  each family and the one picked; the older ones are under **More models**,
+  by provider too. In a provider the families come in the order of their
+  newest model's name (numbers read as numbers), each newest first; two
+  models of one provider with one name (a dated id beside the plain one)
+  show their ids. A family and its
   newest model are OpenCode's (`family` and `release_date` in
   `GET /provider`, from models.dev), by provider; a model without a family
   gets one from its id without its numbers (`gemini-3.7-flash` is a
@@ -818,6 +822,18 @@ the server call the terminal interface uses (`frontend/src/commands.ts`):
 | `/export`, `/copy` | the conversation as Markdown, to a file or the clipboard |
 | `/mcps` (`/mcp`, `/status`) | opens the Connectors view |
 | `/help` | the list of commands and keys |
+
+A skill is sent by the app, as Claude Code sends one: the message is what was
+typed (`/pptx a deck on Q3`), and the skill's text (`GET /command` lists it as
+the command's `template`) goes with it in a `synthetic` part, which OpenCode
+sends to the model and no client shows; the conversation shows it folded
+under the message. OpenCode's own command call (`POST
+/session/{id}/command`) would make the whole skill the user's message. That
+call still runs the other commands and a skill whose text runs a shell
+command as it is used (`` !`…` ``), which only OpenCode does; such a message,
+whose text is the command's whole template, shows as the command, with the
+words typed after it when the template takes them at its end, and its full
+text folded under it (`internal/opencode/command.go`).
 
 Left out on purpose: `/models` (the model menu is in the message box),
 `/themes` and `/editor` (Settings), `/sessions` (the list), `/connect`
@@ -1473,5 +1489,20 @@ open, takes typing, sizes and two hundred messages in order, says it is
 still there, and takes its folder away when it ends) and the helper's
 reading of its folder with Python on Windows. Not tried: the helper itself,
 which needs Linux, in a real sandbox, and a Mac.
+
+0.24.2 shows a message that calls a skill as it was typed, with the skill
+folded under it, and lists the model menu under each provider's name (see
+"Slash commands" and "Model and thinking effort"). Before, a skill run by
+OpenCode's command call became the whole skill as the member's message, and
+the menu's newest models of two providers ran together, with a provider's
+name added only where two models shared a name. It was tried in the Go tests
+(the words put in a template as OpenCode puts them, the start that tells a
+command's message, a skill's message as it comes back, a skill and `/review`
+sent through the stand-in OpenCode, the models in order by provider, family
+and date) and in the browser against the stand-ins (a skill and `/review`
+sent, each unfolded; the menu with its providers, its default and the twins
+under **More models**). Not tried: a real sandbox, whose OpenCode has to list
+a skill's text with the command for the app to send it (otherwise the app
+falls back to OpenCode's call, as before), the built app and a Mac.
 
 The app starts no task.

@@ -140,6 +140,11 @@ var providers = obj{
 				"variants": levels("none", "low", "medium", "high", "xhigh")},
 			"gpt-5.2": obj{"name": "GPT-5.2", "family": "gpt", "release_date": "2025-12-11", "limit": obj{"context": 128000, "output": 65536},
 				"variants": levels("none", "low", "medium", "high")},
+			// Names another provider or this one uses too, as GitHub Copilot's list has.
+			"gpt-5.2-2025-12-11": obj{"name": "GPT-5.2", "family": "gpt", "release_date": "2025-12-11", "limit": obj{"context": 128000, "output": 65536},
+				"variants": levels("none", "low", "medium", "high")},
+			"gemini-3.7-pro": obj{"name": "Gemini 3.7 Pro", "family": "gemini-pro", "release_date": "2026-09-20", "limit": obj{"context": 128000, "output": 64000},
+				"variants": obj{}},
 		}},
 		{"id": "not-connected", "name": "Not connected", "models": obj{"x": obj{"name": "X"}}},
 	},
@@ -156,12 +161,39 @@ func levels(names ...string) obj {
 	return out
 }
 
+// The commands, each with its template as OpenCode lists it: a skill's is
+// its SKILL.md without the front matter, and the folder it is in.
 var commands = []obj{
-	{"name": "explain-code", "description": "Explain what a file or a function does, step by step", "source": "skill"},
-	{"name": "write-tests", "description": "Write unit tests for the code you point at", "source": "skill"},
-	{"name": "summarize-ticket", "description": "Summarize a Jira ticket and its linked Confluence pages", "source": "skill"},
-	{"name": "init", "description": "Guided AGENTS.md setup", "source": "command"},
-	{"name": "review", "description": "Review the uncommitted changes in this project", "source": "command"},
+	{"name": "explain-code", "description": "Explain what a file or a function does, step by step", "source": "skill",
+		"template": demoSkill("explain-code", "Explain code", "Read the file or function the member names, then explain what it does step by step, in the member's language.")},
+	{"name": "write-tests", "description": "Write unit tests for the code you point at", "source": "skill",
+		"template": demoSkill("write-tests", "Write tests", "Find the code the member points at, write unit tests for it in the project's own test style, and run them.")},
+	{"name": "summarize-ticket", "description": "Summarize a Jira ticket and its linked Confluence pages", "source": "skill",
+		"template": demoSkill("summarize-ticket", "Summarize a ticket", "Read the Jira ticket the member names and the Confluence pages it links to, then summarize them.")},
+	{"name": "init", "description": "Guided AGENTS.md setup", "source": "command",
+		"template": "Please analyze this codebase and create an AGENTS.md file containing the build, lint and test commands and the code style guidelines.\n\n$ARGUMENTS"},
+	{"name": "review", "description": "Review the uncommitted changes in this project", "source": "command",
+		"template": "You are a code reviewer. Review the uncommitted changes in this project for bugs, then for style. Focus on: $ARGUMENTS"},
+}
+
+// demoSkill is the template of a skill of the demo: what a SKILL.md says,
+// long enough to see what it would look like as a message.
+func demoSkill(name, title, what string) string {
+	return "# " + title + "\n\n" + what + "\n\n## Steps\n\n1. Read what the member asked for.\n" +
+		"2. Look at the files it concerns.\n3. Do the work, and say what you did.\n\n" +
+		"Base directory for this skill: /workspace/.skills/" + name + "\n" +
+		"Relative paths in this skill (e.g., scripts/, references/) are relative to this base directory."
+}
+
+// commandTemplate is a command's template, "" when there is none.
+func (s *Server) commandTemplate(name string) (string, bool) {
+	for _, c := range s.commandList() {
+		if c["name"] == name {
+			template, _ := c["template"].(string)
+			return template, true
+		}
+	}
+	return "", false
 }
 
 // commandList is the built-in commands and, after them, the skills the
@@ -228,7 +260,11 @@ func (s *Server) configuredSkills() []obj {
 					if !strings.HasPrefix(content, "---\n") || !found || yaml.Unmarshal([]byte(head), &front) != nil || front.Name == "" {
 						continue
 					}
-					s.skills = append(s.skills, obj{"name": front.Name, "description": front.Description, "source": "skill"})
+					_, body, _ := strings.Cut(strings.TrimPrefix(content, "---\n"), "\n---")
+					dir := guest + "/" + folder.Name()
+					s.skills = append(s.skills, obj{"name": front.Name, "description": front.Description, "source": "skill",
+						"template": strings.TrimSpace(body) + "\n\nBase directory for this skill: " + dir +
+							"\nRelative paths in this skill (e.g., scripts/, references/) are relative to this base directory."})
 				}
 			}
 		}
@@ -633,17 +669,32 @@ func (s *Server) abort(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, true)
 }
 
-func promptText(body obj) string {
-	parts, _ := body["parts"].([]any)
+// promptParts is the text parts of a message as they were sent, synthetic
+// ones and their metadata too, and what the user wrote in them.
+func promptParts(body obj) (parts []obj, text string) {
+	list, _ := body["parts"].([]any)
 	var texts []string
-	for _, p := range parts {
-		if m, ok := p.(obj); ok && m["type"] == "text" {
-			if t, _ := m["text"].(string); t != "" {
-				texts = append(texts, t)
+	for _, p := range list {
+		m, ok := p.(obj)
+		if !ok || m["type"] != "text" {
+			continue
+		}
+		t, _ := m["text"].(string)
+		if t == "" {
+			continue
+		}
+		part := obj{"type": "text", "text": t}
+		for _, key := range []string{"synthetic", "metadata"} {
+			if v, ok := m[key]; ok {
+				part[key] = v
 			}
 		}
+		parts = append(parts, part)
+		if synthetic, _ := m["synthetic"].(bool); !synthetic {
+			texts = append(texts, t)
+		}
 	}
-	return strings.Join(texts, "\n")
+	return parts, strings.Join(texts, "\n")
 }
 
 func (s *Server) prompt(w http.ResponseWriter, r *http.Request) {
@@ -655,14 +706,14 @@ func (s *Server) prompt(w http.ResponseWriter, r *http.Request) {
 	if sess == nil {
 		return
 	}
-	text := promptText(body)
+	parts, text := promptParts(body)
 	if text == "" {
 		writeJSON(w, 400, obj{"name": "BadRequest", "data": obj{"message": "parts: expected a text part"}})
 		return
 	}
 	model, _ := body["model"].(obj)
 	variant, _ := body["variant"].(string)
-	go s.turn(r.PathValue("id"), text, model, variant)
+	go s.turn(r.PathValue("id"), parts, text, model, variant)
 	w.WriteHeader(204)
 }
 
@@ -677,10 +728,7 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 	}
 	name, _ := body["command"].(string)
 	args, _ := body["arguments"].(string)
-	known := false
-	for _, c := range s.commandList() {
-		known = known || c["name"] == name
-	}
+	template, known := s.commandTemplate(name)
 	if !known {
 		writeJSON(w, 400, obj{"name": "BadRequest", "data": obj{"message": "Command not found: " + name}})
 		return
@@ -692,8 +740,19 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	variant, _ := body["variant"].(string)
-	// As the real server does, answer only when the whole turn is over.
-	s.turn(r.PathValue("id"), "/"+name+" "+args, model, variant)
+	// As the real server does, the message is the template with the words
+	// put in ($ARGUMENTS, else after it), and the answer comes only when the
+	// whole turn is over.
+	text := template
+	if strings.Contains(text, "$ARGUMENTS") {
+		text = strings.ReplaceAll(text, "$ARGUMENTS", args)
+	} else if strings.TrimSpace(args) != "" {
+		text += "\n\n" + args
+	}
+	if text = strings.TrimSpace(text); text == "" {
+		text = "/" + name + " " + args
+	}
+	s.turn(r.PathValue("id"), []obj{{"type": "text", "text": text}}, "/"+name+" "+args, model, variant)
 	writeJSON(w, 200, obj{})
 }
 

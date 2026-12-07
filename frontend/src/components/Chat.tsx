@@ -1,13 +1,13 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent } from 'react';
-import { api, type AgentView, type Attachment, type Message, type Part, type Permission, type QuestionRequest, type Session } from '../api';
+import { api, type AgentView, type Attachment, type Command, type Message, type Part, type Permission, type QuestionRequest, type Session } from '../api';
 import {
-  abort, agentOf, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, openDialog, openWindow, redoChat, rejectQuestion,
+  abort, againOf, agentOf, asTyped, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, openDialog, openWindow, redoChat, rejectQuestion,
   replyPermission, replyQuestion, resend, resendFrom, send, sessionTitle, shownMessages, splitAttachments, togglePanel, useStore, useT, type Chat,
   type Pending,
 } from '../store';
 import {
-  IconAlert, IconArrowDown, IconCheck, IconCopy, IconEdit, IconFiles, IconFolder, IconFork, IconHelp, IconPlus, IconRefresh, IconShare, IconShield,
-  IconGrid, IconTerminal, IconWindow,
+  IconAlert, IconArrowDown, IconCheck, IconChevron, IconCopy, IconEdit, IconFiles, IconFolder, IconFork, IconHelp, IconPlus, IconRefresh, IconShare,
+  IconShield, IconGrid, IconTerminal, IconWindow,
 } from '../icons';
 import { Mark, type MarkState } from '../brand';
 import { isMac } from '../platform';
@@ -584,24 +584,33 @@ const TurnView = memo(
 
 const textOf = (m: Message, join: string) => m.parts.filter((p) => p.type === 'text').map((p) => p.text ?? '').join(join);
 
+const noCommands: Command[] = [];
+
 function UserMessage({ message, editable }: { message: Message; editable: boolean }) {
   const t = useT();
   const agent = useStore((s) => s.agent);
+  const commands = useStore((s) => s.commands[agent]) ?? noCommands;
   const [editing, setEditing] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [unfolded, setUnfolded] = useState(false);
   const { body, files } = splitAttachments(textOf(message, '\n'));
   const own = message.parts.filter((p) => p.type === 'file');
+  // The skill the message called, sent with it unseen; or a command OpenCode
+  // ran, whose message is the command's whole text: either shows folded.
+  const skill = message.parts.find((p) => p.type === 'skill');
+  // again is what to copy, change and send again: the command as typed, when it can be told.
+  const { ran, typed, again } = skill ? { ran: undefined, typed: body, again: body } : asTyped(body, commands);
   if (editing) {
     return (
       <EditBox
-        agent={agent} initial={body} files={files} onClose={() => setEditing(false)} onSend={(text) => resendFrom(message.id, text, files)}
+        agent={agent} initial={again} files={files} onClose={() => setEditing(false)} onSend={(text) => resendFrom(message.id, text, files)}
       />
     );
   }
   return (
     <div className="msg user" data-msg={message.id}>
       <div className="bubble">
-        {body}
+        {typed}
         {(files.length > 0 || own.length > 0) && (
           <div className="bubble-files">
             {files.map((f) => <Attached key={f.path} agent={agent} name={f.name} path={f.path} />)}
@@ -609,10 +618,23 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
           </div>
         )}
       </div>
+      {(skill || ran) && (
+        <div className={`msg-skill${unfolded ? ' open' : ''}`} data-skill={skill?.title ?? ran?.name}>
+          <button type="button" className="msg-skill-head" aria-expanded={unfolded} data-action="message-skill" onClick={() => setUnfolded(!unfolded)}>
+            <IconChevron size={12} />
+            <span>{skill ? t('skillSent', { name: skill.title ?? '' }) : t('commandSent', { name: ran?.name ?? '' })}</span>
+          </button>
+          {unfolded && (
+            <div className="msg-skill-text">
+              <Markdown text={skill ? skill.text ?? '' : body} streaming={false} />
+            </div>
+          )}
+        </div>
+      )}
       <div className="msg-actions">
         <button
           type="button" className="icon-btn sm" title={t('copy')}
-          onClick={() => void copyText(body).then((ok) => {
+          onClick={() => void copyText(again).then((ok) => {
             setCopied(ok);
             setTimeout(() => setCopied(false), 1600);
           })}
@@ -628,7 +650,7 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
         {editable && (
           <button
             type="button" className="icon-btn sm" title={t('forkMessage')} data-action="message-fork"
-            onClick={() => void forkChat(message.id, { text: body, files })}
+            onClick={() => void forkChat(message.id, { text: again, files })}
           >
             <IconFork size={15} />
           </button>
@@ -732,7 +754,8 @@ function Reply(props: { user?: Message; replies: Message[]; live: boolean; again
   const regenerate = () => {
     if (!user) return;
     const { body, files } = splitAttachments(textOf(user, '\n'));
-    void resendFrom(user.id, body, files);
+    // A command OpenCode ran goes again as the command, when it can be told.
+    void resendFrom(user.id, againOf(getState().agent, body), files);
   };
 
   return (

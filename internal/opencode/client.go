@@ -221,7 +221,13 @@ func modelRef(model string) obj {
 // variant is how hard the model thinks, one of its Variants; empty for the
 // model's default.
 func (c *Client) Prompt(ctx context.Context, sessionID, text, model, variant string) error {
-	body := obj{"parts": []obj{{"type": "text", "text": text}}}
+	return c.PromptParts(ctx, sessionID, []obj{{"type": "text", "text": text}}, model, variant)
+}
+
+// PromptParts is Prompt with the message's parts as OpenCode takes them, such
+// as SkillParts.
+func (c *Client) PromptParts(ctx context.Context, sessionID string, parts []map[string]any, model, variant string) error {
+	body := obj{"parts": parts}
 	if ref := modelRef(model); ref != nil {
 		body["model"] = ref
 	}
@@ -231,8 +237,9 @@ func (c *Client) Prompt(ctx context.Context, sessionID, text, model, variant str
 	return c.Do(ctx, "POST", "/session/"+sessionID+"/prompt_async", body, nil)
 }
 
-// Command runs a slash command (an EFP skill). The call returns when the whole
-// turn is over, so the caller runs it in the background with a long deadline.
+// Command runs a slash command as OpenCode does: the message is its template
+// with arguments put in. The call returns when the whole turn is over, so the
+// caller runs it in the background with a long deadline.
 func (c *Client) Command(ctx context.Context, sessionID, name, arguments, model, variant string) error {
 	body := obj{"command": name, "arguments": arguments}
 	if model != "" {

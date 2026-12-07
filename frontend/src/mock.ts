@@ -40,7 +40,7 @@ let settings: Settings = {
   portalUrl: '',
 };
 
-let appVersion = '0.24.1';
+let appVersion = '0.24.2';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -198,17 +198,44 @@ function snippetOf(text: string, words: string[]): string {
 const models = {
   default: 'google-vertex/gemini-3.7-flash',
   // latest: the newest of its family, which Spark works out from OpenCode's family and release_date.
+  // In the order Spark gives them: by provider, then family, the newest first.
   items: [
     // Auto picks a model per request, so it has no window of its own.
     { id: 'github-copilot/auto', name: 'Auto', provider: 'github-copilot', providerName: 'GitHub Copilot', variants: [], latest: true },
-    { id: 'github-copilot/gpt-5.2', name: 'GPT-5.2', provider: 'github-copilot', providerName: 'GitHub Copilot', variants: ['none', 'low', 'medium', 'high'], latest: false, context: 128000 },
+    // A name Google Vertex AI uses too.
+    { id: 'github-copilot/gemini-3.7-pro', name: 'Gemini 3.7 Pro', provider: 'github-copilot', providerName: 'GitHub Copilot', variants: [], latest: true, context: 128000 },
     { id: 'github-copilot/gpt-5.5', name: 'GPT-5.5', provider: 'github-copilot', providerName: 'GitHub Copilot', variants: ['none', 'low', 'medium', 'high', 'xhigh'], latest: true, context: 272000 },
-    { id: 'google-vertex/gemini-3.5-flash', name: 'Gemini 3.5 Flash', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['low', 'medium', 'high'], latest: false, context: 1048576 },
+    // One model under two ids, as Copilot lists some.
+    { id: 'github-copilot/gpt-5.2-2025-12-11', name: 'GPT-5.2', provider: 'github-copilot', providerName: 'GitHub Copilot', variants: ['none', 'low', 'medium', 'high'], latest: false, context: 128000 },
+    { id: 'github-copilot/gpt-5.2', name: 'GPT-5.2', provider: 'github-copilot', providerName: 'GitHub Copilot', variants: ['none', 'low', 'medium', 'high'], latest: false, context: 128000 },
     { id: 'google-vertex/gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash Lite', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: [], latest: true, context: 1048576 },
-    { id: 'google-vertex/gemini-3.5-pro', name: 'Gemini 3.5 Pro', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['low', 'high'], latest: false, context: 1048576 },
     { id: 'google-vertex/gemini-3.7-flash', name: 'Gemini 3.7 Flash', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['minimal', 'low', 'medium', 'high'], latest: true, context: 1048576 },
+    { id: 'google-vertex/gemini-3.5-flash', name: 'Gemini 3.5 Flash', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['low', 'medium', 'high'], latest: false, context: 1048576 },
     { id: 'google-vertex/gemini-3.7-pro', name: 'Gemini 3.7 Pro', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['low', 'medium', 'high'], latest: true, context: 1048576 },
+    { id: 'google-vertex/gemini-3.5-pro', name: 'Gemini 3.5 Pro', provider: 'google-vertex', providerName: 'Google Vertex AI', variants: ['low', 'high'], latest: false, context: 1048576 },
   ],
+};
+
+/** A skill's text as OpenCode lists it: its SKILL.md without the front matter, and its folder. */
+const demoSkill = (name: string, title: string, what: string) =>
+  `# ${title}\n\n${what}\n\n## Steps\n\n1. Read what the member asked for.\n2. Look at the files it concerns.\n3. Do the work, and say what you did.\n\n` +
+  `Base directory for this skill: /workspace/.skills/${name}\nRelative paths in this skill (e.g., scripts/, references/) are relative to this base directory.`;
+
+const templates: Record<string, string> = {
+  'explain-code': demoSkill('explain-code', 'Explain code', 'Read the file or function the member names, then explain what it does step by step, in the member\'s language.'),
+  init: 'Please analyze this codebase and create an AGENTS.md file containing the build, lint and test commands and the code style guidelines.\n\n$ARGUMENTS',
+  review: 'You are a code reviewer. Review the uncommitted changes in this project for bugs, then for style. Focus on: $ARGUMENTS',
+  'summarize-ticket': demoSkill('summarize-ticket', 'Summarize a ticket', 'Read the Jira ticket the member names and the Confluence pages it links to, then summarize them.'),
+  'write-tests': demoSkill('write-tests', 'Write tests', 'Find the code the member points at, write unit tests for it in the project\'s own test style, and run them.'),
+};
+
+// The lead is the template up to where the words go in, as the Go side makes
+// it; words, that they go in at its end. These templates have no $1 or !`…`.
+const leadOf = (template: string) => {
+  const at = template.indexOf('$ARGUMENTS');
+  const lead = (at < 0 ? template : template.slice(0, at)).trim().slice(0, 300);
+  if (lead.length < 40) return {};
+  return { lead, words: at < 0 || template.slice(at + '$ARGUMENTS'.length).trim() === '' };
 };
 
 const commands = [
@@ -217,7 +244,20 @@ const commands = [
   { name: 'review', description: '评审这个项目里未提交的改动', source: 'command' },
   { name: 'summarize-ticket', description: '总结一个 Jira 工单和它关联的 Confluence 页面', source: 'skill' },
   { name: 'write-tests', description: '给指定的代码写单元测试', source: 'skill' },
-];
+].map((c) => ({ ...c, ...leadOf(templates[c.name]) }));
+
+/**
+ * A user's message as it comes back: a skill goes with what was typed, in a
+ * part of its own (as Spark sends it); another command's message is its
+ * whole template with the words put in (as OpenCode runs it).
+ */
+function userParts(text: string): Part[] {
+  const m = /^\/([\w.:-]+)(?:\s+([\s\S]*))?$/.exec(text.trim());
+  const c = m ? commands.find((x) => x.name === m[1]) : undefined;
+  if (!m || !c) return [{ id: id('prt'), type: 'text', text }];
+  if (c.source === 'skill') return [{ id: id('prt'), type: 'skill', title: c.name, text: templates[c.name] }, { id: id('prt'), type: 'text', text: text.trim() }];
+  return [{ id: id('prt'), type: 'text', text: templates[c.name].replace('$ARGUMENTS', (m[2] ?? '').trim()).trim() }];
+}
 
 let mcp: McpServer[] = [
   { name: 'mcp-confluence', status: 'connected' },
@@ -329,7 +369,7 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
   dropReverted(agent, c);
   const first = c.messages.length === 0;
   const variant = effort || undefined; // OpenCode records the level on both messages
-  const user: Message = { id: id('msg'), sessionId, role: 'user', created: Date.now(), completed: 0, variant, parts: [{ id: id('prt'), type: 'text', text }] };
+  const user: Message = { id: id('msg'), sessionId, role: 'user', created: Date.now(), completed: 0, variant, parts: userParts(text) };
   c.messages.push(user);
   emit('chat:message', { agent, sessionId, message: user, order: user.parts.map((p) => p.id) });
   emit('chat:status', { agent, sessionId, busy: true });
@@ -1338,7 +1378,7 @@ const mock: Api = {
     const c = find(agent, sessionId);
     if (c.busy) {
       // As OpenCode does: the message is kept at once and joins the running turn.
-      const user: Message = { id: id('msg'), sessionId, role: 'user', created: Date.now(), completed: 0, variant: effort || undefined, parts: [{ id: id('prt'), type: 'text', text }] };
+      const user: Message = { id: id('msg'), sessionId, role: 'user', created: Date.now(), completed: 0, variant: effort || undefined, parts: userParts(text) };
       c.messages.push(user);
       emit('chat:message', { agent, sessionId, message: user, order: user.parts.map((p) => p.id) });
       c.steer = [...(c.steer ?? []), text];
