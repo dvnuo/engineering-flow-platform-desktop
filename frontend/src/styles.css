@@ -132,8 +132,13 @@ b { font-weight: 600; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 ::selection { background: var(--select); }
 
-/* The flame keeps its own colours in either theme. */
-.mark { display: block; flex: 0 0 auto; }
+/* The flame keeps its own colours in either theme. A tap on it plays (brand.tsx), and is not a double-tap zoom or a highlight.
+   A change of state is a new flame fading in over the old one, which fades out from where it is (brand.tsx, FADE_OUT). */
+.mark { display: block; position: relative; flex: 0 0 auto; aspect-ratio: 1; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.mark > efp-flame { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity 0.18s ease-out; }
+@starting-style { .mark > .flame-in { opacity: 0; } }
+/* The old one stays nearly whole while the new one comes in, then goes. */
+.mark > .flame-out { opacity: 0; transition: opacity 0.25s ease-in; }
 .wordmark { display: inline-flex; color: var(--text); }
 .wordmark svg { display: block; height: 100%; width: auto; }
 
@@ -365,10 +370,10 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 
 .notice { display: flex; align-items: center; gap: 10px; margin: 10px 0; padding: 7px 12px; border-radius: 9px; background: var(--sunken); color: var(--muted); font-size: 12.5px; }
 
-/* The flame at the end of a conversation: faint and still at rest, bright while it works. */
+/* The flame at the end of a conversation: faint and still at rest, bright while it works or plays. */
 .presence { display: flex; align-items: center; gap: 8px; min-height: 20px; margin: 12px 0 4px; color: var(--muted); font-size: 13px; }
 .presence .mark { opacity: 0.45; transition: opacity 0.2s; }
-.presence.working .mark { opacity: 1; }
+.presence.working .mark, .presence .mark.reacting { opacity: 1; }
 .jump { position: absolute; bottom: 10px; left: calc(50% - 15px); z-index: 5; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center; color: var(--muted); animation: rise 0.16s ease-out; }
 .jump:hover { color: var(--text); }
 /* Find in the conversation (Ctrl+F): a small bar over its top right corner. */

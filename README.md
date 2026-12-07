@@ -964,6 +964,34 @@ then it stands faint and still, so only the conversation at work moves. With
 animation effects turned off, or the window hidden, the component draws the
 state's pose and stops. The text beside a flame always says the state.
 
+The component changes a state at once, face and outline alike, and starts
+its motion over, so the app never changes the state of a flame on screen: a
+new state is a new flame fading in over the old one (0.18 s), while the old
+one goes on moving (or standing still, if it stood still) and fades out
+(0.25 s), and is then taken away. A change that comes while the new flame
+is still fading in changes that flame instead, so a burst of quick changes
+(fast tools, quick taps) does not pile up half-faded flames. With animation
+effects turned off the new one replaces the old at once.
+
+A flame at rest (idle, or the welcome's wink) answers a pointer for a
+moment, with more of the package's own states:
+
+| The pointer | The flame |
+| --- | --- |
+| rests on it (a mouse or a pen) | curious: it tilts its head and looks, and after a while winks once |
+| clicks or taps it | laugh: a little hop with a laughing face |
+| taps it three times quickly | excited: starry eyes and sparks |
+| keeps tapping (seven quick taps) | confused: a dizzy look, until the tapping stops |
+
+A tap's reaction plays out even if the pointer leaves; then the flame is
+curious again if the pointer is still on it, otherwise back in its own state.
+A touch has no resting, so only its tap counts. The faint flame at the end of
+a conversation brightens and moves while it reacts, then stands faint and
+still again. A flame at work (thinking, a tool, a question, done) or showing
+an error never answers, and with animation effects turned off none does. A
+tap on the flame selects no text and takes the focus from nothing, so the
+message box keeps it.
+
 While the app starts, the flame winks now and then over the wordmark, the
 tagline "Think it. Build it." and "Starting…", with "Powered by Engineering
 Flow Platform" at the foot of the window; the tagline and the foot are in
@@ -1504,5 +1532,23 @@ sent, each unfolded; the menu with its providers, its default and the twins
 under **More models**). Not tried: a real sandbox, whose OpenCode has to list
 a skill's text with the command for the app to send it (otherwise the app
 falls back to OpenCode's call, as before), the built app and a Mac.
+
+0.25.0 makes the flame answer a pointer: curious with a wink while a mouse
+or a pen rests on it, a laughing hop for a click or a tap, starry eyes for a
+few quick taps and a dizzy look for many (see "Look"). Only a flame at rest
+answers; one at work or showing an error keeps its state, and with animation
+effects turned off nothing moves. Every change of a flame's state, the
+work's as well as these, now fades from the old face to the new instead of
+snapping. It was tried in the browser against the stand-ins: each reaction
+on the start screen, the welcome, the new conversation's flame and the faint
+flame at the end of a conversation, in the light and the dark theme; a flame
+at work and the start screen's error not answering; less motion asked for
+(the browser's setting stubbed) answering nothing; a touch made of pointer
+events (a tap laughs, resting does nothing); and the fades, frame by frame,
+for the reactions, quick taps and a whole turn (thinking, a tool, done,
+idle). Not tried: the built app, a real touch screen in WebView2, a pen, the
+fades with animation effects really turned off, and a Mac (whose WebKit
+needs `@starting-style`, Safari 17.5 or later, for the fade in; without it
+the new flame shows at once and the old one still fades out).
 
 The app starts no task.
