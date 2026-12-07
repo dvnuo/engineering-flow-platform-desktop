@@ -1774,4 +1774,8 @@ type under the source is kept to two lines the same way. A usual set of
 skills now fits without scrolling; eight long ones still scroll a little.
 Tried in the browser view of the page (`npm run dev`), light and dark.
 
+0.27.6 puts a skill's name in front of what it is for, on the same line, so
+each skill takes two lines in all rather than three. Tried in the browser
+view of the page (`npm run dev`), light and dark.
+
 The app starts no task.

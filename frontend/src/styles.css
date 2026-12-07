@@ -901,11 +901,12 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border: 1px
 .kit .callout, .kit .notice { margin-bottom: 0; }
 .kit-none { color: var(--muted); }
 .facts.plain { margin-top: 0; padding-top: 0; border-top: none; }
-/* Each skill's name over what it is for, at the dialog's whole width: the
-   descriptions are written for the model and run long, so two lines each. */
-.kit-skills { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.kit-skills li { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; }
-.kit-skills .clamp { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+/* Each skill's name, then what it is for on the same line: the descriptions
+   are written for the model and run long, so two lines each, name included. */
+.kit-skills { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.kit-skills li { min-width: 0; }
+.kit-skills .clamp { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.kit-skills .clamp code { color: var(--text); margin-right: 4px; }
 .kit-skills .clamp.can-open:hover { color: var(--text); }
 .field small .clamp.can-open:hover { color: var(--muted); }
 

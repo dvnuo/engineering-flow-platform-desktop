@@ -183,7 +183,9 @@ export function KitDialog({ dialog }: { dialog: Extract<Dialog, { kind: 'kit' }>
                   <dt>{t('skills')}</dt>
                   <dd>
                     <ul className="kit-skills">
-                      {status.skills.map((s) => <li key={s.name}><code>/{s.name}</code>{s.description && <Clamp text={s.description} />}</li>)}
+                      {status.skills.map((s) => (
+                        <li key={s.name}>{s.description ? <Clamp lead={<code>/{s.name}</code>} text={s.description} /> : <code>/{s.name}</code>}</li>
+                      ))}
                     </ul>
                   </dd>
                 </>
