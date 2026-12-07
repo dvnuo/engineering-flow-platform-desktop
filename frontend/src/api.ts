@@ -23,7 +23,7 @@ export interface Environment {
   workspaceRoot: string;
   /** The Portal this build uses when the settings name none; may be empty. */
   portalDefault: string;
-  /** This computer has the engine the browser beside a conversation needs (Windows, WebView2). */
+  /** This computer has the engine the browser beside a conversation needs (WebView2 on Windows; WKWebView on macOS 11 or later). */
   browser: boolean;
 }
 

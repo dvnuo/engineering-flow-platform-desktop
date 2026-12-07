@@ -4,11 +4,13 @@
 // the assistant drives from its sandbox with `efp browser` (Command).
 //
 // The page is a web view of the system's own engine laid over the panel
-// (WebView2 on Windows; see view_windows.go), with a profile of its own: what
-// the member signs in to there stays there, never in the sandbox. Spark reads
-// and drives it through the engine's DevTools protocol, from a script world of
-// its own in the page (helper.js), so the page's scripts cannot see Spark's
-// helper or change what it does.
+// (WebView2 on Windows, see view_windows.go; WKWebView on a Mac, see
+// view_darwin.go), with a profile of its own: what the member signs in to
+// there stays there, never in the sandbox. Spark reads and drives it through
+// the engine's DevTools protocol (on a Mac, which has none, the same calls are
+// made with WebKit's own: webkit.go), from a script world of its own in the
+// page (helper.js), so the page's scripts cannot see Spark's helper or change
+// what it does.
 //
 // What the assistant may do is held in three ways. It never types into a field
 // for a password or a one-time code. A click or a key that looks like it sends,
@@ -96,6 +98,7 @@ type Options struct {
 	// the downloads not yet put into a project.
 	Dir string
 	// Window is Spark's window (on Windows its HWND); 0 while there is none.
+	// A Mac's engine finds the window Wails made itself, on the main thread.
 	Window func() uintptr
 	// Emit tells Spark's page what changed; called in order, off the window's thread.
 	Emit func(State)
@@ -132,6 +135,13 @@ type engine interface {
 	open(ctx context.Context, t *Tab) (view, error)
 	// shutdown closes every page and the engine.
 	shutdown()
+}
+
+// clearer is an engine that keeps the profile somewhere of its own rather
+// than in the browser's folder (WebKit's data stores, on a Mac): Clear asks it
+// to forget what is there.
+type clearer interface {
+	clear() error
 }
 
 // view is one page of the engine.
@@ -361,6 +371,11 @@ func (m *Manager) CloseAll() {
 func (m *Manager) Clear() error {
 	m.CloseAll()
 	m.engine.shutdown()
+	if c, ok := m.engine.(clearer); ok {
+		if err := c.clear(); err != nil {
+			return err
+		}
+	}
 	profile := filepath.Join(m.o.Dir, profileDir)
 	var err error
 	for range 20 {
