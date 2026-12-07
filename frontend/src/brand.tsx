@@ -148,21 +148,37 @@ function useReaction(state: MarkState) {
 // How long the flame of the state before stays, in milliseconds: a little
 // longer than styles.css takes to fade it out (0.25 s), so it is gone by then.
 const FADE_OUT = 320;
+// How long styles.css takes to fade a new flame in (0.18 s).
+const FADE_IN = 180;
 
-/** A flame drawn for one state; `key` is new for every change of state. */
-type Layer = { key: number; state: MarkState | Reaction };
+/**
+ * A flame drawn for one state; `key` is new for every change of state, `born`
+ * is when it came, and `paused` is how it was drawn when it stopped being the
+ * current one (it fades out as it was).
+ */
+type Layer = { key: number; state: MarkState | Reaction; born: number; paused?: boolean };
 
 /**
  * The flames that show `state`: the one for it, last, and for a moment after
- * a change the ones for the states before it, still fading out (two at most:
- * states hardly change faster than that).
+ * a change the ones for the states before it, still fading out (two at most).
+ * A change that comes while the current flame is still fading in changes that
+ * flame instead: a burst of changes (quick tools, quick taps) then snaps as it
+ * used to, rather than piling up half-faded flames that dim the mark.
  */
-function useLayers(state: MarkState | Reaction) {
-  const [layers, setLayers] = useState<Layer[]>(() => [{ key: 0, state }]);
+function useLayers(state: MarkState | Reaction, paused: boolean) {
+  const [layers, setLayers] = useState<Layer[]>(() => [{ key: 0, state, born: -Infinity }]);
+  const drawn = useRef(paused);
+  useEffect(() => {
+    drawn.current = paused;
+  });
   const top = layers[layers.length - 1];
   // A change of state is seen while rendering, so the new flame is there in
   // the same frame as the change (React renders again before it shows this).
-  if (top.state !== state) setLayers([...layers.slice(-2), { key: top.key + 1, state }]);
+  if (top.state !== state) {
+    const now = performance.now();
+    if (layers.length > 1 && now - top.born < FADE_IN) setLayers([...layers.slice(0, -1), { ...top, state }]);
+    else setLayers([...layers.slice(0, -1), { ...top, paused: drawn.current }, { key: top.key + 1, state, born: now }].slice(-3));
+  }
   useEffect(() => {
     if (layers.length < 2) return;
     const timer = setTimeout(() => setLayers((now) => (now === layers ? now.slice(-1) : now)), FADE_OUT);
@@ -179,7 +195,8 @@ function useLayers(state: MarkState | Reaction) {
  */
 export function Mark({ size = 24, state = 'idle', still = false }: { size?: number; state?: MarkState; still?: boolean }) {
   const { shown, ...handlers } = useReaction(state);
-  const layers = useLayers(shown ?? state);
+  const paused = still && !shown;
+  const layers = useLayers(shown ?? state, paused);
   return (
     <span className={shown ? 'mark reacting' : 'mark'} style={{ width: size }} aria-hidden="true" {...handlers}>
       {layers.map((layer, i) => {
@@ -189,7 +206,7 @@ export function Mark({ size = 24, state = 'idle', still = false }: { size?: numb
             key={layer.key}
             className={current ? (layer.key ? 'flame-in' : undefined) : 'flame-out'}
             state={layer.state}
-            paused={(current && still && !shown) || undefined}
+            paused={(current ? paused : layer.paused) || undefined}
           />
         );
       })}

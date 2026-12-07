@@ -967,8 +967,11 @@ state's pose and stops. The text beside a flame always says the state.
 The component changes a state at once, face and outline alike, and starts
 its motion over, so the app never changes the state of a flame on screen: a
 new state is a new flame fading in over the old one (0.18 s), while the old
-one goes on moving and fades out (0.25 s), and is then taken away. With
-animation effects turned off the new one replaces the old at once.
+one goes on moving (or standing still, if it stood still) and fades out
+(0.25 s), and is then taken away. A change that comes while the new flame
+is still fading in changes that flame instead, so a burst of quick changes
+(fast tools, quick taps) does not pile up half-faded flames. With animation
+effects turned off the new one replaces the old at once.
 
 A flame at rest (idle, or the welcome's wink) answers a pointer for a
 moment, with more of the package's own states:
