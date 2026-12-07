@@ -29,7 +29,8 @@ function hkClock(minutesAhead = 0): string {
 /** The next full hour in Hong Kong, as a once rule's date and time. */
 function nextHour(): string {
   const hour = 3600 * 1000;
-  return new Date(Math.ceil((Date.now() + hkOffset) / hour) * hour + hour).toISOString().slice(0, 16);
+  // A minute on, so a time right on the hour moves to the next one.
+  return new Date(Math.ceil((Date.now() + hkOffset + 60000) / hour) * hour).toISOString().slice(0, 16);
 }
 
 function todayHK(): number {

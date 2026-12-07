@@ -319,21 +319,39 @@ func (a *App) checkSchedules(now time.Time) {
 
 // scheduleRun is one run as it goes.
 type scheduleRun struct {
-	a   *App
-	st  *store.Store
-	s   schedule.Schedule
-	id  string
-	gen int64 // the hubs it was started with: a newer one means Spark dropped them
+	a       *App
+	st      *store.Store
+	s       schedule.Schedule
+	id      string
+	gen     int64  // the hubs it was started with: a newer one means Spark dropped them
+	release func() // ends the keep-awake request while one is held
+}
+
+// wake keeps the computer from sleeping while the assistant works on a turn.
+func (r *scheduleRun) wake() {
+	if r.release == nil {
+		r.release = computer.KeepAwake("Spark is running a scheduled conversation")
+	}
+}
+
+// rest lets the computer sleep again: between a watch's checks, and while the
+// run waits for the member, which may be hours.
+func (r *scheduleRun) rest() {
+	if r.release != nil {
+		r.release()
+		r.release = nil
+	}
 }
 
 // runSchedule starts the assistant, opens a conversation, sends the prompt
 // and follows the turn to its end; a watch asks again in the same
-// conversation until it is over. The computer stays awake meanwhile.
+// conversation until it is over. The computer stays awake while a turn goes
+// on.
 func (a *App) runSchedule(st *store.Store, s schedule.Schedule, runID string) {
 	defer a.unmarkLive(runID)
 	r := &scheduleRun{a: a, st: st, s: s, id: runID, gen: a.runGen.Load()}
-	release := computer.KeepAwake("Spark is running a scheduled conversation")
-	defer release()
+	defer r.rest()
+	r.wake()
 	w := a.words()
 	watch := s.Rule.Kind == schedule.Watch
 	prompt := s.Prompt
@@ -381,9 +399,11 @@ func (a *App) runSchedule(st *store.Store, s schedule.Schedule, runID string) {
 			r.tell(fmt.Sprintf(w.runGaveUp, s.Rule.For), session)
 			return
 		}
+		r.rest()
 		if !r.wait(next) {
 			return
 		}
+		r.wake()
 		r.change(func(run *schedule.Run) { run.NextCheck = time.Time{} })
 		err = r.again(h, session)
 	}
@@ -427,13 +447,24 @@ func (r *scheduleRun) ready(h *chat.Hub) error {
 	}
 }
 
+// errDropped ends a run whose assistants Spark dropped (fail records it as closed).
+var errDropped = errors.New("Spark dropped its assistants")
+
 func (r *scheduleRun) start(prompt string) (*chat.Hub, string, error) {
+	// A run that was starting as Spark switched modes must not reach the
+	// assistants of the new mode.
+	if r.dropped() {
+		return nil, "", errDropped
+	}
 	h, err := r.a.hub(r.s.Agent)
 	if err != nil {
 		return nil, "", err
 	}
 	if err := r.ready(h); err != nil {
 		return nil, "", err
+	}
+	if r.dropped() {
+		return nil, "", errDropped
 	}
 	session, err := h.CreateSession()
 	if err != nil {
@@ -517,6 +548,7 @@ func (r *scheduleRun) follow(h *chat.Hub, session string) (chat.Standing, bool) 
 			}
 			if !waiting {
 				waiting = true
+				r.rest()
 				r.change(func(run *schedule.Run) { run.Outcome = schedule.Waiting })
 				if !told {
 					told = true
@@ -527,6 +559,7 @@ func (r *scheduleRun) follow(h *chat.Hub, session string) (chat.Standing, bool) 
 		}
 		if waiting {
 			waiting = false
+			r.wake()
 			r.change(func(run *schedule.Run) { run.Outcome = schedule.Running })
 		}
 		if !stand.Busy {

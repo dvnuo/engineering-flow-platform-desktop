@@ -747,8 +747,9 @@ opens the run's conversation. On Windows, the first notification registers
 Spark with the system the way Wails does it: keys under
 `HKEY_CURRENT_USER\Software\Classes` (the program's AppUserModelId and a
 CLSID that points at it) and the app's icon in the temporary folder. The
-computer is kept from sleeping while a run goes on (a power request on
-Windows, `caffeinate` on a Mac); a sleeping computer is not woken.
+computer is kept from sleeping while the assistant works on a run (a power
+request on Windows, `caffeinate` on a Mac), not while a watch waits for its
+next check or a run waits for the member; a sleeping computer is not woken.
 
 **In the background.** Schedules need Spark running. On Windows, while a
 schedule is on with a time to come or a run goes on, closing the window
