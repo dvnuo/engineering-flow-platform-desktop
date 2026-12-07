@@ -623,8 +623,9 @@ efp browser shot [<file.png>] [--full]
 
 `page` gives the page as text with a number for each part that can be
 clicked or typed into; the numbers are what `click` and `type` take. Clicks
-and keys are the engine's own input, as a person's are, and the page is read
-in a script world of Spark's own that the page's scripts cannot see. A page
+and keys are the engine's own input, as a person's are (on a Mac a key is
+pressed by a script in the page: see "On a Mac"), and the page is read in a
+script world of Spark's own that the page's scripts cannot see. A page
 that would open a window opens in this one, and a download lands in the
 project's `downloads` folder (`/workspace/downloads/`).
 
@@ -636,8 +637,8 @@ What the browser holds back:
 - **What sends, submits or deletes** waits for the member: a click on a
   submit button or on one whose words say send, submit, delete, pay and the
   like, Enter in a field that is not a search, and a page's keyboard
-  shortcut (a key with Control, Alt or the Windows key, other than select
-  all, copy, cut, paste, undo and redo) show a bar in the tab
+  shortcut (a key with Control, Alt or the Windows key, Command on a Mac,
+  other than select all, copy, cut, paste, undo and redo) show a bar in the tab
   with what the assistant would do. **Allow once**, **Allow on <site>**
   (while the browser stays on that site) or **Don't allow**; with no answer
   in five minutes it is not done. The taskbar button flashes while it waits,
@@ -651,18 +652,20 @@ What the browser holds back:
   pages and other programs' addresses are refused, and so are Spark's own
   servers on this computer (the apps' server, the bridge of the conversation
   windows).
-- The browser has **a profile of its own** (`%APPDATA%\Spark\browser`), apart
-  from the member's everyday browser and from Spark's own page; pages of the
-  member's organisation sign in with the account Windows is signed in to.
+- The browser has **a profile of its own** (`%APPDATA%\Spark\browser`; on a
+  Mac a WebKit data store of its own), apart from the member's everyday
+  browser and from Spark's own page; on Windows, pages of the member's
+  organisation sign in with the account Windows is signed in to.
   Settings > **Browser** switches it off for every assistant (`efp browser`
   is then neither listed nor run) and **Clear browser data** forgets its
   sign-ins, cookies and what pages stored.
 
-The page is a window of its own laid over the tab, not part of Spark's page:
-it shows in the main window only (not in a conversation's own window), and
-hides while a menu or a dialog of Spark's lies over it. Each assistant has
-one page. It needs no Portal sign-in. On a Mac there is no browser yet: the
-tab is not shown and `efp browser` says it is not available.
+The page is laid over the tab, not part of Spark's page (a window of its
+own on Windows, a view beside Spark's page in its window on a Mac): it shows
+in the main window only (not in a conversation's own window), and hides
+while a menu or a dialog of Spark's lies over it. Each assistant has one
+page. It needs no Portal sign-in. On a Mac it needs macOS 11 or later; below
+that the tab is not shown and `efp browser` says it is not available.
 
 ## Usage on the Portal
 
@@ -826,8 +829,37 @@ are not asked about again.
 **The window** keeps the Mac's own title bar and its three buttons; the page
 draws none.
 
-**The browser** beside a conversation is not on a Mac yet: the Browser tab
-is not shown, and `efp browser` says it is not available.
+**The browser** beside a conversation needs macOS 11 or later. Its page is
+a WKWebView, the Mac's own WebKit, beside Spark's page in the main window
+(`internal/browser/view_darwin.go`, `webkit_darwin.go`). WebKit has no
+DevTools protocol, so what the commands ask of the page is done with
+WebKit's own calls (`webkit.go`), in a content world of Spark's own that the
+page's scripts cannot see. Where it differs from Windows:
+
+- A **click** is a mouse event handed to the page's view alone: the page
+  takes it for the member's hand, the pointer does not move, and macOS asks
+  for no permission.
+- A **key** is pressed by a script in the page (`webkit.js`), not by the
+  keyboard: a key WebKit hands back unused would reach Spark's own page (Enter
+  would send the member's half-written message) and the menu (Command+Q).
+  The page hears keydown, keypress and keyup made by a script, and the script
+  does what a browser does with the key (Enter submits the form, Tab moves
+  on, the arrows move the caret or scroll). Some pages ignore keys a script
+  made, and a page may not let what follows a key alone (opening a window,
+  playing sound) happen. Text goes in through the page's own editing, never
+  through the member's input method; keys reach the page's own document,
+  not a frame inside it; copy, cut and paste do not touch the clipboard.
+- **Sign-ins last** from one start to the next on macOS 14 and later, in a
+  data store Spark names; on macOS 11 to 13 they last only while Spark runs.
+  **Clear browser data** empties the store and removes it.
+- **Downloads** need macOS 11.3 or later; below that a download is refused
+  and the assistant is told.
+- A page's "leave this page?" question and a site's own sign-in box (HTTP
+  authentication) are not shown: the page is left, and the site's refusal
+  shows. The camera and the microphone are refused. A click on a list opens
+  the Mac's own menu, which waits for the member; `type` picks an option
+  without it.
+- `shot --full` draws the page from the PDF WebKit makes of it.
 
 **lor.** The app looks for `lor` on its PATH. A Mac gives an app started
 from the Dock only the system's folders, so the app adds `/opt/homebrew/bin`,
@@ -971,7 +1003,7 @@ skills is replaced, when no conversation is busy.
 | `tools.go`, `work.go` | what the page can call for them, and the demo's stand-in Portal |
 | `apps.go`, `internal/apps`, `frontend/src/apphost.ts` | Spark apps: download and check, the loopback server their frames load from, what they may ask for (storage, files, connectors) and the permissions; the SDK is `internal/apps/sdk`, the guide `docs/APPS.md`, an example `examples/apps/hello` |
 | `appdev.go`, `shot_windows.go`, `shot_other.go`, `internal/hosttools/builtin.go`, `internal/apps/folderfs.go`, `internal/apps/sdk/dev.js`, `frontend/src/trial.ts`, `frontend/src/components/Trial.tsx` | an app being made, tried beside its assistant's conversation: `efp app` (a command Spark answers itself), the picture of the window, the folder read as publishing sends it, the helper in its pages, the App tab with its errors and the member's marks |
-| `browser.go`, `internal/browser`, `frontend/src/components/Browser.tsx` | the browser beside a conversation: `efp browser`, the WebView2 page laid over the Browser tab and driven through the DevTools protocol, the helper it reads pages with (`internal/browser/helper.js`), what the member allows |
+| `browser.go`, `internal/browser`, `frontend/src/components/Browser.tsx` | the browser beside a conversation: `efp browser`, the page laid over the Browser tab (WebView2 on Windows, driven through the DevTools protocol, `view_windows.go`; WKWebView on a Mac, `view_darwin.go`, `webkit*.go`, with the keys of `webkit.js`), the helper it reads pages with (`internal/browser/helper.js`), what the member allows |
 | `internal/selfupdate`, `update.go` | the app's own updates: the check, the download and what is checked of it, the swap and the restart |
 | `usage.go`, `internal/usage` | what was used, kept until the Portal has it (see "Usage on the Portal") |
 | `internal/version` | the version, in one place |
@@ -1212,7 +1244,9 @@ over it), page, a password refused, type, a click on **Send** that waits for
 **Allow once** in the tab, then Settings over the page (which must hide it),
 the member taking it over (the assistant's click must wait), a picture, and
 the Files tab and back. The browser's own tests drive a real WebView2 page in
-a window of their own, shown on the screen while they run:
+a window of their own, shown on the screen while they run; one of them
+drives it the way a Mac does (`webkit.go` and `webkit.js`, with WebView2 in
+place of the three calls into WebKit):
 
 ```
 set SPARK_BROWSER_TESTS=1
@@ -1329,7 +1363,8 @@ Windows build. Not tried, any of it, on a Mac:
   a Mac" are the right ones there;
 - an update of the real app: unpacking beside the app, the swap, opening
   the new app, and an app that macOS runs from a read-only copy;
-- the tools built for a Mac, and third-party ones (the AWS CLI) from a zip.
+- the tools built for a Mac, and third-party ones (the AWS CLI) from a zip;
+- the browser beside a conversation (0.27.0): see below.
 
 What 0.7.0 adds (questions, instructions and skills, assistant types, Apps
 and Tasks) was tested against the stand-ins, and the end-to-end check drove
@@ -1643,5 +1678,31 @@ bar, a page's question, the address bar, Settings, a narrow panel). Not
 tried: a real sandbox and assistant, a screen scaled above 100% or moved
 between screens of different scales, single sign-on with a real
 organisation's pages, and a Mac, where there is no browser yet.
+
+0.27.0 gives the browser a Mac engine: a WKWebView beside Spark's page,
+driven through WebKit's own calls (see "On a Mac"). Every guard is the one
+Windows has: the address check before each page loads, secret fields
+refused (by the helper, and again by the keys' script), sending asked
+about, the member's hold, downloads into the project, a data store apart
+that **Clear browser data** removes. It was written on Windows and has
+never been built or run on a Mac. What was tried: `GOOS=darwin GOARCH=arm64
+go vet` (which leaves out the Objective-C), the Go of the cgo files
+type-checked for darwin, the Windows build and tests unchanged, the
+translation of the DevTools methods in Go tests, and the Mac's way of
+driving a page (its translation, its key script, its script world, with
+WebView2 in place of WebKit) against a real WebView2 page: a search with
+Enter, Backspace and Tab, a send refused and allowed once, a password
+refused by the command and by the keys, a list, an alert and a confirm,
+the wheel, a picture of the view and of the whole page, and the script put
+in again after a reload. Not tried, all of it on a real Mac: compiling the
+Objective-C (`webkit_darwin.go`) at all; the page laid over the tab at the
+right place and size on a Retina and a plain screen, and following the
+window as it changes size; a click made by a mouse event handed to the
+view; keys on pages built with React and other frameworks, and in rich
+editors; the data store on macOS 14 and later lasting across starts, and
+**Clear browser data** removing it; macOS 11 to 13; downloads; the page's
+questions; a page whose process ends; pictures; going back after a page an
+Enter sent (WebKit may leave out of back a page that went on without the
+member's hand, as Chromium does); the browser closing with Spark.
 
 The app starts no task.

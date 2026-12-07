@@ -1,11 +1,10 @@
-//go:build !windows
+//go:build !windows && !darwin
 
 package browser
 
 import "context"
 
-// Only Windows has a browser engine Spark uses so far; a Mac's (WKWebView) is
-// still to come.
+// Only Windows (WebView2) and a Mac (WKWebView) have a browser engine Spark uses.
 func supported() bool { return false }
 
 type noEngine struct{}
