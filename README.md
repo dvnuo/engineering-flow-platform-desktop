@@ -557,12 +557,19 @@ sends numbers only, never what was said:
   and how often each Spark app from the Portal was opened;
 - the installation's id, Spark's version and the platform.
 
-The installation's id is a random UUID made on first use. A request recorded
-while Spark is signed in goes with the member's sign-in; one recorded while
-it is not goes for the installation alone, which the Portal shows as use
-without a sign-in; so does one Spark first sees more than ten minutes after
-it ended (in a conversation loaded later), which may be older than the
-sign-in. A tool request the app refused is not a run. Changing the Portal's
+The installation's id names one person on one computer: a UUID made from
+the computer's own id (Windows' MachineGuid, a Mac's IOPlatformUUID) and the
+account Spark runs under, hashed so that neither can be read back
+(`internal/usage/machine.go`). It stays the same when Spark is installed
+again or its folder is emptied, two accounts on one computer are two people,
+and it is random, kept in `usage.json`, only where the computer's id cannot
+be read. A request recorded while Spark is signed in goes with the member's
+sign-in; one recorded while it is not goes for the installation alone; so
+does one Spark first sees more than ten minutes after it ended (in a
+conversation loaded later), which may be older than the sign-in. The Portal
+counts an installation nobody signed in on as one anonymous person, listed
+on its own; once a member signs in on it, what it reported and reports
+without a sign-in counts for that member. A tool request the app refused is not a run. Changing the Portal's
 address drops what waits: it is not the new Portal's to have. The records wait in `usage.json` in the app's folder,
 written every minute and when the app ends, and go up 30 seconds after the
 start and every 5 minutes after that, at most 500 requests to a report. A
@@ -1344,5 +1351,13 @@ a folder that is gone) and in the browser against the stand-ins (the cards,
 New app handing the app to the assistant, each step of a publication,
 Manage, a GitHub connector not set up). Not tried: a real GitHub
 Enterprise, a deployed Portal, a real sandbox and a Mac.
+
+0.22.1 names the installation by the computer and the account rather than
+by a random id, so the Portal counts each person once (see "Usage on the
+Portal"; Portal: an anonymous person's use moves to the member who signs in
+on that installation). It was tried in the Go tests: the same id in another
+folder, two accounts, a random id an earlier Spark kept, a computer whose id
+cannot be read, a Mac's id as ioreg prints it, and on this Windows computer.
+Not tried: a Mac.
 
 The app starts no task.
