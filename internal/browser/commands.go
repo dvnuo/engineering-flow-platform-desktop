@@ -86,13 +86,37 @@ func (b *agentBrowser) run(ctx context.Context, sub string, rest []string, save 
 	defer b.work.Unlock()
 	b.setDriving(true)
 	defer b.setDriving(false)
+	// Every command tells what happened since the one before it (the member
+	// switched tabs, a download finished), first, so what the command itself
+	// says comes after it, as it happened; and what came of the command that
+	// it did not say itself, last.
+	// A command that fails says what happened before it in its output, which
+	// is printed before the error, and what came of it in the error.
+	earlier := b.takeNotes()
 	out, err := b.command(ctx, sub, rest, save)
+	later := b.takeNotes()
 	if err != nil {
-		if notes := b.takeNotes(); len(notes) > 0 {
-			err = fmt.Errorf("%w\n%s", err, bullets(notes))
+		if len(later) > 0 {
+			err = fmt.Errorf("%w\n%s", err, bullets(later))
+		}
+		return joined(bullets(earlier), out), err
+	}
+	if len(earlier) == 0 && len(later) == 0 {
+		return out, nil
+	}
+	return joined(bullets(earlier), out, bullets(later)), nil
+}
+
+// joined puts the parts that say something one after the other, a blank
+// line between them.
+func joined(parts ...string) string {
+	kept := []string{}
+	for _, part := range parts {
+		if part = strings.Trim(part, "\n"); part != "" {
+			kept = append(kept, part)
 		}
 	}
-	return out, err
+	return strings.Join(kept, "\n\n")
 }
 
 func (b *agentBrowser) setDriving(on bool) {
@@ -422,7 +446,7 @@ func (t *Tab) open(ctx context.Context, u *url.URL, fresh bool) (string, error) 
 	problem := t.problem
 	t.mu.Unlock()
 	if problem != "" {
-		t.b.takeNotes()
+		t.b.forget(problem) // the error says it; anything else is still told
 		return "", errors.New(problem)
 	}
 	return "Opened " + t.where() + t.after(navState{}, false), nil

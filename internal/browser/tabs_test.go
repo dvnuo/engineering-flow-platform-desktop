@@ -196,6 +196,43 @@ func TestAFailedNewTabGivesBackTheOneInUse(t *testing.T) {
 	}
 }
 
+// What the member did between two commands is told by the next one, before
+// what that command did: a smoke run's click said the page opened tab [3],
+// now in use, and only then that the member had switched to tab [1] earlier,
+// which read as if tab [1] were in use.
+func TestWhatTheMemberDidIsToldFirst(t *testing.T) {
+	m, _ := tabsManager(t)
+	must(t, m, "open", "https://one.example")
+	must(t, m, "open", "https://two.example", "--new")
+	if err := m.SelectTab("a", 1); err != nil {
+		t.Fatal(err)
+	}
+	out := must(t, m, "open", "https://three.example", "--new")
+	switched, opened := strings.Index(out, "The member switched to tab [1]"), strings.Index(out, "Opened")
+	if switched < 0 || opened < switched {
+		t.Fatalf("the member's switch is not told first:\n%s", out)
+	}
+	// A command that only reads tells it too, and the next does not again.
+	if err := m.SelectTab("a", 2); err != nil {
+		t.Fatal(err)
+	}
+	wantIn(t, must(t, m, "tabs"), "The member switched to tab [2]", "*[2]")
+	if out := must(t, m, "where"); strings.Contains(out, "switched") {
+		t.Fatalf("told twice: %s", out)
+	}
+	// A page that does not load: the error says why once, and what else
+	// happened meanwhile is still told.
+	b := m.browser("a")
+	b.note("Downloaded /workspace/downloads/a.pdf")
+	out, err := do(t, m, "open", "https://broken.example")
+	if err == nil || !strings.Contains(out, "a.pdf") {
+		t.Fatalf("the download is not told: %q, %v", out, err)
+	}
+	if notes := b.takeNotes(); len(notes) != 0 {
+		t.Fatalf("left untold: %q", notes)
+	}
+}
+
 func TestTabsHaveALimit(t *testing.T) {
 	m, _ := tabsManager(t)
 	must(t, m, "open", "https://example.com/0")
@@ -237,16 +274,13 @@ func TestAPageThatOpensAWindowOpensATab(t *testing.T) {
 		t.Fatalf("shown: %v", got)
 	}
 
-	// What the member set off: the assistant hears of it next time.
+	// What the member set off: the assistant hears of it with its next
+	// command, whatever that is, and only once.
 	m.active("a").popup("https://docs.example/b")
 	waitFor(t, func() bool { s := m.State("a"); return s.Open && s.URL == "https://docs.example/b" })
-	wantIn(t, must(t, m, "where"), "https://docs.example/b")
-	out, err := do(t, m, "page")
-	if err == nil {
-		t.Fatalf("the fake page read: %q", out)
-	}
-	if !strings.Contains(err.Error(), "opened tab [3], which is now the one in use") {
-		t.Fatalf("the note is not told: %v", err)
+	wantIn(t, must(t, m, "where"), "https://docs.example/b", "opened tab [3], which is now the one in use")
+	if out := must(t, m, "tabs"); strings.Contains(out, "opened tab [3]") {
+		t.Fatalf("told twice: %s", out)
 	}
 	// A tab opens beside the page that opened it.
 	var order []int
@@ -270,9 +304,9 @@ func TestAPageThatOpensAWindowOpensATab(t *testing.T) {
 	if n := len(m.State("a").Tabs); n != 3 {
 		t.Fatalf("a refused address made a tab: %d", n)
 	}
-	_, err = do(t, m, "page")
-	if err == nil || !strings.Contains(err.Error(), "Spark's own") {
-		t.Fatalf("the refusal is not told: %v", err)
+	out, err := do(t, m, "page")
+	if err == nil || !strings.Contains(out, "Spark's own") {
+		t.Fatalf("the refusal is not told: %q, %v", out, err)
 	}
 }
 
@@ -287,10 +321,11 @@ func TestTheMemberPicksAndClosesTabs(t *testing.T) {
 	if got := pages.shown(); len(got) != 1 || got[0] != "https://one.example" {
 		t.Fatalf("shown: %v", got)
 	}
-	// The assistant hears that the member switched.
-	_, err := do(t, m, "page")
-	if err == nil || !strings.Contains(err.Error(), "The member switched to tab [1]") {
-		t.Fatalf("not told of the switch: %v", err)
+	// The assistant hears that the member switched, before the command's
+	// error (the stand-in page cannot be read).
+	out, err := do(t, m, "page")
+	if err == nil || !strings.Contains(out, "The member switched to tab [1]") || strings.Contains(err.Error(), "switched") {
+		t.Fatalf("not told of the switch first: %q, %v", out, err)
 	}
 
 	// A new tab of the member's has no page until they type an address.

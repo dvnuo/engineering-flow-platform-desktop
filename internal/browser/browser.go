@@ -766,6 +766,13 @@ func (b *agentBrowser) note(line string) {
 	b.mu.Unlock()
 }
 
+// forget drops the notes that say line, which an error says instead.
+func (b *agentBrowser) forget(line string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.notes = slices.DeleteFunc(b.notes, func(n string) bool { return strings.Contains(n, line) })
+}
+
 // takeNotes are what happened that the assistant has not been told yet.
 func (b *agentBrowser) takeNotes() []string {
 	b.mu.Lock()
