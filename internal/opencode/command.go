@@ -1,0 +1,109 @@
+package opencode
+
+import (
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+// A slash command, as OpenCode runs it (POST /session/{id}/command), becomes
+// a user message whose text is the command's whole template with the user's
+// words put in. For a skill that is the whole SKILL.md, and the conversation
+// would show it as what the user wrote. Spark sends a skill itself instead,
+// as Claude Code does: the message is what the user typed, and the skill goes
+// with it in a part the conversation does not show (SkillParts).
+
+// SkillMeta is the key of the metadata that marks the part holding a skill a
+// message called; its value is the skill's name.
+const SkillMeta = "sparkSkill"
+
+// SkillParts is a user message that calls a skill: the skill's text with the
+// user's words put in where it asks for them, in a synthetic part, which
+// OpenCode sends to the model and no client shows, then what the user typed.
+func SkillParts(name, template, arguments, typed string) []map[string]any {
+	return []map[string]any{
+		{"type": "text", "text": ExpandTemplate(template, arguments, false), "synthetic": true,
+			"metadata": map[string]any{SkillMeta: name}},
+		{"type": "text", "text": typed},
+	}
+}
+
+// RunsShell says whether a template asks OpenCode to run a shell command when
+// it is used (!`command`): only OpenCode's own command call does that.
+func RunsShell(template string) bool { return shellRef.MatchString(template) }
+
+var (
+	// As OpenCode reads them (session/prompt.ts).
+	shellRef    = regexp.MustCompile("!`([^`]+)`")
+	argWords    = regexp.MustCompile(`(?i)(?:\[Image\s+\d+\]|"[^"]*"|'[^']*'|[^\s"']+)`)
+	placeholder = regexp.MustCompile(`\$(\d+)`)
+	quoteEnds   = regexp.MustCompile(`^["']|["']$`)
+)
+
+// ExpandTemplate puts the user's words into a command's template as OpenCode
+// does: $1, $2… take one word each and the last of them the rest,
+// $ARGUMENTS takes them all. With neither, OpenCode adds the words after
+// the template; append says whether to, false when they go in a part of
+// their own.
+func ExpandTemplate(template, arguments string, appendWords bool) string {
+	words := argWords.FindAllString(arguments, -1)
+	for i, w := range words {
+		words[i] = quoteEnds.ReplaceAllString(w, "")
+	}
+	found := placeholder.FindAllStringSubmatch(template, -1)
+	last := 0
+	for _, m := range found {
+		if n, _ := strconv.Atoi(m[1]); n > last {
+			last = n
+		}
+	}
+	out := placeholder.ReplaceAllStringFunc(template, func(m string) string {
+		n, _ := strconv.Atoi(m[1:])
+		at := n - 1
+		switch {
+		case at < 0 || at >= len(words):
+			return ""
+		case n == last:
+			return strings.Join(words[at:], " ")
+		}
+		return words[at]
+	})
+	usesAll := strings.Contains(template, "$ARGUMENTS")
+	out = strings.ReplaceAll(out, "$ARGUMENTS", arguments)
+	if appendWords && len(found) == 0 && !usesAll && strings.TrimSpace(arguments) != "" {
+		out += "\n\n" + arguments
+	}
+	return strings.TrimSpace(out)
+}
+
+// minLead is how long the start of a template must be to tell its messages
+// from the user's own.
+const minLead = 40
+
+// leadOf is how a message OpenCode makes of a template begins whatever the
+// user's words: the template up to its first placeholder or shell command,
+// trimmed as OpenCode trims the message, at most 300 bytes.
+func leadOf(template string) string {
+	cut := len(template)
+	for _, re := range []*regexp.Regexp{placeholder, shellRef} {
+		if at := re.FindStringIndex(template); at != nil && at[0] < cut {
+			cut = at[0]
+		}
+	}
+	if at := strings.Index(template, "$ARGUMENTS"); at >= 0 && at < cut {
+		cut = at
+	}
+	// Trimmed at its end too: with no words, the message ends where it does.
+	lead := strings.TrimSpace(template[:cut])
+	if len(lead) > 300 {
+		lead = lead[:300]
+		for !utf8.ValidString(lead) {
+			lead = lead[:len(lead)-1]
+		}
+	}
+	if utf8.RuneCountInString(lead) < minLead {
+		return ""
+	}
+	return lead
+}

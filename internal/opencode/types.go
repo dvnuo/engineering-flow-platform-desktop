@@ -67,7 +67,9 @@ type Usage struct {
 	Failed     bool // ended with an error; a request the user stopped did not fail
 }
 
-// Part is a piece of a message: text, reasoning, a tool call or a file.
+// Part is a piece of a message: text, reasoning, a tool call, a file, or
+// the skill a user's message called ("skill": Title is its name, Text what
+// was sent of it).
 type Part struct {
 	ID      string `json:"id"`
 	Type    string `json:"type"`
@@ -169,6 +171,13 @@ type Command struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Source      string `json:"source,omitempty"`
+	// Lead is how the message OpenCode makes of the command begins, up to the
+	// first place the user's words go in: a message that begins so is shown as
+	// the command, not as the whole text. Empty when too short to tell.
+	Lead string `json:"lead,omitempty"`
+	// Template is the command's text before the user's words go in, as the
+	// server lists it; empty when it does not (an MCP prompt is made on use).
+	Template string `json:"-"`
 }
 
 // McpServer is the state of one MCP server as OpenCode reports it.
@@ -190,6 +199,7 @@ const (
 	maxDiff   = 48 << 10
 	maxTodos  = 100
 	maxSteps  = 200
+	maxSkill  = 64 << 10
 )
 
 type obj = map[string]any
@@ -330,6 +340,12 @@ func ParsePart(p obj) (part Part, ok bool) {
 	switch kind {
 	case "text", "reasoning":
 		if b, _ := p["synthetic"].(bool); b {
+			// The skill a message called, sent with it (SkillParts): shown
+			// folded under the message, not as what the user wrote.
+			if name := str(asObj(p["metadata"]), SkillMeta); name != "" && kind == "text" {
+				part.Type, part.Title, part.Text = "skill", name, truncate(str(p, "text"), maxSkill)
+				return part, true
+			}
 			return part, false
 		}
 		if b, _ := p["ignored"].(bool); b {
@@ -729,7 +745,10 @@ func ParseCommands(raw any) []Command {
 	for _, item := range items {
 		c := asObj(item)
 		if name := str(c, "name"); name != "" {
-			list = append(list, Command{Name: name, Description: str(c, "description"), Source: str(c, "source")})
+			// A template the server makes on use (an MCP prompt) comes as no text.
+			template, _ := c["template"].(string)
+			list = append(list, Command{Name: name, Description: str(c, "description"), Source: str(c, "source"),
+				Template: template, Lead: leadOf(template)})
 		}
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })

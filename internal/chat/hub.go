@@ -1876,16 +1876,25 @@ func (h *Hub) Send(sessionID, text, model, variant string) error {
 	}
 	defer cancel()
 
-	if name, args, ok := h.asCommand(ctx, text); ok {
-		h.inBackground(sessionID, func(run context.Context) error {
-			return h.oc.Command(run, sessionID, name, args, model, variant)
-		})
-		return nil
+	parts := []map[string]any{{"type": "text", "text": text}}
+	if c, args, ok := h.asCommand(ctx, text); ok {
+		// A skill goes with the message as it was typed, in a part the
+		// conversation does not show, as Claude Code sends one. OpenCode's
+		// own call would make the whole skill the user's message. It is still
+		// the way for the other commands, and for a skill that runs a shell
+		// command as it is used, which only OpenCode's call does.
+		if c.Source != "skill" || c.Template == "" || opencode.RunsShell(c.Template) {
+			h.inBackground(sessionID, func(run context.Context) error {
+				return h.oc.Command(run, sessionID, c.Name, args, model, variant)
+			})
+			return nil
+		}
+		parts = opencode.SkillParts(c.Name, c.Template, args, strings.TrimSpace(text))
 	}
 	// A message sent while a turn runs joins it: OpenCode keeps it at once and
 	// the agent reads it when it has finished the step it is on.
 	turn, running := h.begin(sessionID)
-	if err := h.oc.Prompt(ctx, sessionID, text, model, variant); err != nil {
+	if err := h.oc.PromptParts(ctx, sessionID, parts, model, variant); err != nil {
 		if !running {
 			h.settle(sessionID, turn)
 		}
@@ -1894,24 +1903,24 @@ func (h *Hub) Send(sessionID, text, model, variant string) error {
 	return nil
 }
 
-func (h *Hub) asCommand(ctx context.Context, text string) (name, args string, ok bool) {
+func (h *Hub) asCommand(ctx context.Context, text string) (command opencode.Command, args string, ok bool) {
 	text = strings.TrimSpace(text)
 	if !strings.HasPrefix(text, "/") {
-		return "", "", false
+		return opencode.Command{}, "", false
 	}
-	name, args, _ = strings.Cut(text[1:], " ")
+	name, args, _ := strings.Cut(text[1:], " ")
 	if i := strings.IndexAny(name, "\r\n\t"); i >= 0 {
 		name, args = name[:i], name[i:]+" "+args
 	}
 	if name == "" {
-		return "", "", false
+		return opencode.Command{}, "", false
 	}
 	for _, c := range h.commandList(ctx) {
 		if c.Name == name {
-			return name, strings.TrimSpace(args), true
+			return c, strings.TrimSpace(args), true
 		}
 	}
-	return "", "", false
+	return opencode.Command{}, "", false
 }
 
 func (h *Hub) commandList(ctx context.Context) []opencode.Command {

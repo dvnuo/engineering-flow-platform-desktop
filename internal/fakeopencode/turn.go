@@ -274,14 +274,15 @@ func short(text string, max int) string {
 	return text
 }
 
-// turn plays one user message and its scripted reply. variant is the thinking
-// level asked for, "" for the model's default; both messages record it, as
-// OpenCode's do.
+// turn plays one user message and its scripted reply. parts are the
+// message's text parts as they were sent; text is what the user wrote, which
+// the script reads. variant is the thinking level asked for, "" for the
+// model's default; both messages record it, as OpenCode's do.
 //
 // A message sent while the conversation is busy is kept at once, as OpenCode
 // keeps it, and the turn that runs answers it when it has finished what it
 // was doing; a stopped turn leaves it unanswered.
-func (s *Server) turn(sessionID, text string, model obj, variant string) {
+func (s *Server) turn(sessionID string, parts []obj, text string, model obj, variant string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -292,7 +293,7 @@ func (s *Server) turn(sessionID, text string, model obj, variant string) {
 		return
 	}
 	if sess.busy {
-		user := s.userMessage(sess, sessionID, text, model, variant)
+		user := s.userMessage(sess, sessionID, parts, model, variant)
 		sess.steer = append(sess.steer, steered{text: text, user: user})
 		s.save()
 		s.mu.Unlock()
@@ -301,7 +302,7 @@ func (s *Server) turn(sessionID, text string, model obj, variant string) {
 	sess.busy, sess.cancel = true, cancel
 	s.dropReverted(sess)
 	first := len(sess.Messages) == 0
-	user := s.userMessage(sess, sessionID, text, model, variant)
+	user := s.userMessage(sess, sessionID, parts, model, variant)
 	s.publish("session.status", obj{"sessionID": sessionID, "status": obj{"type": "busy"}})
 	s.mu.Unlock()
 
@@ -341,7 +342,7 @@ type steered struct {
 }
 
 // userMessage records what the user sent. The caller holds the lock.
-func (s *Server) userMessage(sess *fsession, sessionID, text string, model obj, variant string) *fmessage {
+func (s *Server) userMessage(sess *fsession, sessionID string, parts []obj, model obj, variant string) *fmessage {
 	if model == nil {
 		model = obj{"providerID": "google-vertex", "modelID": "gemini-3.7-flash"}
 	}
@@ -351,11 +352,17 @@ func (s *Server) userMessage(sess *fsession, sessionID, text string, model obj, 
 	}
 	user := &fmessage{Info: obj{"id": s.id("msg"), "sessionID": sessionID, "role": "user", "agent": "build",
 		"model": model, "time": obj{"created": now()}}}
-	userPart := obj{"id": s.id("prt"), "sessionID": sessionID, "messageID": user.Info["id"], "type": "text", "text": text}
-	user.Parts = []obj{userPart}
+	user.Parts = []obj{}
+	for _, p := range parts {
+		part := clone(p)
+		part["id"], part["sessionID"], part["messageID"] = s.id("prt"), sessionID, user.Info["id"]
+		user.Parts = append(user.Parts, part)
+	}
 	sess.Messages = append(sess.Messages, user)
 	s.publish("message.updated", obj{"info": clone(user.Info)})
-	s.publish("message.part.updated", obj{"part": clone(userPart)})
+	for _, part := range user.Parts {
+		s.publish("message.part.updated", obj{"part": clone(part)})
+	}
 	return user
 }
 
