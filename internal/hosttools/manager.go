@@ -726,6 +726,10 @@ func (m *Manager) Lookup(tool string) (Launch, error) {
 				if err := m.inspectImageLocked(c, &launch); err != nil {
 					return Launch{}, err
 				}
+			case mobileAutoTool:
+				if err := m.mobileAutoLocked(c, &launch); err != nil {
+					return Launch{}, err
+				}
 			}
 			if m.Stand != "" {
 				launch.Path = m.Stand

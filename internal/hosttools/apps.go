@@ -102,7 +102,7 @@ func (m *Manager) RunConnector(ctx context.Context, run ConnectorRun) (Connector
 	cmd.Dir, cmd.Env = run.Dir, launch.Env
 	cmd.Stdout, cmd.Stderr = out, errOut
 	cmd.Stdin = strings.NewReader(run.Stdin)
-	proc, err := start(cmd)
+	proc, err := start(cmd, false)
 	if err != nil {
 		rec.Exit, rec.Note = ExitRefused, "could not be started: "+err.Error()
 		return ConnectorResult{}, fmt.Errorf("%s could not be started: %w", tool, err)

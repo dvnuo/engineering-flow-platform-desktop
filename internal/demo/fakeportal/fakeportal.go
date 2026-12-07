@@ -109,7 +109,7 @@ type Server struct {
 }
 
 // New returns a Portal whose member has Image analysis, Jira, Confluence,
-// GitHub, Jenkins and HEET set up, and has not set up the rest.
+// GitHub, Jenkins, HEET and BrowserStack set up, and has not set up the rest.
 func New() *Server {
 	s := &Server{codes: map[string]string{}, tokens: map[string]bool{}, files: map[string]File{}, Downloads: map[string]int{}}
 	for _, f := range []File{
@@ -122,6 +122,7 @@ func New() *Server {
 		{Name: "splunk", About: "Splunk searches", Config: true},
 		{Name: "pgsql", About: "PostgreSQL queries", Config: true},
 		{Name: "heet", About: "HEET requests", Config: true},
+		{Name: "mobile-auto", About: "BrowserStack App Automate: real Android and iOS devices in BrowserStack's cloud. Start with mobile-auto commands --json", Config: true},
 		{Name: "aws-auth", About: "sign in to AWS accounts and EKS clusters", Config: true},
 		{Name: "aws", About: "the AWS command line", Zip: true},
 		{Name: "kubectl", About: "the Kubernetes command line"},
@@ -168,6 +169,12 @@ func New() *Server {
 			"tools": []string{"heet"}, "hosts": []string{"https://heet.demo.example"},
 			"config":  obj{"version": 1, "heet": obj{"token": "${EFPD_S1}"}},
 			"secrets": obj{"EFPD_S1": "made-up-heet-token"}},
+		// mobile-auto's section, which its helpers read after a command ends.
+		{"id": "browserstack", "title": "BrowserStack", "about": "Real mobile devices for app tests", "configured": true, "source": "member",
+			"tools":   []string{"mobile-auto"},
+			"hosts":   []string{"https://api-cloud.browserstack.com", "https://hub.browserstack.com", "https://local-downloads.browserstack.com"},
+			"config":  obj{"version": 1, "mobile-auto": obj{"default_provider": "browserstack", "defaults": obj{"platform": "android", "network_mode": "public"}, "browserstack": obj{"username": "demo", "access_key": "${EFPD_S1}"}}},
+			"secrets": obj{"EFPD_S1": "made-up-browserstack-key"}},
 		{"id": "nexus", "title": "Nexus", "about": "Components and artifacts", "configured": false, "source": "", "tools": []string{"nexus"}},
 		{"id": "splunk", "title": "Splunk", "about": "Log searches", "configured": false, "source": "", "tools": []string{"splunk"}},
 		{"id": "pgsql", "title": "PostgreSQL", "about": "Database queries", "configured": false, "source": "", "tools": []string{"pgsql"}},

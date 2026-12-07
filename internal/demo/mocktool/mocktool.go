@@ -96,6 +96,14 @@ func Main(name string, args []string, stdout, stderr io.Writer) int {
 			"visible_text": "Sign in\nRequest timed out (504). Try again later.",
 			"model":        "gpt-5.4",
 		}})
+	case name == "mobile-auto" && has("run", "start"):
+		return say(obj{"run_id": "run-demo-1", "status": "ready", "platform": "android",
+			"device": obj{"name": "Google Pixel 9", "os_version": "15.0"}, "app": obj{"app_url": "bs://demo-app"}})
+	case name == "mobile-auto" && has("observe"):
+		return say(obj{"run_id": "run-demo-1", "observation_id": "obs-demo-1", "elements": []obj{
+			{"ref": "obs-demo-1:e1", "role": "button", "name": "Sign in"},
+			{"ref": "obs-demo-1:e2", "role": "textbox", "name": "Username"},
+		}})
 	case name == "jenkins":
 		return say(obj{"job": "demo/main", "last_build": obj{"number": 412, "result": "SUCCESS", "duration_seconds": 318}})
 	}

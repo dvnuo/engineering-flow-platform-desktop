@@ -50,6 +50,8 @@ func refusedCommand(tool string, args []string) string {
 		return ghRefusedCommand(args)
 	case inspectImageTool:
 		return inspectImageRefused(args)
+	case mobileAutoTool:
+		return mobileAutoRefused(args)
 	}
 	return ""
 }

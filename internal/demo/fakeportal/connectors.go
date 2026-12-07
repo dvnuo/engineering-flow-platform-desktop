@@ -11,8 +11,8 @@ import (
 // The member changes their connectors from the app (the Portal's
 // docs/DESKTOP_CONTRACT.md, section 13). The stand-in has forms for Image
 // analysis and Jira, the member's own; Confluence, which follows the group's
-// Default connectors until the member makes it theirs; HEET; and Nexus, not
-// set up yet. The other
+// Default connectors until the member makes it theirs; HEET; BrowserStack; and
+// Nexus, not set up yet. The other
 // connectors answer 404, as a connector the Portal does not let the app
 // change, so the app's way back to the Portal page is shown too.
 
@@ -101,6 +101,26 @@ func newForms() map[string]*connectorForm {
 			managed: true, mode: "custom",
 			items: []obj{field("toggle", "heet_enabled", "Enabled"), field("secret", "heet_token", "HEET token")},
 			own:   formState{values: obj{"heet_enabled": true, "heet_token": "made-up-heet-token"}},
+		},
+		"browserstack": {
+			managed: true, mode: "custom",
+			items: []obj{
+				field("toggle", "mobile_enabled", "Enabled"),
+				field("text", "mobile_browserstack_username", "Username"),
+				field("secret", "mobile_browserstack_access_key", "Access Key"),
+				field("heading", "", "Advanced"),
+				field("select", "mobile_default_platform", "Default platform", "options", []obj{{"value": "", "label": "Ask each time"}, {"value": "android", "label": "Android"}, {"value": "ios", "label": "iOS"}}),
+				field("select", "mobile_network_mode", "Network", "options", []obj{{"value": "", "label": "Public (default)"}, {"value": "private-managed", "label": "Private: start BrowserStack Local with each session"}, {"value": "private-external", "label": "Private: a tunnel your team runs"}}),
+				field("number", "mobile_idle_timeout_seconds", "Idle timeout (seconds)", "min", 30, "max", 300, "placeholder", "300"),
+				field("text", "mobile_appium_version", "Appium version", "placeholder", "2.19.0"),
+				field("text", "mobile_browserstack_appium_base_url", "Appium hub URL", "placeholder", "https://hub-cloud.browserstack.com/wd/hub"),
+				field("text", "mobile_browserstack_api_base_url", "API URL", "placeholder", "https://api-cloud.browserstack.com"),
+				field("toggle", "mobile_video", "Record a video of each session"),
+				field("toggle", "mobile_interactive_debugging", "Allow interactive debugging on the BrowserStack dashboard"),
+			},
+			own: formState{values: obj{"mobile_enabled": true, "mobile_browserstack_username": "demo", "mobile_browserstack_access_key": "made-up-browserstack-key",
+				"mobile_default_platform": "android", "mobile_network_mode": "", "mobile_idle_timeout_seconds": "", "mobile_appium_version": "",
+				"mobile_browserstack_appium_base_url": "", "mobile_browserstack_api_base_url": "", "mobile_video": true, "mobile_interactive_debugging": true}},
 		},
 		"nexus": {
 			mode: "custom",
