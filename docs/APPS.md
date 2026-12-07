@@ -145,8 +145,8 @@ the foot of the Apps view tries an app from any folder.
 | Permission | What the member is told | What it allows |
 | --- | --- | --- |
 | `files` | Folders and files you pick | `spark.files.*` on folders the member picked for the app |
-| `device` | Android phones plugged into this computer: see, copy and remove their screenshots and screen recordings | `spark.device.*` |
-| `model` | Your Image analysis model: send it pictures from the folders above, with the app's questions | `spark.model.ask` |
+| `device` | Android phones plugged into this computer: take a screenshot of what they show, and see, copy and remove their screenshots and screen recordings | `spark.device.*` |
+| `model` | Your Image analysis model: send it pictures the app was given or made, with the app's questions | `spark.model.ask` |
 | `connector:jira` (also `confluence`, `jenkins`, `nexus`, `heet`, `splunk`) | Jira, as you: read and change things there | `spark.connector.run` of that connector's tool, with the member's own settings |
 
 The first time an app opens, Spark names it, its owner and each permission,

@@ -30,7 +30,7 @@ type ADB struct {
 	Path string
 
 	mu      sync.Mutex
-	started map[string]bool // the adb programs whose server was started
+	started map[string]time.Time // per adb program: zero once its server started, else when starting it failed
 }
 
 // endMark ends the output of a command run on the phone: its absence means
@@ -84,11 +84,16 @@ func (a *ADB) program() (string, error) {
 
 // startServer starts adb's server once, with nothing of Spark's for it to
 // hold: a server started by a command whose output Spark reads would keep that
-// output open, and the command would seem never to end.
+// output open, and the command would seem never to end. A start that failed
+// is not tried again for a minute, so a computer where it cannot start (its
+// port taken) does not wait for it before every command.
 func (a *ADB) startServer(ctx context.Context, program string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.started[program] {
+	if a.started == nil {
+		a.started = map[string]time.Time{}
+	}
+	if at, ok := a.started[program]; ok && (at.IsZero() || time.Since(at) < time.Minute) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -96,10 +101,9 @@ func (a *ADB) startServer(ctx context.Context, program string) {
 	cmd := exec.CommandContext(ctx, program, "start-server")
 	hide(cmd)
 	if cmd.Run() == nil {
-		if a.started == nil {
-			a.started = map[string]bool{}
-		}
-		a.started[program] = true
+		a.started[program] = time.Time{}
+	} else {
+		a.started[program] = time.Now()
 	}
 }
 
@@ -281,16 +285,13 @@ func (a *ADB) Remove(ctx context.Context, serial string, files []string) error {
 		}
 	}
 	for len(files) > 0 {
-		var b strings.Builder
+		var words strings.Builder
 		n := 0
-		for n < len(files) && b.Len() < 3000 {
-			f := files[n]
-			fmt.Fprintf(&b, "rm -f %s; am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d %s >/dev/null 2>&1; ",
-				quote(f), quote("file://"+f))
+		for n < len(files) && words.Len() < 1500 {
+			words.WriteString(" " + quote(files[n]))
 			n++
 		}
-		b.WriteString("echo " + endMark)
-		out, err := a.run(ctx, 2*time.Minute, nil, "-s", serial, "shell", b.String())
+		out, err := a.run(ctx, 2*time.Minute, nil, "-s", serial, "shell", removeScript(words.String()))
 		if err != nil {
 			return err
 		}
@@ -300,6 +301,16 @@ func (a *ADB) Remove(ctx context.Context, serial string, files []string) error {
 		files = files[n:]
 	}
 	return nil
+}
+
+// removeScript removes the files (quoted words, each after a space), then
+// endMark. From Android 11 on, a file removed through /sdcard leaves the
+// gallery's list as it goes; an older phone is told of each one, which takes
+// it a moment per file.
+func removeScript(words string) string {
+	return "rm -f" + words + "; " +
+		`if [ "$(getprop ro.build.version.sdk)" -lt 30 ] 2>/dev/null; then for f in` + words +
+		`; do am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$f" >/dev/null 2>&1; done; fi; echo ` + endMark
 }
 
 // Screenshot writes a PNG of what the phone shows now.
