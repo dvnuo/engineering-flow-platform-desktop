@@ -199,6 +199,14 @@ func instructions(commands []Command) string {
 	b.WriteString("Files: the tools see the project folder, so give paths inside /workspace (relative paths work). ")
 	b.WriteString("They cannot read or write anywhere else in the sandbox, such as /tmp or the home folder. ")
 	b.WriteString("Input piped into a command is passed on.\n")
+	for _, c := range list {
+		if c.Name == mobileAutoTool {
+			b.WriteString("\nmobile-auto keeps what it collects in " + guestFolder + "/" + filepath.ToSlash(mobileAutoArtifacts) + ". ")
+			b.WriteString("The paths it prints are the member's PC's, and its observations stay there: to look at the screen, ")
+			b.WriteString("take `mobile-auto screenshot --run-id <run> --out shots/now.png` and open the file in /workspace. ")
+			b.WriteString("A device it starts stays held for the run until `mobile-auto run finish`.\n")
+		}
+	}
 	return b.String()
 }
 

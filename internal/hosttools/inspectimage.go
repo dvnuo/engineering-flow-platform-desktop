@@ -68,14 +68,21 @@ func inspectImageRefused(args []string) string {
 
 // inspectImageOutside names the first argument of inspect-image that would
 // have it read or write a file outside the project folder, or "" when there is
-// none. Every argument but the text of a text option is read as a path, as for
-// gh (pathOutside). A path that passes through a link in the project folder
-// counts as outside, wherever the link leads: the sandbox can make links there.
+// none (filesOutside).
 func inspectImageOutside(args []string, dir, workspace string) string {
+	return filesOutside(args, inspectImageText, dir, workspace)
+}
+
+// filesOutside names the first argument of a tool that would have it read or
+// write a file outside the project folder, or "" when there is none. Every
+// argument but the text of a text option is read as a path, as for gh
+// (pathOutside). A path that passes through a link in the project folder
+// counts as outside, wherever the link leads: the sandbox can make links there.
+func filesOutside(args []string, text map[string]bool, dir, workspace string) string {
 	var files []string
 	for i := 0; i < len(args); i++ {
 		name, _, valued := strings.Cut(args[i], "=")
-		if inspectImageText[name] {
+		if text[name] {
 			if !valued {
 				i++
 			}
@@ -132,8 +139,8 @@ func throughLink(path, folder string) bool {
 func (m *Manager) inspectImageRuns() string { return m.dir(inspectImageTool) }
 
 // stateDir is where a connector's tools keep what they wrote down between
-// runs: inspect-image's AI Platform token. It goes with the settings it was
-// made with (applyLocked).
+// runs: inspect-image's AI Platform token, mobile-auto's configuration and
+// state. It goes with the settings it was made with (applyLocked).
 func (m *Manager) stateDir(id string) string { return m.dir("state", id) }
 
 // inspectImageLocked gives a launch of inspect-image a configuration file of

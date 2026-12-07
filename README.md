@@ -481,6 +481,36 @@ link or junction inside it, is refused with exit code 126, and so are
 path and is not checked. A Portal offers Image analysis to Spark 0.19.0 and
 later.
 
+**BrowserStack** is `mobile-auto`, which drives real Android and iOS devices
+in BrowserStack's cloud with the account of the member's BrowserStack
+connector on the Portal: it uploads a build, starts a device, observes the
+screen, taps and types, takes screenshots, and records and replays tests
+(`mobile-auto commands --json` lists it all). It keeps a device for the agent
+with a helper it leaves running, and a private network with BrowserStack
+Local, the tunnel it starts on this PC; both outlive the command that started
+them. So mobile-auto runs in a job the connector keeps on Windows, and Spark
+remembers its process groups on a Mac (stopping a mobile-auto command ends
+that command alone). Those helpers read its configuration after the command
+has ended, so mobile-auto gets a file of its own with the account in it,
+readable by the member alone, and keeps its state beside it, both in
+`tools\state\browserstack`. When the connector's settings change, when it is
+switched off and at sign-out, Spark stops the helpers and removes the folder;
+on Windows the helpers also end when Spark quits. BrowserStack lets a device
+go once its idle time has passed. mobile-auto can type what a variable
+holds into a device (`--text-env`), where a screenshot shows it, so it runs
+with a few of this PC's variables that say where things are (the system,
+the member's folders, the temporary folder, `BROWSERSTACK_LOCAL_BINARY`), the
+PATH and the proxy, and no credential; `--text-env` itself is refused, as are
+`--config`, `auth login`, `auth logout` and the commands mobile-auto runs
+itself (`_keepalive`), wherever they come among the arguments. Its files stay in the project
+folder as for inspect-image: every argument but the text of a text option
+(`--text`, `--name`, `--appium-value`, the ids and durations) must lead into
+it, not through a link, and what it collects goes to `.spark\mobile-auto\artifacts`,
+where a link anywhere stops it.
+What it observes stays on this PC; the agent takes a screenshot into the
+project to look at the screen, as `.spark\TOOLS.md` says. A Portal offers
+BrowserStack to Spark 0.30.0 and later.
+
 **Network.** The tools use this PC's proxy settings (Windows' own, a proxy
 script included), turned into `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` for
 each tool; when the app itself was started with those variables, they win.
@@ -1253,6 +1283,16 @@ set EFPD_E2E_INSPECT_IMAGE=%TEMP%\inspect-image.exe
 go test ./internal/hosttools -run TestARealInspectImage -v
 ```
 
+`TestARealMobileAuto` runs a real build of `mobile-auto` the same way and has
+it say what it read (`doctor`): its configuration, state and artifacts
+folders. It reaches neither BrowserStack nor a device:
+
+```
+cd <tools checkout> && go build -o %TEMP%\mobile-auto.exe ./cmd/mobile-auto
+set EFPD_E2E_MOBILE_AUTO=%TEMP%\mobile-auto.exe
+go test ./internal/hosttools -run TestARealMobileAuto -v
+```
+
 `TestAMacUpdatesFromARealPortal` (`internal/selfupdate`) is the same for a
 Mac's update: once a release with a Mac build was pulled on that Portal, it
 asks as a Mac, downloads the zip, checks it and replaces a whole app with it.
@@ -1360,6 +1400,12 @@ piece), whether the sandbox has `python3`, and the helper itself, which
 needs Linux and so was only compiled here, not run. A quick check on a real
 sandbox: open the terminal, run `tty` (it should print `/dev/pts/...`) and
 `stty size`, then resize the panel and run `stty size` again.
+
+BrowserStack (0.30.0) ran in the Go tests, with a real build of mobile-auto
+that reached nothing; on Windows a stand-in helper outlived its command and
+ended with the connector's settings. Not tried: a real BrowserStack account
+and device, the real keeper and BrowserStack Local, a Mac, a real sandbox, a
+deployed Portal.
 
 Spark apps (0.15.0) ran in the built app on Windows against the stand-in
 Portal. Not tried: a Mac (a sandboxed frame from the loopback address in
@@ -1893,5 +1939,20 @@ Windows and a Mac (without cgo), and the panel in the browser against the
 stand-ins (the strip, a page asking in a tab not in use, `+`, closing).
 Not tried: the Objective-C that hands a new window to Spark on a Mac
 (never compiled), and the strip in the built app.
+
+0.30.0 adds BrowserStack: `mobile-auto` drives real mobile devices in
+BrowserStack's cloud with the account of the member's BrowserStack connector
+(Portal: the connector offered to 0.30.0 and later; tools: mobile-auto in the
+desktop package). It leaves a helper holding the device, and BrowserStack
+Local, running after its command; they are kept, with its configuration (the
+account in it) and its state, until the connector's settings change, it is
+switched off or the member signs out, and on Windows until Spark quits. It
+runs with no credential in its environment, its files stay in the project
+folder, and a link anywhere in its artifacts folder stops it. It was tried in
+the Go tests against the stand-in Portal (the configuration, the environment,
+the refusals, links, helpers that outlive a command and end with the
+settings) and with a real build of mobile-auto that reached nothing. Not
+tried: a real BrowserStack account and device, a real sandbox, a deployed
+Portal and a Mac.
 
 The app starts no task.

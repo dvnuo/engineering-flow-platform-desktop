@@ -728,6 +728,7 @@ let toolRows: ToolConnector[] = [
   toolRow('github', 'GitHub', 'Repositories, issues and pull requests', 'member', 'off', ['gh'], 14.5 * (1 << 20)),
   toolRow('jenkins', 'Jenkins', 'Jobs, builds and logs', 'platform', 'off', ['jenkins'], 13.1 * (1 << 20)),
   toolRow('heet', 'HEET', 'HEET requests', 'member', 'off', ['heet'], 12.6 * (1 << 20)),
+  toolRow('browserstack', 'BrowserStack', 'Real mobile devices for app tests', 'member', 'off', ['mobile-auto'], 19.7 * (1 << 20)),
   toolRow('nexus', 'Nexus', 'Components and artifacts', '', 'not_set_up', ['nexus'], 12.9 * (1 << 20)),
   toolRow('splunk', 'Splunk', 'Log searches', '', 'not_set_up', ['splunk'], 14 * (1 << 20)),
   toolRow('pgsql', 'PostgreSQL', 'Database queries', '', 'not_set_up', ['pgsql'], 15.3 * (1 << 20)),

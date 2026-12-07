@@ -81,6 +81,24 @@ func helper(args []string) int {
 		for i := 0; i < 64<<10; i++ {
 			fmt.Print(line)
 		}
+	case "mobile-env": // what mobile-auto is handed
+		for _, name := range []string{"EFP_CONFIG", "MOBILE_AUTO_STATE_DIR", "MOBILE_AUTO_ARTIFACTS_DIR"} {
+			fmt.Printf("%s=%s\n", name, os.Getenv(name))
+		}
+		var handed []string
+		for _, pair := range os.Environ() {
+			name, _, _ := strings.Cut(pair, "=")
+			handed = append(handed, name)
+		}
+		fmt.Printf("env=%s\n", strings.Join(handed, ","))
+	case "spawn": // start another process and end at once, the way mobile-auto leaves its helpers
+		time.Sleep(300 * time.Millisecond) // in its job by now
+		cmd := exec.Command(os.Args[0], "sleep")
+		cmd.Env = os.Environ()
+		if err := cmd.Start(); err != nil {
+			return 1
+		}
+		fmt.Printf("child=%d\n", cmd.Process.Pid)
 	case "child": // start another process that outlives this one unless the whole job is stopped
 		cmd := exec.Command(os.Args[0], "sleep")
 		cmd.Env = os.Environ()

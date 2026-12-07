@@ -29,6 +29,10 @@ type Launch struct {
 	// Cleanup, when set, removes what was made for this one run once it has
 	// ended (gh's sign-in).
 	Cleanup func()
+	// Hold, when set, keeps what the tool leaves running for the agent after
+	// a command (mobile-auto's helpers) until the connector's settings change,
+	// it is switched off, or the member signs out.
+	Hold *holder
 }
 
 // Record is one line of the log of what was run.
@@ -234,6 +238,17 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 				" leads outside it. Copy the image into /workspace first")
 		}
 	}
+	if tool == mobileAutoTool {
+		if place := mobileAutoOutside(args, dir, r.Workspace); place != "" {
+			return refuse(req, "mobile-auto reads and writes files in the project folder only, and "+strconv.Quote(place)+
+				" leads outside it. Copy the file into /workspace first, or write under /workspace")
+		}
+		artifacts, err := r.mobileAutoArtifactsEnv()
+		if err != nil {
+			return refuse(req, err.Error())
+		}
+		launch.Env = append(withoutVars(launch.Env, "MOBILE_AUTO_ARTIFACTS_DIR"), artifacts)
+	}
 
 	out, err := os.Create(filepath.Join(req, "out"))
 	if err != nil {
@@ -253,7 +268,8 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 		defer in.Close()
 		cmd.Stdin = in
 	}
-	proc, err := start(cmd)
+	// mobile-auto leaves helpers running for the agent (mobileauto.go).
+	proc, err := start(cmd, launch.Hold)
 	if err != nil {
 		fmt.Fprintf(errOut, "efp: %s could not be started: %v\n", tool, err)
 		return ExitRefused, "could not be started: " + err.Error()

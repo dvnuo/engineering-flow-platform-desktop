@@ -97,9 +97,10 @@ type Manager struct {
 	portal    string
 	profile   *Profile
 	on        map[string]bool
-	paths     map[string]string // tool -> its program on disk
-	jobs      map[string]*job   // connector -> its download
-	failed    map[string]string // connector -> why its download failed
+	paths     map[string]string  // tool -> its program on disk
+	jobs      map[string]*job    // connector -> its download
+	failed    map[string]string  // connector -> why its download failed
+	helpers   map[string]*holder // connector -> what its tool left running (mobile-auto)
 	problem   string
 	outdated  bool // the Portal refused this version of the app; the tools wait for the update
 	checked   time.Time
@@ -450,7 +451,9 @@ func (m *Manager) applyLocked() {
 			if old, err := os.ReadFile(path); err == nil && string(old) == string(c.Config) {
 				continue
 			}
-			// What the tools wrote down goes with the settings it was made with.
+			// What the tools wrote down goes with the settings it was made with,
+			// and so does what they left running.
+			m.endHelpersLocked(c.ID)
 			_ = os.RemoveAll(m.stateDir(c.ID))
 			_ = os.MkdirAll(m.dir("config"), 0o700)
 			// Read-only: a tool asked to "log in" would otherwise write the
@@ -467,6 +470,7 @@ func (m *Manager) applyLocked() {
 				_ = os.Chmod(path, 0o644)
 				_ = os.Remove(path)
 				if id := strings.TrimSuffix(e.Name(), ".yaml"); safeName(id) {
+					m.endHelpersLocked(id)
 					_ = os.RemoveAll(m.stateDir(id))
 				}
 			}
@@ -724,6 +728,10 @@ func (m *Manager) Lookup(tool string) (Launch, error) {
 				}
 			case inspectImageTool:
 				if err := m.inspectImageLocked(c, &launch); err != nil {
+					return Launch{}, err
+				}
+			case mobileAutoTool:
+				if err := m.mobileAutoLocked(c, &launch); err != nil {
 					return Launch{}, err
 				}
 			}
