@@ -8,6 +8,7 @@ import {
   IconStethoscope, IconTerminal, IconTool, IconUsers, IconWorkflow, IconX,
 } from '../icons';
 import { Modal } from './Common';
+import { previewClick } from './Preview';
 import { Markdown } from './Tools';
 
 // What a conversation with no messages yet offers, from the kit's
@@ -44,7 +45,7 @@ export function useStarters(agent: string): { welcome: string; cards: StarterCar
   return { welcome: status?.welcome ?? '', cards: status?.cards ?? [] };
 }
 
-/** A link in the welcome opens in the browser, not in the app's window. */
+/** A file of the project or a block opens in the preview, as in a reply; a web link opens in the browser, not in the app's window. */
 function followLink(e: MouseEvent) {
   const link = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[href]');
   if (!link) return;
@@ -54,7 +55,7 @@ function followLink(e: MouseEvent) {
 
 export function Welcome({ agent, text }: { agent: string; text: string }) {
   return (
-    <div className="home-welcome" onClick={followLink}>
+    <div className="home-welcome" onClick={(e) => previewClick(e, agent) || followLink(e)}>
       <Markdown text={text} streaming={false} agent={agent} />
     </div>
   );
