@@ -1,0 +1,148 @@
+// What is being written to an assistant, with the files attached to it.
+
+import { api, type Attachment, type Command } from '../api';
+import { translate, type Lang } from '../i18n';
+import { selectAgent } from './agents';
+import { agentOf, chatKey, emptyDraft, fail, set, state, t, toast, type Draft } from './core';
+
+/**
+ * Puts text, and files, at the end of what is being written to an assistant
+ * in the conversation shown, for the member to read and send.
+ */
+export function addToComposer(agent: string, text: string, files: Attachment[] = []) {
+  const key = chatKey(agent, state.agent === agent ? state.session : '');
+  const draft = state.drafts[key] ?? emptyDraft;
+  const fresh = files.filter((f) => !draft.files.some((o) => o.path === f.path));
+  setDraft(key, { text: draft.text.trim() ? `${draft.text.trimEnd()}\n\n${text}` : text, files: [...draft.files, ...fresh] });
+  if (state.agent !== agent || state.view !== 'agents') selectAgent(agent, state.agent === agent ? state.session : '');
+  set({ seed: { nonce: state.seed.nonce + 1 } });
+}
+
+/** Puts text into the composer of the open conversation for the user to edit and send. */
+export function fillComposer(text: string) {
+  const key = chatKey(state.agent, state.session);
+  setDraft(key, { ...(state.drafts[key] ?? emptyDraft), text });
+  set({ seed: { nonce: state.seed.nonce + 1 } });
+}
+
+export function setDraft(key: string, draft: Draft) {
+  const drafts = { ...state.drafts };
+  if (!draft.text && draft.files.length === 0) delete drafts[key];
+  else drafts[key] = draft;
+  set({ drafts });
+}
+
+/** Adds files to what is being written in a conversation. */
+function addFiles(key: string, files: Attachment[]) {
+  const draft = state.drafts[key] ?? emptyDraft;
+  const fresh = files.filter((f) => !draft.files.some((o) => o.path === f.path));
+  if (fresh.length) setDraft(key, { ...draft, files: [...draft.files, ...fresh] });
+}
+
+/** Where files dropped or pasted now go: the composer of the open conversation, if one is shown. */
+function composerKey(): string | null {
+  const agent = agentOf(state, state.agent);
+  if (state.view !== 'agents' || !agent?.managed || state.dialog) return null;
+  return chatKey(agent.name, state.session);
+}
+
+export function setDragging(dragging: boolean) {
+  if (state.dragging !== dragging) set({ dragging });
+}
+
+/** Files dropped on the window: they are attached to the message being written. */
+export async function attachDropped(dropped: string[]) {
+  setDragging(false);
+  // A drag within the page that ends on it (a conversation moved in the list)
+  // can come as a drop with one empty path on a Mac: that is no file.
+  const paths = dropped.filter((p) => p !== '');
+  const key = composerKey();
+  if (!key || paths.length === 0) return;
+  const agent = state.agent;
+  try {
+    addFiles(key, await api.AttachPaths(agent, paths));
+    set({ seed: { nonce: state.seed.nonce + 1 } });
+  } catch (e) {
+    fail(e);
+  }
+}
+
+const maxPaste = 25 << 20;
+
+/** Files pasted into the composer (a screenshot, a copied file). */
+export async function attachPasted(agent: string, session: string, files: File[]) {
+  const key = chatKey(agent, session);
+  for (const file of files) {
+    if (file.size > maxPaste) {
+      toast(t('pasteTooLarge', { name: file.name || 'image.png' }), 'error');
+      continue;
+    }
+    try {
+      const data = await base64Of(file);
+      const saved = await api.AttachData(agent, file.name || 'image.png', data);
+      addFiles(key, [{ ...saved, preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined }]);
+    } catch (e) {
+      fail(e);
+    }
+  }
+}
+
+function base64Of(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ''));
+    reader.onerror = () => reject(reader.error ?? new Error('the file could not be read'));
+    reader.readAsDataURL(file);
+  });
+}
+
+// What a message says of its attachments: a list of their paths at its end,
+// under a line that names them, in any of the app's languages.
+const attachedLabels = ['en', 'zh-Hans', 'zh-Hant-HK'].map((lang) => translate(lang as Lang, 'attachedFiles'));
+
+/** The text that is sent for a message with files: the files are named by their paths in the sandbox. */
+export function withAttachments(text: string, files: Attachment[]): string {
+  const body = text.trim();
+  if (files.length === 0) return body;
+  const list = `${t('attachedFiles')}\n` + files.map((a) => `- ${a.path}`).join('\n');
+  return body ? `${body}\n\n${list}` : list;
+}
+
+/** A message's text without its list of attachments, and the attachments. */
+export function splitAttachments(text: string): { body: string; files: Attachment[] } {
+  for (const label of attachedLabels) {
+    const at = text.lastIndexOf(`${label}\n`);
+    if (at < 0 || (at > 0 && text.slice(at - 2, at) !== '\n\n')) continue;
+    const lines = text.slice(at + label.length + 1).split('\n');
+    if (!lines.every((line) => /^- \/\S/.test(line))) continue;
+    const files = lines.map((line) => {
+      const path = line.slice(2).trim();
+      // A folder's path ends in a slash.
+      return { name: path.replace(/\/+$/, '').split('/').pop() || path, path };
+    });
+    return { body: text.slice(0, Math.max(0, at - 2)), files };
+  }
+  return { body: text, files: [] };
+}
+
+/**
+ * A message's text as a command OpenCode ran made it (the command's whole
+ * text, which begins with its lead), told back: `typed` is how it shows, the
+ * command and, when they go in at its end, the words typed after it; `again`
+ * is what to send again or change, the command as typed when it can be told,
+ * else the whole text. A text no command made comes back as it is.
+ */
+export function asTyped(text: string, commands: Command[]): { ran?: Command; typed: string; again: string } {
+  const ran = commands.find((c) => c.lead && text.startsWith(c.lead));
+  if (!ran?.lead) return { typed: text, again: text };
+  const typed = `/${ran.name} ${ran.words ? text.slice(ran.lead.length).trim() : ''}`.trim();
+  return { ran, typed, again: ran.words ? typed : text };
+}
+
+/** asTyped with the commands of an assistant, as the store has them. */
+export const againOf = (agent: string, text: string) => asTyped(text, state.commands[agent] ?? []).again;
+
+/** Gives the message box of the open conversation the keys. */
+export function focusComposer() {
+  set({ seed: { nonce: state.seed.nonce + 1 } });
+}

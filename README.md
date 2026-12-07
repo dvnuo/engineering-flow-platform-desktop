@@ -653,7 +653,7 @@ author. How to write one: `docs/APPS.md`; a whole example:
 `examples/apps/hello`.
 
 An app being made is tried beside its assistant's conversation
-(`internal/appdev`, `frontend/src/trial.ts`, `components/Trial.tsx`). **Try** opens it in the
+(`internal/appdev`, `frontend/src/trial.ts`, `components/panel/Trial.tsx`). **Try** opens it in the
 **App** tab of the side panel, under the same rules and questions as a
 published app, and loads it again by itself when its files change; what it
 throws or logs as an error shows in a bar under it, with **Send to
@@ -683,7 +683,7 @@ schedules nothing itself.
 
 The **Browser** tab of the side panel (or the globe in the conversation's top
 bar) holds a web browser of the assistant's own, on this computer
-(`internal/desktop/browser.go`, `internal/browser`, `components/Browser.tsx`). The member uses
+(`internal/desktop/browser.go`, `internal/browser`, `components/panel/Browser.tsx`). The member uses
 it as any browser: tabs, an address bar, back, forward, reload. The assistant
 drives the same pages with `efp browser` in its sandbox, a command Spark
 answers itself, as it answers `efp app`:
@@ -1109,8 +1109,8 @@ skills is replaced, when no conversation is busy.
 | `internal/secret` | what is kept of the member's sign-in and connectors, sealed for this account of this computer (DPAPI on Windows, a key in the login keychain on a Mac) |
 | `internal/desktop/tools.go`, `internal/desktop/work.go` | what the page can call for them, and the demo's stand-in Portal |
 | `internal/desktop/apps.go`, `internal/desktop/appmake.go`, `internal/apps`, `internal/apppublish`, `frontend/src/apphost.ts` | Spark apps: download and check, the loopback server their frames load from, what they may ask for (storage, files, connectors) and the permissions; the SDK is `internal/apps/sdk`, the guide `docs/APPS.md` (given to an assistant that makes an app, through `docs/embed.go`), an example `examples/apps/hello` |
-| `internal/appdev`, `internal/desktop/appdev.go`, `internal/hosttools/builtin.go`, `internal/hosttools/shot.go`, `internal/apps/folderfs.go`, `internal/apps/sdk/dev.js`, `frontend/src/trial.ts`, `frontend/src/components/Trial.tsx` | an app being made, tried beside its assistant's conversation: `efp app` (a command Spark answers itself), the picture of the window, the folder read as publishing sends it, the helper in its pages, the App tab with its errors and the member's marks |
-| `internal/desktop/browser.go`, `internal/browser`, `frontend/src/components/Browser.tsx` | the browser beside a conversation: `efp browser`, the page laid over the Browser tab (WebView2 on Windows, driven through the DevTools protocol, `view_windows.go`; WKWebView on a Mac, `view_darwin.go`, `webkit*.go`, with the keys of `webkit.js`), the helper it reads pages with (`internal/browser/helper.js`), what the member allows |
+| `internal/appdev`, `internal/desktop/appdev.go`, `internal/hosttools/builtin.go`, `internal/hosttools/shot.go`, `internal/apps/folderfs.go`, `internal/apps/sdk/dev.js`, `frontend/src/trial.ts`, `frontend/src/components/panel/Trial.tsx` | an app being made, tried beside its assistant's conversation: `efp app` (a command Spark answers itself), the picture of the window, the folder read as publishing sends it, the helper in its pages, the App tab with its errors and the member's marks |
+| `internal/desktop/browser.go`, `internal/browser`, `frontend/src/components/panel/Browser.tsx` | the browser beside a conversation: `efp browser`, the page laid over the Browser tab (WebView2 on Windows, driven through the DevTools protocol, `view_windows.go`; WKWebView on a Mac, `view_darwin.go`, `webkit*.go`, with the keys of `webkit.js`), the helper it reads pages with (`internal/browser/helper.js`), what the member allows |
 | `internal/selfupdate`, `internal/desktop/update.go` | the app's own updates: the check, the download and what is checked of it, the swap and the restart |
 | `internal/desktop/usage.go`, `internal/usage` | what was used, kept until the Portal has it (see "Usage on the Portal") |
 | `internal/version` | the version, in one place |
@@ -1119,7 +1119,7 @@ skills is replaced, when no conversation is busy.
 | `tools/release` | describes a build and publishes it as a GitHub release |
 | `internal/ghrelease` | the calls to GitHub's API that publishing needs, with the standard library alone |
 | `internal/demo` | the stand-ins behind demo mode and the tests: `mocklor` (lor), `fakeopencode` (OpenCode in a sandbox), `fakeportal` (the EFP Portal), `fakegithub` (GitHub), `mocktool` (the connectors' tools) |
-| `frontend/src` | the interface: `store.ts` (state), `commands.ts` (the app's slash commands), `components/`, `brand.tsx`, `styles.css` |
+| `frontend/src` | the interface: `store/` (the state and what changes it, a file for each part of the page), `api/` (the Go side as the page sees it), `commands.ts` (the app's slash commands), `i18n/` (a file for each language), `components/` (by the part of the window: `frame`, `agents`, `chat`, `panel`, `apps`, `connectors`, `tasks`), `mock/` (the stand-in of `npm run dev`), `brand.tsx`, `styles.css` |
 | `brand/Spark` | where the app's icons, flame and wordmark come from, in the Spark A08 brand package |
 | `tools/smoke`, `internal/desktop/smoke*.go` | the end-to-end check of the built app |
 | `tools/e2e` | a script that serves the EFP Portal's own code for `TestAgainstARealPortal`, and a stand-in GitHub (`internal/demo/fakegithub`) on two local ports, to try a release from publishing to the update |
@@ -1213,7 +1213,7 @@ dark, and speaks their language before the settings are read.
 The window has no title bar from Windows. The top row of the page is the
 title bar: the window is moved by it, a double click on it maximises, and the
 minimise, maximise and close buttons in its right corner are drawn by the
-page (`frontend/src/components/Window.tsx`).
+page (`frontend/src/components/frame/Window.tsx`).
 
 The icons are the package's. The Windows icon is the flame alone, without
 the white tile, so the taskbar shows through it: `build/windows/icon.ico`
@@ -1232,7 +1232,7 @@ Kong vocabulary (設定, 預設, 檔案, 訊息, 伺服器, 網絡) and was writ
 English, not converted from the Simplified table. With nothing chosen in
 Settings the app follows the system: Hong Kong, Macau, Taiwan, any `zh-Hant`
 and Cantonese get Traditional, other Chinese gets Simplified. The tables are
-in `frontend/src/i18n.ts`.
+in `frontend/src/i18n`, a file for each language.
 
 ## Tests
 
@@ -1992,5 +1992,20 @@ the order of `params`, the stand-in Portal's lists), `go vet` for Windows
 and a Mac, the page in the browser against the stand-ins, and in the built
 app with `tools\smoke\starters.js`. Not tried: a real Portal with real
 connectors, and a Mac.
+
+0.31.1 changes no behaviour: the page's code left its four long files.
+`store.ts` is now `store/`, a file for each part of the page (conversations,
+the model menu, the panel, apps, connectors and so on) around `core.ts`,
+which holds the state; `api.ts` is `api/`, the calls in `bridge.ts` and the
+types by what they are about; `i18n.ts` is `i18n/`, a file for each
+language; and `mock.ts` is `mock/`, the stand-in's state and methods in its
+`index.ts` and the parts that keep none beside them. Each folder's
+`index.ts` names what the rest of the page may use, as the old file did. The
+components moved into folders by the part of the window they draw (`frame`,
+`agents`, `chat`, `panel`, `apps`, `connectors`, `tasks`); the Tasks view's
+file is now `Tasks.tsx`, and `Common.tsx` stays where it was. Tried with
+`npm run build`, the Go tests on Windows, the page in the browser against
+the stand-ins, and in the built app with `tools\smoke\window.js`,
+`tools\smoke\apps.js` and `tools\smoke\drive.js`.
 
 The app starts no task.

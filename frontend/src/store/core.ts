@@ -1,0 +1,314 @@
+// The store itself: the state, how it changes and how a component reads it,
+// and the notes and dialogs over the page. The other modules of this folder
+// change the state through set; index.ts names what components may call.
+
+import { useSyncExternalStore } from 'react';
+import {
+  errorText, windowShows, type AgentKitView, type AgentView, type AppCard, type AppDraft, type AppList, type AppOpening,
+  type Attachment, type BrowserState, type Command, type Environment, type McpServer, type Message, type Models,
+  type Permission, type PortalTasks, type Preview, type Published, type PublishStep, type QuestionRequest, type Session,
+  type ToolsStatus, type UpdateState, type WindowTarget,
+} from '../api';
+import { systemLang, translate, type Key, type Lang } from '../i18n';
+
+/** A message the user sent that the server has not echoed back yet. */
+export interface Pending {
+  id: string;
+  text: string;
+  afterId: string; // the newest message at the time of sending
+  error: string;
+}
+
+export interface Chat {
+  messages: Message[];
+  pending: Pending[];
+  permissions: Permission[];
+  questions: QuestionRequest[]; // what the agent asks and waits for
+  busy: boolean;
+  retry: string;
+  error: string;
+  loaded: boolean;
+  live: boolean;
+}
+
+/** What is in the composer of a conversation, kept while the user looks elsewhere. */
+export interface Draft {
+  text: string;
+  files: Attachment[];
+}
+
+export interface SessionsOf {
+  list: Session[];
+  live: boolean;
+  loaded: boolean;
+}
+
+export type Dialog =
+  | { kind: 'new-agent' }
+  | { kind: 'adopt'; name: string; fields: Record<string, string> }
+  | { kind: 'remove-agent'; name: string; sandbox: string }
+  | { kind: 'kit'; name: string }
+  | { kind: 'delete-session'; agent: string; session: Session }
+  | { kind: 'settings' }
+  | { kind: 'help' }
+  | { kind: 'update' }
+  | { kind: 'image'; src: string; name: string }
+  | { kind: 'share'; agent: string; session: Session }
+  | { kind: 'app-allow'; app: AppCard }
+  | { kind: 'app-link'; app: string; url: string; answer: (open: boolean) => void }
+  | { kind: 'app-grants'; app: AppCard }
+  | { kind: 'app-new' }
+  | { kind: 'app-publish'; draft: AppDraft }
+  | { kind: 'app-manage'; id: string; name: string };
+
+/**
+ * What the rail switches between: the agents with their conversations, the
+ * connectors, and for a member who signed in to the EFP Portal their apps and
+ * tasks there.
+ */
+export type View = 'agents' | 'connectors' | 'apps' | 'tasks';
+
+/** A list read from the Portal: what came last, and whether it is being asked for. */
+export interface Listing<T> {
+  data: T | null;
+  loading: boolean;
+  error: string;
+}
+
+/** The MCP servers of one agent, as last read. */
+export interface McpOf {
+  list: McpServer[];
+  loaded: boolean;
+  error: string;
+  switching: string; // the server whose switch was just used
+}
+
+/**
+ * What the find bar of a conversation is asked to look for when the
+ * conversation opens from a search: the words, and the message to go to.
+ */
+export interface FindRequest {
+  agent: string;
+  session: string;
+  query: string;
+  message: string;
+  nonce: number;
+}
+
+export interface Toast {
+  id: number;
+  text: string;
+  kind: 'info' | 'error';
+}
+
+export interface State {
+  booted: boolean;
+  env: Environment | null;
+  lang: Lang;
+  dark: boolean;
+  agents: AgentView[];
+  agentsError: string;
+  agent: string; // the selected agent
+  session: string; // the open conversation; '' is a new one not created yet
+  sessions: Record<string, SessionsOf>;
+  chats: Record<string, Chat>;
+  models: Record<string, Models>;
+  commands: Record<string, Command[]>;
+  mcp: Record<string, McpOf>;
+  tools: ToolsStatus | null; // the Portal sign-in and the tools that run on this PC
+  toolsBusy: string; // what was just asked for: 'signin', 'refresh', or a connector's id
+  update: UpdateState | null; // the app's own version, and the newer build on offer
+  kits: Record<string, AgentKitView>; // the instructions and skills of an agent, as last read
+  apps: Listing<AppList>;
+  running: AppOpening | null; // the app open full-page in the Apps view
+  opening: string; // the app being opened: its files may be on their way
+  icons: Record<string, string>; // app id -> its icon as a data: address
+  making: AppDraft[]; // the apps being made on this computer
+  publish: PublishRun | null; // the publication the Publish dialog shows
+  tasks: Listing<PortalTasks>;
+  view: View;
+  connector: string; // what is open in the Connectors view: "portal", "tool:<id>" or "mcp:<name>"; '' for the first there is
+  app: string; // the app that is open in the Apps view
+  task: string; // the task that is open in the Tasks view
+  seed: { nonce: number }; // the composer takes the focus when this changes
+  drafts: Record<string, Draft>; // by chatKey
+  unread: Record<string, true>; // conversations whose turn ended while the user was not looking, by chatKey
+  dragging: boolean; // files are being dragged over the window
+  dialog: Dialog | null;
+  toasts: Toast[];
+  pane: boolean; // the list column is shown
+  // A window of one conversation (internal/bridge): the conversation it was opened
+  // on; null in the main window.
+  single: WindowTarget | null;
+  elsewhere: Record<string, true>; // conversations open in windows of their own, by chatKey; the main window's
+  order: Record<string, string[]>; // by agent: the order the member dragged its conversations into; none is by latest activity
+  panel: Panel | null; // the tab the panel beside the conversation shows; null when it is closed
+  preview: PreviewState | null; // what its Preview tab shows
+  trial: Trial | null; // the app being made, tried in its App tab (trial.ts)
+  browsers: Record<string, BrowserState>; // by agent: its browser, as its Browser tab shows it
+  find: FindRequest | null; // what the find bar of the conversation opened from a search looks for
+  indexed: Record<string, number>; // by agent: counts the times more of its conversations became searchable
+}
+
+/**
+ * An app being made, tried beside the conversation of the assistant that
+ * makes it, by the member and by the assistant (efp app). One at a time.
+ */
+export interface Trial {
+  agent: string;
+  folder: string;
+  /** Its folder as the assistant's sandbox sees it. */
+  path: string;
+  name: string;
+  /** The open session; null while it opens, or while it asks. */
+  opening: AppOpening | null;
+  /** What it asks for, until the member allows it. */
+  asking: AppCard | null;
+  /** Goes up with every load: the frame is made anew. */
+  load: number;
+  busy: boolean;
+  error: string;
+  /**
+   * The assistant opened, reloaded or drove it, or its files changed: its
+   * calls to the member's files and connectors are held back, unless the
+   * member lets them through (trusted).
+   */
+  guarded: boolean;
+  trusted: boolean;
+  /** Errors since it was loaded, and calls held back. */
+  errors: number;
+  held: number;
+  /** The member is marking the page; the marks so far. */
+  marking: boolean;
+  marks: TrialMark[];
+}
+
+/** A mark the member put on the tried app, for the assistant. */
+export interface TrialMark {
+  n: number;
+  /** A box drawn over the page, rather than one element. */
+  area: boolean;
+  selector: string;
+  tag: string;
+  text: string;
+  /** How the page text names it, for what can be clicked or typed into. */
+  describe: string;
+  note: string;
+}
+
+/** A publication of an app being made, as it goes. */
+export interface PublishRun {
+  draft: string;
+  steps: Partial<Record<PublishStep['step'], { state: PublishStep['state']; note: string }>>;
+  busy: boolean;
+  error: string;
+  done: Published | null;
+}
+
+/** The tabs of the panel beside the conversation. */
+export type Panel = 'files' | 'preview' | 'terminal' | 'app' | 'browser';
+
+/** What the preview panel is asked to show: a file of a project folder, or a block of a reply. */
+export type PreviewSource =
+  | { kind: 'file'; agent: string; path: string }
+  | { kind: 'block'; lang: 'html' | 'svg' | 'mermaid'; text: string };
+
+export interface PreviewState {
+  source: PreviewSource;
+  /** What is shown; while a file is read anew, the version before. */
+  shown: Preview | null;
+  error: string;
+  loading: boolean;
+  /** The version of the file that was read last, or tried: the panel reads it again when it changes. */
+  stamp: string;
+}
+
+export const emptyChat: Chat = {
+  messages: [], pending: [], permissions: [], questions: [], busy: false, retry: '', error: '', loaded: false, live: false,
+};
+
+export const emptyDraft: Draft = { text: '', files: [] };
+
+export const noListing = { data: null, loading: false, error: '' };
+
+export let state: State = {
+  booted: false, env: null, lang: systemLang(), dark: false,
+  agents: [], agentsError: '', agent: '', session: '',
+  sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, tools: null, toolsBusy: '', update: null,
+  kits: {}, apps: noListing, running: null, opening: '', icons: {}, making: [], publish: null, tasks: noListing,
+  view: 'agents', connector: '', app: '', task: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,
+  dialog: null, toasts: [], pane: true, single: null, elsewhere: {}, order: {}, panel: null, preview: null, trial: null,
+  browsers: {}, find: null, indexed: {},
+};
+
+const listeners = new Set<() => void>();
+
+export function set(patch: Partial<State>) {
+  const before = state;
+  state = { ...state, ...patch };
+  // A window of one conversation that goes on to another (a fork, a new one)
+  // says so: the main window leaves that one to it.
+  if (state.single && before.single && (state.agent !== before.agent || state.session !== before.session)) {
+    void windowShows(state.agent, state.session).catch(() => undefined);
+  }
+  listeners.forEach((l) => l());
+}
+
+export function getState(): State {
+  return state;
+}
+
+/** Subscribes a component to one slice; the selector must return a stored value, not build one. */
+export function useStore<T>(selector: (s: State) => T): T {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => selector(state),
+  );
+}
+
+export function useT() {
+  const lang = useStore((s) => s.lang);
+  return (key: Key, vars?: Record<string, string>) => translate(lang, key, vars);
+}
+
+export function t(key: Key, vars?: Record<string, string>) {
+  return translate(state.lang, key, vars);
+}
+
+export const chatKey = (agent: string, session: string) => `${agent}\n${session}`;
+
+export function chatOf(s: State, agent: string, session: string): Chat {
+  return s.chats[chatKey(agent, session)] ?? emptyChat;
+}
+
+export function updateChat(agent: string, session: string, change: (c: Chat) => Chat) {
+  const key = chatKey(agent, session);
+  set({ chats: { ...state.chats, [key]: change(state.chats[key] ?? emptyChat) } });
+}
+
+export function agentOf(s: State, name: string): AgentView | undefined {
+  return s.agents.find((a) => a.name === name);
+}
+
+let toastId = 0;
+
+export function toast(text: string, kind: Toast['kind'] = 'info') {
+  const id = ++toastId;
+  set({ toasts: [...state.toasts, { id, text, kind }] });
+  setTimeout(() => set({ toasts: state.toasts.filter((x) => x.id !== id) }), kind === 'error' ? 9000 : 3500);
+}
+
+export function dismissToast(id: number) {
+  set({ toasts: state.toasts.filter((x) => x.id !== id) });
+}
+
+export function fail(e: unknown) {
+  toast(errorText(e), 'error');
+}
+
+export function openDialog(dialog: Dialog | null) {
+  set({ dialog });
+}

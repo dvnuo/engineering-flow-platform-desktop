@@ -1,0 +1,71 @@
+// The assistants, and the models and commands they work with.
+
+import type { KitChoice, KitStatus } from './kit';
+
+export type ConnState = 'stopped' | 'starting' | 'ready' | 'error';
+
+export interface AgentKitView {
+  choice: KitChoice;
+  status: KitStatus;
+}
+
+export interface AgentView {
+  name: string;
+  workspace: string;
+  model: string;
+  /** The thinking level picked, an OpenCode variant name such as high; empty for the model's default. */
+  effort: string;
+  kit: KitChoice;
+  managed: boolean;
+  sandbox: string; // running, stopped, unknown, missing
+  state: ConnState;
+  detail: string;
+  fields: Record<string, string>;
+}
+
+export interface AgentList {
+  agents: AgentView[];
+  error: string;
+}
+
+/** The model or thinking level of an agent changed, in this window or another; a field left out did not change. */
+export interface AgentChoice {
+  name: string;
+  model?: string;
+  effort?: string;
+}
+
+export interface AgentStatus {
+  name: string;
+  state: ConnState;
+  detail: string;
+}
+
+export interface Model {
+  id: string;
+  name: string;
+  provider: string;
+  providerName: string;
+  /** Its thinking levels (OpenCode's variants), from least to most thinking; empty when it has no such choice. */
+  variants: string[];
+  /** The newest model of its family at its provider: the menu shows these, the others under "More models". */
+  latest: boolean;
+  /** Its context window in tokens; missing when the server does not say. */
+  context?: number;
+}
+
+export interface Models {
+  default: string;
+  items: Model[];
+}
+
+export interface Command {
+  name: string;
+  description: string;
+  /** Where the server has it from: skill, mcp (a prompt of an MCP server) or command. */
+  source?: string;
+  /** How the message OpenCode makes of the command begins: such a message shows as the command. */
+  lead?: string;
+  /** What follows the lead in such a message is the words typed after the command. */
+  words?: boolean;
+}

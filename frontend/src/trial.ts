@@ -1,5 +1,5 @@
 // An app being made, tried beside the conversation of the assistant that
-// makes it. Its frame lives in TrialHost (components/Trial.tsx) for as long as
+// makes it. Its frame lives in TrialHost (components/panel/Trial.tsx) for as long as
 // it is open, laid over the App tab of the panel when that is shown, so that
 // what the assistant asks with `efp app` (internal/appdev) is carried out whatever
 // the member looks at. Spark's helper in the app's pages (dev.js) reports what

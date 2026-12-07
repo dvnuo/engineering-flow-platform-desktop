@@ -7,17 +7,17 @@ import {
 import { isMac } from './platform';
 import { setChatLook, zoomChat } from './chatlook';
 import { Mark, Wordmark, reducedMotion } from './brand';
-import { Rail } from './components/Rail';
-import { AgentsPane } from './components/Sidebar';
-import { ConnectorsPane, ConnectorsView } from './components/Connectors';
-import { TasksPane, TasksView } from './components/Portal';
-import { AppHost, AppsPane, AppsView } from './components/Apps';
-import { TrialHost } from './components/Trial';
+import { Rail } from './components/frame/Rail';
+import { AgentsPane } from './components/agents/Sidebar';
+import { ConnectorsPane, ConnectorsView } from './components/connectors/Connectors';
+import { TasksPane, TasksView } from './components/tasks/Tasks';
+import { AppHost, AppsPane, AppsView } from './components/apps/Apps';
+import { TrialHost } from './components/panel/Trial';
 import { listenTrial } from './trial';
-import { ChatView, Header } from './components/Chat';
-import { DialogHost, Welcome } from './components/Dialogs';
+import { ChatView, Header } from './components/chat/Chat';
+import { DialogHost, Welcome } from './components/frame/Dialogs';
 import { Toasts } from './components/Common';
-import { WindowControls } from './components/Window';
+import { WindowControls } from './components/frame/Window';
 
 /**
  * When the flame winks while the app starts, in milliseconds. The first wink
