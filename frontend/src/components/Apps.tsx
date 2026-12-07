@@ -6,6 +6,7 @@
 import { useRef } from 'react';
 import { api, type AppCard as Card } from '../api';
 import { useAppHost } from '../apphost';
+import { tryDraft } from '../trial';
 import { closeApp, fail, loadApps, openDialog, reloadApp, runApp, runAppFolder, useStore, useT } from '../store';
 import type { Key } from '../i18n';
 import { IconChevron, IconFolder, IconGrid, IconMore, IconPlus, IconRefresh, IconShield } from '../icons';
@@ -48,7 +49,7 @@ export function AppsPane() {
   const picked = useStore((s) => s.app);
   const running = useStore((s) => s.running);
   const making = useStore((s) => s.making);
-  const opening = useStore((s) => s.opening);
+  const tried = useStore((s) => s.trial?.folder ?? '');
   const list = apps.data?.apps ?? [];
   const mine = list.filter((a) => a.mine);
   const shared = list.filter((a) => !a.mine);
@@ -78,18 +79,18 @@ export function AppsPane() {
       <div className="side-scroll">
         {making.length > 0 && <div className="side-label"><span>{t('appsMaking')}</span></div>}
         {making.map((d) => {
-          const shown = running?.app.local && running.app.folder === d.folder;
+          const shown = tried === d.folder;
           return (
             <div
               key={d.id} className={`nav-row${shown ? ' open' : ''}`} data-draft={d.id} title={d.problem || d.path}
-              onClick={() => { if (!shown && !d.problem && !opening) void runAppFolder(d.folder); }}
+              onClick={() => { if (!d.problem) void tryDraft(d.agent, d.folder, d.path); }}
             >
               <span className={`dot ${shown ? 'ready' : d.problem ? 'error' : 'stopped'}`} />
               <span className="agent-name">{d.name}</span>
             </div>
           );
         })}
-        {running?.app.local && !making.some((d) => d.folder === running.app.folder) && (
+        {running?.app.local && (
           <>
             <div className="side-label"><span>{t('appFromFolder')}</span></div>
             {row(running.app)}

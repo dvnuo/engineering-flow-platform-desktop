@@ -6,7 +6,7 @@ import {
 } from '../store';
 import {
   IconAlert, IconArrowDown, IconCheck, IconCopy, IconEdit, IconFiles, IconFolder, IconFork, IconHelp, IconPlus, IconRefresh, IconShare, IconShield,
-  IconTerminal, IconWindow,
+  IconGrid, IconTerminal, IconWindow,
 } from '../icons';
 import { Mark, type MarkState } from '../brand';
 import { copyText, Spinner } from './Common';
@@ -83,6 +83,7 @@ export function Header({ title, agent, session }: { title: string; agent?: Agent
   const member = useStore((s) => s.tools?.signedIn === true);
   const single = useStore((s) => s.single !== null);
   const panel = useStore((s) => s.panel);
+  const trying = useStore((s) => s.trial?.agent ?? '');
   return (
     <header className="topbar">
       <div className="topbar-title" title={title}>{title}</div>
@@ -127,6 +128,14 @@ export function Header({ title, agent, session }: { title: string; agent?: Agent
           >
             <IconTerminal />
           </button>
+          {trying === agent.name && !single && (
+            <button
+              type="button" className={`icon-btn${panel === 'app' ? ' on' : ''}`} title={t('trialButton')} aria-pressed={panel === 'app'}
+              data-action="trial" onClick={() => togglePanel('app')}
+            >
+              <IconGrid />
+            </button>
+          )}
           <button type="button" className="icon-btn" title={t('openFolder')} onClick={() => void api.OpenWorkspace(agent.name).catch(fail)}>
             <IconFolder />
           </button>

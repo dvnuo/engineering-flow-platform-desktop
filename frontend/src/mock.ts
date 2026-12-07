@@ -9,7 +9,10 @@
 // no Portal is set), ?apps=none|off|fail and ?tasks=none|fail change what the
 // Portal's lists hold, ?kit=error|pending shows an agent's instructions and
 // skills in those states, ?boot=<ms> holds the start that long to show the
-// splash (?boot=fail: the start fails).
+// splash (?boot=fail: the start fails). An app being made is tried beside its
+// assistant's conversation with Spark's real helper in it; window.mockAppDev(op,
+// args) asks of it what the assistant's efp app would, and window.mockAppTouch()
+// stands for a change of its files.
 
 import type {
   AgentChoice, AgentKitView, AgentView, Api, AssistantType, Attachment, Environment, KitChoice, KitStatus, McpServer, Message, Part, Permission,
@@ -18,6 +21,7 @@ import type {
 } from './api';
 import { demoFolder, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './mockfiles';
 import { demoTerminals } from './mockterm';
+import devHelper from '../../internal/apps/sdk/dev.js?raw';
 
 type Handler = (payload: unknown) => void;
 
@@ -578,6 +582,48 @@ document.getElementById('d').onclick=function(){call('spark.ui.openLink',{url:'h
 
 let appSessions = 0;
 
+// --- an app being made, tried beside its assistant's conversation (trial.ts) ---
+
+/** The page of the app being made: Spark's helper first, as the app server puts it, and a bug to find. */
+const trialPage = () => `<!doctype html><html><head><meta charset="utf-8"><script>${devHelper}<\/script><style>
+body{font:14px 'Segoe UI',system-ui,sans-serif;margin:20px;color:#212121;background:#fff}
+:root[data-theme=dark] body{color:#f5f5f5;background:#191919}
+h2{margin:0 0 12px}label{display:block;margin:10px 0}input{font:inherit;padding:4px 8px;margin-left:6px}
+button{font:inherit;padding:5px 12px;margin:0 6px 6px 0}.note{color:#777;font-size:12px}
+</style></head><body><h2>Release notes</h2>
+<p class="note">Drafts the notes of a release from its Jira issues.</p>
+<label>Version <input id="version" placeholder="2.4.0"></label>
+<button id="draft">Draft the notes</button><button id="jira">Fetch issues</button>
+<ul id="notes"></ul><script>
+var n=1,w={};addEventListener('message',function(e){if(e.source!==parent)return;var m=e.data;
+if(m&&m.method==='spark.context'){document.documentElement.dataset.theme=m.params.theme;return}
+if(m&&w[m.id]){w[m.id](m.error?{error:m.error}:m.result);delete w[m.id]}});
+function call(method,params){return new Promise(function(r){var id=n++;w[id]=r;parent.postMessage({jsonrpc:'2.0',id:id,method:method,params:params||{}},'*')})}
+call('spark.initialize').then(function(i){document.documentElement.dataset.theme=i.context.theme;console.log('release notes ready for', i.app.name)});
+document.getElementById('draft').onclick=function(){var v=document.getElementById('version').value;
+var li=document.createElement('li');li.textContent='Release '+v.trim()+': '+v.lenght.toFixed(0)+' changes';document.getElementById('notes').appendChild(li)};
+document.getElementById('jira').onclick=function(){call('spark.connector.run',{connector:'jira',args:['issue','list']}).then(function(r){
+var li=document.createElement('li');li.textContent=r&&r.error?'Jira: '+r.error.message:'Jira answered';document.getElementById('notes').appendChild(li)})};
+<\/script></body></html>`;
+
+let trialStamp = 1;
+const trialAsks = new Map<string, (answer: { result: unknown; problem: string }) => void>();
+let trialAsked = 0;
+Object.assign(window, {
+  /** Asks the app tried beside a conversation what efp app would ask, and gives the answer. */
+  mockAppDev(op: string, args: Record<string, unknown> = {}, agent = 'opencode-lor-work') {
+    const id = `ask-${++trialAsked}`;
+    return new Promise((resolve) => {
+      trialAsks.set(id, resolve);
+      emit('appdev:command', { id, agent, op, args });
+    });
+  },
+  /** Stands for a change of the tried app's files. */
+  mockAppTouch() {
+    trialStamp++;
+  },
+});
+
 function openSample(card: AppCard): AppOpening {
   if (!allowedApps.has(card.id)) return { ask: true, app: card, session: '', url: '', allowed: [] };
   return {
@@ -1049,6 +1095,32 @@ const mock: Api = {
   },
   async AppForget(appId) {
     allowedApps.delete(appId);
+  },
+  async AppTry(_agent, folder) {
+    const d = drafts.find((x) => x.folder === folder);
+    if (!d) throw `${folder} is not inside the project folder`;
+    await sleep(250);
+    const card: AppCard = {
+      id: `dev-${d.id}`, name: d.name, description: d.description, owner: 'this computer', mine: true, version: 'local',
+      permissions: d.name === 'Release notes' ? ['connector:jira'] : [], hasIcon: false, page: '', allowed: true, local: true, folder: d.folder,
+    };
+    // A blob: page, whose short address reads in a stack trace as an app's own does.
+    const url = URL.createObjectURL(new Blob([trialPage()], { type: 'text/html' }));
+    return { ask: false, app: card, session: `s${++appSessions}`, url, allowed: card.permissions };
+  },
+  async AppFolderStamp() {
+    return `stamp-${trialStamp}`;
+  },
+  async AppDevAnswer(id, result, problem) {
+    const answer = trialAsks.get(id);
+    trialAsks.delete(id);
+    answer?.({ result: result ? JSON.parse(result) : null, problem });
+  },
+  async AppTrialPicture(_agent, box) {
+    await sleep(200);
+    const name = `app-marks-${Math.round(box.width)}x${Math.round(box.height)}.png`;
+    pasted.set(`/workspace/uploads/${name}`, placeholderPicture('The app with its marks'));
+    return { name, path: `/workspace/uploads/${name}` };
   },
   async AppDrafts() {
     return copy(drafts);

@@ -133,6 +133,53 @@ export interface State {
   order: Record<string, string[]>; // by agent: the order the member dragged its conversations into; none is by latest activity
   panel: Panel | null; // the tab the panel beside the conversation shows; null when it is closed
   preview: PreviewState | null; // what its Preview tab shows
+  trial: Trial | null; // the app being made, tried in its App tab (trial.ts)
+}
+
+/**
+ * An app being made, tried beside the conversation of the assistant that
+ * makes it, by the member and by the assistant (efp app). One at a time.
+ */
+export interface Trial {
+  agent: string;
+  folder: string;
+  /** Its folder as the assistant's sandbox sees it. */
+  path: string;
+  name: string;
+  /** The open session; null while it opens, or while it asks. */
+  opening: AppOpening | null;
+  /** What it asks for, until the member allows it. */
+  asking: AppCard | null;
+  /** Goes up with every load: the frame is made anew. */
+  load: number;
+  busy: boolean;
+  error: string;
+  /**
+   * The assistant opened, reloaded or drove it, or its files changed: its
+   * calls to the member's files and connectors are held back, unless the
+   * member lets them through (trusted).
+   */
+  guarded: boolean;
+  trusted: boolean;
+  /** Errors since it was loaded, and calls held back. */
+  errors: number;
+  held: number;
+  /** The member is marking the page; the marks so far. */
+  marking: boolean;
+  marks: TrialMark[];
+}
+
+/** A mark the member put on the tried app, for the assistant. */
+export interface TrialMark {
+  n: number;
+  /** A box drawn over the page, rather than one element. */
+  area: boolean;
+  selector: string;
+  tag: string;
+  text: string;
+  /** How the page text names it, for what can be clicked or typed into. */
+  describe: string;
+  note: string;
 }
 
 /** A publication of an app being made, as it goes. */
@@ -145,7 +192,7 @@ export interface PublishRun {
 }
 
 /** The tabs of the panel beside the conversation. */
-export type Panel = 'files' | 'preview' | 'terminal';
+export type Panel = 'files' | 'preview' | 'terminal' | 'app';
 
 /** What the preview panel is asked to show: a file of a project folder, or a block of a reply. */
 export type PreviewSource =
@@ -176,7 +223,7 @@ let state: State = {
   sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, tools: null, toolsBusy: '', update: null,
   kits: {}, apps: noListing, running: null, opening: '', icons: {}, making: [], publish: null, tasks: noListing,
   view: 'agents', connector: '', app: '', task: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,
-  dialog: null, toasts: [], pane: true, single: null, elsewhere: {}, order: {}, panel: null, preview: null,
+  dialog: null, toasts: [], pane: true, single: null, elsewhere: {}, order: {}, panel: null, preview: null, trial: null,
 };
 
 const listeners = new Set<() => void>();
@@ -264,6 +311,31 @@ export function openPanel(panel: Panel) {
 export function togglePanel(panel: Panel) {
   if (state.panel === panel) closePanel();
   else set({ panel });
+}
+
+/** Changes the app tried beside a conversation (trial.ts); null ends it. */
+export function setTrial(trial: Trial | null) {
+  const patch: Partial<State> = { trial };
+  if (!trial && state.panel === 'app') patch.panel = null;
+  set(patch);
+}
+
+/** Changes part of the app tried beside a conversation. */
+export function patchTrial(patch: Partial<Trial>) {
+  if (state.trial) set({ trial: { ...state.trial, ...patch } });
+}
+
+/**
+ * Puts text, and files, at the end of what is being written to an assistant
+ * in the conversation shown, for the member to read and send.
+ */
+export function addToComposer(agent: string, text: string, files: Attachment[] = []) {
+  const key = chatKey(agent, state.agent === agent ? state.session : '');
+  const draft = state.drafts[key] ?? emptyDraft;
+  const fresh = files.filter((f) => !draft.files.some((o) => o.path === f.path));
+  setDraft(key, { text: draft.text.trim() ? `${draft.text.trimEnd()}\n\n${text}` : text, files: [...draft.files, ...fresh] });
+  if (state.agent !== agent || state.view !== 'agents') selectAgent(agent, state.agent === agent ? state.session : '');
+  set({ seed: { nonce: state.seed.nonce + 1 } });
 }
 
 /** Closes the panel; what the Preview tab showed goes with it. The terminal keeps running. */
