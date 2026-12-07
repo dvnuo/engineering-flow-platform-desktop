@@ -1790,7 +1790,7 @@ function demoBrowser(): Pick<Api, 'BrowserPlace' | 'BrowserState' | 'BrowserNavi
     const b = of(agents[0].name);
     const p = add(b, undefined, { ...page('https://mail.example.com/compose'), title: 'New message' });
     b.driving = demo === 'ask';
-    if (demo === 'ask') b.ask = { id: 'ask1', action: 'click [12] button "Send"', site: 'mail.example.com', why: 'it submits a form' };
+    if (demo === 'ask') b.ask = { id: 'ask1', action: 'click [12] button "Send"', site: 'mail.example.com', why: 'it submits a form', tab: p.id };
     if (demo === 'dialog') p.dialog = { kind: 'prompt', message: 'Name the new folder', default: 'Untitled' };
     if (demo === 'tabs') {
       add(b, undefined, { ...page('https://docs.example.com/guide/getting-started'), title: 'Getting started with the example service' });

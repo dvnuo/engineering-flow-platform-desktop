@@ -44,6 +44,8 @@ export interface BrowserAsk {
   /** The page's host. */
   site: string;
   why: string;
+  /** The number of the tab it is about. */
+  tab: number;
 }
 
 /** A question the page asked, which the member answers. */

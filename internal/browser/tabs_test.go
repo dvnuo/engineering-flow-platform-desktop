@@ -61,7 +61,8 @@ func (v *fakeView) navigate(address string) error {
 		v.at = address
 		v.mu.Unlock()
 		v.t.changed(navState{url: address, title: "page " + address})
-		v.t.loaded(true, 0)
+		// A host named broken does not answer.
+		v.t.loaded(!strings.Contains(address, "broken"), 0)
 	}()
 	return nil
 }
@@ -178,6 +179,20 @@ func TestTabsOpenSwitchAndClose(t *testing.T) {
 	}
 	if got := pages.shown(); len(got) != 0 {
 		t.Fatalf("pages left on the window: %v", got)
+	}
+}
+
+func TestAFailedNewTabGivesBackTheOneInUse(t *testing.T) {
+	m, _ := tabsManager(t)
+	must(t, m, "open", "https://one.example")
+	must(t, m, "open", "https://two.example", "--new")
+	must(t, m, "open", "https://three.example", "--new")
+	must(t, m, "tab", "1")
+	if _, err := do(t, m, "open", "https://broken.example", "--new"); err == nil || !strings.Contains(err.Error(), "did not load") {
+		t.Fatalf("a page that does not load: %v", err)
+	}
+	if s := m.State("a"); len(s.Tabs) != 3 || s.Active != 1 || s.URL != "https://one.example" {
+		t.Fatalf("after the failed tab: %+v", s)
 	}
 }
 

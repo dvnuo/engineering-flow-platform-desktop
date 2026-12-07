@@ -73,6 +73,7 @@ type Ask struct {
 	Action string `json:"action"` // what the assistant would do, in words: click [3] button "Send"
 	Site   string `json:"site"`   // the page's host
 	Why    string `json:"why"`    // why it waits
+	Tab    int    `json:"tab"`    // the number of the tab it is about
 }
 
 // Dialog is a question a page asked with confirm, prompt or on leaving it,
@@ -635,7 +636,7 @@ func (b *agentBrowser) addLocked(after *Tab) (*Tab, error) {
 		return nil, errors.New("the browser was closed")
 	}
 	if len(b.tabs) >= maxTabs {
-		return nil, fmt.Errorf("%d tabs are open, as many as the browser keeps: close one first", maxTabs)
+		return nil, fmt.Errorf("%d tabs are open, as many as the browser keeps: close one first (efp browser close <n>)", maxTabs)
 	}
 	t := &Tab{m: b.m, b: b, agent: b.agent, id: b.next, allowed: map[string]bool{}, settled: closedChan()}
 	b.next++
@@ -1039,22 +1040,23 @@ func (t *Tab) popup(address string) bool {
 		t.note("The page opened " + clipText(address, 200) + " in this tab, as " + err.Error())
 		return false
 	}
+	// The new tab waits for its page (settle), as one that loads; it is set
+	// before anything can find the tab.
+	p.mu.Lock()
+	p.loading, p.settled = true, make(chan struct{})
+	p.nav = navState{url: address}
+	p.mu.Unlock()
 	show := b.active == t
-	driving := b.driving
-	if driving {
-		// What the assistant did: the command says it (after).
+	// What the assistant did in the tab in use: the command says it (after).
+	said := b.driving && show
+	if said {
 		if b.popped == nil {
 			b.popped = map[*Tab]*Tab{}
 		}
 		b.popped[t] = p
 	}
 	b.mu.Unlock()
-	// The new tab waits for its page (settle), as one that loads.
-	p.mu.Lock()
-	p.loading, p.settled = true, make(chan struct{})
-	p.nav = navState{url: address}
-	p.mu.Unlock()
-	if !driving {
+	if !said {
 		// The member, or the page itself: the assistant hears of it next time.
 		if show {
 			b.note(fmt.Sprintf("The page opened tab [%d], which is now the one in use, at %s.", p.id, clipText(address, 200)))
@@ -1168,7 +1170,7 @@ func (t *Tab) permit(ctx context.Context, action, why string) error {
 		return nil
 	}
 	b := t.b
-	ask := &Ask{ID: randomID(), Action: action, Site: site, Why: why}
+	ask := &Ask{ID: randomID(), Action: action, Site: site, Why: why, Tab: t.id}
 	ch := make(chan string, 1)
 	b.mu.Lock()
 	b.ask, b.askTab, b.answer = ask, t, ch

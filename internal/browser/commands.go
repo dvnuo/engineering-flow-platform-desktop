@@ -205,16 +205,18 @@ func (b *agentBrowser) open(ctx context.Context, address string, fresh bool) (st
 	}
 	t := b.current()
 	if t == nil || fresh {
+		before := t
 		if t, err = b.add(t); err != nil {
-			return "", fmt.Errorf("%w (efp browser close <n>)", err)
-		}
-		if err := t.mayAct(); err != nil {
 			return "", err
 		}
 		out, err := t.open(ctx, u, true)
 		if err != nil && b.count() > 1 {
-			// A tab that never had its page goes; the one in use stays in use.
+			// A tab that never had its page goes; the one in use before comes
+			// back into use.
 			b.remove(t)
+			if before != nil {
+				b.activate(before, "")
+			}
 		}
 		return out, err
 	}

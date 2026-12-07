@@ -1121,7 +1121,7 @@ body.resizing iframe { pointer-events: none; }
 .browser-tab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .browser-tab-close { flex: 0 0 auto; display: grid; place-items: center; width: 20px; height: 20px; margin-right: 4px; padding: 0; border: none; border-radius: 5px; background: none; color: var(--faint); }
 .browser-tab-close:hover { background: var(--hover); color: var(--text); }
-.browser-tab:not(.on):not(:hover) .browser-tab-close { visibility: hidden; }
+.browser-tab:not(.on):not(:hover):not(:focus-within) .browser-tab-close { opacity: 0; }
 .browser-tab-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); animation: pulse 1.2s ease-in-out infinite; }
 .browser-tab-dot.asks { background: var(--warn); animation: none; }
 .browser-bar .icon-btn.sm { width: 28px; height: 28px; flex: 0 0 auto; }

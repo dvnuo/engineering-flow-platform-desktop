@@ -126,7 +126,7 @@ export function BrowserTab({ agent }: { agent: AgentView }) {
 
   return (
     <div className="browser" data-browser={name}>
-      {b.tabs.length > 1 && <TabStrip agent={name} tabs={b.tabs} active={b.active} />}
+      {b.tabs.length > 1 && <TabStrip agent={name} tabs={b.tabs} active={b.active} asked={b.ask?.tab ?? 0} />}
       <form className="preview-head browser-bar" onSubmit={submit}>
         <button type="button" className="icon-btn sm" title={t('browserBack')} aria-label={t('browserBack')} data-action="browser-back" disabled={!b.canBack} onClick={() => go('back')}>
           <IconBack size={15} />
@@ -186,7 +186,8 @@ export function BrowserTab({ agent }: { agent: AgentView }) {
           <button type="button" className="btn small" data-action="browser-give-back" onClick={() => void api.BrowserHold(name, false).catch(fail)}>{t('browserGiveBack')}</button>
         </div>
       )}
-      {b.ask && <AskBar agent={name} ask={b.ask} />}
+      {/* The question shows over its own tab; elsewhere the strip marks that tab. */}
+      {b.ask && (b.ask.tab === b.active || b.tabs.length < 2) && <AskBar agent={name} ask={b.ask} />}
       {b.dialog && <DialogBar key={b.dialog.message + b.dialog.kind} agent={name} dialog={b.dialog} />}
       {b.problem && <div className="notice bad browser-note" data-note="problem"><IconAlert size={13} /> <span>{b.problem}</span></div>}
       <div ref={slot} className="browser-slot">
@@ -207,7 +208,7 @@ export function BrowserTab({ agent }: { agent: AgentView }) {
 }
 
 /** The browser's tabs, when it has more than one: pick one, close one (or middle-click it). */
-function TabStrip({ agent, tabs, active }: { agent: string; tabs: BrowserTabInfo[]; active: number }) {
+function TabStrip({ agent, tabs, active, asked }: { agent: string; tabs: BrowserTabInfo[]; active: number; asked: number }) {
   const t = useT();
   const pick = (id: number) => void api.BrowserSelectTab(agent, id).catch(fail);
   const close = (id: number) => void api.BrowserCloseTab(agent, id).catch(fail);
@@ -215,6 +216,8 @@ function TabStrip({ agent, tabs, active }: { agent: string; tabs: BrowserTabInfo
     <div className="browser-tabs" role="tablist" aria-label={t('browserTabs')}>
       {tabs.map((tab) => {
         const label = tab.title || hostOf(tab.url) || t('browserNewTab');
+        // Its page, or the assistant about it, waits for the member.
+        const asking = tab.asking || tab.id === asked;
         return (
           <div
             key={tab.id} className={`browser-tab${tab.id === active ? ' on' : ''}`} data-tab={tab.id}
@@ -222,10 +225,10 @@ function TabStrip({ agent, tabs, active }: { agent: string; tabs: BrowserTabInfo
           >
             <button
               type="button" role="tab" aria-selected={tab.id === active} className="browser-tab-pick" data-action="browser-tab"
-              title={[tab.title, tab.url, tab.asking ? t('browserTabAsks') : ''].filter(Boolean).join('\n')}
+              title={[tab.title, tab.url, asking ? t('browserTabAsks') : ''].filter(Boolean).join('\n')}
               onClick={() => pick(tab.id)}
             >
-              {(tab.asking || tab.loading) && <span className={`browser-tab-dot${tab.asking ? ' asks' : ''}`} aria-label={tab.asking ? t('browserTabAsks') : undefined} />}
+              {(asking || tab.loading) && <span className={`browser-tab-dot${asking ? ' asks' : ''}`} aria-label={asking ? t('browserTabAsks') : undefined} />}
               <span className="browser-tab-title">{label}</span>
             </button>
             <button type="button" className="browser-tab-close" title={t('browserCloseTab')} aria-label={t('browserCloseTab')} data-action="browser-close-tab" onClick={() => close(tab.id)}>
