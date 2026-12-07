@@ -29,7 +29,8 @@
     return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
   }
 
-  var PICTURES = ["png", "jpg", "jpeg", "webp", "gif", "heic", "bmp"];
+  // HEIC is left out: the page cannot show or draw it.
+  var PICTURES = ["png", "jpg", "jpeg", "webp", "gif", "bmp"];
   var VIDEOS = ["mp4", "mov", "m4v", "webm", "3gp", "mkv"];
 
   function kindOf(name) {
@@ -76,7 +77,8 @@
       .trim()
       .replace(/[. ]+$/, "");
     if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i.test(out)) out = "_" + out;
-    return out.slice(0, 120).trim();
+    // Cut, then trimmed again: a cut can end on a dot or a space, which Windows refuses.
+    return out.slice(0, 120).replace(/[. ]+$/, "");
   }
 
   // A case folder's name: its ID and summary.
@@ -451,6 +453,16 @@
     };
   }
 
+  // Whether a review passed: every check point covered, none missing or unclear.
+  function reviewPassed(review, count) {
+    return !review.raw && review.missing.length === 0 && review.unclear.length === 0 && review.covered.length >= count && count > 0;
+  }
+
+  // What a review looked at: its check points and its pictures as they were.
+  function reviewKey(checks, pictures) {
+    return JSON.stringify([checks, pictures.map(function (p) { return [p.dir || "", p.name, p.size, String(p.modified)]; })]);
+  }
+
   function braces(text) {
     var a = text.indexOf("{"), b = text.lastIndexOf("}");
     return a >= 0 && b > a ? text.slice(a, b + 1) : null;
@@ -491,7 +503,7 @@
     uniqueNames: uniqueNames, hkDay: hkDay, stitchLayout: stitchLayout, reviewLayout: reviewLayout, crc32: crc32,
     zip: zip, videoBitrate: videoBitrate, tables: tables, textOf: textOf, escapeXml: escapeXml,
     statusCell: statusCell, evidenceCell: evidenceCell, editCells: editCells, rowsFor: rowsFor,
-    readReview: readReview, reviewPrompt: reviewPrompt, checkPoints: checkPoints,
+    readReview: readReview, reviewPassed: reviewPassed, reviewKey: reviewKey, reviewPrompt: reviewPrompt, checkPoints: checkPoints,
   };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.EvidenceLogic = api;

@@ -61,3 +61,20 @@ func TestAnAppMovesFilesInsideOneFolder(t *testing.T) {
 		t.Fatalf("without files: %v", e)
 	}
 }
+
+func TestAFolderGoesNowhereInsideItself(t *testing.T) {
+	for _, c := range []struct {
+		from, to string
+		inside   bool
+	}{
+		{"case", "case/inner", true},
+		{"case", "case", false},
+		{"case", "cases/inner", false},
+		{"case", "done/case", false},
+		{"case", "Case/inner", foldsCase}, // one folder where case is folded, another elsewhere
+	} {
+		if got := insideItself(c.from, c.to); got != c.inside {
+			t.Errorf("%q → %q: inside = %v", c.from, c.to, got)
+		}
+	}
+}

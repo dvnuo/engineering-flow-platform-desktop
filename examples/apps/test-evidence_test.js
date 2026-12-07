@@ -32,6 +32,7 @@ test("kinds, stems and natural order", () => {
   assert.strictEqual(L.kindOf("b.mov"), "video");
   assert.strictEqual(L.kindOf("c.zip"), "zip");
   assert.strictEqual(L.kindOf("d.txt"), "other");
+  assert.strictEqual(L.kindOf("IMG_0001.HEIC"), "other"); // the page cannot draw it
   assert.strictEqual(L.stem("DEMO-1 x.final.png"), "DEMO-1 x.final");
   assert.deepStrictEqual(["a10", "a2", "a1"].sort(L.naturalCompare), ["a1", "a2", "a10"]);
   assert.deepStrictEqual(["DEMO-10", "DEMO-9", "ABC-3"].sort(L.compareIds), ["ABC-3", "DEMO-9", "DEMO-10"]);
@@ -42,6 +43,7 @@ test("kinds, stems and natural order", () => {
 test("safe names and case folders", () => {
   assert.strictEqual(L.safeName('a/b:c*?"<>|.'), "a b c");
   assert.strictEqual(L.safeName("CON"), "_CON");
+  assert.strictEqual(L.safeName("a".repeat(119) + ".b"), "a".repeat(119)); // the cut does not end on a dot
   assert.strictEqual(L.caseFolderName("DEMO-12", "Login: works?"), "DEMO-12 Login works");
 });
 
@@ -168,6 +170,21 @@ test("the model's answer is read", () => {
   assert.deepStrictEqual(loose.missing, ["B"]);
   const words = L.readReview("I cannot tell.");
   assert.ok(words.raw && words.summary === "I cannot tell.");
+});
+
+test("a review passes only with every check point covered", () => {
+  const all = L.readReview('{"covered":["A (1)","B (2)"],"missing":[]}');
+  assert.strictEqual(L.reviewPassed(all, 2), true);
+  // A point the model left out is not covered.
+  assert.strictEqual(L.reviewPassed(L.readReview('{"covered":["A (1)"],"missing":[]}'), 2), false);
+  assert.strictEqual(L.reviewPassed(L.readReview('{"covered":["A (1)","B (2)"],"missing":[],"unclear":["C"]}'), 2), false);
+  assert.strictEqual(L.reviewPassed(L.readReview("I cannot tell."), 0), false);
+  // What it looked at: new pictures or check points need another review.
+  const pics = [{ dir: "DEMO-1 x", name: "a.png", size: 3, modified: "t1" }];
+  const key = L.reviewKey(["A", "B"], pics);
+  assert.strictEqual(L.reviewKey(["A", "B"], pics.slice()), key);
+  assert.notStrictEqual(L.reviewKey(["A", "B"], pics.concat([{ dir: "DEMO-1 x", name: "b.png", size: 4, modified: "t2" }])), key);
+  assert.notStrictEqual(L.reviewKey(["A", "C"], pics), key);
 });
 
 test("check points and the question", () => {

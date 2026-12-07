@@ -77,12 +77,13 @@
     return out;
   }
 
-  // The sheet for the model: every picture numbered in a grid, as a JPEG
-  // under maxBytes. Returns its base64.
+  // The sheet for the model: every picture (or piece of a wide one) numbered
+  // in a grid, as a JPEG under maxBytes. Returns {base64, count}.
   async function reviewSheet(urls, maxBytes) {
     var parts = [];
     for (var i = 0; i < urls.length; i++) parts = parts.concat(pieces(await loadImage(urls[i])));
-    parts = parts.slice(0, 40);
+    // More would be too small to read; none is left out without a word.
+    if (parts.length > 40) throw new Error("the pictures are too many for one review (" + parts.length + " screens; 40 at most)");
     var layout = L.reviewLayout(parts.map(function (p) { return { width: p.width, height: p.height }; }), 2400);
     var canvas = canvasOf(layout.width, layout.height);
     var ctx = canvas.getContext("2d");
@@ -103,7 +104,7 @@
     } while (blob.size > maxBytes && quality > 0.3);
     canvas.width = canvas.height = 0;
     if (blob.size > maxBytes) throw new Error("the pictures are too many for one review");
-    return blobToBase64(blob);
+    return { base64: await blobToBase64(blob), count: parts.length };
   }
 
   var mediabunny = null;

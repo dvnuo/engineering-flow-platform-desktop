@@ -135,6 +135,12 @@
     await spark.storage.set("settings", state.settings);
   }
 
+  // What was copied from each phone, kept between openings: a picture moved
+  // out of the Inbox is not copied again.
+  async function savePulled() {
+    await spark.storage.set("pulled", state.pulled);
+  }
+
   // ---- the evidence folder -----------------------------------------------------------
 
   function abs(dir, name) {
@@ -182,13 +188,16 @@
 
   async function refreshFiles(force) {
     if (!state.root) return false;
+    var dir = state.current;
     var entries;
     try {
-      entries = await list(state.current);
+      entries = await list(dir);
     } catch (err) {
-      if (state.current === INBOX) await spark.files.mkdir(state.root.id, INBOX);
+      if (dir === INBOX) await spark.files.mkdir(state.root.id, INBOX);
       entries = [];
     }
+    // Another folder was opened meanwhile: this listing is not of it.
+    if (state.current !== dir) return false;
     var files = entries.filter(function (e) { return !e.dir && L.kindOf(e.name) !== "other"; })
       .map(function (e) { return { name: e.name, size: e.size, modified: e.modified, kind: L.kindOf(e.name) }; })
       .sort(function (a, b) { return a.modified < b.modified ? -1 : a.modified > b.modified ? 1 : L.naturalCompare(a.name, b.name); });
@@ -243,6 +252,7 @@
     }
     var got = await spark.device.pull(p.serial, fresh.map(function (m) { return m.path; }), state.root.id, INBOX);
     fresh.forEach(function (m) { state.pulled[p.serial + "|" + m.path + "|" + m.size] = true; });
+    await savePulled();
     var copied = got.filter(function (g) { return !g.skipped; }).length;
     if (copied || !quiet) say(t("pulled", { n: copied }));
     return copied;
@@ -258,7 +268,8 @@
     }
     if (!(await ask(t("clearPhoneAsk", { n: media.length, model: p.model }), { yes: t("clearPhone") }))) return;
     var removed = await spark.device.remove(p.serial, media.map(function (m) { return m.path; }));
-    state.pulled = {};
+    Object.keys(state.pulled).forEach(function (k) { if (k.indexOf(p.serial + "|") === 0) delete state.pulled[k]; });
+    await savePulled();
     say(t("cleared", { n: removed }));
   }
 
@@ -472,6 +483,8 @@
 
   async function loadCycles() {
     var z = state.settings.zephyr;
+    // The cases loaded were the old version's: an upload must not reach them.
+    state.zephyr.executions = [];
     state.zephyr.cycles = cyclesOf(await tool("jira", ["zephyr", "cycle", "list", "--project", z.project, "--version-id", z.versionId || "-1"]));
     if (!state.zephyr.cycles.some(function (c) { return c.id === z.cycleId; })) {
       // A planned cycle before the Ad hoc one (-1), which every version has.
@@ -665,12 +678,20 @@
     var urls = [];
     for (var i = 0; i < pictures.length; i++) urls.push(await urlOf(pictures[i].dir, pictures[i]));
     var sheet = await M.reviewSheet(urls, MODEL_BYTES);
-    await spark.files.writeBase64("app", "review/" + c.id + ".jpg", sheet);
-    var r = await spark.model.ask(L.reviewPrompt(c.id, checks, urls.length), { folder: "app", path: "review/" + c.id + ".jpg" });
+    await spark.files.writeBase64("app", "review/" + c.id + ".jpg", sheet.base64);
+    var r = await spark.model.ask(L.reviewPrompt(c.id, checks, sheet.count), { folder: "app", path: "review/" + c.id + ".jpg" });
     c.review = L.readReview(r.answer);
-    c.review.ok = !c.review.raw && c.review.missing.length === 0 && c.review.covered.length > 0;
+    c.review.ok = L.reviewPassed(c.review, checks.length);
+    c.review.key = L.reviewKey(checks, pictures);
     c.done = "";
     return c.review;
+  }
+
+  // Whether the case's review still stands: it passed, on the pictures and check points it has now.
+  async function reviewStands(c) {
+    if (!c.review || !c.review.ok) return false;
+    var checks = c.checks.split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
+    return c.review.key === L.reviewKey(checks, await reviewPictures(c));
   }
 
   function executionFor(id) {
@@ -787,8 +808,8 @@
     if (videos.length && !(await ask(t("videoAsk", { id: c.id, names: videos.map(function (f) { return f.name; }).join("\n") }), { yes: t("yes") }))) return false;
     var pictures = files.filter(function (f) { return f.kind === "picture"; });
     if (state.settings.review && pictures.length) {
-      if (!c.review || !c.review.ok) {
-        if (!c.checks) await loadChecks(c).catch(function () {});
+      if (!(await reviewStands(c))) {
+        if (!c.checks) await loadChecks(c);
         await review(c);
         renderCases();
       }
@@ -1042,7 +1063,14 @@
           h("select", { onchange: function (e) { z.versionId = e.target.value; step(async function () { await loadCycles(); renderTarget(); }); } },
             [option("-1", t("unscheduled"), z.versionId === "-1")].concat(state.zephyr.versions.map(function (v) { return option(v.id, v.name, v.id === z.versionId); }))),
           h("label", { text: t("cycle") }),
-          h("select", { onchange: function (e) { z.cycleId = e.target.value; save(); } },
+          h("select", { onchange: function (e) {
+            // The cases loaded were the old cycle's: an upload must not reach them.
+            z.cycleId = e.target.value;
+            state.zephyr.executions = [];
+            save();
+            renderTarget();
+            renderCases();
+          } },
             state.zephyr.cycles.map(function (c) { return option(c.id, c.name, c.id === z.cycleId); })),
           h("button", { class: "primary", text: t("loadCycle"), disabled: !z.cycleId, onclick: function () { step(async function () { await loadExecutions(); renderCases(); renderTarget(); }); } }),
           makeFoldersButton(),
@@ -1184,11 +1212,15 @@
     var info = await spark.ready;
     state.lang = spark.context.language || "en";
     spark.onContext(function (ctx) { state.lang = ctx.language; renderAll(); });
+    var pulled = await spark.storage.get("pulled");
+    if (pulled && typeof pulled === "object") state.pulled = pulled;
     var saved = await spark.storage.get("settings");
     if (saved && typeof saved === "object") {
       Object.keys(saved).forEach(function (k) { state.settings[k] = saved[k]; });
     }
     $("pickRoot").addEventListener("click", function () { step(pickRoot); });
+    // Off until now: a click before the saved settings were read would be lost.
+    $("pickRoot").disabled = false;
     $("tabs").querySelectorAll("button").forEach(function (b) {
       b.addEventListener("click", function () {
         step(async function () {
