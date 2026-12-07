@@ -2,37 +2,15 @@
 // look at the Portal, not a second place to manage it: a task is started,
 // followed and cancelled on the Portal's own page. (Spark apps: Apps.tsx.)
 
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { api, type PortalTask } from '../../api';
 import { fail, loadTasks, openTask, useStore, useT } from '../../store';
 import type { Key } from '../../i18n';
-import { IconAlert, IconList, IconRefresh } from '../../icons';
-import { Spinner } from '../Common';
+import { IconList, IconRefresh } from '../../icons';
+import { Problem, Spinner, useShown } from '../Common';
 import { Header } from '../chat/Chat';
 
 const open = (address: string) => void api.OpenExternal(address).catch(fail);
-
-/** Brings what was picked in the list into view on the page. */
-export function useShown(picked: boolean) {
-  const ref = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (picked) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }, [picked]);
-  return ref;
-}
-
-export function Problem({ text, retry }: { text: string; retry: () => void }) {
-  const t = useT();
-  return (
-    <div className="callout error selectable page-callout">
-      <IconAlert size={16} />
-      <div>
-        {text}
-        <div className="callout-note"><button type="button" className="link-btn" onClick={retry}>{t('retry')}</button></div>
-      </div>
-    </div>
-  );
-}
 
 // --- tasks ---
 

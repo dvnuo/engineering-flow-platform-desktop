@@ -11,9 +11,8 @@ import { closeApp, fail, loadApps, openDialog, reloadApp, runApp, runAppFolder, 
 import type { Key } from '../../i18n';
 import { IconChevron, IconFolder, IconGrid, IconMore, IconPlus, IconRefresh, IconShield } from '../../icons';
 import { MakingSection } from './AppMake';
-import { Menu, Spinner } from '../Common';
+import { Menu, Problem, Spinner, useShown } from '../Common';
 import { Header } from '../chat/Chat';
-import { Problem, useShown } from '../tasks/Tasks';
 
 const open = (address: string) => void api.OpenExternal(address).catch(fail);
 
