@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"html"
 	"io/fs"
 	"os"
@@ -28,7 +29,7 @@ type Guide struct {
 }
 
 // Slug is a folder name made of an app's name: lower-case letters, digits
-// and dashes; "app" when the name has none of them.
+// and dashes; "app-" and a checksum of the name when it has none of them.
 func Slug(name string) string {
 	var b strings.Builder
 	dash := false
@@ -47,7 +48,8 @@ func Slug(name string) string {
 	}
 	slug := strings.Trim(b.String(), "-")
 	if slug == "" {
-		return "app"
+		// A name in Chinese, say: one of its own all the same, the same each time.
+		return fmt.Sprintf("app-%08x", crc32.ChecksumIEEE([]byte(strings.TrimSpace(name))))
 	}
 	return slug
 }
@@ -68,6 +70,9 @@ func Make(project, name, description string, guide Guide) (string, error) {
 	}
 	root := filepath.Join(project, AppsFolder)
 	if err := os.MkdirAll(root, 0o755); err != nil {
+		return "", err
+	}
+	if err := Within(project, root); err != nil {
 		return "", err
 	}
 	slug := Slug(name)
@@ -119,6 +124,9 @@ func WriteGuide(project string, guide Guide) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	if err := Within(project, dir); err != nil {
+		return err
+	}
 	text := "<!-- Written by Spark: how a Spark app is made. The example app it names is in .spark/example-app. -->\n\n" + string(guide.Text)
 	if err := os.WriteFile(filepath.Join(dir, "spark-apps.md"), []byte(text), 0o644); err != nil {
 		return err
@@ -127,6 +135,9 @@ func WriteGuide(project string, guide Guide) error {
 		return nil
 	}
 	example := filepath.Join(dir, "example-app")
+	if info, err := os.Lstat(example); err == nil && info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+		return fmt.Errorf("%s is a link, and Spark does not follow it", example)
+	}
 	if err := os.RemoveAll(example); err != nil {
 		return err
 	}

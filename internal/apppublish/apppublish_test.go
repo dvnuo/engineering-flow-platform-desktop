@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -26,13 +28,16 @@ func TestSlugs(t *testing.T) {
 	for name, want := range map[string]string{
 		"Release notes":             "release-notes",
 		"  Évidence -- collector! ": "vidence-collector",
-		"发布检查":                      "app",
+		"发布检查":                      "app-",
 		"JIRA 2 Confluence":         "jira-2-confluence",
 		strings.Repeat("x", 60):     strings.Repeat("x", 40),
 	} {
-		if got := Slug(name); got != want {
+		if got := Slug(name); got != want && !(want == "app-" && strings.HasPrefix(got, "app-") && len(got) == 12) {
 			t.Errorf("Slug(%q) = %q, want %q", name, got, want)
 		}
+	}
+	if Slug("发布检查") != Slug(" 发布检查 ") || Slug("发布检查") == Slug("值班表") {
+		t.Error("a name in Chinese does not have a folder name of its own")
 	}
 	if got := RepoName(filepath.Join("p", "apps", "release-notes-2")); got != "spark-app-release-notes-2" {
 		t.Errorf("RepoName = %q", got)
@@ -100,7 +105,6 @@ func TestTheFolderIsReadAsThePortalDeploysIt(t *testing.T) {
 		".git/config":      "[core]",
 		"node/.cache/x.js": "1",
 		"lib/util.js":      "2",
-		"lib/what?.js":     "3",
 		"docs/readme.md":   "4",
 	} {
 		path := filepath.Join(folder, filepath.FromSlash(name))
@@ -128,6 +132,19 @@ func TestTheFolderIsReadAsThePortalDeploysIt(t *testing.T) {
 	want := []string{"app.js", "docs/readme.md", "efp-app.json", "index.html", "lib/util.js"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("kept %v, want %v", names, want)
+	}
+
+	// A name not every computer can write is named, not left out. Windows
+	// writes no such name, so this is tried elsewhere only.
+	if runtime.GOOS != "windows" {
+		odd := filepath.Join(folder, "lib", "what?.js")
+		if err := os.WriteFile(odd, []byte("3"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := ReadFolder(folder); err == nil || !strings.Contains(err.Error(), "lib/what?.js") {
+			t.Fatalf("an odd name was not named: %v", err)
+		}
+		_ = os.Remove(odd)
 	}
 
 	big := make([]byte, MaxBytes)
@@ -304,5 +321,48 @@ func TestThePublishingMemberIsAnOwnerOfWhatIsSent(t *testing.T) {
 		if _, err := WithOwner(bad.files, bad.owner); err == nil {
 			t.Fatalf("no refusal for %+v", bad)
 		}
+	}
+}
+
+func TestNoLinkInTheProjectLeadsSparkOutOfIt(t *testing.T) {
+	project, elsewhere := t.TempDir(), t.TempDir()
+	link := func(at string) {
+		t.Helper()
+		if runtime.GOOS == "windows" {
+			// A junction needs no privilege, so this computer can always make one.
+			if out, err := exec.Command("cmd", "/c", "mklink", "/J", at, elsewhere).CombinedOutput(); err != nil {
+				t.Skipf("no junction: %v %s", err, out)
+			}
+			return
+		}
+		if err := os.Symlink(elsewhere, at); err != nil {
+			t.Skip(err)
+		}
+	}
+	link(filepath.Join(project, ".spark"))
+	if _, err := Make(project, "Notes", "", guide); err == nil || !strings.Contains(err.Error(), "does not follow") {
+		t.Fatalf("made through a link: %v", err)
+	}
+	if entries, _ := os.ReadDir(elsewhere); len(entries) != 0 {
+		t.Fatalf("written where the link leads: %v", entries)
+	}
+
+	other := t.TempDir()
+	if _, err := Make(other, "Notes", "", guide); err != nil {
+		t.Fatal(err)
+	}
+	if err := Within(other, filepath.Join(other, "apps", "notes")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(other, "apps")); err != nil {
+		t.Fatal(err)
+	}
+	project = other
+	link(filepath.Join(project, "apps"))
+	if err := Within(project, filepath.Join(project, "apps", "notes")); err == nil {
+		t.Fatal("a folder behind a link is within the project")
+	}
+	if err := Within(project, elsewhere); err == nil {
+		t.Fatal("a folder outside the project is within it")
 	}
 }

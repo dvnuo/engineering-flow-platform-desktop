@@ -65,16 +65,32 @@ func (a *App) draftView(d apppublish.Draft) AppDraft {
 	if agent, ok := a.data().Agent(d.Agent); ok {
 		view.Path = apppublish.SandboxPath(agent.Workspace, d.Folder)
 	}
-	manifest, _, err := apppublish.ReadFolder(d.Folder)
-	switch {
-	case err == nil:
-		view.Name, view.Description = manifest.Name, manifest.Description
-	case !exists(d.Folder):
+	if !exists(d.Folder) {
 		view.Missing, view.Problem = true, "its folder is gone"
-	default:
-		view.Problem = err.Error()
+		return view
 	}
+	// The manifest only: the whole folder is read when it is published.
+	manifest, err := a.draftManifest(d)
+	if err != nil {
+		view.Problem = err.Error()
+		return view
+	}
+	view.Name, view.Description = manifest.Name, manifest.Description
 	return view
+}
+
+// draftManifest reads the manifest of an app being made, once its folder is
+// known to be in its assistant's project with no link on the way: the sandbox
+// writes the project, and Spark reads it on this computer.
+func (a *App) draftManifest(d apppublish.Draft) (apps.Manifest, error) {
+	agent, ok := a.data().Agent(d.Agent)
+	if !ok {
+		return apps.Manifest{}, fmt.Errorf("the assistant %s this app was made with is gone", d.Agent)
+	}
+	if err := apppublish.Within(agent.Workspace, d.Folder); err != nil {
+		return apps.Manifest{}, err
+	}
+	return apps.ReadManifest(os.DirFS(d.Folder))
 }
 
 func exists(path string) bool {
@@ -259,11 +275,14 @@ func (a *App) AppPublish(id, visibility string) (Published, error) {
 		files    []apppublish.File
 	)
 	if err := run("check", func() (string, error) {
+		if !exists(draft.Folder) {
+			return "", fmt.Errorf("the app's folder %s is gone", draft.Folder)
+		}
+		if _, err := a.draftManifest(draft); err != nil {
+			return "", err
+		}
 		var err error
 		if manifest, files, err = apppublish.ReadFolder(draft.Folder); err != nil {
-			if !exists(draft.Folder) {
-				return "", fmt.Errorf("the app's folder %s is gone", draft.Folder)
-			}
 			return "", err
 		}
 		if p, err = a.publisher(ctx); err != nil {

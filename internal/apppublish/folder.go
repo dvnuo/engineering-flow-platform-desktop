@@ -62,9 +62,9 @@ func portable(name string) bool {
 }
 
 // ReadFolder reads an app's folder as the Portal will deploy it: its
-// efp-app.json must be a Spark app's, and it keeps the plain files whose
-// names every system can write, without hidden files and folders and without
-// links. MaxFiles and MaxBytes at most.
+// efp-app.json must be a Spark app's, and it keeps the plain files, without
+// hidden files and folders and without links. A name that not every system
+// can write is an error. MaxFiles and MaxBytes at most.
 func ReadFolder(dir string) (apps.Manifest, []File, error) {
 	manifest, err := apps.ReadManifest(os.DirFS(dir))
 	if err != nil {
@@ -80,11 +80,16 @@ func ReadFolder(dir string) (apps.Manifest, []File, error) {
 			return nil
 		}
 		name := d.Name()
-		if strings.HasPrefix(name, ".") || !portable(name) {
+		if strings.HasPrefix(name, ".") {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
 			return nil
+		}
+		if !portable(name) {
+			// Said rather than left out: the page may need the file.
+			rel, _ := filepath.Rel(dir, path)
+			return fmt.Errorf("%s has a name that cannot be written on every computer (none of <>:\"|?*\\, no trailing dot or space, no CON, NUL, COM1 and the like); rename it", filepath.ToSlash(rel))
 		}
 		if d.IsDir() || !d.Type().IsRegular() {
 			return nil // a link is left out: it must not become one on a member's computer
@@ -113,4 +118,27 @@ func ReadFolder(dir string) (apps.Manifest, []File, error) {
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	return manifest, files, nil
+}
+
+// Within checks that folder is inside project with no link or Windows
+// junction on the way down from it: the assistant's sandbox writes the
+// project, and Spark, which runs on this computer, must not be led out of it.
+// The project itself is the member's own setting and is taken as it is.
+func Within(project, folder string) error {
+	rel, err := filepath.Rel(project, folder)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return fmt.Errorf("%s is not inside the project folder %s", folder, project)
+	}
+	at := project
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		at = filepath.Join(at, part)
+		info, err := os.Lstat(at)
+		if err != nil {
+			return err
+		}
+		if info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 || !info.IsDir() {
+			return fmt.Errorf("%s is a link or not a folder, and Spark does not follow it", at)
+		}
+	}
+	return nil
 }

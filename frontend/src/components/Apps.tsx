@@ -66,9 +66,11 @@ export function AppsPane() {
       <div className="pane-head">
         <span className="pane-title">{t('apps')}</span>
         <span className="grow" />
-        <button type="button" className="icon-btn sm" title={t('appNew')} data-action="app-new-pane" onClick={() => openDialog({ kind: 'app-new' })}>
-          <IconPlus size={14} />
-        </button>
+        {apps.data?.enabled && (
+          <button type="button" className="icon-btn sm" title={t('appNew')} data-action="app-new-pane" onClick={() => openDialog({ kind: 'app-new' })}>
+            <IconPlus size={14} />
+          </button>
+        )}
         <button type="button" className="icon-btn sm" title={t('refresh')} disabled={apps.loading} onClick={() => void loadApps()}>
           <IconRefresh size={14} />
         </button>

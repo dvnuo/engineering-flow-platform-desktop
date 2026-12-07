@@ -37,7 +37,9 @@ my-app/
   copying need none.
 
 At most 1000 files and 20 MB in all, with plain relative names. Hidden files
-and folders (a name that starts with `.`) and links are left out.
+and folders (a name that starts with `.`) and links are left out. A name not
+every computer can write (one of `<>:"|?*\`, a trailing dot or space, `CON`,
+`NUL`, `COM1` and the like) stops a publication until it is renamed.
 
 The page loads the SDK from the reserved `_spark/` folder of its own
 address:
