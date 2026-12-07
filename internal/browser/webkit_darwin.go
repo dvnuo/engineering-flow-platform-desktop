@@ -143,6 +143,12 @@ API_AVAILABLE(macos(11.3))
 
 static void *SparkObserving = &SparkObserving;
 
+// SparkAway is where a page goes when it is not shown: far outside the
+// window, where it is neither seen nor clicked. It is not hidden, as WebKit
+// takes a hidden view for one nobody sees and stops drawing it and slows its
+// timers, while the assistant still reads it, clicks it and takes pictures.
+static const CGFloat SparkAway = -100000;
+
 static NSArray<NSString *> *sparkObserved(void) {
 	return @[ @"title", @"URL", @"canGoBack", @"canGoForward", @"loading" ];
 }
@@ -198,6 +204,7 @@ static BOOL sparkSameDocument(NSURL *from, WKNavigationAction *action) {
 @property (nonatomic, copy) void (^confirmAnswer)(BOOL);
 @property (nonatomic, copy) void (^promptAnswer)(NSString *);
 @property (nonatomic) BOOL reported;              // the last navigation said how it ended
+@property (nonatomic) NSUInteger allowed;         // navigations let go, counted
 @property (nonatomic) BOOL closed;
 @end
 
@@ -220,11 +227,10 @@ static BOOL sparkSameDocument(NSURL *from, WKNavigationAction *action) {
 	if (agent) {
 		config.applicationNameForUserAgent = agent;
 	}
-	// Until it is first placed, a page is laid out as on a usual screen.
-	_view = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, 1280, 800) configuration:config];
+	// Until it is first placed, a page is laid out as on a usual screen, out of sight.
+	_view = [[WKWebView alloc] initWithFrame:NSMakeRect(SparkAway, SparkAway, 1280, 800) configuration:config];
 	_view.navigationDelegate = self;
 	_view.UIDelegate = self;
-	_view.hidden = YES;
 	_view.allowsBackForwardNavigationGestures = YES;
 	// Its top stays where it is while the window changes size, until the panel places it again.
 	_view.autoresizingMask = own.superview.isFlipped ? NSViewMaxYMargin : NSViewMinYMargin;
@@ -297,6 +303,18 @@ static BOOL sparkSameDocument(NSURL *from, WKNavigationAction *action) {
 		}
 	}
 	decisionHandler(WKNavigationActionPolicyAllow);
+	// Spark now waits for the page (Tab.starting): should WebKit never start
+	// the load, or end it without saying (a 204 answer), it is taken for done.
+	self.reported = NO;
+	NSUInteger mine = ++self.allowed;
+	__weak SparkPage *weak = self;
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+		SparkPage *p = weak;
+		if (p && !p.closed && p.allowed == mine && !p.reported && !p.view.loading) {
+			p.reported = YES;
+			sparkPageLoaded(p.pageID, 1, 0, 0);
+		}
+	});
 }
 
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationResponse:(WKNavigationResponse *)navigationResponse decisionHandler:(void (^)(WKNavigationResponsePolicy))decisionHandler {
@@ -473,8 +491,8 @@ static BOOL sparkSameDocument(NSURL *from, WKNavigationAction *action) {
 // ---- Spark's calls ----
 
 // placeAt puts the page over pixels of Spark's own page (its window's pixels,
-// from its top left), or hides it. A hidden page keeps its size, and its
-// layout, for the assistant.
+// from its top left), or puts it away (SparkAway). A page put away keeps its
+// size, and its layout, for the assistant.
 - (void)placeAt:(NSRect)pixels visible:(BOOL)visible {
 	NSView *own = self.own;
 	if (visible && own.window && pixels.size.width > 0 && pixels.size.height > 0) {
@@ -484,11 +502,10 @@ static BOOL sparkSameDocument(NSURL *from, WKNavigationAction *action) {
 			r.origin.y = NSHeight(own.bounds) - r.origin.y - r.size.height;
 		}
 		self.view.frame = [self.view.superview convertRect:r fromView:own];
-		self.view.hidden = NO;
 		return;
 	}
 	[self giveKeysBack];
-	self.view.hidden = YES;
+	[self.view setFrameOrigin:NSMakePoint(SparkAway, SparkAway)];
 }
 
 // giveKeysBack gives the keyboard back to Spark's own page when this one had it.
@@ -607,7 +624,7 @@ static void sparkNavigate(uint64_t page, uint64_t req, const char *address) {
 		NSString *a = sparkString(address);
 		sparkOnMain(^{
 			SPARK_PAGE(page, req)
-			NSURL *url = [NSURL URLWithString:a];
+			NSURL *url = [NSURL URLWithString:a]; // ASCII alone (asciiAddress)
 			if (!url) {
 				sparkFailed(req, @"Spark could not read the address");
 				return;

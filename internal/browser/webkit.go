@@ -42,6 +42,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -246,6 +247,26 @@ func (d *devtools) value(ctx context.Context, expr string, out any) error {
 		return nil
 	}
 	return json.Unmarshal(got.Value, out)
+}
+
+// asciiAddress is address with every byte outside printable ASCII escaped
+// (%XX, of its UTF-8): NSURL before macOS 14 reads no other, and Go leaves a
+// query or a host as it was typed (a search in Chinese). WebKit reads the
+// escaped host back to its name.
+func asciiAddress(address string) string {
+	const hex = "0123456789ABCDEF"
+	var b strings.Builder
+	for i := 0; i < len(address); i++ {
+		c := address[i]
+		if c > ' ' && c < 0x7f {
+			b.WriteByte(c)
+			continue
+		}
+		b.WriteByte('%')
+		b.WriteByte(hex[c>>4])
+		b.WriteByte(hex[c&15])
+	}
+	return b.String()
 }
 
 func number(f float64) string {

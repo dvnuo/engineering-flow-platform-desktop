@@ -194,7 +194,7 @@ const (
 )
 
 func (v *macView) navigate(address string) error {
-	return within(30*time.Second, func(ctx context.Context) error { return wkNavigate(ctx, v.id, address) })
+	return within(30*time.Second, func(ctx context.Context) error { return wkNavigate(ctx, v.id, asciiAddress(address)) })
 }
 
 func (v *macView) move(how int) error {

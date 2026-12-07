@@ -379,3 +379,24 @@ func TestWebkitStatusReadsAsOnWindows(t *testing.T) {
 		}
 	}
 }
+
+func TestAddressesGoToWebKitInASCII(t *testing.T) {
+	u, err := Address("www.google.com/search?q=香港 天氣")
+	if err == nil {
+		t.Fatalf("a space was taken: %s", u)
+	}
+	u, err = Address("https://www.google.com/search?q=香港天氣")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for in, want := range map[string]string{
+		u.String():                    "https://www.google.com/search?q=%E9%A6%99%E6%B8%AF%E5%A4%A9%E6%B0%A3",
+		"https://例子.测试/a%20b?x=1#top": "https://%E4%BE%8B%E5%AD%90.%E6%B5%8B%E8%AF%95/a%20b?x=1#top",
+		"https://example.com/plain":   "https://example.com/plain",
+		"https://a.example/x y":       "https://a.example/x%20y",
+	} {
+		if got := asciiAddress(in); got != want {
+			t.Errorf("asciiAddress(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

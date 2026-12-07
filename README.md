@@ -1688,7 +1688,8 @@ that **Clear browser data** removes. It was written on Windows and has
 never been built or run on a Mac. What was tried: `GOOS=darwin GOARCH=arm64
 go vet` (which leaves out the Objective-C), the Go of the cgo files
 type-checked for darwin, the Windows build and tests unchanged, the
-translation of the DevTools methods in Go tests, and the Mac's way of
+translation of the DevTools methods and the escaping of addresses for
+NSURL (a search in Chinese) in Go tests, and the Mac's way of
 driving a page (its translation, its key script, its script world, with
 WebView2 in place of WebKit) against a real WebView2 page: a search with
 Enter, Backspace and Tab, a send refused and allowed once, a password
