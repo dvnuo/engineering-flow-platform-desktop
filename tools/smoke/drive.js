@@ -157,10 +157,19 @@
     // While there are words in the box, the list shows what was found in place of the conversations.
     const found = () => !one('.session') && all('.hit').length === 1 && /Smoke check/.test(one('.hit-title').textContent);
     await until('the matching conversation', found);
-    // The titles are matched at once, what was said a moment later: the second must agree.
-    await sleep(1500);
-    expect(found(), 'one conversation found, the renamed one, once what was said has been searched too');
-    await report('search: keys=' + searchKeys + ' | found: ' + all('.hit-title').map((e) => e.textContent).join(','));
+    // The titles are matched at once; what was said is searched on the Go side
+    // once every conversation can be read there. That search must agree.
+    let said = null;
+    for (const start = Date.now(); !said; await sleep(300)) {
+      const r = await window.go.desktop.App.SearchChats('demo-project', 'smoke');
+      if (!r.fetching && r.pending === 0) said = r;
+      else if (Date.now() - start > 30000) throw new Error('timed out waiting for the search of what was said');
+    }
+    expect(said.hits.length === 1 && said.hits[0].title === 'Smoke check', 'the search of what was said finds the renamed conversation alone');
+    await sleep(600);
+    expect(found(), 'the list still shows that one conversation');
+    await report('search: keys=' + searchKeys + ' | found: ' + all('.hit-title').map((e) => e.textContent).join(',')
+      + ' | what was said: ' + said.hits.map((h) => h.title + ' (' + h.matches + ' messages)').join(','));
     search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await until('the whole list again', () => all('.session').length > 1 && search.value === '');
 

@@ -1746,9 +1746,9 @@ does on 0.27.1.
 its steps had not followed the page: since 0.24.0 the search shows what it
 found as a list of its own (`.hit`) in place of the conversations, and
 since 0.20.0 Help is opened from the settings, not from the rail. The search
-step now also checks, a moment after the titles are matched, that the
-search of what was said finds the same one conversation. Like the newer
-scripts, `drive.js` ends with PASSED. Tried in the built app on Windows with
-`drive.js`, twice.
+step now also checks that the search of what was said, once every
+conversation can be read on this computer, finds the same one conversation
+as the titles. Like the newer scripts, `drive.js` ends with PASSED. Tried in
+the built app on Windows with `drive.js`.
 
 The app starts no task.
