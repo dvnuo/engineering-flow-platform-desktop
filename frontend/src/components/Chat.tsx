@@ -7,7 +7,7 @@ import {
 } from '../store';
 import {
   IconAlert, IconArrowDown, IconCheck, IconChevron, IconCopy, IconEdit, IconFiles, IconFolder, IconFork, IconHelp, IconPlus, IconRefresh, IconShare,
-  IconShield, IconGrid, IconTerminal, IconWindow,
+  IconShield, IconGlobe, IconGrid, IconTerminal, IconWindow,
 } from '../icons';
 import { Mark, type MarkState } from '../brand';
 import { isMac } from '../platform';
@@ -87,6 +87,7 @@ export function Header({ title, agent, session }: { title: string; agent?: Agent
   const single = useStore((s) => s.single !== null);
   const panel = useStore((s) => s.panel);
   const trying = useStore((s) => s.trial?.agent ?? '');
+  const browsing = useStore((s) => s.env?.browser === true);
   return (
     <header className="topbar">
       <div className="topbar-title" title={title}>{title}</div>
@@ -131,6 +132,14 @@ export function Header({ title, agent, session }: { title: string; agent?: Agent
           >
             <IconTerminal />
           </button>
+          {browsing && !single && (
+            <button
+              type="button" className={`icon-btn${panel === 'browser' ? ' on' : ''}`} title={t('browserButton')} aria-pressed={panel === 'browser'}
+              data-action="browser" onClick={() => togglePanel('browser')}
+            >
+              <IconGlobe />
+            </button>
+          )}
           {trying === agent.name && !single && (
             <button
               type="button" className={`icon-btn${panel === 'app' ? ' on' : ''}`} title={t('trialButton')} aria-pressed={panel === 'app'}

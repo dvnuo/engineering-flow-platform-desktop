@@ -601,6 +601,69 @@ opens on the Portal, which is where tasks are started and managed. They run
 on the assistants the Portal hosts, not on this computer, and the app
 schedules nothing itself.
 
+## The browser beside a conversation
+
+The **Browser** tab of the side panel (or the globe in the conversation's top
+bar) holds a web browser of the assistant's own, on this computer
+(`browser.go`, `internal/browser`, `components/Browser.tsx`). The member uses
+it as any browser: an address bar, back, forward, reload. The assistant
+drives the same page with `efp browser` in its sandbox, a command Spark
+answers itself, as it answers `efp app`:
+
+```
+efp browser open <address>         efp browser page         efp browser where
+efp browser click <n|selector> [--force]
+efp browser type <n|selector> <text> [--enter]
+efp browser press <key>            efp browser scroll <down|up|top|bottom|n|selector>
+efp browser wait <text> [--gone] [--timeout <seconds>]
+efp browser wait --selector <css> [--gone] [--timeout <seconds>]
+efp browser back | forward | reload | close
+efp browser shot [<file.png>] [--full]
+```
+
+`page` gives the page as text with a number for each part that can be
+clicked or typed into; the numbers are what `click` and `type` take. Clicks
+and keys are the engine's own input, as a person's are, and the page is read
+in a script world of Spark's own that the page's scripts cannot see. A page
+that would open a window opens in this one, and a download lands in the
+project's `downloads` folder (`/workspace/downloads/`).
+
+What the browser holds back:
+
+- **Passwords and one-time codes** are never typed by the assistant: a
+  password field, or a field for a code, is marked "secret" in `page`, and
+  `type` and `press` refuse it. The member types it in the panel.
+- **What sends, submits or deletes** waits for the member: a click on a
+  submit button or on one whose words say send, submit, delete, pay and the
+  like, Enter in a field that is not a search, and a page's keyboard
+  shortcut (a key with Control, Alt or the Windows key, other than select
+  all, copy, cut, paste, undo and redo) show a bar in the tab
+  with what the assistant would do. **Allow once**, **Allow on <site>**
+  (while the browser stays on that site) or **Don't allow**; with no answer
+  in five minutes it is not done. The taskbar button flashes while it waits,
+  and a note says so when the member looks at another assistant.
+- **The member can take it over**: the pointer button in the tab's bar.
+  The assistant's commands then wait until it is given back.
+- **A page's questions** (confirm, prompt, "leave this page?") are answered
+  by the member in the tab; an alert is answered at once and its text is
+  told to the assistant.
+- **Addresses** are web pages only: `file:` addresses, the engine's own
+  pages and other programs' addresses are refused, and so are Spark's own
+  servers on this computer (the apps' server, the bridge of the conversation
+  windows).
+- The browser has **a profile of its own** (`%APPDATA%\Spark\browser`), apart
+  from the member's everyday browser and from Spark's own page; pages of the
+  member's organisation sign in with the account Windows is signed in to.
+  Settings > **Browser** switches it off for every assistant (`efp browser`
+  is then neither listed nor run) and **Clear browser data** forgets its
+  sign-ins, cookies and what pages stored.
+
+The page is a window of its own laid over the tab, not part of Spark's page:
+it shows in the main window only (not in a conversation's own window), and
+hides while a menu or a dialog of Spark's lies over it. Each assistant has
+one page. It needs no Portal sign-in. On a Mac there is no browser yet: the
+tab is not shown and `efp browser` says it is not available.
+
 ## Usage on the Portal
 
 Spark tells the EFP Portal how much it is used, so that the Portal's Usage
@@ -763,6 +826,9 @@ are not asked about again.
 **The window** keeps the Mac's own title bar and its three buttons; the page
 draws none.
 
+**The browser** beside a conversation is not on a Mac yet: the Browser tab
+is not shown, and `efp browser` says it is not available.
+
 **lor.** The app looks for `lor` on its PATH. A Mac gives an app started
 from the Dock only the system's folders, so the app adds `/opt/homebrew/bin`,
 `/usr/local/bin`, `~/.local/bin` and `~/bin`; a `lor` anywhere else is named
@@ -905,6 +971,7 @@ skills is replaced, when no conversation is busy.
 | `tools.go`, `work.go` | what the page can call for them, and the demo's stand-in Portal |
 | `apps.go`, `internal/apps`, `frontend/src/apphost.ts` | Spark apps: download and check, the loopback server their frames load from, what they may ask for (storage, files, connectors) and the permissions; the SDK is `internal/apps/sdk`, the guide `docs/APPS.md`, an example `examples/apps/hello` |
 | `appdev.go`, `shot_windows.go`, `shot_other.go`, `internal/hosttools/builtin.go`, `internal/apps/folderfs.go`, `internal/apps/sdk/dev.js`, `frontend/src/trial.ts`, `frontend/src/components/Trial.tsx` | an app being made, tried beside its assistant's conversation: `efp app` (a command Spark answers itself), the picture of the window, the folder read as publishing sends it, the helper in its pages, the App tab with its errors and the member's marks |
+| `browser.go`, `internal/browser`, `frontend/src/components/Browser.tsx` | the browser beside a conversation: `efp browser`, the WebView2 page laid over the Browser tab and driven through the DevTools protocol, the helper it reads pages with (`internal/browser/helper.js`), what the member allows |
 | `internal/selfupdate`, `update.go` | the app's own updates: the check, the download and what is checked of it, the swap and the restart |
 | `usage.go`, `internal/usage` | what was used, kept until the Portal has it (see "Usage on the Portal") |
 | `internal/version` | the version, in one place |
@@ -1138,6 +1205,19 @@ shell through `lor exec`: `ls` and `stty size` (which must match the panel),
 `` Ctrl+` `` closing and opening the panel with the same shell, and `exit 3`
 then **Start again**. The demo's shell is a stand-in that speaks the helper's
 lines; the helper itself runs only in a real sandbox.
+
+`-Script tools\smoke\browser.js` serves a page on this computer and drives
+it with `efp browser`: open (the Browser tab must come forward with the page
+over it), page, a password refused, type, a click on **Send** that waits for
+**Allow once** in the tab, then Settings over the page (which must hide it),
+the member taking it over (the assistant's click must wait), a picture, and
+the Files tab and back. The browser's own tests drive a real WebView2 page in
+a window of their own, shown on the screen while they run:
+
+```
+set SPARK_BROWSER_TESTS=1
+go test ./internal/browser
+```
 
 `-Script tools\smoke\trial.js` makes a new app in the demo assistant's
 project, writes its page as the assistant would, and drives it with
@@ -1550,5 +1630,18 @@ idle). Not tried: the built app, a real touch screen in WebView2, a pen, the
 fades with animation effects really turned off, and a Mac (whose WebKit
 needs `@starting-style`, Safari 17.5 or later, for the fade in; without it
 the new flame shows at once and the old one still fades out).
+
+0.26.0 adds the browser beside a conversation (see "The browser beside a
+conversation"). It was tried against a real WebView2 page in the browser's
+own tests (open, the page as text, a search with Enter, back, a send refused
+and then allowed once, a password refused, a list, an alert and a confirm
+answered, a page that opens a window, scrolling, a picture, a download into
+the project, `file:` and Spark's own port refused, the member taking it over,
+a hidden page still read), in the built app with `tools\smoke\browser.js`
+on Windows at 100% scale, and in the browser against the stand-ins (the ask
+bar, a page's question, the address bar, Settings, a narrow panel). Not
+tried: a real sandbox and assistant, a screen scaled above 100% or moved
+between screens of different scales, single sign-on with a real
+organisation's pages, and a Mac, where there is no browser yet.
 
 The app starts no task.

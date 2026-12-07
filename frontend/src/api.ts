@@ -10,6 +10,8 @@ export interface Settings {
   theme: string;
   /** The EFP Portal to take connector settings from; empty for the one this build was made for. */
   portalUrl: string;
+  /** Assistants may not use the browser beside their conversation. */
+  noBrowser: boolean;
 }
 
 export interface Environment {
@@ -21,6 +23,54 @@ export interface Environment {
   workspaceRoot: string;
   /** The Portal this build uses when the settings name none; may be empty. */
   portalDefault: string;
+  /** This computer has the engine the browser beside a conversation needs (Windows, WebView2). */
+  browser: boolean;
+}
+
+/** Where the browser's page goes, in the page's CSS pixels, and their size on the screen. */
+export interface BrowserBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  scale: number;
+}
+
+/** What the assistant would do in the browser, waiting for the member's OK. */
+export interface BrowserAsk {
+  id: string;
+  /** In the assistant's words: click [3] button "Send". */
+  action: string;
+  /** The page's host. */
+  site: string;
+  why: string;
+}
+
+/** A question the page asked, which the member answers. */
+export interface BrowserDialog {
+  kind: 'confirm' | 'prompt' | 'leave';
+  message: string;
+  default: string;
+}
+
+/** An assistant's browser, as its Browser tab shows it. */
+export interface BrowserState {
+  agent: string;
+  /** It has a page. */
+  open: boolean;
+  url: string;
+  title: string;
+  loading: boolean;
+  canBack: boolean;
+  canForward: boolean;
+  /** The member took it over: the assistant waits. */
+  held: boolean;
+  /** The assistant runs a command in it now. */
+  driving: boolean;
+  ask: BrowserAsk | null;
+  dialog: BrowserDialog | null;
+  /** Why the last page did not open, or that it stopped working. */
+  problem: string;
 }
 
 /** A sheet of a workbook, as Excel shows its cells. */
@@ -886,6 +936,23 @@ export interface Api {
   OpenExternal(url: string): Promise<void>;
   /** Shows a conversation in a window of its own, or brings forward the one that shows it. */
   OpenWindow(agent: string, session: string): Promise<void>;
+  /** Lays the assistant's browser page over that box of the main window's page; null hides every page. */
+  BrowserPlace(agent: string, box: BrowserBox | null): Promise<void>;
+  BrowserState(agent: string): Promise<BrowserState>;
+  /** Opens an address the member typed. */
+  BrowserNavigate(agent: string, address: string): Promise<void>;
+  BrowserGo(agent: string, how: 'back' | 'forward' | 'reload' | 'stop'): Promise<void>;
+  /** Takes the browser over for the member, or gives it back to the assistant. */
+  BrowserHold(agent: string, held: boolean): Promise<void>;
+  /** The member's answer to what the assistant would do. */
+  BrowserAnswer(agent: string, id: string, choice: 'once' | 'site' | 'no'): Promise<void>;
+  /** The member's answer to the page's question. */
+  BrowserDialog(agent: string, accept: boolean, text: string): Promise<void>;
+  BrowserClose(agent: string): Promise<void>;
+  /** Opens the page in the computer's own browser. */
+  BrowserOutside(agent: string): Promise<void>;
+  /** Closes every page and forgets the browser's sign-ins, cookies and what pages stored. */
+  BrowserClear(): Promise<void>;
 }
 
 /**

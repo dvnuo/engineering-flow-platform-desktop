@@ -8,7 +8,7 @@ import {
   type KitChoice, type KitStatus, type McpServer, type Message, type MessageUpdate, type Model, type Models, type Part, type Permission,
   type AppCard, type AppDraft, type AppList, type AppOpening, type AppVisibility, type PermissionRequest, type Published, type PublishStep, type PermissionResolved, type PortalTasks, type QuestionAsked, type QuestionRequest,
   type QuestionResolved, type SearchHit, type SearchIndexed, type Session, type SessionStatus, type SessionUpdate, type Settings, type ToolsStatus, type Transcript,
-  type UpdateState, type WindowsOpen, type WindowTarget, type Preview,
+  type UpdateState, type WindowsOpen, type WindowTarget, type Preview, type BrowserState,
 } from './api';
 import { langForTag, systemLang, translate, type Key, type Lang } from './i18n';
 
@@ -146,6 +146,7 @@ export interface State {
   panel: Panel | null; // the tab the panel beside the conversation shows; null when it is closed
   preview: PreviewState | null; // what its Preview tab shows
   trial: Trial | null; // the app being made, tried in its App tab (trial.ts)
+  browsers: Record<string, BrowserState>; // by agent: its browser, as its Browser tab shows it
   find: FindRequest | null; // what the find bar of the conversation opened from a search looks for
   indexed: Record<string, number>; // by agent: counts the times more of its conversations became searchable
 }
@@ -206,7 +207,7 @@ export interface PublishRun {
 }
 
 /** The tabs of the panel beside the conversation. */
-export type Panel = 'files' | 'preview' | 'terminal' | 'app';
+export type Panel = 'files' | 'preview' | 'terminal' | 'app' | 'browser';
 
 /** What the preview panel is asked to show: a file of a project folder, or a block of a reply. */
 export type PreviewSource =
@@ -238,7 +239,7 @@ let state: State = {
   kits: {}, apps: noListing, running: null, opening: '', icons: {}, making: [], publish: null, tasks: noListing,
   view: 'agents', connector: '', app: '', task: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,
   dialog: null, toasts: [], pane: true, single: null, elsewhere: {}, order: {}, panel: null, preview: null, trial: null,
-  find: null, indexed: {},
+  browsers: {}, find: null, indexed: {},
 };
 
 const listeners = new Set<() => void>();
@@ -333,6 +334,35 @@ export function setTrial(trial: Trial | null) {
   const patch: Partial<State> = { trial };
   if (!trial && state.panel === 'app') patch.panel = null;
   set(patch);
+}
+
+// --- the browser beside a conversation (browser.go) ---
+
+/** Puts what Spark said of an assistant's browser into the store. */
+export function putBrowser(s: BrowserState) {
+  set({ browsers: { ...state.browsers, [s.agent]: s } });
+}
+
+/**
+ * Brings the browser of an assistant before the member: its tab, when the
+ * main window shows that assistant's conversation. When it waits for their
+ * answer and they look elsewhere, a note says so.
+ */
+function revealBrowser(agent: string, waits: boolean) {
+  if (state.single || state.env?.browser !== true) return;
+  if (state.view === 'agents' && state.agent === agent) {
+    if (state.panel !== 'browser') set({ panel: 'browser' });
+  } else if (waits) {
+    toast(t('browserWaits', { name: agent }));
+  }
+}
+
+function onBrowserState(s: BrowserState) {
+  const before = state.browsers[s.agent];
+  putBrowser(s);
+  const asks = !!s.ask && s.ask.id !== before?.ask?.id;
+  const dialog = !!s.dialog && !before?.dialog;
+  if (asks || dialog) revealBrowser(s.agent, true);
 }
 
 /** Changes part of the app tried beside a conversation. */
@@ -1386,6 +1416,8 @@ function wire() {
   on<WindowsOpen>('windows:changed', onWindows);
   on<PublishStep>('apps:publish', onPublishStep);
   on<SearchIndexed>('chat:indexed', onIndexed);
+  on<BrowserState>('browser:state', onBrowserState);
+  on<{ agent: string }>('browser:show', ({ agent }) => revealBrowser(agent, false));
 }
 
 let localId = 0;

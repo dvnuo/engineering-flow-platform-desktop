@@ -712,6 +712,10 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .settings-rows { display: flex; flex-direction: column; }
 .setting { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .setting-name { font-weight: 500; }
+.setting-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.setting > .segmented { flex: 0 0 auto; }
+.setting-hint { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.link-btn.danger { color: var(--bad); }
 .segmented { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 9px; background: var(--sunken); border: 1px solid var(--border); }
 .segmented button { border: none; background: none; padding: 3px 11px; border-radius: 7px; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
 .segmented button:hover:not(.on) { color: var(--text); }
@@ -828,7 +832,7 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border: 1px
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
 
-.toasts { position: fixed; right: 16px; bottom: 16px; z-index: 120; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+.toasts { position: fixed; right: var(--toasts-right, 16px); bottom: 16px; z-index: 120; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
 .toast { display: flex; align-items: flex-start; gap: 8px; max-width: 420px; padding: 8px 8px 8px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); font-size: 13px; overflow-wrap: anywhere; user-select: text; animation: rise 0.16s ease-out; }
 .toast.error { border-color: var(--bad); }
 .toast.error > svg { color: var(--bad); margin-top: 2px; flex: 0 0 auto; }
@@ -969,9 +973,12 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border: 1px
 .panel-resize { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 3; }
 .panel-resize:hover { background: var(--border); }
 .panel-tabs { display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 6px 0 8px; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
-.panel-tab { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: none; border-radius: 7px; background: none; color: var(--muted); font-size: 13px; }
+.panel-tab { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: none; border-radius: 7px; background: none; color: var(--muted); font-size: 13px; white-space: nowrap; flex: 0 0 auto; }
 .panel-tab:hover { background: var(--hover); color: var(--text); }
 .panel-tab.on { background: var(--accent-soft); color: var(--text); font-weight: 500; }
+/* A narrow panel names only the tab it shows; the others keep their icons and titles. */
+.side-panel.narrow .panel-tab:not(.on) > span { display: none; }
+.side-panel.narrow .panel-tab:not(.on) { padding: 0 8px; }
 .panel-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .panel-note { padding: 18px 16px; color: var(--muted); font-size: 13px; line-height: 1.55; }
 .icon-btn.on { background: var(--accent-soft); color: var(--text); }
@@ -1070,3 +1077,28 @@ body.resizing iframe { pointer-events: none; }
 .trial-mark-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
 .trial-mark textarea { width: 100%; resize: vertical; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
 .trial-mark textarea:focus { outline: none; border-color: var(--focus); }
+
+/* The browser beside a conversation (Browser.tsx): its bar, what waits for the
+   member, and the slot its page is laid over; the page is a window of its own. */
+.browser { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.browser-bar { gap: 2px; padding: 0 6px; }
+.browser-bar .icon-btn.sm { width: 28px; height: 28px; flex: 0 0 auto; }
+.browser-address { flex: 1 1 auto; min-width: 60px; height: 26px; margin: 0 4px; padding: 0 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--sunken); color: var(--text); font-size: 12.5px; outline: none; user-select: text; }
+.browser-address:focus { background: var(--bg); border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); }
+.browser-driving { flex: 0 0 auto; width: 7px; height: 7px; margin: 0 5px; border-radius: 50%; background: var(--primary); animation: pulse 1.2s ease-in-out infinite; }
+.browser-note { margin: 8px 8px 0; }
+.browser-ask { flex: 0 0 auto; display: flex; flex-direction: column; gap: 9px; margin: 8px 8px 0; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); font-size: 12.5px; animation: unfold 0.16s ease-out; }
+.browser-ask-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.browser-ask-text > span { font-weight: 500; }
+.browser-ask code { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+.browser-ask small { color: var(--muted); }
+.browser-ask p { margin: 0; max-height: 120px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.browser-ask input { width: 100%; padding: 5px 9px; border: 1px solid var(--control); border-radius: 7px; background: var(--bg); outline: none; user-select: text; }
+.browser-ask input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); }
+.browser-ask-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.browser-slot { flex: 1 1 auto; min-height: 140px; background: var(--bg); }
+.browser-note + .browser-slot, .browser-ask + .browser-slot { margin-top: 8px; border-top: 1px solid var(--border); }
+.browser-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; color: var(--muted); text-align: center; font-size: 13px; line-height: 1.55; }
+.browser-empty svg { color: var(--faint); }
+.browser-empty p { margin: 0; max-width: 340px; }
+.browser-empty small { max-width: 340px; color: var(--faint); font-size: 12px; }

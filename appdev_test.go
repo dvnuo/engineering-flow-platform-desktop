@@ -285,7 +285,7 @@ func TestPicturesGoOnlyIntoTheProjectAndOldOnesGo(t *testing.T) {
 		}
 	}
 	_ = os.WriteFile(filepath.Join(shots, "mine.png"), []byte("kept"), 0o644)
-	pruneShots(shots, 3)
+	pruneShots(shots, "app-", 3)
 	entries, _ := os.ReadDir(shots)
 	var names []string
 	for _, e := range entries {

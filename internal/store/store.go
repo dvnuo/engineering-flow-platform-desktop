@@ -21,6 +21,7 @@ type Settings struct {
 	Language      string `json:"language"`      // en, zh-Hans or zh-Hant-HK; empty follows the system
 	Theme         string `json:"theme"`         // light or dark; empty follows the system
 	PortalURL     string `json:"portalUrl"`     // the EFP Portal to take connector settings from; empty for the build's own
+	NoBrowser     bool   `json:"noBrowser"`     // assistants may not use the browser beside their conversation
 }
 
 // Where an agent's instructions and skills come from.

@@ -5,6 +5,9 @@ package main
 import (
 	"context"
 	"fmt"
+	"html"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -47,6 +50,37 @@ func (s *Smoke) EfpApp(workspace string, args []string) string {
 		return "error: " + err.Error()
 	}
 	return fmt.Sprintf("exit %d\n%s%s", answer.Exit, answer.Out, answer.Err)
+}
+
+// EfpBrowser runs `efp browser` with args as an assistant's sandbox runs it.
+func (s *Smoke) EfpBrowser(workspace string, args []string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	answer, err := hosttools.Call(ctx, filepath.Join(workspace, chat.FolderName), append([]string{"browser"}, args...), "/workspace", nil)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	return fmt.Sprintf("exit %d\n%s%s", answer.Exit, answer.Out, answer.Err)
+}
+
+// ServePage serves a page on this computer for the browser to open, at the
+// address it returns; what a form sends there is shown on the next page.
+func (s *Smoke) ServePage(page string) string {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	go func() {
+		_ = http.Serve(l, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			if r.URL.Path == "/sent" {
+				fmt.Fprintf(w, "<!doctype html><title>Sent</title><h1>Sent</h1><p>%s</p>", html.EscapeString(r.URL.Query().Get("body")))
+				return
+			}
+			fmt.Fprint(w, page)
+		}))
+	}()
+	return "http://" + l.Addr().String() + "/"
 }
 
 // Write puts text into a file, as an assistant writes the app it makes;
