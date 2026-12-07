@@ -1,12 +1,13 @@
 package terminal
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/base64"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -36,8 +37,10 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// echoHelper draws back what is typed in upper case, says each new size, and
-// ends with the code typed after "exit ", or 129 when its input closes.
+// echoHelper draws back what is typed in upper case, says each new size and
+// each sign that Spark is still there, and ends with the code typed after
+// "exit ", or 129 when Spark closes the terminal. Like the helper under lor,
+// it has no standard input: what is typed comes through its inbox folder.
 func echoHelper() int {
 	say := func(text string) {
 		fmt.Printf("o %s\n", base64.StdEncoding.EncodeToString([]byte(text)))
@@ -45,23 +48,48 @@ func echoHelper() int {
 	fmt.Println("d cmVhZHk=") // a terminal on the way echoing what Spark sent
 	fmt.Println("r 80 24")
 	say("ready\r\n")
-	lines := bufio.NewScanner(os.Stdin)
-	for lines.Scan() {
-		kind, rest, _ := strings.Cut(lines.Text(), " ")
-		switch kind {
-		case "d":
-			data, _ := base64.StdEncoding.DecodeString(rest)
-			if code, ok := strings.CutPrefix(string(data), "exit "); ok {
-				fmt.Printf("x %s\n", strings.TrimSpace(code))
+	inbox := os.Getenv("TERMINAL_TEST_INBOX")
+	pending := ""
+	for next := 1; ; {
+		file := filepath.Join(inbox, strconv.Itoa(next))
+		data, err := os.ReadFile(file)
+		if err != nil {
+			if _, err := os.Stat(inbox); err != nil {
+				fmt.Println("e the terminal's folder in the project was taken away")
+				fmt.Println("x 129")
 				return 0
 			}
-			say(strings.ToUpper(string(data)))
-		case "r":
-			say("size " + rest + "\r\n")
+			time.Sleep(5 * time.Millisecond)
+			continue
+		}
+		_ = os.Remove(file)
+		next++
+		pending += string(data)
+		for {
+			line, rest, found := strings.Cut(pending, "\n")
+			if !found {
+				break
+			}
+			pending = rest
+			kind, rest, _ := strings.Cut(line, " ")
+			switch kind {
+			case "d":
+				data, _ := base64.StdEncoding.DecodeString(rest)
+				if code, ok := strings.CutPrefix(string(data), "exit "); ok {
+					fmt.Printf("x %s\n", strings.TrimSpace(code))
+					return 0
+				}
+				say(strings.ToUpper(string(data)))
+			case "r":
+				say("size " + rest + "\r\n")
+			case "k":
+				say("still there\r\n")
+			case "q":
+				fmt.Println("x 129")
+				return 0
+			}
 		}
 	}
-	fmt.Println("x 129")
-	return 0
 }
 
 type recorder struct {
@@ -120,23 +148,42 @@ func (r *recorder) waitExit(t *testing.T) {
 	}
 }
 
-func helper(t *testing.T, kind string) *exec.Cmd {
+// start starts the test binary as the helper of that kind, with an inbox of
+// its own; it gives the inbox too.
+func start(t *testing.T, kind string, events Events) (*Session, string) {
 	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
+	inbox := filepath.Join(t.TempDir(), InboxFolder, InboxName())
 	cmd := exec.Command(self)
-	cmd.Env = append(os.Environ(), "TERMINAL_TEST_HELPER="+kind)
-	return cmd
+	cmd.Env = append(os.Environ(), "TERMINAL_TEST_HELPER="+kind, "TERMINAL_TEST_INBOX="+inbox)
+	s, err := Start(cmd, inbox, events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, inbox
+}
+
+// gone waits for the inbox to be taken away.
+func gone(t *testing.T, inbox string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(inbox); os.IsNotExist(err) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the inbox %s is still there", inbox)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func TestTypingResizingAndExit(t *testing.T) {
 	r, events := record()
-	s, err := Start(helper(t, "echo"), events)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, inbox := start(t, "echo", events)
 	r.waitFor(t, "ready")
 	if strings.Contains(r.text(), "cmVhZHk") || strings.Contains(r.text(), "r 80") {
 		t.Fatalf("echoed lines drawn: %q", r.text())
@@ -172,14 +219,52 @@ func TestTypingResizingAndExit(t *testing.T) {
 	if err := s.Write([]byte("more")); err != ErrEnded {
 		t.Fatalf("typing after the end: %v", err)
 	}
+	gone(t, inbox)
+}
+
+// Many messages in a row, a big one among them, arrive whole and in order.
+func TestMessagesInOrder(t *testing.T) {
+	r, events := record()
+	s, inbox := start(t, "echo", events)
+	r.waitFor(t, "ready")
+	var want strings.Builder
+	for i := range 200 {
+		text := fmt.Sprintf("<%d>", i)
+		if i == 100 {
+			text = strings.Repeat("y", 1<<20)
+		}
+		want.WriteString(strings.ToUpper(text))
+		if err := s.Write([]byte(text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.waitFor(t, "<199>")
+	if got := r.text(); !strings.HasSuffix(got, want.String()) {
+		t.Fatalf("out of order or cut: %d bytes drawn, want %d at the end", len(got), want.Len())
+	}
+	if parts, _ := filepath.Glob(filepath.Join(inbox, "*.part")); len(parts) > 0 {
+		t.Fatalf("left behind: %v", parts)
+	}
+	s.Close()
+	r.waitExit(t)
+}
+
+// Spark says now and then that it is still there, so that the helper can
+// tell a quiet terminal from a Spark that is gone.
+func TestStillThere(t *testing.T) {
+	was := beat
+	beat = 30 * time.Millisecond
+	t.Cleanup(func() { beat = was })
+	r, events := record()
+	s, _ := start(t, "echo", events)
+	r.waitFor(t, "still there")
+	s.Close()
+	r.waitExit(t)
 }
 
 func TestCloseHangsUp(t *testing.T) {
 	r, events := record()
-	s, err := Start(helper(t, "echo"), events)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, inbox := start(t, "echo", events)
 	r.waitFor(t, "ready")
 	s.Close()
 	r.waitExit(t)
@@ -191,18 +276,17 @@ func TestCloseHangsUp(t *testing.T) {
 	default:
 		t.Fatal("not done after Close")
 	}
+	gone(t, inbox)
 }
 
-// A write stuck in a sandbox that takes nothing does not keep Close waiting.
-func TestCloseWithAStuckWrite(t *testing.T) {
+// A sandbox that hangs, and takes nothing, does not keep Close waiting.
+func TestCloseWithASandboxThatHangs(t *testing.T) {
 	r, events := record()
-	s, err := Start(helper(t, "deaf"), events)
-	if err != nil {
+	s, inbox := start(t, "deaf", events)
+	r.waitFor(t, "ready")
+	if err := s.Write(bytes.Repeat([]byte("x"), 8<<20)); err != nil { // far more than a pipe holds
 		t.Fatal(err)
 	}
-	r.waitFor(t, "ready")
-	go func() { _ = s.Write(bytes.Repeat([]byte("x"), 8<<20)) }() // far more than a pipe holds
-	time.Sleep(300 * time.Millisecond)
 	closed := make(chan struct{})
 	go func() {
 		s.Close()
@@ -211,17 +295,17 @@ func TestCloseWithAStuckWrite(t *testing.T) {
 	select {
 	case <-closed:
 	case <-time.After(20 * time.Second):
-		t.Fatal("Close waited on the stuck write")
+		t.Fatal("Close waited on the sandbox")
 	}
 	r.waitExit(t)
+	gone(t, inbox)
 }
 
 func TestLorFailing(t *testing.T) {
 	r, events := record()
-	if _, err := Start(helper(t, "plain"), events); err != nil {
-		t.Fatal(err)
-	}
+	_, inbox := start(t, "plain", events)
 	r.waitExit(t)
+	gone(t, inbox)
 	if !strings.Contains(r.text(), "lor: connecting to the sandbox\r\n") {
 		t.Fatalf("lor's own line not shown: %q", r.text())
 	}
@@ -232,9 +316,7 @@ func TestLorFailing(t *testing.T) {
 
 func TestNoPython(t *testing.T) {
 	r, events := record()
-	if _, err := Start(helper(t, "nopython"), events); err != nil {
-		t.Fatal(err)
-	}
+	start(t, "nopython", events)
 	r.waitExit(t)
 	if r.code != 127 || r.note != "python3 is not installed in the sandbox" || !strings.Contains(r.text(), "python3 is not installed") {
 		t.Fatalf("ended with %d %q, drew %q", r.code, r.note, r.text())
@@ -252,12 +334,21 @@ func TestKeepTail(t *testing.T) {
 }
 
 func TestArgv(t *testing.T) {
-	argv := Argv("/workspace/.spark/terminal.py", 0, 99999)
-	want := []string{"bash", "-c", launcher, "spark-terminal", "/workspace/.spark/terminal.py", "2", "1000"}
+	argv := Argv("/workspace/.spark/terminal.py", "/workspace/.spark/terminal/ab12", 0, 99999)
+	want := []string{"bash", "-c", launcher, "spark-terminal", "/workspace/.spark/terminal.py", "2", "1000", "/workspace/.spark/terminal/ab12"}
 	if strings.Join(argv, "|") != strings.Join(want, "|") {
 		t.Fatalf("argv %q", argv)
 	}
-	if got := string(Line('r', []byte("80 24"))); got != "r 80 24\n" {
-		t.Fatalf("line %q", got)
+	for _, c := range []struct {
+		kind    byte
+		payload string
+		want    string
+	}{{'r', "80 24", "r 80 24\n"}, {'d', "ls\r", "d bHMN\n"}, {'k', "", "k\n"}, {'q', "", "q\n"}} {
+		if got := string(Line(c.kind, []byte(c.payload))); got != c.want {
+			t.Fatalf("line %q, want %q", got, c.want)
+		}
+	}
+	if a, b := InboxName(), InboxName(); a == b || len(a) != 16 {
+		t.Fatalf("inbox names %q %q", a, b)
 	}
 }

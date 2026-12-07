@@ -293,8 +293,8 @@ func execIn(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	case "bash":
-		if cols, rows, ok := helperArgs(argv); ok {
-			return terminal(name, sb, cols, rows, stdout)
+		if cols, rows, inbox, ok := helperArgs(argv); ok {
+			return terminal(name, sb, cols, rows, inbox, stdout)
 		}
 		if len(argv) > 0 && strings.HasSuffix(argv[len(argv)-1], "/serve.sh") {
 			return serve(name, sb.Workspace, stderr)

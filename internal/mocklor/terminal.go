@@ -1,12 +1,12 @@
 package mocklor
 
 import (
-	"bufio"
 	"encoding/base64"
 	"fmt"
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,20 +14,17 @@ import (
 	"unicode/utf8"
 )
 
-// stdin is what `lor exec` passes on to the program in the sandbox.
-var stdin io.Reader = os.Stdin
-
 // helperArgs finds the terminal helper's run in `bash -c <launcher> name
-// helper cols rows` (internal/terminal): its columns and rows.
-func helperArgs(argv []string) (cols, rows int, ok bool) {
+// helper cols rows inbox` (internal/terminal): its size and its inbox.
+func helperArgs(argv []string) (cols, rows int, inbox string, ok bool) {
 	for i, a := range argv {
-		if strings.HasSuffix(a, "/terminal.py") && i+2 < len(argv) {
+		if strings.HasSuffix(a, "/terminal.py") && i+3 < len(argv) {
 			cols, _ = strconv.Atoi(argv[i+1])
 			rows, _ = strconv.Atoi(argv[i+2])
-			return cols, rows, true
+			return cols, rows, argv[i+3], true
 		}
 	}
-	return 0, 0, false
+	return 0, 0, "", false
 }
 
 // demoShell stands in for the terminal helper and the shell it runs: a
@@ -44,33 +41,63 @@ type demoShell struct {
 	escape     int // bytes of an escape sequence still to skip; -1 inside a CSI
 }
 
-func terminal(name string, sb *sandbox, cols, rows int, stdout io.Writer) int {
+// terminal runs the demo shell. Like the real lor, a plain `lor exec` gives
+// the program no standard input, so the demo shell, like the helper, takes
+// what is typed from the files Spark puts in its inbox folder: 1, 2, 3...
+func terminal(name string, sb *sandbox, cols, rows int, inbox string, stdout io.Writer) int {
+	dir, ok := hostPath(sb, inbox)
+	if !ok || !isDir(dir) {
+		fmt.Fprintf(stdout, "e the terminal's folder %s was not found in the sandbox\n", inbox)
+		return 1
+	}
+	defer os.RemoveAll(dir)
 	sh := &demoShell{sb: sb, name: name, out: stdout, cwd: "/workspace", cols: cols, rows: rows}
 	sh.print("\x1b[2mSpark demo terminal: a pretend shell. Try ls, cd, cat, pwd, echo, clear, exit.\x1b[0m\r\n")
 	sh.prompt()
-	lines := bufio.NewScanner(stdin)
-	lines.Buffer(make([]byte, 64<<10), 4<<20)
-	for lines.Scan() {
-		kind, rest, _ := strings.Cut(strings.TrimSpace(lines.Text()), " ")
-		switch kind {
-		case "r":
-			if size := strings.Fields(rest); len(size) == 2 {
-				sh.cols, _ = strconv.Atoi(size[0])
-				sh.rows, _ = strconv.Atoi(size[1])
+	var pending string
+	for next := 1; ; {
+		file := filepath.Join(dir, strconv.Itoa(next))
+		data, err := os.ReadFile(file)
+		if err != nil {
+			if !isDir(dir) {
+				fmt.Fprintln(stdout, "e the terminal's folder in the project was taken away")
+				fmt.Fprintln(stdout, "x 129")
+				return 129
 			}
-		case "d":
-			data, err := base64.StdEncoding.DecodeString(rest)
-			if err != nil {
-				continue
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+		_ = os.Remove(file)
+		next++
+		pending += string(data)
+		for {
+			line, rest, found := strings.Cut(pending, "\n")
+			if !found {
+				break
 			}
-			if code, done := sh.typed(data); done {
-				fmt.Fprintf(stdout, "x %d\n", code)
-				return code
+			pending = rest
+			kind, rest, _ := strings.Cut(strings.TrimSpace(line), " ")
+			switch kind {
+			case "r":
+				if size := strings.Fields(rest); len(size) == 2 {
+					sh.cols, _ = strconv.Atoi(size[0])
+					sh.rows, _ = strconv.Atoi(size[1])
+				}
+			case "d":
+				data, err := base64.StdEncoding.DecodeString(rest)
+				if err != nil {
+					continue
+				}
+				if code, done := sh.typed(data); done {
+					fmt.Fprintf(stdout, "x %d\n", code)
+					return code
+				}
+			case "q": // Spark closed the terminal: hung up
+				fmt.Fprintln(stdout, "x 129")
+				return 129
 			}
 		}
 	}
-	fmt.Fprintln(stdout, "x 129") // hung up
-	return 129
 }
 
 func (sh *demoShell) print(text string) {
