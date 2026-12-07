@@ -134,14 +134,18 @@ export function FindBar(props: {
     wasLoaded.current = loaded;
   }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The conversation grows while a reply is written, and steps open and close.
+  // The conversation grows while a reply is written, and steps open and
+  // close: looked at again at most every 150 ms, and once it is still.
   useEffect(() => {
     const root = column.current;
     if (!root) return;
     let timer = 0;
     const watch = new MutationObserver(() => {
-      clearTimeout(timer);
-      timer = window.setTimeout(() => looks.current(false), 120);
+      if (timer) return;
+      timer = window.setTimeout(() => {
+        timer = 0;
+        looks.current(false);
+      }, 150);
     });
     watch.observe(root, { childList: true, subtree: true, characterData: true });
     return () => {

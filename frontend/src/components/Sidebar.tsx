@@ -271,7 +271,7 @@ function FoundList({ agent, sessions, found, cursor }: { agent: AgentView; sessi
         <div className="hit-note">
           {result?.fetching && <Spinner size={11} />}
           <span>
-            {t(result?.fetching ? 'searchFetching' : agent.state === 'ready' ? 'searchUnread' : 'searchNotHere', { count: String(pending) })}
+            {t(result?.fetching || agent.state === 'starting' ? 'searchFetching' : agent.state === 'ready' ? 'searchUnread' : 'searchNotHere', { count: String(pending) })}
           </span>
         </div>
       )}

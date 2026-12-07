@@ -219,8 +219,15 @@ func TestSearchFetchesWhatIsMissing(t *testing.T) {
 	// The copy written at the end of the turn is what is searched.
 	waitFor(t, "the copy of the second turn", func() bool { return len(f.hub.Search("purple elephant").Hits) == 1 })
 
-	f.st.DropCache("demo", s.ID)
-	r := f.hub.Search("Purple Elephant")
+	// A refresh still on its way from the turn's end may write the copy again: drop it until it stays gone.
+	var r SearchResult
+	for i := 0; i < 20; i++ {
+		f.st.DropCache("demo", s.ID)
+		if r = f.hub.Search("Purple Elephant"); r.Pending == 1 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	if len(r.Hits) != 0 || r.Pending != 1 || !r.Fetching {
 		t.Fatalf("before the fetch: %+v", r)
 	}

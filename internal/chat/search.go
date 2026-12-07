@@ -185,8 +185,8 @@ func match(s opencode.Session, doc *searchDoc, words []string) (SearchHit, bool)
 	found := hasAll(lower(title), words)
 	if doc != nil {
 		for _, line := range doc.lines {
-			if s.Revert != "" && line.id == s.Revert {
-				break // rolled back: the app does not show it, nor what came after
+			if s.Revert != "" && line.id >= s.Revert {
+				break // rolled back: the app does not show it, nor what came after (ids sort as they were made)
 			}
 			if !hasAll(line.lower, words) {
 				continue
@@ -369,7 +369,11 @@ func (h *Hub) fetchForSearch(ids []string) bool {
 				}
 				continue
 			}
-			if h.store.CacheStamp(h.name, id) == "" {
+			// Not for a conversation deleted while it was on its way, nor over a copy written meanwhile.
+			h.mu.Lock()
+			_, kept := h.tops[id]
+			h.mu.Unlock()
+			if kept && h.store.CacheStamp(h.name, id) == "" {
 				h.store.SaveCache(h.name, id, list)
 			}
 			if time.Since(told) > 2*time.Second {

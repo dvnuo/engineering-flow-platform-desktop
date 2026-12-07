@@ -275,7 +275,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   const finds = useRef(0);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(isMac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || e.isComposing || e.key.toLowerCase() !== 'f') return;
+      if (!(isMac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || e.isComposing || (e.key.toLowerCase() !== 'f' && e.code !== 'KeyF')) return;
       if (getState().dialog || document.activeElement?.closest('.side-panel')) return;
       e.preventDefault();
       const picked = window.getSelection()?.toString().trim() ?? '';
