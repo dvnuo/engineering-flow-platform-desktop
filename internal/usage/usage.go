@@ -4,8 +4,9 @@
 // what was said is kept or sent (the Portal's docs/DESKTOP_CONTRACT.md,
 // section 14).
 //
-// The records wait in usage.json in the app's folder, with the random id
-// that names this installation to the Portal, and go up a batch at a time.
+// The records wait in usage.json in the app's folder, with the id that
+// names this installation to the Portal (machine.go), and go up a batch at a
+// time.
 // A model request recorded while Spark was signed in to the Portal goes with
 // the member's sign-in; one recorded while it was not goes for the
 // installation alone.
@@ -124,14 +125,22 @@ type Recorder struct {
 }
 
 // Open reads what an earlier run left in dir. A file that cannot be read
-// starts anew, as a new installation.
+// starts anew; the installation's id is the computer's and the account's
+// all the same, or a new random one where the computer's id is unknown.
 func Open(dir, version, platform string) *Recorder {
 	r := &Recorder{path: filepath.Join(dir, FileName), version: version, platform: platform, Now: time.Now}
 	if data, err := os.ReadFile(r.path); err == nil {
 		_ = json.Unmarshal(data, &r.st)
 	}
 	if !uuidRule.MatchString(r.st.Installation) {
-		r.st = state{Installation: newInstallation()}
+		r.st = state{}
+	}
+	id := derivedInstallation(machine())
+	if id == "" && r.st.Installation == "" {
+		id = newInstallation()
+	}
+	if id != "" && id != r.st.Installation {
+		r.st.Installation = id
 		r.dirty = true
 	}
 	if r.st.Seen == nil {
@@ -140,9 +149,10 @@ func Open(dir, version, platform string) *Recorder {
 	return r
 }
 
-var uuidRule = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+// uuidRule is an installation's id: random (version 4) or derived (version 8).
+var uuidRule = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[48][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
-// newInstallation is a random UUID: it says nothing of the computer or the person.
+// newInstallation is a random UUID, for a computer whose own id cannot be read.
 func newInstallation() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
