@@ -6,8 +6,8 @@
 // and taken over by the member.
 (async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  while (!(window.go && window.go.main && window.go.main.Smoke)) await sleep(100);
-  const smoke = window.go.main.Smoke;
+  while (!(window.go && window.go.desktop && window.go.desktop.Smoke)) await sleep(100);
+  const smoke = window.go.desktop.Smoke;
   const report = (line) => smoke.Report(String(line));
   const until = async (what, test, timeout = 90000) => {
     const start = Date.now();
@@ -68,11 +68,11 @@
     await until('the page', () => one('.app'));
     click(/演示|示範|demo/i);
     await until('the agent to connect', () => one('.pill.ready'));
-    const list = await window.go.main.App.ListAgents();
+    const list = await window.go.desktop.App.ListAgents();
     const agent = list.agents.find((a) => a.state === 'ready') || list.agents[0];
     workspace = agent.workspace;
     await report('assistant: ' + agent.name + ' at ' + agent.workspace);
-    const env = await window.go.main.App.Environment();
+    const env = await window.go.desktop.App.Environment();
     expect(env.browser, 'this computer has the browser engine');
 
     const url = await smoke.ServePage(page);

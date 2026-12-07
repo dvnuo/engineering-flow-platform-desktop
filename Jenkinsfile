@@ -194,7 +194,7 @@ pipeline {
                 run 'go vet ./internal/... ./tools/...'
                 // The app itself is a Windows program, whatever the agent is.
                 withEnv(['GOOS=windows', 'GOARCH=amd64']) {
-                  run 'go vet -tags desktop,production .'
+                  run 'go vet -tags desktop,production . ./internal/desktop'
                 }
                 // What only a Mac compiles is compiled here too, so that it
                 // does not break unseen where there is no Mac agent.
@@ -292,7 +292,7 @@ pipeline {
             script {
               withEnv(toolchain(true)) {
                 sh 'go vet ./internal/... ./tools/...'
-                sh 'go vet -tags desktop,production .'
+                sh 'go vet -tags desktop,production . ./internal/desktop'
                 // On a Mac these also run what no other system can: lor in a
                 // terminal of the app's own, and links inside an archive.
                 sh 'go test ./internal/... ./tools/...'

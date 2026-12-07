@@ -1,7 +1,7 @@
 (async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  while (!(window.go && window.go.main && window.go.main.Smoke)) await sleep(100);
-  const report = (line) => window.go.main.Smoke.Report(String(line));
+  while (!(window.go && window.go.desktop && window.go.desktop.Smoke)) await sleep(100);
+  const report = (line) => window.go.desktop.Smoke.Report(String(line));
   const until = async (what, test, timeout = 90000) => {
     const start = Date.now();
     while (Date.now() - start < timeout) {
@@ -27,7 +27,7 @@
   const expect = (ok, what) => { if (!ok) throw new Error('not as expected: ' + what); };
   try {
     await until('the page', () => one('.app'));
-    await report('bound methods: ' + Object.keys(window.go.main.App).length);
+    await report('bound methods: ' + Object.keys(window.go.desktop.App).length);
     await report('first screen: ' + one('.main').innerText.slice(0, 80).replace(/\n/g, ' / '));
     await report('columns: ' + getComputedStyle(one('.app')).gridTemplateColumns + ' | rail: ' + all('.rail-btn').map((b) => b.dataset.nav).join(','));
     await shot('1-first-run');
@@ -190,7 +190,7 @@
     await report('paste: ' + pasted.title + ', preview=' + !!pasted.querySelector('img'));
     pasted.querySelector('.chip-x').click();
     await until('the chip to go', () => !one('.composer .file-chip'));
-    await window.go.main.App.Attention();
+    await window.go.desktop.App.Attention();
     await report('attention: asked');
 
     // Tools that run on this PC. Before anything is switched on, the agent's
@@ -231,7 +231,7 @@
     await until('the download', () => { bar = bar || !!one('.progress'); return jira().dataset.state === 'ready'; });
     await report('jira switched on: ' + jira().dataset.state + ', progress bar seen=' + bar + ', source: ' + one('.panel-sub .tag').innerText);
     await shot('5c-tools');
-    const status = await window.go.main.App.ToolsStatus();
+    const status = await window.go.desktop.App.ToolsStatus();
     await report('tools status: ' + status.connectors.map((c) => c.id + '=' + c.state).join(' '));
 
     // What the sign-in adds besides connectors: the member's apps and tasks on the Portal.
@@ -255,7 +255,7 @@
     await report('connectors: ' + all('.nav-row').map((e) => e.innerText.trim()).join(',') + ' | open: ' + one('.panel h1').innerText + ' ' + one('.panel-sub').innerText.replace(/\n/g, ' '));
     one('.panel .toggle').click();
     await until('the switch to go off', () => one('.panel .toggle').getAttribute('aria-checked') === 'false' && !one('.panel .toggle').disabled);
-    await report('switched off: ' + (await window.go.main.App.McpStatus('demo-project')).map((m) => m.name + '=' + m.status).join(' '));
+    await report('switched off: ' + (await window.go.desktop.App.McpStatus('demo-project')).map((m) => m.name + '=' + m.status).join(' '));
     await shot('5b-connectors');
     one('.panel .toggle').click();
     await until('the switch to go on', () => one('.panel .toggle').getAttribute('aria-checked') === 'true' && !one('.panel .toggle').disabled);
@@ -298,9 +298,9 @@
       + ' | steps shown: ' + all('.msg.assistant').pop().querySelectorAll('.work-title, .tool-name').length);
     await shot('5d-host-tool');
 
-    const env = await window.go.main.App.Environment();
+    const env = await window.go.desktop.App.Environment();
     await report('environment: demo=' + env.settings.demo + ' lor=' + env.lorVersion + ' root ok=' + /demo.workspace/.test(env.workspaceRoot));
-    const mcp = await window.go.main.App.McpStatus('demo-project');
+    const mcp = await window.go.desktop.App.McpStatus('demo-project');
     await report('mcp: ' + mcp.map((m) => m.name + '=' + m.status).join(' '));
     await report('messages on screen: ' + all('.msg').length);
     await shot('5-final');

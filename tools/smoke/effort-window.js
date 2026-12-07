@@ -3,8 +3,8 @@
 // failure here ends the whole run.
 (async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  while (!(window.go && window.go.main && window.go.main.Smoke)) await sleep(100);
-  const report = (line) => window.go.main.Smoke.Report('window: ' + String(line));
+  while (!(window.go && window.go.desktop && window.go.desktop.Smoke)) await sleep(100);
+  const report = (line) => window.go.desktop.Smoke.Report('window: ' + String(line));
   const until = async (what, test, timeout = 90000) => {
     const start = Date.now();
     while (Date.now() - start < timeout) {
@@ -50,8 +50,8 @@
     // The main window's half would only wait for this window until it timed
     // out: the run ends here, with a picture of every window.
     await report('FAILED ' + (e && e.message ? e.message : e));
-    await window.go.main.Smoke.Report('SHOT failed-in-window');
+    await window.go.desktop.Smoke.Report('SHOT failed-in-window');
     await sleep(4500);
-    await window.go.main.Smoke.Report('DONE');
+    await window.go.desktop.Smoke.Report('DONE');
   }
 })();

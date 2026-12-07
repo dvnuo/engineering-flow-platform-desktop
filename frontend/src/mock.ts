@@ -40,7 +40,7 @@ let settings: Settings = {
   portalUrl: '', noBrowser: false,
 };
 
-let appVersion = '0.27.1';
+let appVersion = '0.27.2';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -768,7 +768,7 @@ function appCall(method: string, params: Record<string, unknown>): unknown {
   throw { code: -32601, message: `Spark has no method ${method}` };
 }
 
-// --- apps made here and published from Spark (appmake.go) ---
+// --- apps made here and published from Spark (internal/desktop/appmake.go) ---
 // ?publish=fail: the Portal cannot deploy; ?publish=nogithub: no GitHub connector is set up.
 
 const utc = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
@@ -1816,7 +1816,7 @@ export function installMock() {
   });
   const call = (method: string, args: unknown[]) => (mock as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>)[method](...args);
   Object.assign(window, {
-    go: { main: { App: mock, ...(single ? { Window: { Opened: opened, Shows: async () => undefined, Call: call } } : {}) } },
+    go: { desktop: { App: mock, ...(single ? { Window: { Opened: opened, Shows: async () => undefined, Call: call } } : {}) } },
     runtime: {
       EventsOn(event: string, handler: Handler) {
         let set = handlers.get(event);

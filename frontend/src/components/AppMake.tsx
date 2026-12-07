@@ -1,4 +1,4 @@
-// Making and publishing Spark apps in Spark (appmake.go): a new app is a
+// Making and publishing Spark apps in Spark (internal/desktop/appmake.go): a new app is a
 // folder of an assistant's project, which the assistant writes; publishing
 // sends it to a private repository of the member's on GitHub and has the EFP
 // Portal deploy it; managing it (who may open it, its versions, deleting it)

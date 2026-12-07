@@ -1,5 +1,5 @@
 // The Terminal tab of the panel beside a conversation: a shell inside the
-// assistant's sandbox, in /workspace (terminal.go). The shell runs on in Spark
+// assistant's sandbox, in /workspace (internal/desktop/terminal.go). The shell runs on in Spark
 // while the panel is closed; opening the tab again draws what it drew so far.
 // Every page that shows it, a conversation's own window too, shows the same
 // shell.

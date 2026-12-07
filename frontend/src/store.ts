@@ -138,7 +138,7 @@ export interface State {
   dialog: Dialog | null;
   toasts: Toast[];
   pane: boolean; // the list column is shown
-  // A window of one conversation (bridge.go): the conversation it was opened
+  // A window of one conversation (internal/bridge): the conversation it was opened
   // on; null in the main window.
   single: WindowTarget | null;
   elsewhere: Record<string, true>; // conversations open in windows of their own, by chatKey; the main window's
@@ -336,7 +336,7 @@ export function setTrial(trial: Trial | null) {
   set(patch);
 }
 
-// --- the browser beside a conversation (browser.go) ---
+// --- the browser beside a conversation (internal/desktop/browser.go) ---
 
 /** Puts what Spark said of an assistant's browser into the store. */
 export function putBrowser(s: BrowserState) {
@@ -531,7 +531,7 @@ export async function forgetApp(card: AppCard) {
   void loadApps();
 }
 
-// --- apps made here: in an assistant's project, then published from Spark (appmake.go) ---
+// --- apps made here: in an assistant's project, then published from Spark (internal/desktop/appmake.go) ---
 
 export async function loadMaking() {
   try {

@@ -1,5 +1,5 @@
 // The Go side of the app, as the page sees it. In the built app Wails puts the
-// bound methods on window.go.main.App and the event functions on
+// bound methods on window.go.desktop.App and the event functions on
 // window.runtime; in `npm run dev` without Wails, mock.ts stands in for both.
 
 export interface Settings {
@@ -967,7 +967,7 @@ interface WindowBinding {
 }
 
 interface Bridge {
-  go?: { main?: { App?: Api; Window?: WindowBinding } };
+  go?: { desktop?: { App?: Api; Window?: WindowBinding } };
   runtime?: {
     EventsOn(event: string, handler: (payload: never) => void): () => void;
     WindowMinimise?(): void;
@@ -998,21 +998,21 @@ export const appWindow = {
 
 /** Tells the main window which conversation this window of its own went on to. */
 export function windowShows(agent: string, session: string): Promise<void> {
-  return host.go?.main?.Window?.Shows?.(agent, session) ?? Promise.resolve();
+  return host.go?.desktop?.Window?.Shows?.(agent, session) ?? Promise.resolve();
 }
 
 /** The conversation this window shows when it is a window of its own; null in the main window. */
 export function windowTarget(): Promise<WindowTarget | null> {
-  return host.go?.main?.Window?.Opened() ?? Promise.resolve(null);
+  return host.go?.desktop?.Window?.Opened() ?? Promise.resolve(null);
 }
 
 export const api: Api = new Proxy({} as Api, {
   get(_target, method: string) {
     return (...args: unknown[]) => {
-      const app = host.go?.main?.App as unknown as Record<string, (...a: unknown[]) => Promise<unknown>> | undefined;
+      const app = host.go?.desktop?.App as unknown as Record<string, (...a: unknown[]) => Promise<unknown>> | undefined;
       if (app && typeof app[method] === 'function') return app[method](...args);
       // A window of one conversation asks the main window's process.
-      const window = host.go?.main?.Window;
+      const window = host.go?.desktop?.Window;
       if (window) return window.Call(method, args);
       return Promise.reject(new Error(`the app backend has no ${method}`));
     };

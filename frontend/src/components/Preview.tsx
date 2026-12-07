@@ -1,7 +1,7 @@
 // The Preview tab of the panel beside a conversation: a file of the project folder (a
 // page, a PDF, a workbook, a document, a picture, text) or a block a reply
 // wrote out (a page, a picture, a diagram). Pages, PDFs, pictures and videos
-// come from Spark's loopback server in a frame (preview.go); the rest is
+// come from Spark's loopback server in a frame (internal/desktop/preview.go); the rest is
 // drawn here from what Go read. A file shown is read again when an assistant
 // writes it anew.
 

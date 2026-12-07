@@ -101,7 +101,7 @@ type Server struct {
 
 	mu       sync.Mutex
 	sessions map[string]*Session
-	previews map[string]*preview // what the preview panel shows (preview.go)
+	previews map[string]*preview // what the preview panel shows (internal/desktop/preview.go)
 	opened   uint64              // previews opened so far
 }
 

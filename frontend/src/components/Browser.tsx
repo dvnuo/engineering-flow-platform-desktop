@@ -1,5 +1,5 @@
 // The Browser tab of the panel beside a conversation: the assistant's browser
-// (browser.go). Its page is not part of this page: it is a window of its own
+// (internal/desktop/browser.go). Its page is not part of this page: it is a window of its own
 // that Spark lays over the tab's slot, so the slot is followed every frame,
 // and the page is hidden while something of Spark's (a menu, a dialog) lies
 // over it. Above the page: its bar, what the assistant waits for the member

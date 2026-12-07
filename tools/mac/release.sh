@@ -124,7 +124,7 @@ say "Frontend"
 if [[ $tests -eq 1 ]]; then
   say "Checks"
   go vet ./internal/... ./tools/...
-  go vet -tags desktop,production .
+  go vet -tags desktop,production . ./internal/desktop
   go test ./internal/... ./tools/...
 else
   note "Checks skipped (--no-tests)."

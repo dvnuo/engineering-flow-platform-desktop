@@ -1,0 +1,130 @@
+package desktop
+
+import (
+	"context"
+	"sync"
+	"sync/atomic"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"engineering-flow-platform-spark/internal/appdev"
+	"engineering-flow-platform-spark/internal/apps"
+	"engineering-flow-platform-spark/internal/bridge"
+	"engineering-flow-platform-spark/internal/browser"
+	"engineering-flow-platform-spark/internal/chat"
+	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/platform"
+	"engineering-flow-platform-spark/internal/selfupdate"
+	"engineering-flow-platform-spark/internal/store"
+	"engineering-flow-platform-spark/internal/usage"
+	"engineering-flow-platform-spark/internal/version"
+)
+
+// Version of the app.
+const Version = version.Number
+
+// mockEnv makes this executable behave as the lor command line; the demo mode
+// uses it in place of Lorica.
+const mockEnv = "EFP_DESKTOP_MOCKLOR"
+
+// App is what the UI calls. Every exported method is bound into the page.
+type App struct {
+	ctx  context.Context
+	main *store.Store // settings and the real agents
+
+	mu   sync.Mutex
+	demo *store.Store // the demo mode's agents and history, kept apart
+	hubs map[string]*chat.Hub
+
+	tools         *hosttools.Manager // the member's connectors and tools; see tools.go
+	demoPortalURL string             // the stand-in Portal of the demo mode, once started
+	demoGitHubAPI string             // and the stand-in GitHub its apps are published to
+
+	publishing map[string]bool // the apps being published now, by draft (under mu); see appmake.go
+
+	update    *selfupdate.Updater // the app's own builds; see update.go
+	tooOldFor string              // the Portal that refused this version, once it was looked into
+
+	bridgeMu sync.Mutex
+	bridge   atomic.Pointer[bridge.Server] // the windows of one conversation, once one was opened; see window.go
+
+	choiceMu sync.Mutex // picks of a model or level are stored and told in one order
+
+	appsMu    sync.Mutex
+	apps      *appHost            // Spark apps, once one was listed or opened; see apps.go
+	localApps map[string]localApp // apps opened from a folder, by id (under apps.mu)
+
+	trialOnce sync.Once
+	trial     *appdev.Trial // the app being made, tried beside its assistant's conversation; see appdev.go
+
+	termMu    sync.Mutex
+	terms     map[string]*openTerminal // the terminals, by assistant; see terminal.go
+	termCount int                      // terminals started, for their ids
+
+	used *usage.Recorder // what was used, until the Portal has it; see usage.go
+
+	web *browser.Manager // the browser beside each conversation, once one was asked for (under browserMu); see browser.go
+}
+
+// NewApp opens the app's data folder.
+func NewApp() (*App, error) {
+	st, err := store.Open(store.DefaultDir())
+	if err != nil {
+		return nil, err
+	}
+	return &App{main: st, hubs: map[string]*chat.Hub{}, used: usage.Open(st.Dir(), Version, platform.Name())}, nil
+}
+
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	go a.toolbox() // asks the Portal what there is, so the page has it when opened
+	go a.watchTools(ctx)
+	go a.watchUpdates(ctx)
+	go a.watchUsage(ctx)
+}
+
+func (a *App) shutdown(context.Context) {
+	a.appsMu.Lock()
+	if a.apps != nil {
+		// Open apps end, and their tools with them; the server stays for the
+		// next mode (this is also a switch of the demo mode or of lor).
+		a.apps.server.EndAll()
+		a.apps.mu.Lock()
+		a.apps.sessions = map[string]*apps.Dispatcher{}
+		a.apps.mu.Unlock()
+	}
+	a.appsMu.Unlock()
+	if b := a.bridge.Load(); b != nil {
+		b.Close() // its windows end with it
+	}
+	a.endTerminals()
+	browserMu.Lock()
+	web := a.web
+	browserMu.Unlock()
+	if web != nil {
+		web.CloseAll() // the assistants they were for belong to the mode that ends
+	}
+	a.mu.Lock()
+	hubs := a.hubs
+	a.hubs = map[string]*chat.Hub{}
+	a.mu.Unlock()
+	// Each waits a moment for what its connection started: all at once.
+	var ending sync.WaitGroup
+	for _, h := range hubs {
+		ending.Go(h.Disconnect)
+	}
+	ending.Wait()
+	a.resetTools()
+	if a.used != nil {
+		_ = a.used.Save()
+	}
+}
+
+func (a *App) emit(event string, payload any) {
+	if a.ctx != nil {
+		runtime.EventsEmit(a.ctx, event, payload)
+	}
+	if b := a.bridge.Load(); b != nil {
+		b.Publish(event, payload) // the windows of one conversation hear it too
+	}
+}
