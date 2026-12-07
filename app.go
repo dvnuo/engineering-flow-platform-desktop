@@ -704,6 +704,16 @@ func (a *App) DeleteSession(agent, id string) error {
 	return h.DeleteSession(id)
 }
 
+// SearchChats finds an agent's conversations by their titles and by what was
+// said in them.
+func (a *App) SearchChats(agent, query string) (chat.SearchResult, error) {
+	h, err := a.hub(agent)
+	if err != nil {
+		return chat.SearchResult{Agent: agent, Query: query, Hits: []chat.SearchHit{}}, err
+	}
+	return h.Search(query), nil
+}
+
 // GetTranscript returns a conversation.
 func (a *App) GetTranscript(agent, id string) (chat.Transcript, error) {
 	h, err := a.hub(agent)

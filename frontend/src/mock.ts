@@ -16,7 +16,7 @@
 
 import type {
   AgentChoice, AgentKitView, AgentView, Api, AssistantType, Attachment, Environment, KitChoice, KitStatus, McpServer, Message, Part, Permission,
-  AppCard, AppDraft, AppList, AppOpening, AppRelease, AppVisibility, ManagedApp, ManagedView, PortalTasks, Published, PublishReady, PublishStep, QuestionRequest, Session, Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState,
+  AppCard, AppDraft, AppList, AppOpening, AppRelease, AppVisibility, ManagedApp, ManagedView, PortalTasks, Published, PublishReady, PublishStep, QuestionRequest, SearchHit, SearchResult, Session, Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState,
   WindowTarget, ConnectorBody, ConnectorForm, FormField, FormItem, FormRows, FormValue,
 } from './api';
 import { demoFolder, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './mockfiles';
@@ -40,7 +40,7 @@ let settings: Settings = {
   portalUrl: '',
 };
 
-let appVersion = '0.23.0';
+let appVersion = '0.24.0';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -109,8 +109,89 @@ function seed() {
     'It wraps the handler and retries **idempotent** requests up to three times with exponential backoff.\n\n1. `GET`, `HEAD` and `PUT` are retried\n2. `POST` is passed through once\n\nSee [the RFC](https://www.rfc-editor.org/rfc/rfc9110) for which methods are idempotent.');
   make('opencode-lor-work', '整理上周的构建失败', 5 * day, '上周构建失败了几次？', '一共 **4 次**，其中 3 次是同一个不稳定的测试。');
   make('opencode-billing-service', '账单导出漏掉最后一小时', 9 * day, '夜间导出为什么漏掉最后一小时？', '导出任务用的是本地时间，查询条件却按 UTC 截断。');
+
+  // Conversations of several turns, with words worth searching for.
+  const talk = (agent: string, title: string, age: number, turns: Array<[string, string]>) => {
+    const sid = id('ses');
+    let at = Date.now() - age;
+    const messages: Message[] = [];
+    for (const [question, answer] of turns) {
+      messages.push({ id: id('msg'), sessionId: sid, role: 'user', created: at, completed: 0, parts: [{ id: id('prt'), type: 'text', text: question }] });
+      messages.push({
+        id: id('msg'), sessionId: sid, role: 'assistant', created: at, completed: at + 6000, model: 'google-vertex/gemini-3.7-flash', tokens: 2100,
+        context: 18000 + messages.length * 1500, parts: [{ id: id('prt'), type: 'text', text: answer }],
+      });
+      at += 60_000;
+    }
+    conversations(agent).set(sid, {
+      session: { id: sid, title, created: Date.now() - age, updated: at }, messages, busy: false, stop: false, waiting: new Map(), permissions: [],
+      asking: new Map(), questions: [],
+    });
+    return sid;
+  };
+  talk('opencode-lor-work', 'Nginx 反向代理与 WebSocket', 3 * day, [
+    ['帮我看看 nginx 的反向代理配置，WebSocket 一直连不上。',
+      '问题在于没有转发 `Upgrade` 和 `Connection` 头。在 `location /ws/` 里加上：\n\n```nginx\nproxy_http_version 1.1;\nproxy_set_header Upgrade $http_upgrade;\nproxy_set_header Connection "upgrade";\nproxy_read_timeout 3600s;\n```\n\n改完后执行 `nginx -s reload`。'],
+    ['proxy_read_timeout 设成多少合适？',
+      '如果连接上有心跳（比如每 30 秒一次 ping），`proxy_read_timeout` 设成心跳间隔的两倍左右就够了，例如 **60s**。没有心跳的话才需要设得很长。'],
+    ['那 HTTP/2 下面也要这样配吗？', 'HTTP/2 的 WebSocket（RFC 8441）在 nginx 里还不支持，`/ws/` 这一段仍然走 HTTP/1.1，所以上面的配置照旧。'],
+  ]);
+  talk('opencode-lor-work', 'Pod keeps restarting after deploy', 4 * day, [
+    ['The pod restarts every few minutes after deploy. Can you check the readiness probe?',
+      'The **liveness** probe hits `/healthz` with `initialDelaySeconds: 5`, but the service needs about 40 seconds to warm its cache, so Kubernetes kills it before it is ready.\n\nChange the probes like this:\n\n```yaml\nreadinessProbe:\n  httpGet:\n    path: /ready\n    port: 8080\n  periodSeconds: 5\nlivenessProbe:\n  httpGet:\n    path: /healthz\n    port: 8080\n  initialDelaySeconds: 60\n```\n\nA `startupProbe` would be even better: it holds the liveness probe back until the first success.'],
+    ['Use a startupProbe then, with failureThreshold 30.',
+      'Done: `deploy/api.yaml` now has a `startupProbe` on `/healthz` with `failureThreshold: 30` and `periodSeconds: 2`, which allows up to a minute to start. The liveness probe keeps its 10 second period.'],
+    ['Why 2 seconds and not 1?', 'Each probe opens a connection and logs a line; at 1 second the start would write twice as many lines to the log for no gain. Two seconds still notices a ready service quickly.'],
+    ['What about the cache warm-up itself, can it be faster?',
+      'Most of the 40 seconds go to loading the price table row by row. Loading it in one `COPY` and building the index afterwards brings the warm-up to about 8 seconds in my test on the staging data.\n\n| Step | Before | After |\n|---|---|---|\n| Load price table | 31 s | 4 s |\n| Build index | 6 s | 3 s |\n| Other | 3 s | 1 s |'],
+    ['Great, keep the startupProbe anyway.', 'Kept. With the faster warm-up the startup probe passes on its fourth or fifth try, well inside the 30 allowed.'],
+  ]);
+  // Two conversations whose copies are not on this computer yet: a search
+  // finds them by their titles until the assistant is connected and they are read.
+  notHere.add(talk('opencode-billing-service', '对账任务的重试策略', 12 * day, [
+    ['对账任务失败后重试会不会重复记账？', '会。现在的重试没有带幂等键（idempotency key），同一笔流水可能被写两次。建议用流水号加对账日期作为幂等键，写入前先查一次。'],
+  ]));
+  notHere.add(talk('opencode-billing-service', 'Invoice PDF fonts', 15 * day, [
+    ['Chinese names show as boxes in the invoice PDF.', 'The PDF renderer embeds only Helvetica. Add Noto Sans CJK SC as a fallback font in `invoice/fonts.go` and embed a subset of it, so names in Chinese print correctly.'],
+  ]));
 }
+
+/** Conversations with no copy on this computer yet, as the real app may have: only their titles are searched. */
+const notHere = new Set<string>();
+/** The agents whose missing conversations are being read for the search. */
+const reading = new Set<string>();
+
 seed();
+
+/** What a message says that a search looks at, on one line without markdown's marks, as the Go side has it. */
+function searchText(m: Message): string {
+  const text = m.parts.filter((p) => (p.type === 'text' || p.type === 'file') && p.text).map((p) => p.text).join('\n');
+  return text.split('\n').map((l) => l.trim())
+    .filter((l) => !/^(```|~~~)/.test(l) && !/^[|:\s*_-]{3,}$/.test(l))
+    .map((l) => l.replace(/^#+(\s|$)/, '').replace(/^(>\s*)+/, ''))
+    .join(' ').replace(/\*\*|__|`/g, '').split(/\s+/).filter(Boolean).join(' ');
+}
+
+/** A piece of a message around the first word found, by the Go side's rule (internal/chat/search.go). */
+function snippetOf(text: string, words: string[]): string {
+  const low = text.toLocaleLowerCase();
+  const at = Math.min(...words.map((w) => low.indexOf(w)).filter((i) => i >= 0));
+  const chars = [...text];
+  const pos = [...text.slice(0, at)].length;
+  const wide = (c: string) => /[ᄀ-ᇿ⺀-鿿가-힯豈-﫿＀-￯]/.test(c);
+  let start = pos;
+  for (let width = 0; start > 0; start--) {
+    const w = wide(chars[start - 1]) ? 2 : 1;
+    if (width + w > 28) break;
+    width += w;
+  }
+  if (start > 0 && !/\s/.test(chars[start - 1]) && !wide(chars[start - 1])) {
+    const space = chars.slice(start, pos).findIndex((c) => /\s/.test(c));
+    if (space >= 0) start += space + 1;
+  }
+  const end = Math.min(chars.length, start + 150);
+  return (start > 0 ? '…' : '') + chars.slice(start, end).join('').trim() + (end < chars.length ? '…' : '');
+}
 
 // The thinking levels are OpenCode's variants of each model, as the stand-in
 // OpenCode in internal/fakeopencode lists them.
@@ -911,7 +992,7 @@ async function mockDownload(id: string) {
 
 const offered = query.get('update');
 let update: UpdateState = {
-  version: appVersion, available: offered ? '0.24.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
+  version: appVersion, available: offered ? '0.25.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
   blocked: offered === 'manual' ? 'folder' : '', page: 'https://portal.demo.example/desktop/download', phase: '', progress: 0, error: '',
   checked: Math.floor(Date.now() / 1000),
 };
@@ -1211,8 +1292,45 @@ const mock: Api = {
   },
   async RenameSession(agent, sessionId, title) { find(agent, sessionId).session.title = title; },
   async DeleteSession(agent, sessionId) { conversations(agent).delete(sessionId); },
+  async SearchChats(agent, q) {
+    await sleep(90);
+    const result: SearchResult = { agent, query: q, hits: [], pending: 0, fetching: false };
+    const words = q.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return result;
+    const has = (text: string) => words.every((w) => text.toLocaleLowerCase().includes(w));
+    const list = [...conversations(agent).values()].sort((a, b) => b.session.updated - a.session.updated);
+    for (const c of list) {
+      const hit: SearchHit = { sessionId: c.session.id, title: c.session.title, updated: c.session.updated, matches: 0 };
+      if (notHere.has(c.session.id)) {
+        result.pending++;
+      } else {
+        const at = c.session.revert ? c.messages.findIndex((m) => m.id === c.session.revert) : -1;
+        for (const m of at >= 0 ? c.messages.slice(0, at) : c.messages) {
+          const text = searchText(m);
+          if (!text || !has(text)) continue;
+          if (hit.matches === 0) Object.assign(hit, { messageId: m.id, role: m.role, snippet: snippetOf(text, words) });
+          hit.matches++;
+        }
+      }
+      if (hit.matches > 0 || has(/^New session - /.test(c.session.title) ? '' : c.session.title)) result.hits.push(hit);
+    }
+    // Connected, the missing ones are read in the background, as the Go side does.
+    if (result.pending > 0 && agents.find((a) => a.name === agent)?.state === 'ready') {
+      result.fetching = true;
+      if (!reading.has(agent)) {
+        reading.add(agent);
+        setTimeout(() => {
+          for (const c of conversations(agent).values()) notHere.delete(c.session.id);
+          reading.delete(agent);
+          emit('chat:indexed', { agent });
+        }, 1800);
+      }
+    }
+    return result;
+  },
   async GetTranscript(agent, sessionId) {
     const c = find(agent, sessionId);
+    if (agents.find((a) => a.name === agent)?.state === 'ready') notHere.delete(sessionId);
     return { ...transcript(agent, c), live: agents.find((a) => a.name === agent)?.state === 'ready' };
   },
   async SendMessage(agent, sessionId, text, model, effort) {

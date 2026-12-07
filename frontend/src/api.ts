@@ -284,6 +284,33 @@ export interface Transcript {
   live: boolean;
 }
 
+/** A conversation that has every word looked for, in its title or in one of its messages. */
+export interface SearchHit {
+  sessionId: string;
+  title: string;
+  updated: number;
+  /** The first message that has the words, who wrote it and a piece of it around them; none when only the title has them. */
+  messageId?: string;
+  role?: string;
+  snippet?: string;
+  /** How many messages have the words. */
+  matches: number;
+}
+
+export interface SearchResult {
+  agent: string;
+  query: string;
+  hits: SearchHit[];
+  /** Conversations with no copy on this computer yet, whose messages were not searched. */
+  pending: number;
+  /** Those are being fetched; chat:indexed says when more can be searched. */
+  fetching: boolean;
+}
+
+export interface SearchIndexed {
+  agent: string;
+}
+
 export interface MessageUpdate {
   agent: string;
   sessionId: string;
@@ -720,6 +747,8 @@ export interface Api {
   RenameSession(agent: string, id: string, title: string): Promise<void>;
   DeleteSession(agent: string, id: string): Promise<void>;
   GetTranscript(agent: string, id: string): Promise<Transcript>;
+  /** An agent's conversations by their titles and by what was said in them, newest first. */
+  SearchChats(agent: string, query: string): Promise<SearchResult>;
   /** Model and thinking level are empty for the defaults. */
   SendMessage(agent: string, sessionId: string, text: string, model: string, effort: string): Promise<void>;
   Abort(agent: string, sessionId: string): Promise<void>;
