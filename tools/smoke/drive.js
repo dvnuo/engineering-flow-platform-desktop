@@ -154,8 +154,22 @@
     const searchKeys = document.activeElement === search;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, 'smoke');
     search.dispatchEvent(new Event('input', { bubbles: true }));
-    await until('the matching conversation', () => all('.session').length === 1);
-    await report('search: keys=' + searchKeys + ' | found: ' + all('.session-title').map((e) => e.textContent).join(','));
+    // While there are words in the box, the list shows what was found in place of the conversations.
+    const found = () => !one('.session') && all('.hit').length === 1 && /Smoke check/.test(one('.hit-title').textContent);
+    await until('the matching conversation', found);
+    // The titles are matched at once; what was said is searched on the Go side
+    // once every conversation can be read there. That search must agree.
+    let said = null;
+    for (const start = Date.now(); !said; await sleep(300)) {
+      const r = await window.go.desktop.App.SearchChats('demo-project', 'smoke');
+      if (!r.fetching && r.pending === 0) said = r;
+      else if (Date.now() - start > 30000) throw new Error('timed out waiting for the search of what was said');
+    }
+    expect(said.hits.length === 1 && said.hits[0].title === 'Smoke check', 'the search of what was said finds the renamed conversation alone');
+    await sleep(600);
+    expect(found(), 'the list still shows that one conversation');
+    await report('search: keys=' + searchKeys + ' | found: ' + all('.hit-title').map((e) => e.textContent).join(',')
+      + ' | what was said: ' + said.hits.map((h) => h.title + ' (' + h.matches + ' messages)').join(','));
     search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await until('the whole list again', () => all('.session').length > 1 && search.value === '');
 
@@ -259,7 +273,10 @@
     await shot('5b-connectors');
     one('.panel .toggle').click();
     await until('the switch to go on', () => one('.panel .toggle').getAttribute('aria-checked') === 'true' && !one('.panel .toggle').disabled);
-    nav('help');
+    // Help (the commands and the keys) is opened from the settings.
+    nav('settings');
+    await until('the help link in the settings', () => one('.modal [data-action="help"]'));
+    one('.modal [data-action="help"]').click();
     await until('the help dialog', () => one('.modal .help'));
     await report('help lists: ' + all('.modal .help:not(.keys) dt code:first-child').map((e) => e.textContent).join(' '));
     click(/关闭|關閉|Close/);
@@ -333,6 +350,7 @@
     await until('the Traditional reply', () => all('.msg.assistant .md').length > 0 && idle());
     await report('reply in Traditional: ' + /我做了甚麼/.test(one('.msg.assistant').innerText));
     await shot('7-traditional');
+    await report('PASSED');
     await report('DONE');
   } catch (e) {
     await report('FAILED ' + (e && e.message ? e.message : e));
