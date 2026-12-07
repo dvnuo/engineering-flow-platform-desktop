@@ -265,7 +265,7 @@ export function Clamp({ text, lead }: { text: string; lead?: ReactNode }) {
 }
 
 /** A dialog over the page. Escape and a click on the backdrop close it unless it is busy. */
-export function Modal(props: { title: string; onClose: () => void; busy?: boolean; wide?: boolean; children: ReactNode; footer?: ReactNode }) {
+export function Modal(props: { title: string; onClose: () => void; busy?: boolean; wide?: boolean; className?: string; children: ReactNode; footer?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const { onClose, busy } = props;
 
@@ -285,7 +285,7 @@ export function Modal(props: { title: string; onClose: () => void; busy?: boolea
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <div className="overlay-drag" />
-      <div ref={box} className={`modal${props.wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={props.title} tabIndex={-1}>
+      <div ref={box} className={`modal${props.wide ? ' wide' : ''}${props.className ? ` ${props.className}` : ''}`} role="dialog" aria-modal="true" aria-label={props.title} tabIndex={-1}>
         <div className="modal-head">
           <h2>{props.title}</h2>
           <button type="button" className="icon-btn" onClick={onClose} disabled={busy} aria-label="Close"><IconX /></button>

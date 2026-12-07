@@ -136,7 +136,7 @@ export function KitDialog({ dialog }: { dialog: Extract<Dialog, { kind: 'kit' }>
 
   return (
     <Modal
-      title={t('kitTitle', { name: dialog.name })} onClose={close} wide
+      title={t('kitTitle', { name: dialog.name })} onClose={close} wide className="kit-dialog"
       footer={
         <>
           {busy && <span className="foot-note"><Spinner /> {t('startingKit')}</span>}

@@ -2030,4 +2030,16 @@ Apps view no longer reaches into the Tasks view's file. Tried with `npm run
 build` and the page in the browser against the stand-ins (both views, their
 lists and their errors).
 
+0.31.4 fits a kit of a dozen long skills in the instructions and skills
+dialog. With eight skills whose descriptions run long it still scrolled
+(105px at 1280×840), and a kit of thirteen, as the agents repo's business
+branch has, by 327px. The dialog is now 720px wide, not 560, its skills
+stand in two columns, each still the skill's name and two lines of what it
+is for (a click shows the rest), and its two notes at the bottom are small
+text, not a box. Eight and thirteen long skills now fit at 1280×840; sixteen
+scroll by 42px. Where the dialog is too narrow for two columns of 260px it
+keeps one. Tried with `npm run build`, the page in the browser against the
+stand-ins (the stock kit, eight, thirteen and sixteen long skills, a skill
+opened, a 720px window), and in the built app with `tools\smoke\drive.js`.
+
 The app starts no task.
