@@ -80,3 +80,55 @@ export const IconList = (p: P) => <Icon {...p}><path d="M10 6h10M10 12h10M10 18h
 export const IconBack = (p: P) => <Icon {...p}><path d="M19 12H5M11 18l-6-6 6-6" /></Icon>;
 export const IconForward = (p: P) => <Icon {...p}><path d="M5 12h14M13 6l6 6-6 6" /></Icon>;
 export const IconPointer = (p: P) => <Icon {...p}><path d="M5 3.5 19 10l-6.2 1.8L10 18Z" /><path d="m13 12 5 5" /></Icon>;
+
+// For the cards a conversation can start with, which name Lucide icons (Starters.tsx).
+export const IconSparkles = (p: P) => (
+  <Icon {...p}><path d="M11 3.5 12.7 8l4.5 1.7-4.5 1.7L11 16l-1.7-4.6L4.8 9.7 9.3 8Z" /><path d="M18 14.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8Z" /></Icon>
+);
+export const IconFileText = (p: P) => (
+  <Icon {...p}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" /><path d="M14 3v5h5M9 13h6M9 17h6" /></Icon>
+);
+export const IconClipboard = (p: P) => (
+  <Icon {...p}><rect x="8.5" y="3" width="7" height="3.5" rx="1" /><path d="M15.5 5H17a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h1.5" /><path d="m9 13.5 2 2 4-4" /></Icon>
+);
+export const IconClipboardList = (p: P) => (
+  <Icon {...p}><rect x="8.5" y="3" width="7" height="3.5" rx="1" /><path d="M15.5 5H17a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h1.5" /><path d="M9 11h6M9 15h6" /></Icon>
+);
+export const IconBook = (p: P) => (
+  <Icon {...p}><path d="M12 7v13M12 7a3 3 0 0 0-3-3H3.5v13.5H9a3 3 0 0 1 3 2.5 3 3 0 0 1 3-2.5h5.5V4H15a3 3 0 0 0-3 3Z" /></Icon>
+);
+export const IconBookText = (p: P) => (
+  <Icon {...p}><path d="M5 18.5V5a2 2 0 0 1 2-2h12v14H7a2 2 0 0 0-2 2 2 2 0 0 0 2 2h12v-4" /><path d="M9 7.5h6M9 11h4" /></Icon>
+);
+export const IconPullRequest = (p: P) => (
+  <Icon {...p}><circle cx="6" cy="6" r="2.2" /><circle cx="6" cy="18" r="2.2" /><circle cx="18" cy="18" r="2.2" /><path d="M6 8.2v7.6M18 15.8V9a3 3 0 0 0-3-3h-4M13 3.5 10.5 6 13 8.5" /></Icon>
+);
+export const IconBranch = (p: P) => (
+  <Icon {...p}><circle cx="6" cy="6" r="2.2" /><circle cx="6" cy="18" r="2.2" /><circle cx="18" cy="7" r="2.2" /><path d="M6 8.2v7.6M18 9.2a7 7 0 0 1-7 7H8" /></Icon>
+);
+export const IconPackageSearch = (p: P) => (
+  <Icon {...p}><path d="M20.5 11V8L12 3.5 3.5 8v8l8.5 4.5M3.5 8l8.5 4.5L20.5 8M12 12.5v8" /><circle cx="17.5" cy="17" r="2.5" /><path d="m21 20.5-1.7-1.7" /></Icon>
+);
+export const IconScroll = (p: P) => (
+  <Icon {...p}><path d="M17 17V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v2h4" /><path d="M7 5v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2H11v2a2 2 0 0 1-2 2M10.5 8h3M10.5 12h3" /></Icon>
+);
+export const IconPhone = (p: P) => <Icon {...p}><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" /><path d="M11 18h2" /></Icon>;
+export const IconStethoscope = (p: P) => (
+  <Icon {...p}><path d="M5 3H4v5a5 5 0 0 0 10 0V3h-1M9 13v1.5a5.5 5.5 0 0 0 11 0V13" /><circle cx="20" cy="11" r="2" /></Icon>
+);
+export const IconWorkflow = (p: P) => (
+  <Icon {...p}><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /><path d="M6.5 10v4a3.5 3.5 0 0 0 3.5 3.5h4" /></Icon>
+);
+export const IconBug = (p: P) => (
+  <Icon {...p}><rect x="7" y="8" width="10" height="12.5" rx="5" /><path d="M12 12v8.5M9 8a3 3 0 0 1 6 0M7 13H3.5M20.5 13H17M7.5 17.5 4.5 19.5M16.5 17.5l3 2M7.5 9.5 5 7.5M16.5 9.5l2.5-2" /></Icon>
+);
+export const IconCode = (p: P) => <Icon {...p}><path d="m15.5 17.5 5.5-5.5-5.5-5.5M8.5 6.5 3 12l5.5 5.5" /></Icon>;
+export const IconGauge = (p: P) => <Icon {...p}><path d="M4 18a9 9 0 1 1 16 0" /><circle cx="12" cy="15" r="1.6" /><path d="m13.2 13.8 3.3-4.3" /></Icon>;
+export const IconServer = (p: P) => (
+  <Icon {...p}><rect x="3" y="3.5" width="18" height="7" rx="2" /><rect x="3" y="13.5" width="18" height="7" rx="2" /><path d="M7 7h.01M7 17h.01" /></Icon>
+);
+export const IconLayers = (p: P) => <Icon {...p}><path d="M12 3 2.5 8l9.5 5 9.5-5Z" /><path d="m2.5 12.5 9.5 5 9.5-5M2.5 17l9.5 5 9.5-5" /></Icon>;
+export const IconRocket = (p: P) => (
+  <Icon {...p}><path d="M9.5 14.5 7 12l2-3.5C11.5 4.5 15.5 3 20.5 3.5c.5 5-1 9-5 11.5Z" /><path d="M9 8.5H5.5L3.5 11 7 12M15.5 15v3.5l-2.5 2-1-3.5M6.5 17.5 4 20" /><circle cx="15" cy="9" r="1.4" /></Icon>
+);
+export const IconCompass = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="9" /><path d="m15.5 8.5-2 5-5 2 2-5Z" /></Icon>;

@@ -178,6 +178,15 @@ export function KitDialog({ dialog }: { dialog: Extract<Dialog, { kind: 'kit' }>
                   </dd>
                 </>
               )}
+              {(status.welcome || status.cards?.length > 0) && (
+                <>
+                  <dt>{t('kitStart')}</dt>
+                  <dd>
+                    {[status.welcome && t('kitWelcome'), status.cards?.length > 0 && t('kitCards', { count: String(status.cards.length) })]
+                      .filter(Boolean).join(' · ')}
+                  </dd>
+                </>
+              )}
               {status.skills.length > 0 && (
                 <>
                   <dt>{t('skills')}</dt>

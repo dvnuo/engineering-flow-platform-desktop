@@ -17,7 +17,7 @@
 import type {
   AgentChoice, AgentKitView, AgentView, Api, AssistantType, Attachment, Environment, KitChoice, KitStatus, McpServer, Message, Part, Permission,
   AppCard, AppDraft, AppList, AppOpening, AppRelease, AppVisibility, ManagedApp, ManagedView, PortalTasks, Published, PublishReady, PublishStep, QuestionRequest, SearchHit, SearchResult, Session, Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState,
-  WindowTarget, BrowserBox, BrowserState, ConnectorBody, ConnectorForm, FormField, FormItem, FormRows, FormValue,
+  WindowTarget, BrowserBox, BrowserState, ConnectorBody, ConnectorForm, FormField, FormItem, FormRows, FormValue, StarterCard,
 } from './api';
 import { demoFolder, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './mockfiles';
 import { demoTerminals } from './mockterm';
@@ -322,11 +322,84 @@ const pptxSkill = {
     + 'presentations; combining or splitting slide files; working with templates, layouts, speaker notes, or comments. Reply in the member’s language.',
 };
 
+// What the agents repository's portal/ folder gives a conversation to start with, shaped as Spark reads it.
+const starterWelcome = '👋 I can work across Jira, Confluence, GitHub, and your repositories.\n\n'
+  + 'Pick a starting point below, or just describe what you need. If I\'m missing\nsomething I need to do the job properly, I\'ll ask before I guess.';
+
+const starterCards: StarterCard[] = [
+  {
+    title: 'Summarize a requirement', description: 'Turn an epic and its linked pages into a short, scoped brief.', icon: 'file-text',
+    prompt: 'Summarize the requirement in {{input}}.\nInclude the scope, the acceptance criteria, and anything still ambiguous.',
+    input: { label: 'Jira epic', placeholder: 'ABC-1000', source: 'jira.issues', params: { types: ['Epic'] } },
+  },
+  {
+    title: 'Review a pull request', description: 'High-signal review feedback on an open pull request.', icon: 'git-pull-request',
+    prompt: 'Review the pull request at {{input}}.\nFocus on correctness first, then on anything that will be hard to maintain.',
+    input: { label: 'Pull request', placeholder: 'https://github.com/org/repo/pull/123', source: 'github.pull_requests' },
+  },
+  {
+    title: 'Troubleshoot a service', description: 'Read-only root cause from the cluster, events, logs, and AWS evidence.', icon: 'stethoscope',
+    prompt: 'Troubleshoot {{input}}.\nStay read-only.',
+    input: { label: 'Service and environment', placeholder: 'payments-api in cps-dev' },
+    fields: [
+      { name: 'service', label: 'Service', type: 'text', placeholder: 'payments-api', required: true },
+      { name: 'environment', label: 'Environment', type: 'text', placeholder: 'cps-dev', required: true, source: 'aws.accounts' },
+      { name: 'symptom', label: 'What is wrong', type: 'textarea', placeholder: 'Pods restart every few minutes since this morning', required: false },
+    ],
+    template: 'Troubleshoot {{service}} in {{environment}}.\nWhat was reported: {{symptom}}\n'
+      + 'Stay read-only: identify the account and cluster, check the running version, pod state,\n'
+      + 'events, and logs for the failure window, then report the evidence and the most likely cause.',
+  },
+  {
+    title: 'Search service logs', description: 'A bounded Splunk search summarized into first error, count, and signatures.', icon: 'scroll-text',
+    prompt: 'Search the logs for {{input}}.', input: { label: 'Service and time window', placeholder: 'payments-api, last 2 hours' },
+    fields: [
+      { name: 'service', label: 'Service', type: 'text', placeholder: 'payments-api', required: true },
+      {
+        name: 'window', label: 'Time window', type: 'choice', placeholder: '', required: true, default: 'the last hour',
+        options: ['the last hour', 'the last 2 hours', 'the last 24 hours', 'the last 7 days'].map((v) => ({ value: v, label: v })),
+      },
+      { name: 'look_for', label: 'What to look for', type: 'text', placeholder: 'errors, an exception, a request id', required: false },
+    ],
+    template: 'Search the logs for {{service}} over {{window}} with the search-service-logs skill.\nLook for: {{look_for}}\n'
+      + 'Report the first error, the count, the top signatures, and the exact query used.',
+  },
+  {
+    title: 'Run mobile scenarios', description: 'Pick the story and where to run it.', icon: 'smartphone', prompt: '',
+    fields: [
+      { name: 'story', label: 'Jira story', type: 'text', placeholder: 'FX-12', required: true, source: 'mobile.stories', params: { types: ['Story'] } },
+      {
+        name: 'platforms', label: 'Platforms', type: 'choice', placeholder: '', required: true, multiple: true, default: ['android', 'ios'],
+        options: [{ value: 'android', label: 'Android' }, { value: 'ios', label: 'iOS' }],
+      },
+      { name: 'csv', label: 'CSV file', type: 'file', placeholder: '', required: false, accept: ['.csv'] },
+    ],
+    template: 'Run the mobile scenarios of {{story}} on {{platforms}}.',
+  },
+  {
+    title: 'Ask the knowledge sources', description: 'Answer from the current Confluence, Jira, and repository sources on the knowledge map.', icon: 'book-open',
+    prompt: '{{input}}\nAnswer from the knowledge sources listed in the instructions. Fetch them first and cite what you read.',
+    input: { label: 'Your question', placeholder: 'How does a refund reach the ledger?', multiline: true },
+  },
+  {
+    title: 'Draw a diagram', description: 'A Mermaid flow, sequence, or state diagram you can paste into a README or Confluence.', icon: 'workflow',
+    prompt: 'Draw {{input}} as a Mermaid diagram.\nSay in one sentence what the diagram shows, and keep it to one screen.',
+    input: { label: 'What to draw', placeholder: 'The release process', multiline: true },
+  },
+  {
+    title: 'What changed this week', description: 'The commits and pull requests of the last seven days, in a few lines.', icon: 'git-branch',
+    prompt: 'Tell me what changed in this project over the last seven days, from its commits and pull requests, in a few lines.',
+  },
+];
+
 function kitStatus(name: string): KitStatus {
   const choice = agents.find((a) => a.name === name)?.kit ?? none;
-  const status: KitStatus = { agent: name, agents: false, instructions: [], skills: [], skipped: [], error: '', pending: false };
+  const status: KitStatus = {
+    agent: name, agents: false, instructions: [], skills: [], skipped: [], error: '', pending: false, welcome: '', cards: [],
+  };
   if (choice.kind === 'folder') {
     Object.assign(status, {
+      welcome: starterWelcome, cards: starterCards,
       agents: true, instructions: ['git.instructions.md', 'review.instructions.md'],
       skills: [
         { name: 'review-pull-request', description: 'Review a pull request and list what should change before it is merged' },

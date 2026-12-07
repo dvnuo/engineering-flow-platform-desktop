@@ -186,6 +186,51 @@ export interface KitStatus {
   error: string;
   /** The running server was started with other ones and was busy: these wait for the next start. */
   pending: boolean;
+  /** Markdown under the greeting of a conversation with no messages yet; empty for none. */
+  welcome: string;
+  /** The prompts such a conversation offers to start with. */
+  cards: StarterCard[];
+}
+
+/**
+ * A prompt to start a conversation with, from the kit's portal/cards.yaml, as
+ * the hosted runtime reads it for the Portal. A card with `input` asks for one
+ * value, put in place of {{input}} in its prompt; one with `fields` and a
+ * `template` asks for each field and puts the values in the template.
+ */
+export interface StarterCard {
+  title: string;
+  description: string;
+  /** A Lucide icon's name. */
+  icon: string;
+  prompt: string;
+  input?: StarterInput;
+  fields?: StarterField[];
+  template?: string;
+}
+
+export interface StarterInput {
+  label: string;
+  placeholder: string;
+  /** A list to pick from (jira.issues): not offered yet, so a plain text box. */
+  source?: string;
+  params?: Record<string, unknown>;
+  multiline?: boolean;
+}
+
+export interface StarterField {
+  name: string;
+  label: string;
+  type: 'text' | 'textarea' | 'choice' | 'file';
+  placeholder: string;
+  required: boolean;
+  source?: string;
+  params?: Record<string, unknown>;
+  options?: { value: string; label: string }[];
+  multiple?: boolean;
+  /** A file's endings, such as .pdf, in lower case. */
+  accept?: string[];
+  default?: string | string[];
 }
 
 export interface AgentKitView {

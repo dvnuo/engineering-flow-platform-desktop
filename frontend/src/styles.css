@@ -313,8 +313,10 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 
 /* ---------- home ---------- */
 
-.home { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; overflow-y: auto; padding: 16px 24px 24px; animation: fade 0.14s ease-out; }
-.home-inner { width: 100%; max-width: 680px; text-align: center; margin-top: -8vh; }
+/* Centred a little above the middle; taller than the window (every starter card shown), it scrolls from its top. */
+.home { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; padding: 16px 24px 24px; animation: fade 0.14s ease-out; }
+.home::after { content: ''; flex: 0 1 16vh; }
+.home-inner { flex: none; width: 100%; max-width: 680px; text-align: center; margin: auto; }
 .home-inner.narrow { max-width: 460px; }
 .home-mark { display: flex; justify-content: center; margin-bottom: 12px; }
 .home h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.1px; line-height: 1.3; }
@@ -324,6 +326,25 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .chip { padding: 5px 11px; border-radius: 20px; border: 1px solid var(--border); background: none; color: var(--muted); font-size: 12.5px; }
 .chip:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .chip:disabled { opacity: 0.5; }
+/* What the kit says a conversation starts with (Starters.tsx). */
+.home-welcome { max-width: 560px; margin: 8px auto 0; text-align: left; color: var(--muted); font-size: 13.5px; line-height: 1.55; user-select: text; }
+.home-welcome .md p { margin-bottom: 6px; }
+.home-welcome + .home-sub { margin-top: 10px; }
+.starters { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; margin-top: 14px; text-align: left; }
+.starter { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 9px 12px; border: 1px solid var(--border); border-radius: 12px; background: none; color: var(--text); text-align: left; }
+.starter:hover:not(:disabled) { background: var(--hover); }
+.starter:disabled { opacity: 0.5; }
+.starter-icon { flex: none; display: inline-flex; margin-top: 1px; color: var(--muted); }
+.starter-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.starter-text strong { font-size: 13px; font-weight: 500; line-height: 1.35; }
+.starter-text small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--faint); font-size: 12px; line-height: 1.4; }
+.starters-more { margin-top: 8px; padding: 2px 8px; border: none; border-radius: 6px; background: none; color: var(--faint); font-size: 12.5px; }
+.starters-more:hover { background: var(--hover); color: var(--text); }
+.starter-label { display: block; margin-bottom: 4px; font-weight: 500; }
+.starter-optional { color: var(--faint); font-size: 12px; font-weight: 400; }
+.starter-field.invalid input:not([type=radio]):not([type=checkbox]), .starter-field.invalid textarea { border-color: var(--bad); }
+.starter-file { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 4px 3px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.starter-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row.center { justify-content: center; }
 
 /* ---------- thread ---------- */
@@ -657,7 +678,7 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .lightbox-img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); user-select: none; }
 .overlay { position: fixed; inset: 0; z-index: 60; background: var(--scrim); display: flex; align-items: center; justify-content: center; padding: 44px 24px 24px; animation: fade 0.12s ease-out; }
 @keyframes fade { from { opacity: 0; } }
-.modal { width: 100%; max-width: 440px; max-height: 100%; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg); outline: none; }
+.modal { width: 100%; max-width: 440px; max-height: 100%; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg); outline: none; text-align: left; }
 .modal.wide { max-width: 560px; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 10px 4px 18px; }
 .modal-head h2 { font-size: 15px; font-weight: 600; }
@@ -1128,6 +1149,13 @@ body.resizing iframe { pointer-events: none; }
 .chat-col :is(.tool-summary, .tool-pre pre, .fields, .fields pre, .diff-head, .diff-body, .command code, .substeps, .work-failed, .todo-count, .msg-skill-head, .send-error, .stopped, .file-chip, .composer-note, .context-btn, .edit-hint, .question-hint) { font-size: calc(12px * var(--reading-scale)); }
 .chat-col :is(.msg-meta, .tool-label, .diff-stat, .md .code-head, .code-copy, .code-preview, .slash-title, .permission-tool, .tag) { font-size: calc(11.5px * var(--reading-scale)); }
 .chat-col .home h1 { font-size: calc(22px * var(--reading-scale)); }
+/* The start of a conversation from the kit grows with it too. */
+.chat-col .home-welcome { font-size: calc(13.5px * var(--reading-scale)); }
+.chat-col .starter-text strong { font-size: calc(13px * var(--reading-scale)); }
+.chat-col .starter-text small { font-size: calc(12px * var(--reading-scale)); }
+.chat-col .starters-more { font-size: calc(12.5px * var(--reading-scale)); }
+/* A card's dialog opens inside the conversation's column but is chrome: it keeps its size. */
+.chat-col .overlay { font-size: 13px; }
 .chat-col .md .table-more { font-size: calc(12px * var(--reading-scale)); }
 /* At larger reading sizes controls and question options may wrap instead of clipping. */
 .chat-col .composer-bar, .chat-col .composer-foot, .chat-col .question-option { flex-wrap: wrap; }

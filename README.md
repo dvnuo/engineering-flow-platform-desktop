@@ -507,6 +507,29 @@ The skill folders may also sit at the top of the folder, as they do in a
 skills repository, so a checkout of one can be picked as it is. Names are
 found in any case (`agents.md`, `skill.md`).
 
+Beside them, the folder may say how a conversation starts, as the agent
+settings repository does for the Portal's chat:
+
+```
+portal/welcome.md          words under the greeting, in Markdown
+portal/cards.yaml          the prompts a new conversation offers
+```
+
+The start screen then shows the welcome under the greeting, and the cards
+(six, and the rest a click away) in place of the app's own three
+suggestions. A card sends its prompt at once, or first asks for what it
+needs: one value put in place of `{{input}}`, or a small form whose fields
+(text, a longer text, a choice, a file, which is attached) go into its
+`template`; an optional field left empty takes its line of the template
+with it. The rules are the hosted runtime's (its
+`gateway/personalization.py`): at most 12 entries, a card needs a title and
+a prompt or a whole form, a form with one bad field is dropped. A field or
+an input that names a `source` (a list of the member's Jira issues, pull
+requests...) is a plain text box for now. The two files are not copied into
+the project and the agent never reads them, so changing them starts no
+OpenCode again. A `cards.yaml` that is not YAML is listed in the dialog
+under what was left out; the kit is used all the same.
+
 **An assistant type of the EFP Portal**, for a member who signed in. The
 Portal lists its assistant types with the sign-in, and hands out a type's
 instructions and skills as a zip in the same layout. The app keeps the
@@ -1233,6 +1256,13 @@ reach (the network, Spark's page and bindings, a connector it was not
 allowed, a path out of its folder) and what it may (storage, a picked
 folder, a file link), and the run fails on any wrong answer.
 
+`-Script tools\smoke\starters.js` drives the start of a conversation: the
+app's three suggestions without a kit, then, with the stand-in Portal's
+Developer type, its welcome and cards (the dialog must name them, six shown
+and the seventh a click away), and a card's form, which must mark its two
+empty required fields and send its template filled in, without the line of
+the optional field left empty.
+
 `-Script tools\smoke\window.js` drives a conversation forked and opened in a
 window of its own: it checks that the window starts, hears the main window's
 conversation and closes with it, and takes a picture of each window.
@@ -1804,5 +1834,23 @@ downloads and the tools; shares, apps, publishing, tasks and connector forms
 are called through the client. Tried with the Go tests on Windows, `go vet`
 for Windows and a Mac, and in the built app with `tools\smoke\window.js`,
 `tools\smoke\apps.js` and `tools\smoke\drive.js`.
+
+0.28.0 brings the start of a chat from the agent settings repository. A
+type's kit now also has `portal/welcome.md` and `portal/cards.yaml` (the
+Portal sends them since its kit format 2), and Spark reads them the way the
+hosted runtime does for the Portal's chat: the welcome shows under the
+greeting, and the cards take the place of the app's three suggestions, six
+at first and the rest a click away. A card with only a prompt sends it; a
+card that asks for a value, or has a form, opens a small dialog and sends
+what its prompt or template makes of the answers, a line left out when its
+optional field is empty. A field that lists from a connector (`source`) is a
+plain text box for now. The two files are read when the kit is built and
+kept with what Spark knows of it, not copied into the project folder, so a
+change to the cards alone does not start OpenCode again. The instructions
+and skills dialog names what the start screen has, and a dialog opened from
+the start screen no longer centres its text. The welcome and the cards grow with
+the conversation's text size; a card's dialog keeps the usual size. Tried with the Go tests
+on Windows, `go vet` for Windows and a Mac, and in the built app with
+`tools\smoke\starters.js`; not tried on a Mac or with a real Portal.
 
 The app starts no task.
