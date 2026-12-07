@@ -14,6 +14,7 @@ import (
 	"engineering-flow-platform-spark/internal/apppublish"
 	"engineering-flow-platform-spark/internal/apps"
 	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/portalapi"
 )
 
 // Making and publishing Spark apps in Spark, with no visit to the Portal's
@@ -148,7 +149,7 @@ type PublishReady struct {
 // member's GitHub with the account they are there.
 type publisher struct {
 	tools   *hosttools.Manager
-	info    hosttools.PublishInfo
+	info    portalapi.PublishInfo
 	github  *apppublish.GitHub
 	account string
 }
@@ -159,7 +160,7 @@ func (a *App) publisher(ctx context.Context) (publisher, error) {
 	if err != nil {
 		return publisher{}, err
 	}
-	info, err := m.PublishInfo(ctx)
+	info, err := m.Portal().PublishInfo(ctx)
 	if err != nil {
 		return publisher{}, err
 	}
@@ -210,8 +211,8 @@ type PublishStep struct {
 
 // Published is what a publication ended with.
 type Published struct {
-	App     hosttools.ManagedApp `json:"app"`
-	Release hosttools.AppRelease `json:"release"`
+	App     portalapi.ManagedApp `json:"app"`
+	Release portalapi.AppRelease `json:"release"`
 }
 
 func (a *App) beginPublish(id string) bool {
@@ -363,13 +364,13 @@ func (a *App) AppPublish(id, visibility string) (Published, error) {
 	}
 
 	var (
-		app     hosttools.ManagedApp
-		release hosttools.AppRelease
+		app     portalapi.ManagedApp
+		release portalapi.AppRelease
 	)
 	if err := run("register", func() (string, error) {
 		var err error
 		address := "https://" + p.github.Host + "/" + owner + "/" + name
-		if app, release, err = p.tools.PublishApp(ctx, address, branch, visibility); err != nil {
+		if app, release, err = p.tools.Portal().PublishApp(ctx, address, branch, visibility); err != nil {
 			return "", err
 		}
 		save(func(d *apppublish.Draft) { d.AppID = app.ID })
@@ -380,7 +381,7 @@ func (a *App) AppPublish(id, visibility string) (Published, error) {
 
 	if err := run("deploy", func() (string, error) {
 		var err error
-		release, err = a.follow(ctx, p.tools, app.ID, release, func(r hosttools.AppRelease) {
+		release, err = a.follow(ctx, p.tools, app.ID, release, func(r portalapi.AppRelease) {
 			for _, s := range r.Steps {
 				if s.Status == "running" {
 					tell("deploy", "running", s.Name)
@@ -395,7 +396,7 @@ func (a *App) AppPublish(id, visibility string) (Published, error) {
 	}); err != nil {
 		return Published{}, err
 	}
-	if view, err := p.tools.ManageApp(ctx, app.ID); err == nil {
+	if view, err := p.tools.Portal().ManageApp(ctx, app.ID); err == nil {
 		app = view.App
 	}
 	return Published{App: app, Release: release}, nil
@@ -409,7 +410,7 @@ func short(commit string) string {
 }
 
 // follow waits for a release to end, telling each look at it to seen.
-func (a *App) follow(ctx context.Context, m *hosttools.Manager, app string, r hosttools.AppRelease, seen func(hosttools.AppRelease)) (hosttools.AppRelease, error) {
+func (a *App) follow(ctx context.Context, m *hosttools.Manager, app string, r portalapi.AppRelease, seen func(portalapi.AppRelease)) (portalapi.AppRelease, error) {
 	deadline := time.Now().Add(10 * time.Minute)
 	for !r.Final() {
 		if time.Now().After(deadline) {
@@ -420,7 +421,7 @@ func (a *App) follow(ctx context.Context, m *hosttools.Manager, app string, r ho
 			return r, ctx.Err()
 		case <-time.After(releasePoll):
 		}
-		_, next, err := m.ReleaseOf(ctx, app, r.ID)
+		_, next, err := m.Portal().ReleaseOf(ctx, app, r.ID)
 		if err != nil {
 			return r, err
 		}
@@ -440,53 +441,53 @@ func (a *App) follow(ctx context.Context, m *hosttools.Manager, app string, r ho
 }
 
 // AppMine lists the member's own Spark apps on the Portal, deployed or not.
-func (a *App) AppMine() ([]hosttools.ManagedApp, error) {
+func (a *App) AppMine() ([]portalapi.ManagedApp, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	return a.toolbox().MyApps(ctx)
+	return a.toolbox().Portal().MyApps(ctx)
 }
 
 // AppManage reads one of the member's apps with its latest versions.
-func (a *App) AppManage(id string) (hosttools.ManagedView, error) {
+func (a *App) AppManage(id string) (portalapi.ManagedView, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	return a.toolbox().ManageApp(ctx, id)
+	return a.toolbox().Portal().ManageApp(ctx, id)
 }
 
 // AppSetVisibility changes who may open one of the member's apps: private,
 // public (their group) or platform (every member).
-func (a *App) AppSetVisibility(id, visibility string) (hosttools.ManagedApp, error) {
+func (a *App) AppSetVisibility(id, visibility string) (portalapi.ManagedApp, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	return a.toolbox().SetAppVisibility(ctx, id, visibility)
+	return a.toolbox().Portal().SetAppVisibility(ctx, id, visibility)
 }
 
 // AppDeploy deploys what was pushed last to the app's repository, and waits for it.
-func (a *App) AppDeploy(id string) (hosttools.ManagedView, error) {
-	return a.release(id, func(ctx context.Context, m *hosttools.Manager) (hosttools.AppRelease, error) {
-		return m.DeployApp(ctx, id)
+func (a *App) AppDeploy(id string) (portalapi.ManagedView, error) {
+	return a.release(id, func(ctx context.Context, m *hosttools.Manager) (portalapi.AppRelease, error) {
+		return m.Portal().DeployApp(ctx, id)
 	})
 }
 
 // AppRollBack returns the app to the version before the current one, and waits for it.
-func (a *App) AppRollBack(id string) (hosttools.ManagedView, error) {
-	return a.release(id, func(ctx context.Context, m *hosttools.Manager) (hosttools.AppRelease, error) {
-		return m.RollBackApp(ctx, id)
+func (a *App) AppRollBack(id string) (portalapi.ManagedView, error) {
+	return a.release(id, func(ctx context.Context, m *hosttools.Manager) (portalapi.AppRelease, error) {
+		return m.Portal().RollBackApp(ctx, id)
 	})
 }
 
-func (a *App) release(id string, start func(context.Context, *hosttools.Manager) (hosttools.AppRelease, error)) (hosttools.ManagedView, error) {
+func (a *App) release(id string, start func(context.Context, *hosttools.Manager) (portalapi.AppRelease, error)) (portalapi.ManagedView, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	m := a.toolbox()
 	r, err := start(ctx, m)
 	if err != nil {
-		return hosttools.ManagedView{}, err
+		return portalapi.ManagedView{}, err
 	}
 	if _, err := a.follow(ctx, m, id, r, nil); err != nil {
-		return hosttools.ManagedView{}, err
+		return portalapi.ManagedView{}, err
 	}
-	return m.ManageApp(ctx, id)
+	return m.Portal().ManageApp(ctx, id)
 }
 
 // AppDelete deletes one of the member's apps on the Portal: it stops opening
@@ -495,7 +496,7 @@ func (a *App) release(id string, start func(context.Context, *hosttools.Manager)
 func (a *App) AppDelete(id string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	if err := a.toolbox().DeleteApp(ctx, id); err != nil {
+	if err := a.toolbox().Portal().DeleteApp(ctx, id); err != nil {
 		return err
 	}
 	drafts := a.drafts()

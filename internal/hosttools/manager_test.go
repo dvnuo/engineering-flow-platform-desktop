@@ -18,6 +18,7 @@ import (
 	"engineering-flow-platform-spark/internal/demo/fakeportal"
 	"engineering-flow-platform-spark/internal/hosttools"
 	"engineering-flow-platform-spark/internal/platform"
+	"engineering-flow-platform-spark/internal/portalapi"
 )
 
 // The test binary stands in for the tools: see TestMain in runner_test.go.
@@ -480,7 +481,7 @@ func TestAPortalThatNoLongerAnswersThisVersionPausesTheTools(t *testing.T) {
 	before := d.changed
 
 	d.portal.Minimum = "99.0"
-	if err := d.m.Refresh(context.Background()); !errors.Is(err, hosttools.ErrTooOld) {
+	if err := d.m.Refresh(context.Background()); !errors.Is(err, portalapi.ErrTooOld) {
 		t.Fatalf("refresh from an app that is too old: %v", err)
 	}
 	st := d.m.Status()
@@ -509,7 +510,7 @@ func TestAPortalThatNoLongerAnswersThisVersionPausesTheTools(t *testing.T) {
 	// Signing in from an app that is too old is refused, and says why.
 	d.m.SignOut()
 	d.portal.Minimum = "99.0"
-	if err := d.m.SignIn(); !errors.Is(err, hosttools.ErrTooOld) {
+	if err := d.m.SignIn(); !errors.Is(err, portalapi.ErrTooOld) {
 		t.Fatalf("sign-in from an app that is too old: %v", err)
 	}
 	if st := d.m.Status(); st.SignedIn {
@@ -568,25 +569,6 @@ func TestChangingThePortalEndsTheSignIn(t *testing.T) {
 	d.m.SetPortal("https://another-portal.example")
 	if st := d.m.Status(); st.SignedIn || st.Portal != "https://another-portal.example" {
 		t.Fatalf("%+v", st)
-	}
-}
-
-func TestNormalizePortal(t *testing.T) {
-	for in, want := range map[string]string{
-		"":                             "",
-		" portal.example ":             "https://portal.example",
-		"https://portal.example/":      "https://portal.example",
-		"http://127.0.0.1:8000/efp/":   "http://127.0.0.1:8000/efp",
-		"https://portal.example/?a=b#": "https://portal.example",
-	} {
-		if got, err := hosttools.NormalizePortal(in); err != nil || got != want {
-			t.Errorf("%q -> %q, %v; want %q", in, got, err, want)
-		}
-	}
-	for _, bad := range []string{"ftp://portal.example", "https://user:pw@portal.example", "://x"} {
-		if got, err := hosttools.NormalizePortal(bad); err == nil {
-			t.Errorf("%q was accepted as %q", bad, got)
-		}
 	}
 }
 

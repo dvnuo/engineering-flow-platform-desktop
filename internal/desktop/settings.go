@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"engineering-flow-platform-spark/internal/hosttools"
 	"engineering-flow-platform-spark/internal/lorica"
+	"engineering-flow-platform-spark/internal/portalapi"
 	"engineering-flow-platform-spark/internal/store"
 )
 
@@ -81,7 +81,7 @@ func (a *App) workspaceRoot() string {
 func (a *App) Environment() Environment {
 	s := a.main.Settings()
 	env := Environment{Version: Version, Settings: s, WorkspaceRoot: a.workspaceRoot(), Browser: browserSupported()}
-	env.PortalDefault, _ = hosttools.NormalizePortal(PortalURL)
+	env.PortalDefault, _ = portalapi.Normalize(PortalURL)
 	lor := a.lor()
 	if lor.Path == "" {
 		env.LorError = "lor was not found"
@@ -103,7 +103,7 @@ func (a *App) Environment() Environment {
 func (a *App) SaveSettings(s store.Settings) (Environment, error) {
 	s.LorPath = strings.TrimSpace(s.LorPath)
 	s.WorkspaceRoot = strings.TrimSpace(s.WorkspaceRoot)
-	portal, err := hosttools.NormalizePortal(s.PortalURL)
+	portal, err := portalapi.Normalize(s.PortalURL)
 	if err != nil {
 		return a.Environment(), err
 	}

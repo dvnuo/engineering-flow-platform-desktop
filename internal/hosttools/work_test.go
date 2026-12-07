@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"engineering-flow-platform-spark/internal/demo/fakeportal"
-	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/portalapi"
 )
 
 func (d *desk) kit(id string) (string, error) {
@@ -156,7 +156,7 @@ func TestKitFromLastTimeWhenThePortalCannotGiveOne(t *testing.T) {
 	d.portal.SetType(fakeportal.Type{ID: "type-developer", Name: "Developer", Files: map[string]string{"AGENTS.md": "new\n"}})
 
 	d.portal.Minimum = "99.0"
-	check("an app too old", func(err error) bool { return errors.Is(err, hosttools.ErrTooOld) })
+	check("an app too old", func(err error) bool { return errors.Is(err, portalapi.ErrTooOld) })
 	d.portal.Minimum = ""
 
 	d.portal.RemoveType("type-developer")
@@ -164,10 +164,10 @@ func TestKitFromLastTimeWhenThePortalCannotGiveOne(t *testing.T) {
 	d.portal.SetType(fakeportal.Type{ID: "type-developer", Name: "Developer", Files: map[string]string{"AGENTS.md": "new\n"}})
 
 	d.portal.RevokeAll()
-	check("a sign-in that ended", func(err error) bool { return errors.Is(err, hosttools.ErrSignedOut) })
+	check("a sign-in that ended", func(err error) bool { return errors.Is(err, portalapi.ErrSignedOut) })
 
 	// With no copy there is nothing to start with, and the reason says why.
-	if got, err := d.kit("type-analyst"); got != "" || !errors.Is(err, hosttools.ErrSignedOut) {
+	if got, err := d.kit("type-analyst"); got != "" || !errors.Is(err, portalapi.ErrSignedOut) {
 		t.Fatalf("a kit never fetched, signed out on the Portal: %q %v", got, err)
 	}
 	d.m.SignOut()
@@ -190,15 +190,15 @@ func TestKitFromLastTimeWhenThePortalCannotGiveOne(t *testing.T) {
 func TestAppsAndTasksOfTheMember(t *testing.T) {
 	d := newDesk(t)
 	ctx := context.Background()
-	if list, err := d.m.Apps(ctx); err == nil || list.Apps == nil || len(list.Apps) != 0 {
+	if list, err := d.m.Portal().Apps(ctx); err == nil || list.Apps == nil || len(list.Apps) != 0 {
 		t.Fatalf("apps without a sign-in: %+v %v", list, err)
 	}
-	if list, err := d.m.Tasks(ctx); err == nil || list.Tasks == nil || len(list.Tasks) != 0 {
+	if list, err := d.m.Portal().Tasks(ctx); err == nil || list.Tasks == nil || len(list.Tasks) != 0 {
 		t.Fatalf("tasks without a sign-in: %+v %v", list, err)
 	}
 	d.signIn()
 
-	apps, err := d.m.Apps(ctx)
+	apps, err := d.m.Portal().Apps(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,29 +213,29 @@ func TestAppsAndTasksOfTheMember(t *testing.T) {
 	if second.Mine || second.Owner != "Chan Tai Man" || second.Permissions == nil || len(second.Permissions) != 0 {
 		t.Fatalf("the second: %+v", second)
 	}
-	bundle, err := d.m.AppBundle(ctx, first)
+	bundle, err := d.m.Portal().AppBundle(ctx, first)
 	if err != nil || int64(len(bundle)) != first.Bundle.Size {
 		t.Fatalf("the bundle: %d bytes, %v", len(bundle), err)
 	}
-	if icon, kind, err := d.m.AppIcon(ctx, first); err != nil || kind != "image/png" || len(icon) == 0 {
+	if icon, kind, err := d.m.Portal().AppIcon(ctx, first); err != nil || kind != "image/png" || len(icon) == 0 {
 		t.Fatalf("the icon: %s %v", kind, err)
 	}
 	// What is not what the list named is refused, and so is an app taken down.
 	d.portal.TamperApp = true
-	if _, err := d.m.AppBundle(ctx, first); err == nil || !strings.Contains(err.Error(), "not the ones it listed") {
+	if _, err := d.m.Portal().AppBundle(ctx, first); err == nil || !strings.Contains(err.Error(), "not the ones it listed") {
 		t.Fatalf("a tampered bundle: %v", err)
 	}
 	d.portal.TamperApp = false
 	d.portal.HideApp = "app-1"
-	if _, err := d.m.AppBundle(ctx, first); !errors.Is(err, hosttools.ErrAppGone) {
+	if _, err := d.m.Portal().AppBundle(ctx, first); !errors.Is(err, portalapi.ErrAppGone) {
 		t.Fatalf("a taken-down app: %v", err)
 	}
-	if apps, _ := d.m.Apps(ctx); len(apps.Apps) != 1 {
+	if apps, _ := d.m.Portal().Apps(ctx); len(apps.Apps) != 1 {
 		t.Fatalf("a taken-down app is still listed: %+v", apps)
 	}
 	d.portal.HideApp = ""
 
-	tasks, err := d.m.Tasks(ctx)
+	tasks, err := d.m.Portal().Tasks(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +248,7 @@ func TestAppsAndTasksOfTheMember(t *testing.T) {
 	}
 
 	d.portal.NoApps = true
-	if apps, err := d.m.Apps(ctx); err != nil || apps.Enabled || apps.Page != "" || len(apps.Apps) != 0 {
+	if apps, err := d.m.Portal().Apps(ctx); err != nil || apps.Enabled || apps.Page != "" || len(apps.Apps) != 0 {
 		t.Fatalf("a Portal without apps: %+v %v", apps, err)
 	}
 }
@@ -263,10 +263,10 @@ func TestAnOlderPortalHasNoneOfIt(t *testing.T) {
 		t.Fatalf("status: %+v", st)
 	}
 	ctx := context.Background()
-	if _, err := d.m.Apps(ctx); err == nil || !strings.Contains(err.Error(), "does not offer that") {
+	if _, err := d.m.Portal().Apps(ctx); err == nil || !strings.Contains(err.Error(), "does not offer that") {
 		t.Fatalf("apps: %v", err)
 	}
-	if _, err := d.m.Tasks(ctx); err == nil || !strings.Contains(err.Error(), "does not offer that") {
+	if _, err := d.m.Portal().Tasks(ctx); err == nil || !strings.Contains(err.Error(), "does not offer that") {
 		t.Fatalf("tasks: %v", err)
 	}
 	if got, err := d.kit("type-developer"); got != "" || err == nil {
@@ -282,7 +282,7 @@ func TestAListThatFindsTheSignInEnded(t *testing.T) {
 	d := newDesk(t)
 	d.signIn()
 	d.portal.RevokeAll()
-	if _, err := d.m.Tasks(context.Background()); !errors.Is(err, hosttools.ErrSignedOut) {
+	if _, err := d.m.Portal().Tasks(context.Background()); !errors.Is(err, portalapi.ErrSignedOut) {
 		t.Fatalf("tasks: %v", err)
 	}
 	if st := d.m.Status(); st.SignedIn || st.Error == "" {
@@ -291,7 +291,7 @@ func TestAListThatFindsTheSignInEnded(t *testing.T) {
 
 	d.signIn()
 	d.portal.Minimum = "99.0"
-	if _, err := d.m.Apps(context.Background()); !errors.Is(err, hosttools.ErrTooOld) {
+	if _, err := d.m.Portal().Apps(context.Background()); !errors.Is(err, portalapi.ErrTooOld) {
 		t.Fatalf("apps: %v", err)
 	}
 }

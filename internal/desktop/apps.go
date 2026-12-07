@@ -18,6 +18,7 @@ import (
 
 	"engineering-flow-platform-spark/internal/apps"
 	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/portalapi"
 )
 
 // Spark apps: pages from the Portal that run in Spark's main window, in a
@@ -32,7 +33,7 @@ type appHost struct {
 	mu          sync.Mutex
 	dispatchers map[string]*apps.Dispatcher // per data folder: the demo keeps its own
 	sessions    map[string]*apps.Dispatcher // open session -> its dispatcher
-	listed      map[string]hosttools.SparkApp
+	listed      map[string]portalapi.SparkApp
 	icons       map[string]string // app id + version -> data: URL
 }
 
@@ -51,7 +52,7 @@ func (a *App) appsHost() (*appHost, error) {
 		server:      server,
 		dispatchers: map[string]*apps.Dispatcher{},
 		sessions:    map[string]*apps.Dispatcher{},
-		listed:      map[string]hosttools.SparkApp{},
+		listed:      map[string]portalapi.SparkApp{},
 		icons:       map[string]string{},
 	}
 	return a.apps, nil
@@ -131,7 +132,7 @@ type AppList struct {
 	Apps    []AppCard `json:"apps"`
 }
 
-func (a *App) card(d *apps.Dispatcher, app hosttools.SparkApp) AppCard {
+func (a *App) card(d *apps.Dispatcher, app portalapi.SparkApp) AppCard {
 	declared := apps.Declared(app.Permissions)
 	grant, ok := d.Store.Grant(app.ID)
 	return AppCard{
@@ -150,7 +151,7 @@ func (a *App) AppList() (AppList, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	list, err := a.toolbox().Apps(ctx)
+	list, err := a.toolbox().Portal().Apps(ctx)
 	if err != nil {
 		return AppList{Apps: []AppCard{}}, err
 	}
@@ -167,10 +168,10 @@ func (a *App) AppList() (AppList, error) {
 }
 
 // remember keeps the list just read, closing the apps it no longer holds.
-func (h *appHost) remember(list []hosttools.SparkApp) {
+func (h *appHost) remember(list []portalapi.SparkApp) {
 	h.mu.Lock()
 	gone := []string{}
-	fresh := map[string]hosttools.SparkApp{}
+	fresh := map[string]portalapi.SparkApp{}
 	for _, app := range list {
 		fresh[app.ID] = app
 	}
@@ -205,7 +206,7 @@ func (a *App) AppIcon(id string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	data, kind, err := a.toolbox().AppIcon(ctx, app)
+	data, kind, err := a.toolbox().Portal().AppIcon(ctx, app)
 	if err != nil {
 		return "", err
 	}
@@ -236,19 +237,19 @@ func (a *App) AppOpen(id string) (AppOpening, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	list, err := a.toolbox().Apps(ctx)
+	list, err := a.toolbox().Portal().Apps(ctx)
 	if err != nil {
 		return AppOpening{}, err
 	}
 	h.remember(list.Apps)
-	var app *hosttools.SparkApp
+	var app *portalapi.SparkApp
 	for i := range list.Apps {
 		if list.Apps[i].ID == id {
 			app = &list.Apps[i]
 		}
 	}
 	if app == nil {
-		return AppOpening{}, hosttools.ErrAppGone
+		return AppOpening{}, portalapi.ErrAppGone
 	}
 	d := a.dispatcher(h)
 	card := a.card(d, *app)
@@ -257,7 +258,7 @@ func (a *App) AppOpen(id string) (AppOpening, error) {
 	}
 	data, ok := d.Store.Installed(app.ID, app.Bundle.SHA256)
 	if !ok {
-		if data, err = a.toolbox().AppBundle(ctx, *app); err != nil {
+		if data, err = a.toolbox().Portal().AppBundle(ctx, *app); err != nil {
 			return AppOpening{}, err
 		}
 		if err := d.Store.Install(app.ID, app.Bundle.SHA256, data); err != nil {
@@ -310,7 +311,7 @@ func (a *App) AppAllow(id string) error {
 	case isLocal:
 		return d.Store.Allow(id, localOwner, local.manifest.Permissions)
 	}
-	return hosttools.ErrAppGone
+	return portalapi.ErrAppGone
 }
 
 // AppAnswer is what a call of an app answers: its result or its error.
