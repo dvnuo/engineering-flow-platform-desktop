@@ -202,7 +202,7 @@ func TestAppsAndTasksOfTheMember(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !apps.Enabled || apps.Page != d.web.URL+"/app#/apps" || len(apps.Apps) != 2 {
+	if !apps.Enabled || apps.Page != d.web.URL+"/app#/apps" || len(apps.Apps) != 3 {
 		t.Fatalf("apps: %+v", apps)
 	}
 	first, second := apps.Apps[0], apps.Apps[1]
@@ -230,7 +230,7 @@ func TestAppsAndTasksOfTheMember(t *testing.T) {
 	if _, err := d.m.Portal().AppBundle(ctx, first); !errors.Is(err, portalapi.ErrAppGone) {
 		t.Fatalf("a taken-down app: %v", err)
 	}
-	if apps, _ := d.m.Portal().Apps(ctx); len(apps.Apps) != 1 {
+	if apps, _ := d.m.Portal().Apps(ctx); len(apps.Apps) != 2 {
 		t.Fatalf("a taken-down app is still listed: %+v", apps)
 	}
 	d.portal.HideApp = ""

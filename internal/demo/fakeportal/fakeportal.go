@@ -397,11 +397,16 @@ func sparkApps() []sparkApp {
 		hello := exampleapps.Hello()
 		bundle := zipOf(hello)
 		icon, _ := fs.ReadFile(hello, "icon.png")
+		evidence := exampleapps.TestEvidence()
+		evidenceIcon, _ := fs.ReadFile(evidence, "icon.png")
 		sparkList = []sparkApp{
 			{id: "app-1", name: "Hello Spark", description: "A note, a folder and a Jira issue", owner: "Demo Member",
 				mine: true, permissions: []string{"files", "connector:jira"}, bundle: bundle, icon: icon, version: "1a2b3c4d5e6f", entry: "index.html"},
 			{id: "app-3", name: "Team checklist", description: "The same example, shared by a colleague", owner: "Chan Tai Man",
 				permissions: []string{}, bundle: bundle, icon: icon, version: "1a2b3c4d5e6f", entry: "index.html"},
+			{id: "app-4", name: "Test evidence", description: "Phone screenshots stitched and uploaded to each test case", owner: "Chan Tai Man",
+				permissions: []string{"files", "device", "model", "connector:jira", "connector:confluence"}, bundle: zipOf(evidence),
+				icon: evidenceIcon, version: "7e57e71de4ce", entry: "index.html"},
 		}
 	})
 	return sparkList

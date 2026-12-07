@@ -1,0 +1,8 @@
+{
+  "name": "Test evidence",
+  "description": "Copies the screenshots of a test run from the phone, stitches them, and uploads them to each case in Zephyr or Confluence with its status.",
+  "icon": "icon.png",
+  "type": "spark",
+  "entry": "index.html",
+  "permissions": ["files", "device", "model", "connector:jira", "connector:confluence"]
+}

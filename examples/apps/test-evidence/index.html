@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Test evidence</title>
+  <link rel="stylesheet" href="./_spark/spark-app.css">
+  <style>
+    [hidden] { display: none !important; }
+    .page { max-width: 1280px; }
+    .row > label, label.check { flex-direction: row; align-items: center; gap: 6px; font-weight: 500; }
+    label.check input { margin: 0; }
+    .row.end { justify-content: flex-end; }
+    .narrow { width: 90px; }
+    .wide { flex: 1; min-width: 280px; }
+    .wide-ish { width: 200px; }
+    .sep { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
+    .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); }
+    .tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 14px; }
+    .tabs button.active { border-bottom-color: var(--primary); font-weight: 600; }
+    .seg.active { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; min-height: 120px; }
+    .tile { position: relative; margin: 0; cursor: pointer; border: 2px solid transparent; border-radius: 8px; padding: 4px; user-select: none; }
+    .tile.on { border-color: var(--primary); background: var(--sunken); }
+    .tile img, .tile video, .tile .zip { width: 100%; height: 180px; object-fit: contain; background: var(--sunken); border-radius: 6px; display: block; }
+    .tile .zip { display: flex; align-items: center; justify-content: center; font-weight: 600; color: var(--muted); }
+    .tile figcaption { display: flex; flex-direction: column; font-size: 12px; margin-top: 4px; }
+    .tile .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .badge { position: absolute; top: 8px; left: 8px; min-width: 22px; height: 22px; border-radius: 11px; background: var(--primary); color: var(--on-primary); font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center; padding: 0 6px; }
+    .actions { position: sticky; bottom: 0; background: var(--bg, inherit); padding: 10px 0; border-top: 1px solid var(--border); }
+    ul.files { list-style: none; margin: 0; padding: 0; }
+    ul.files li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+    .case textarea { width: 100%; min-height: 64px; }
+    .review p { margin: 4px 0; }
+    .message { min-height: 20px; }
+    .pre { white-space: pre-wrap; }
+    .modal { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); display: flex; align-items: center; justify-content: center; z-index: 10; }
+    .modal-body { min-width: 360px; max-width: 560px; }
+    body.busy { cursor: progress; }
+  </style>
+</head>
+<body>
+  <main class="page stack">
+    <header class="stack">
+      <h1 data-text="title">Test evidence</h1>
+      <p class="muted" data-text="intro"></p>
+      <div class="row">
+        <strong data-text="root">Evidence folder</strong>
+        <span id="rootName" class="muted"></span>
+        <button id="pickRoot" data-text="pickRoot">Choose a folder</button>
+      </div>
+    </header>
+
+    <nav id="tabs" class="tabs" hidden>
+      <button data-tab="evidence" data-text="tabEvidence">Evidence</button>
+      <button data-tab="cases" data-text="tabCases">Cases</button>
+    </nav>
+
+    <section id="evidence" class="stack" hidden>
+      <div class="card stack">
+        <div id="phoneBar" class="row"></div>
+        <p id="phoneHint" class="muted"></p>
+      </div>
+      <div id="folderBar" class="row"></div>
+      <div id="grid" class="grid"></div>
+      <div id="actions" class="row actions"></div>
+    </section>
+
+    <section id="cases" class="stack" hidden>
+      <div id="target" class="card stack"></div>
+      <div id="caseList" class="stack"></div>
+    </section>
+
+    <p id="message" class="message" role="status"></p>
+  </main>
+  <script src="./_spark/spark-app.js"></script>
+  <script src="./logic.js"></script>
+  <script src="./i18n.js"></script>
+  <script src="./media.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
