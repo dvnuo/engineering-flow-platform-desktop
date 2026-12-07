@@ -125,6 +125,10 @@ func TestTheInstallationIsTheComputerAndTheAccount(t *testing.T) {
 	if same := open(t, t.TempDir(), now).Installation(); same != id {
 		t.Error("the computer's id is read without regard to case")
 	}
+	onComputer(t, computer, "")
+	if alone := open(t, t.TempDir(), now).Installation(); alone == id || alone[14] != '4' {
+		t.Errorf("without the account the id is random, not %s", alone)
+	}
 }
 
 func TestAMacsOwnIDIsReadFromIoreg(t *testing.T) {

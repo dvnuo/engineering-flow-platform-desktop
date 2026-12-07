@@ -559,18 +559,21 @@ sends numbers only, never what was said:
 
 The installation's id names one person on one computer: a UUID made from
 the computer's own id (Windows' MachineGuid, a Mac's IOPlatformUUID) and the
-account Spark runs under, hashed so that neither can be read back
+account Spark runs under, hashed so that neither can be read from it
 (`internal/usage/machine.go`). It stays the same when Spark is installed
 again or its folder is emptied, two accounts on one computer are two people,
-and it is random, kept in `usage.json`, only where the computer's id cannot
-be read. A request recorded while Spark is signed in goes with the member's
-sign-in; one recorded while it is not goes for the installation alone; so
-does one Spark first sees more than ten minutes after it ended (in a
-conversation loaded later), which may be older than the sign-in. The Portal
-counts an installation nobody signed in on as one anonymous person, listed
-on its own; once a member signs in on it, what it reported and reports
-without a sign-in counts for that member. A tool request the app refused is not a run. Changing the Portal's
-address drops what waits: it is not the new Portal's to have. The records wait in `usage.json` in the app's folder,
+and it is random, kept in `usage.json`, only where either cannot be read.
+Windows copies cloned without sysprep share a MachineGuid, so one local
+account on all of them is one person. A request recorded while Spark is
+signed in goes with the member's sign-in; one recorded while it is not goes
+for the installation alone; so does one Spark first sees more than ten
+minutes after it ended (in a conversation loaded later), which may be older
+than the sign-in. The Portal counts an installation nobody signed in on as
+one anonymous person, listed on its own; once a member signs in on it, what
+it reported and reports without a sign-in counts for that member. A tool
+request the app refused is not a run. Changing the Portal's address drops
+what waits: it is not the new Portal's to have. The records wait in
+`usage.json` in the app's folder,
 written every minute and when the app ends, and go up 30 seconds after the
 start and every 5 minutes after that, at most 500 requests to a report. A
 Portal that cannot be reached, or has no desktop side yet, leaves them to

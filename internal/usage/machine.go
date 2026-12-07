@@ -11,10 +11,11 @@ import (
 // The installation's id names one person's Spark on one computer to the
 // Portal, which counts each installation as one person. It is made from the
 // computer's own id and the account Spark runs under, hashed so that neither
-// can be read back, so it stays the same when Spark is installed again or its
-// folder is emptied, and two accounts on one computer are two people. Where
-// the computer's id cannot be read it is random, made once and kept in
-// usage.json.
+// can be read from it, so it stays the same when Spark is installed again or
+// its folder is emptied, and two accounts on one computer are two people.
+// Where either cannot be read it is random, made once and kept in usage.json.
+// Windows copies cloned without sysprep share a MachineGuid: one local
+// account on all of them is one person.
 
 // machine gives the computer's own id ("" when it cannot be read) and the
 // account's; tests replace it.
@@ -30,13 +31,14 @@ func accountID() string {
 }
 
 // derivedInstallation is the id of this computer and account: a UUID
-// (version 8, RFC 9562) of their SHA-256; "" without the computer's id.
+// (version 8, RFC 9562) of their SHA-256; "" without either, as the
+// computer's alone would make every account on it one person.
 func derivedInstallation(computer, account string) string {
-	computer = strings.ToLower(strings.TrimSpace(computer))
-	if computer == "" {
+	computer, account = strings.ToLower(strings.TrimSpace(computer)), strings.TrimSpace(account)
+	if computer == "" || account == "" {
 		return ""
 	}
-	sum := sha256.Sum256([]byte("spark-installation\x00" + computer + "\x00" + strings.TrimSpace(account)))
+	sum := sha256.Sum256([]byte("spark-installation\x00" + computer + "\x00" + account))
 	b := sum[:16]
 	b[6] = b[6]&0x0f | 0x80
 	b[8] = b[8]&0x3f | 0x80
