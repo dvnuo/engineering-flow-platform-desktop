@@ -50,6 +50,9 @@ type App struct {
 
 	tools         *hosttools.Manager // the member's connectors and tools; see tools.go
 	demoPortalURL string             // the stand-in Portal of the demo mode, once started
+	demoGitHubAPI string             // and the stand-in GitHub its apps are published to
+
+	publishing map[string]bool // the apps being published now, by draft (under mu); see appmake.go
 
 	update    *selfupdate.Updater // the app's own builds; see update.go
 	tooOldFor string              // the Portal that refused this version, once it was looked into

@@ -14,6 +14,7 @@ import { ShareDialog } from './Share';
 import { KitDialog, KitPicker, kitValid, noKit } from './Kit';
 import { Mark } from '../brand';
 import { permissionText } from './Apps';
+import { ManageDialog, NewAppDialog, PublishDialog } from './AppMake';
 
 export function DialogHost() {
   const dialog = useStore((s) => s.dialog);
@@ -32,6 +33,9 @@ export function DialogHost() {
     case 'app-allow': return <AppAllow dialog={dialog} />;
     case 'app-link': return <AppLink dialog={dialog} />;
     case 'app-grants': return <AppGrants dialog={dialog} />;
+    case 'app-new': return <NewAppDialog />;
+    case 'app-publish': return <PublishDialog key={dialog.draft.id} draft={dialog.draft} />;
+    case 'app-manage': return <ManageDialog key={dialog.id} id={dialog.id} name={dialog.name} />;
   }
 }
 

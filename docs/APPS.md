@@ -36,7 +36,10 @@ my-app/
 - `permissions` lists what the app asks for; see below. Storage, links and
   copying need none.
 
-At most 1000 files and 24 MB in all, with plain relative names.
+At most 1000 files and 20 MB in all, with plain relative names. Hidden files
+and folders (a name that starts with `.`) and links are left out. A name not
+every computer can write (one of `<>:"|?*\`, a trailing dot or space, `CON`,
+`NUL`, `COM1` and the like) stops a publication until it is renamed.
 
 The page loads the SDK from the reserved `_spark/` folder of its own
 address:
@@ -51,20 +54,47 @@ address:
 dark, buttons, inputs, cards); it is optional. `examples/apps/hello` is a
 whole app that uses each part of the SDK.
 
-## Publishing
+## Making and publishing it in Spark
 
-Register the app on the EFP Portal as for any app, from its folder in a
-GitHub repository, and deploy it. The Portal sees `"type": "spark"`, packs
-the folder, and offers it to Spark; nothing is hosted. Sharing (the owner's
-group, named members) is set on the Portal. Members see the app in Spark's
-Apps view once they sign in to the Portal; Spark downloads it, checks it
-against what the Portal says of it, and keeps it until the Portal stops
-listing it.
+**New app** in Spark's Apps view makes the app's folder in an assistant's
+project, `apps/<name>` (`/workspace/apps/<name>` in the sandbox), with a
+first page that opens already, and puts a message to that assistant in the
+message box: the assistant writes the rest from what the member described.
+The app is listed under **Being made**. **Try** opens it from its folder,
+with the same rules and questions as a published app; its files are read
+anew each time, so **Reload** in the app's menu shows a change. **Keep
+working on it** goes back to the assistant.
 
-To try an app before deploying it, use **Open an app from a folder…** at the
-foot of the Apps view. The app runs with the same rules and questions; its
-files are read from the folder each time, so **Reload** in the app's menu
-shows a change.
+**Publish** takes it to the EFP Portal with no visit there:
+
+1. Spark reads the folder by the rules above and checks the member's GitHub
+   connector: it has to be set up for the GitHub the Portal reads apps from.
+2. The files go to a private repository of the member's on that GitHub,
+   `spark-app-<folder name>` (`-2`, `-3`… when the name is taken), as one
+   commit on its default branch. Spark makes the repository the first time.
+   It uses GitHub's API, so no git is needed, and the token stays in Spark.
+   The `efp-app.json` it sends lists the member's Portal username under
+   `owners` (added when it is missing): the Portal registers an app from
+   Spark only for a member its manifest names.
+3. The Portal's service account is invited to read the repository; the
+   Portal accepts the invitation itself.
+4. The app is registered on the Portal as the member's, with who may open
+   it: only the member, their group, or every member signed in to the
+   Portal.
+5. The Portal deploys it, and it shows under **Mine**. Nothing is hosted:
+   the Portal packs the folder, and Spark downloads it, checks it against
+   what the Portal says of it, and keeps it until the Portal stops listing
+   it.
+
+**Publish again** sends what changed to the same repository and deploys it.
+**Manage**, on the app's card or in its menu, changes who may open it, lists
+its versions, deploys the latest push again, returns to the version before,
+or deletes the app. A deleted app's repository and folder stay; publishing
+it again makes a new app.
+
+An app can still be registered on the Portal from any GitHub repository, and
+sharing with named members is set there. **Open an app from a folder…** at
+the foot of the Apps view tries an app from any folder.
 
 ## Permissions
 

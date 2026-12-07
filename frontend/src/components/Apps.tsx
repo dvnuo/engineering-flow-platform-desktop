@@ -1,13 +1,15 @@
 // The Apps view: Spark apps, which run here, full-page, each in a frame of its
-// own (apphost.ts). The list comes from the EFP Portal; an author can also
-// open an app from a folder of theirs to try it.
+// own (apphost.ts). The list comes from the EFP Portal; the apps being made
+// here (AppMake.tsx) are listed above it, and an author can also open an app
+// from a folder of theirs to try it.
 
 import { useRef } from 'react';
 import { api, type AppCard as Card } from '../api';
 import { useAppHost } from '../apphost';
 import { closeApp, fail, loadApps, openDialog, reloadApp, runApp, runAppFolder, useStore, useT } from '../store';
 import type { Key } from '../i18n';
-import { IconChevron, IconFolder, IconGrid, IconMore, IconRefresh, IconShield } from '../icons';
+import { IconChevron, IconFolder, IconGrid, IconMore, IconPlus, IconRefresh, IconShield } from '../icons';
+import { MakingSection } from './AppMake';
 import { Menu, Spinner } from './Common';
 import { Header } from './Chat';
 import { Problem, useShown } from './Portal';
@@ -45,6 +47,8 @@ export function AppsPane() {
   const apps = useStore((s) => s.apps);
   const picked = useStore((s) => s.app);
   const running = useStore((s) => s.running);
+  const making = useStore((s) => s.making);
+  const opening = useStore((s) => s.opening);
   const list = apps.data?.apps ?? [];
   const mine = list.filter((a) => a.mine);
   const shared = list.filter((a) => !a.mine);
@@ -62,12 +66,30 @@ export function AppsPane() {
       <div className="pane-head">
         <span className="pane-title">{t('apps')}</span>
         <span className="grow" />
+        {apps.data?.enabled && (
+          <button type="button" className="icon-btn sm" title={t('appNew')} data-action="app-new-pane" onClick={() => openDialog({ kind: 'app-new' })}>
+            <IconPlus size={14} />
+          </button>
+        )}
         <button type="button" className="icon-btn sm" title={t('refresh')} disabled={apps.loading} onClick={() => void loadApps()}>
           <IconRefresh size={14} />
         </button>
       </div>
       <div className="side-scroll">
-        {running?.app.local && (
+        {making.length > 0 && <div className="side-label"><span>{t('appsMaking')}</span></div>}
+        {making.map((d) => {
+          const shown = running?.app.local && running.app.folder === d.folder;
+          return (
+            <div
+              key={d.id} className={`nav-row${shown ? ' open' : ''}`} data-draft={d.id} title={d.problem || d.path}
+              onClick={() => { if (!shown && !d.problem && !opening) void runAppFolder(d.folder); }}
+            >
+              <span className={`dot ${shown ? 'ready' : d.problem ? 'error' : 'stopped'}`} />
+              <span className="agent-name">{d.name}</span>
+            </div>
+          );
+        })}
+        {running?.app.local && !making.some((d) => d.folder === running.app.folder) && (
           <>
             <div className="side-label"><span>{t('appFromFolder')}</span></div>
             {row(running.app)}
@@ -77,7 +99,7 @@ export function AppsPane() {
         {mine.map(row)}
         {shared.length > 0 && <div className="side-label"><span>{t('appsShared')}</span></div>}
         {shared.map(row)}
-        {apps.data && list.length === 0 && <div className="session-empty flat">{t(apps.data.enabled ? 'appsNone' : 'appsOff')}</div>}
+        {apps.data && list.length === 0 && making.length === 0 && <div className="session-empty flat">{t(apps.data.enabled ? 'appsNone' : 'appsOff')}</div>}
       </div>
     </aside>
   );
@@ -109,6 +131,7 @@ function AppsList() {
   const apps = useStore((s) => s.apps);
   const picked = useStore((s) => s.app);
   const opening = useStore((s) => s.opening);
+  const making = useStore((s) => s.making);
   const list = apps.data?.apps ?? [];
   const mine = list.filter((a) => a.mine);
   const shared = list.filter((a) => !a.mine);
@@ -121,7 +144,16 @@ function AppsList() {
           {apps.error && <Problem text={apps.error} retry={() => void loadApps()} />}
           {!apps.data && apps.loading && <Spinner />}
           {apps.data && !apps.data.enabled && <div className="notice">{t('appsOff')}</div>}
-          {apps.data?.enabled && list.length === 0 && <div className="notice">{t('appsNone')}</div>}
+          {apps.data?.enabled && list.length === 0 && making.length === 0 && <div className="notice">{t('appsNone')}</div>}
+          {apps.data?.enabled && (
+            <div className="page-bar">
+              <span className="grow" />
+              <button type="button" className="btn small primary" data-action="app-new" onClick={() => openDialog({ kind: 'app-new' })}>
+                <IconPlus size={14} /> {t('appNew')}
+              </button>
+            </div>
+          )}
+          <MakingSection />
           {mine.length > 0 && <h2 className="page-section">{t('appsMine')}</h2>}
           {mine.length > 0 && <div className="cards">{mine.map((a) => <AppCard key={a.id} app={a} picked={a.id === picked} busy={opening === a.id} />)}</div>}
           {shared.length > 0 && <h2 className="page-section">{t('appsShared')}</h2>}
@@ -167,9 +199,16 @@ function AppCard({ app, picked, busy }: { app: Card; picked: boolean; busy: bool
       <div className="card-foot">
         <span className="card-owner">{app.mine ? t('you') : app.owner}</span>
         <span className="grow" />
-        {app.page && (
+        {app.mine && !app.local ? (
+          <button
+            type="button" className="link-btn" data-action="app-manage"
+            onClick={(e) => { e.stopPropagation(); openDialog({ kind: 'app-manage', id: app.id, name: app.name }); }}
+          >
+            {t('appManage')}
+          </button>
+        ) : app.page ? (
           <button type="button" className="link-btn" onClick={(e) => { e.stopPropagation(); open(app.page); }}>{t('openOnPortal')}</button>
-        )}
+        ) : null}
         <button
           type="button" className="btn small primary" data-action="app-open" disabled={busy}
           onClick={(e) => { e.stopPropagation(); void runApp(app); }}
@@ -191,6 +230,7 @@ function AppFrame() {
   const items = [
     { label: t('appReload'), onSelect: () => reloadApp() },
     { label: t('appGrants'), onSelect: () => openDialog({ kind: 'app-grants', app }) },
+    ...(app.mine && !app.local ? [{ label: t('appManage'), onSelect: () => openDialog({ kind: 'app-manage', id: app.id, name: app.name }) }] : []),
     ...(app.page ? [{ label: t('openOnPortal'), onSelect: () => open(app.page) }] : []),
     { label: t('appClose'), onSelect: () => closeApp() },
   ];

@@ -13,7 +13,7 @@
 
 import type {
   AgentChoice, AgentKitView, AgentView, Api, AssistantType, Attachment, Environment, KitChoice, KitStatus, McpServer, Message, Part, Permission,
-  AppCard, AppList, AppOpening, PortalTasks, QuestionRequest, Session, Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState,
+  AppCard, AppDraft, AppList, AppOpening, AppRelease, AppVisibility, ManagedApp, ManagedView, PortalTasks, Published, PublishReady, PublishStep, QuestionRequest, Session, Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState,
   WindowTarget, ConnectorBody, ConnectorForm, FormField, FormItem, FormRows, FormValue,
 } from './api';
 import { demoFolder, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './mockfiles';
@@ -36,7 +36,7 @@ let settings: Settings = {
   portalUrl: '',
 };
 
-let appVersion = '0.21.0';
+let appVersion = '0.22.0';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -600,6 +600,156 @@ function appCall(method: string, params: Record<string, unknown>): unknown {
   throw { code: -32601, message: `Spark has no method ${method}` };
 }
 
+// --- apps made here and published from Spark (appmake.go) ---
+// ?publish=fail: the Portal cannot deploy; ?publish=nogithub: no GitHub connector is set up.
+
+const utc = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
+const minutesAgo = (minutes: number) => Date.now() - minutes * 60000;
+const slugOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'app';
+const newCommit = () => Array.from({ length: 40 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('');
+const githubAt = 'github.example.com';
+
+let drafts: AppDraft[] = query.get('apps') === 'none' ? [] : [
+  {
+    id: 'draft-2', agent: 'opencode-lor-work', folder: 'C:\\workspace\\lor-work\\apps\\release-notes', path: '/workspace/apps/release-notes',
+    name: 'Release notes', description: 'Drafts the notes of a release from its Jira issues', problem: '', missing: false, repo: '', appId: '',
+    created: minutesAgo(40), published: 0,
+  },
+  {
+    id: 'draft-1', agent: 'opencode-lor-work', folder: 'C:\\workspace\\lor-work\\apps\\hello-spark', path: '/workspace/apps/hello-spark',
+    name: 'Hello Spark', description: 'A note, a folder and a Jira issue', problem: '', missing: false, repo: 'demo-member/spark-app-hello-spark', appId: 'app-1',
+    created: minutesAgo(4 * 24 * 60), published: minutesAgo(60),
+  },
+];
+
+interface Made { app: ManagedApp; releases: AppRelease[] }
+const made = new Map<string, Made>();
+
+function releaseOf(kind: AppRelease['kind'], commit: string, message: string, at: number, status: AppRelease['status'] = 'succeeded'): AppRelease {
+  return {
+    id: id('rel'), kind, status, commit, message, by: 'Demo Member', started: utc(at), finished: status === 'succeeded' ? utc(at + 50000) : '',
+    current: false, error: '', steps: [],
+  };
+}
+
+{
+  const before = releaseOf('deploy', '9f8e7d6c5b4a39281706f5e4d3c2b1a098765432', 'Publish Hello Spark from Spark', minutesAgo(3 * 24 * 60));
+  const now = releaseOf('deploy', '1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b', 'Publish Hello Spark from Spark', minutesAgo(60));
+  now.current = true;
+  made.set('app-1', {
+    app: {
+      id: 'app-1', name: 'Hello Spark', description: 'A note, a folder and a Jira issue', visibility: 'public',
+      repo: `https://${githubAt}/demo-member/spark-app-hello-spark`, ref: 'main', enabled: true, deployed: true, commit: now.commit, deploying: '', canRollBack: true,
+    },
+    releases: [now, before],
+  });
+}
+
+const copy = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+
+function managed(appId: string): Made {
+  const m = made.get(appId);
+  if (!m) throw 'that app is no longer on the EFP Portal';
+  return m;
+}
+
+/** A release ends: the app runs it, or it failed and the app runs what it ran before. */
+function settle(m: Made, r: AppRelease) {
+  m.app.deploying = '';
+  r.finished = utc(Date.now());
+  if (query.get('publish') === 'fail') {
+    r.status = 'failed';
+    r.error = 'the build failed: efp-app.json names an entry, index.htm, that is not there';
+    return;
+  }
+  r.status = 'succeeded';
+  m.releases.forEach((x) => { x.current = x === r; });
+  m.app.commit = r.commit;
+  m.app.deployed = true;
+  m.app.canRollBack = m.releases.some((x) => x.status === 'succeeded' && x.commit !== r.commit);
+  const card = sampleApps.find((a) => a.id === m.app.id);
+  if (card) card.version = r.commit.slice(0, 12);
+}
+
+async function release(appId: string, kind: AppRelease['kind']): Promise<ManagedView> {
+  const m = managed(appId);
+  if (m.app.deploying) throw 'a deployment of this app is under way already';
+  let commit = m.releases.find((x) => x.kind === 'deploy')?.commit ?? m.app.commit;
+  if (kind === 'rollback') {
+    const back = m.releases.find((x) => x.status === 'succeeded' && x.commit !== m.app.commit);
+    if (!back) throw 'there is no version before this one to go back to';
+    commit = back.commit;
+  }
+  const r = releaseOf(kind, commit, m.releases.find((x) => x.commit === commit)?.message ?? '', Date.now(), 'running');
+  m.releases.unshift(r);
+  m.app.deploying = r.id;
+  await sleep(1400);
+  settle(m, r);
+  if (r.status === 'failed') throw `the EFP Portal could not deploy it: ${r.error}`;
+  return copy(m);
+}
+
+const publishReady = (): PublishReady => {
+  if (!portalSignedIn) return { ready: false, problem: 'sign in to the EFP Portal first', githubHost: '', account: '', serviceAccount: '', visibilities: [] };
+  if (query.get('publish') === 'nogithub') {
+    return {
+      ready: false, problem: `set up the GitHub connector for ${githubAt} first: apps are published through your GitHub account`,
+      githubHost: githubAt, account: '', serviceAccount: '', visibilities: [],
+    };
+  }
+  return { ready: true, problem: '', githubHost: githubAt, account: 'demo-member', serviceAccount: 'efp-bot', visibilities: ['private', 'public', 'platform'] };
+};
+
+async function publishMock(draftId: string, visibility: AppVisibility | ''): Promise<Published> {
+  const d = drafts.find((x) => x.id === draftId);
+  if (!d) throw 'that app is not among the apps being made here';
+  const tell = (step: PublishStep['step'], state: PublishStep['state'], note = '') => emit('apps:publish', { draft: d.id, step, state, note });
+  const run = async (step: PublishStep['step'], ms: number, note: string) => {
+    tell(step, 'running');
+    await sleep(ms);
+    tell(step, 'done', note);
+  };
+  await run('check', 300, '4 files');
+  const repo = d.repo || `demo-member/spark-app-${slugOf(d.name)}`;
+  await run('repository', 600, repo);
+  d.repo = repo;
+  await run('push', 700, d.appId ? '1' : '4');
+  await run('invite', 400, 'efp-bot');
+  let m = d.appId ? made.get(d.appId) : undefined;
+  tell('register', 'running');
+  await sleep(500);
+  if (!m) {
+    const appId = `app-${10 + made.size}`;
+    m = {
+      app: {
+        id: appId, name: d.name, description: d.description, visibility: visibility || 'private', repo: `https://${githubAt}/${repo}`, ref: 'main',
+        enabled: true, deployed: false, commit: '', deploying: '', canRollBack: false,
+      },
+      releases: [],
+    };
+    made.set(appId, m);
+    sampleApps.push({
+      id: appId, name: d.name, description: d.description, owner: 'Demo Member', mine: true, version: '', permissions: [], hasIcon: false,
+      page: `${portalAt}/app#/apps/${appId}`, allowed: false, local: false, folder: '',
+    });
+    d.appId = appId;
+  }
+  tell('register', 'done', m.app.id);
+  const r = releaseOf('deploy', newCommit(), `Publish ${d.name} from Spark`, Date.now(), 'running');
+  m.releases.unshift(r);
+  m.app.deploying = r.id;
+  tell('deploy', 'running', 'build');
+  await sleep(1400);
+  settle(m, r);
+  if (r.status === 'failed') {
+    tell('deploy', 'failed', r.error);
+    throw `the EFP Portal could not deploy it: ${r.error}`;
+  }
+  tell('deploy', 'done', r.commit.slice(0, 7));
+  d.published = Date.now();
+  return copy({ app: m.app, release: r });
+}
+
 function portalTasks(): PortalTasks {
   if (!portalSignedIn) throw 'sign in to the EFP Portal first';
   const kind = query.get('tasks');
@@ -715,7 +865,7 @@ async function mockDownload(id: string) {
 
 const offered = query.get('update');
 let update: UpdateState = {
-  version: appVersion, available: offered ? '0.22.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
+  version: appVersion, available: offered ? '0.23.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
   blocked: offered === 'manual' ? 'folder' : '', page: 'https://portal.demo.example/desktop/download', phase: '', progress: 0, error: '',
   checked: Math.floor(Date.now() / 1000),
 };
@@ -871,8 +1021,15 @@ const mock: Api = {
     if (!card) throw 'this app is no longer available to you on the EFP Portal';
     return openSample(card);
   },
-  async AppOpenFolder() {
-    return { ask: false, app: { ...sampleApps[0], id: '' }, session: '', url: '', allowed: [] };
+  async AppOpenFolder(folder) {
+    const d = drafts.find((x) => x.folder === folder);
+    if (!d) return { ask: false, app: { ...sampleApps[0], id: '' }, session: '', url: '', allowed: [] };
+    await sleep(300);
+    const card: AppCard = {
+      id: `folder:${d.folder}`, name: d.name, description: d.description, owner: '', mine: true, version: 'local', permissions: [], hasIcon: false,
+      page: '', allowed: true, local: true, folder: d.folder,
+    };
+    return { ask: false, app: card, session: `s${++appSessions}`, url: `data:text/html;charset=utf-8,${encodeURIComponent(samplePage)}`, allowed: [] };
   },
   async AppAllow(appId) {
     allowedApps.add(appId);
@@ -892,6 +1049,65 @@ const mock: Api = {
   },
   async AppForget(appId) {
     allowedApps.delete(appId);
+  },
+  async AppDrafts() {
+    return copy(drafts);
+  },
+  async AppNew(agent, name, description) {
+    await sleep(400);
+    const a = agents.find((x) => x.name === agent && x.managed);
+    if (!a) throw `there is no assistant ${agent}`;
+    if (!name.trim()) throw 'an app needs a name';
+    let slug = slugOf(name);
+    for (let n = 2; drafts.some((d) => d.agent === agent && d.path === `/workspace/apps/${slug}`); n++) slug = `${slugOf(name)}-${n}`;
+    const d: AppDraft = {
+      id: id('draft'), agent, folder: `${a.workspace}\\apps\\${slug}`, path: `/workspace/apps/${slug}`, name: name.trim(), description: description.trim(),
+      problem: '', missing: false, repo: '', appId: '', created: Date.now(), published: 0,
+    };
+    drafts = [d, ...drafts];
+    return copy(d);
+  },
+  async AppDraftForget(draftId) {
+    drafts = drafts.filter((d) => d.id !== draftId);
+  },
+  async AppPublishReady() {
+    await sleep(300);
+    return publishReady();
+  },
+  async AppPublish(draftId, visibility) {
+    return publishMock(draftId, visibility);
+  },
+  async AppMine() {
+    return [...made.values()].map((m) => copy(m.app));
+  },
+  async AppManage(appId) {
+    await sleep(300);
+    return copy(managed(appId));
+  },
+  async AppSetVisibility(appId, visibility) {
+    await sleep(400);
+    const m = managed(appId);
+    m.app.visibility = visibility;
+    return copy(m.app);
+  },
+  async AppDeploy(appId) {
+    return release(appId, 'deploy');
+  },
+  async AppRollBack(appId) {
+    return release(appId, 'rollback');
+  },
+  async AppDelete(appId) {
+    await sleep(500);
+    managed(appId);
+    made.delete(appId);
+    const at = sampleApps.findIndex((a) => a.id === appId);
+    if (at >= 0) sampleApps.splice(at, 1);
+    drafts.forEach((d) => {
+      if (d.appId === appId) {
+        d.appId = '';
+        d.published = 0;
+      }
+    });
   },
   async PortalTasks() {
     await sleep(350);

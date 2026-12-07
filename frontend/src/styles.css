@@ -871,6 +871,33 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border: 1px
 .page-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 14px 2px 0; color: var(--faint); font-size: 12.5px; }
 .page-callout { margin-bottom: 12px; }
 
+/* --- apps made and published from Spark (0.22.0) --- */
+.page-bar { display: flex; align-items: center; gap: 8px; margin: 4px 2px 0; }
+.card-text.draft-problem { color: var(--bad); }
+.field textarea { display: block; width: 100%; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--control); background: var(--bg); outline: none; resize: vertical; line-height: 1.5; user-select: text; min-width: 0; }
+.field textarea:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); }
+.field textarea:disabled { color: var(--muted); background: var(--sunken); }
+.field-label { font-weight: 500; margin: 14px 0 6px; }
+.publish-steps { list-style: none; margin: 14px 0 6px; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.publish-step { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--faint); min-width: 0; }
+.publish-step.running, .publish-step.done { color: var(--text); }
+.publish-step.failed { color: var(--bad); }
+.publish-step-mark { width: 16px; display: inline-flex; justify-content: center; flex: 0 0 auto; }
+.publish-step.done .publish-step-mark { color: var(--ok); }
+.publish-step-note { color: var(--faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.notice.good { color: var(--text); background: var(--accent-soft); }
+.manage-versions-head { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.manage-versions-head .field-label { margin: 0; }
+.manage-versions { list-style: none; margin: 8px 0 0; padding: 0; border: 1px solid var(--border); border-radius: 9px; max-height: 240px; overflow: auto; }
+.manage-version { display: flex; align-items: center; gap: 9px; padding: 7px 11px; font-size: 12.5px; border-top: 1px solid var(--border); min-width: 0; }
+.manage-version:first-child { border-top: none; }
+.manage-version code { font-size: 12px; color: var(--muted); }
+.manage-version-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.manage-version-when { color: var(--faint); font-size: 12px; white-space: nowrap; }
+.manage-version.current .tag { background: var(--accent-soft); }
+.manage-none { color: var(--faint); font-size: 12.5px; margin: 8px 2px 0; }
+.tag.bad { background: var(--bad-soft); color: var(--bad); }
+
 /* --- rich replies: diagrams, math, tables of values, files (0.17.0) --- */
 .code-tools { display: inline-flex; align-items: center; gap: 2px; }
 .code-preview { border: none; background: none; color: var(--muted); padding: 2px 7px; border-radius: 6px; font-size: 11.5px; }

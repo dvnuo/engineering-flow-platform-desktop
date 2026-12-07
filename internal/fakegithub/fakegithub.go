@@ -1,6 +1,7 @@
 // Package fakegithub is a stand-in for the part of GitHub a release goes
 // through: the build publishes one (internal/ghrelease), and the EFP Portal
-// later reads the latest and downloads its files.
+// later reads the latest and downloads its files. It also keeps the
+// repositories Spark publishes apps to (repos.go).
 //
 // Like GitHub it serves the API on one address and the files on another: the
 // API answers a download with a redirect to a link that is its own
@@ -43,11 +44,23 @@ type GitHub struct {
 	Token    string
 	APIURL   string
 	FilesURL string
+	// Login is the account the token belongs to, which owns the
+	// repositories made through the API (repos.go); "member" when unset.
+	Login string
 
-	mu       sync.Mutex
-	next     int64
-	releases map[string][]*release // by owner/name, oldest first
-	calls    []string
+	mu        sync.Mutex
+	next      int64
+	releases  map[string][]*release // by owner/name, oldest first
+	calls     []string
+	repos     map[string]*repository // by owner/name in lower case
+	blobsSent int
+}
+
+// BlobsSent counts the files whose content was sent to a repository.
+func (g *GitHub) BlobsSent() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.blobsSent
 }
 
 // New makes an empty GitHub that takes one token.
@@ -157,6 +170,9 @@ func (g *GitHub) API() http.Handler {
 		// upload/<owner>/<name>/<release id>?name=<file>
 		if len(parts) == 4 && parts[0] == "upload" && req.Method == http.MethodPost {
 			g.upload(w, req, parts[1]+"/"+parts[2], parts[3])
+			return
+		}
+		if g.repositories(w, req, parts) {
 			return
 		}
 		if len(parts) < 4 || parts[0] != "repos" || parts[3] != "releases" {
