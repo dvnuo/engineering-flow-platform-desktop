@@ -24,6 +24,9 @@ func TestMobileAutoCommandsThatAreNotRun(t *testing.T) {
 		{"AUTH", "LOGOUT"},
 		{"auth", "--format", "json", "logout"},
 		{"_keepalive", "--run-id", "run-1", "--deadline", "2026-12-07T10:00:00Z"},
+		// The value of an option that is not text, before the command.
+		{"--username", "someone", "auth", "login"},
+		{"--access-key", "k", "_keepalive", "--run-id", "run-1"},
 	} {
 		if why := refusedCommand("mobile-auto", args); why == "" {
 			t.Errorf("mobile-auto %s is run", strings.Join(args, " "))
@@ -39,6 +42,7 @@ func TestMobileAutoCommandsThatAreNotRun(t *testing.T) {
 		{"type", "--run-id=run-1", "--ref=obs-1:e2", "--text=--config"},
 		{"locate", "--run-id", "run-1", "--name", "_keepalive", "--role", "button"},
 		{"type", "--run-id", "run-1", "--ref", "obs-1:e2", "--text-stdin"},
+		{"run", "start", "--file", "_build/app.apk", "--platform", "android"},
 	} {
 		if why := refusedCommand("mobile-auto", args); why != "" {
 			t.Errorf("mobile-auto %s is refused: %s", strings.Join(args, " "), why)
@@ -105,6 +109,21 @@ func TestMobileAutoKeepsItsArtifactsInTheProject(t *testing.T) {
 	if got, err := r.mobileAutoArtifactsEnv(); err == nil {
 		t.Fatalf("artifacts through a link: %q", got)
 	}
+
+	// Or where mobile-auto keeps one run's files, inside the artifacts.
+	workspace = t.TempDir()
+	r = &Runner{Folder: filepath.Join(workspace, ".spark"), Workspace: workspace}
+	artifacts := filepath.Join(r.Folder, "mobile-auto", "artifacts")
+	if err := os.MkdirAll(filepath.Join(artifacts, "run-1", "shots"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.mobileAutoArtifactsEnv(); err != nil {
+		t.Fatalf("plain folders are refused: %v", err)
+	}
+	link(t, t.TempDir(), filepath.Join(artifacts, "run-2"))
+	if got, err := r.mobileAutoArtifactsEnv(); err == nil || !strings.Contains(err.Error(), "/workspace/.spark/mobile-auto/artifacts/run-2 is a link") {
+		t.Fatalf("a run's folder that is a link: %q, %v", got, err)
+	}
 }
 
 func TestMobileAutoIsToldWhereItsFilesAre(t *testing.T) {
@@ -129,22 +148,34 @@ func TestMobileAutoCredentialsAreFilledIn(t *testing.T) {
 	if list := got["test"].([]any); list[0] != "two" || list[1] != "${EFPD_S9}" || list[2] != "text ${EFPD_S1}" {
 		t.Errorf("list = %v", list)
 	}
+	// A reference left over would be taken for the credential itself.
+	if !unfilled(got) {
+		t.Error("${EFPD_S9} is not seen as left over")
+	}
+	if unfilled(map[string]any{"a": []any{"text ${EFPD_S1}", "key"}}) {
+		t.Error("text that only mentions a reference is seen as one")
+	}
 }
 
 // TestHelpersOfAToolThatLeavesThemRunningOutliveIt: on Windows a tool's job
-// ends what the tool started once the tool has ended, but not mobile-auto's
-// helpers. Elsewhere what a tool started outlives it either way.
+// ends what the tool started once the tool has ended, but a tool run with a
+// holder (mobile-auto) leaves its helpers running until the holder ends.
+// Elsewhere what a tool started outlives it, and the holder ends it too.
 func TestHelpersOfAToolThatLeavesThemRunningOutliveIt(t *testing.T) {
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, leave := range []bool{false, true} {
+	for _, held := range []bool{false, true} {
+		var hold *holder
+		if held {
+			hold = &holder{}
+		}
 		cmd := exec.Command(self, "spawn")
 		cmd.Env = append(os.Environ(), helperEnv+"=1")
 		var out bytes.Buffer
 		cmd.Stdout = &out
-		proc, err := start(cmd, leave)
+		proc, err := start(cmd, hold)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -158,11 +189,18 @@ func TestHelpersOfAToolThatLeavesThemRunningOutliveIt(t *testing.T) {
 		}
 		time.Sleep(300 * time.Millisecond)
 		got := alive(pid)
+		if want := held || runtime.GOOS != "windows"; got != want {
+			t.Errorf("held %v: the helper is alive %v, want %v", held, got, want)
+		}
+		if held {
+			hold.end()
+			time.Sleep(300 * time.Millisecond)
+			if alive(pid) {
+				t.Error("the helper outlived its holder")
+			}
+		}
 		if p, err := os.FindProcess(pid); err == nil {
 			_ = p.Kill()
-		}
-		if want := leave || runtime.GOOS != "windows"; got != want {
-			t.Errorf("leaveChildren %v: the helper is alive %v, want %v", leave, got, want)
 		}
 	}
 }

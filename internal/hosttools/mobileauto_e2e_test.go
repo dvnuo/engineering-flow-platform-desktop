@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -97,8 +98,28 @@ func TestMobileAutoGetsItsSettingsButNoSecretInItsEnvironment(t *testing.T) {
 		}
 	}
 
-	// The file with the key in it goes with the settings it was made with,
-	// and when the connector is switched off.
+	// What mobile-auto leaves running outlives its command...
+	answer, err = hosttools.Call(context.Background(), runner.Folder, []string{"mobile-auto", "spawn"}, "/workspace", nil)
+	if err != nil || answer.Exit != 0 {
+		t.Fatalf("%v, %+v", err, answer)
+	}
+	var helper int
+	for _, line := range strings.Split(answer.Out, "\n") {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "child="); ok {
+			helper, _ = strconv.Atoi(value)
+		}
+	}
+	if helper == 0 || !hosttools.Alive(helper) {
+		t.Fatalf("the helper %d is not running after the command:\n%s", helper, answer.Out)
+	}
+	defer func() {
+		if p, err := os.FindProcess(helper); err == nil {
+			_ = p.Kill()
+		}
+	}()
+
+	// ...until the settings it was made with change. The file with the key in
+	// it goes with them too, and when the connector is switched off.
 	d.portal.Reconfigure("browserstack", map[string]any{"version": 1, "mobile-auto": map[string]any{
 		"browserstack": map[string]any{"username": "someone-else", "access_key": "${EFPD_S1}"}}}, map[string]any{"EFPD_S1": "another-key"})
 	if err := d.m.Refresh(context.Background()); err != nil {
@@ -106,6 +127,10 @@ func TestMobileAutoGetsItsSettingsButNoSecretInItsEnvironment(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("the key outlived the settings it was made with (%v)", err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if hosttools.Alive(helper) {
+		t.Fatal("the helper outlived the settings it was made with")
 	}
 	if _, err := d.m.Lookup("mobile-auto"); err != nil {
 		t.Fatal(err)

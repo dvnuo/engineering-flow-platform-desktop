@@ -9,10 +9,11 @@ package hosttools
 // by a helper it starts in the background, and a private network by
 // BrowserStack Local, the tunnel it starts too; both keep running after the
 // command that started them has answered. On Windows a tool's job ends
-// everything the tool started (proc_windows.go), so mobile-auto's job lets its
-// children go (start), and its configuration and state stay on this PC
-// between runs: in the connector's state folder, which goes when the settings
-// change or the connector is switched off (applyLocked).
+// everything the tool started (proc_windows.go), so mobile-auto runs in a job
+// the connector keeps instead (holder), and its configuration and state stay
+// on this PC between runs, in the connector's state folder. The helpers are
+// stopped and the folder goes when the settings change, the connector is
+// switched off, or the member signs out (applyLocked).
 //
 // Those helpers read the configuration after the command has ended, so it
 // cannot be a file of one run, and they cannot read the credentials from the
@@ -36,6 +37,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -89,22 +91,27 @@ func mobileAutoRefused(args []string) string {
 			words = append(words, strings.ToLower(arg))
 		}
 	}
-	if len(words) == 0 {
-		return ""
-	}
-	if strings.HasPrefix(words[0], "_") {
-		return "mobile-auto " + words[0] + " is not run by Spark: mobile-auto starts it itself"
-	}
-	// Any later word: the value of an option can come between auth and login.
-	if words[0] == "auth" {
-		for _, word := range words[1:] {
-			if word == "login" || word == "logout" {
-				return "mobile-auto auth " + word + " is not run by Spark: the BrowserStack account is the BrowserStack connector's on the EFP Portal"
+	// Any word, not only the first: the value of an option that is not text
+	// is among the words too, and can come before the command.
+	for i, word := range words {
+		if internalCommand.MatchString(word) {
+			return "mobile-auto " + word + " is not run by Spark: mobile-auto starts it itself"
+		}
+		if word != "auth" {
+			continue
+		}
+		for _, next := range words[i+1:] {
+			if next == "login" || next == "logout" {
+				return "mobile-auto auth " + next + " is not run by Spark: the BrowserStack account is the BrowserStack connector's on the EFP Portal"
 			}
 		}
 	}
 	return ""
 }
+
+// internalCommand is the name of a command mobile-auto runs itself, such as
+// _keepalive, the helper that keeps a device held.
+var internalCommand = regexp.MustCompile(`^_[a-z][a-z0-9-]*$`)
 
 // mobileAutoOutside names the first argument of mobile-auto that would have
 // it read or write a file outside the project folder, or "" when there is
@@ -170,6 +177,27 @@ func withSecrets(value any, secrets map[string]string) any {
 	return value
 }
 
+// unfilled says whether a reference to a credential is left in value.
+func unfilled(value any) bool {
+	switch v := value.(type) {
+	case map[string]any:
+		for _, item := range v {
+			if unfilled(item) {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range v {
+			if unfilled(item) {
+				return true
+			}
+		}
+	case string:
+		return mobileAutoReference.MatchString(strings.TrimSpace(v))
+	}
+	return false
+}
+
 // mobileAutoLocked gives a launch of mobile-auto its configuration, with the
 // credentials in it, and its environment: a few of this PC's variables, the
 // proxy, and where its state is. The configuration is written when it is not
@@ -186,7 +214,12 @@ func (m *Manager) mobileAutoLocked(c Connector, launch *Launch) error {
 	if _, ok := config[mobileAutoTool].(map[string]any); !ok {
 		return fmt.Errorf("the EFP Portal's settings for %s hold no BrowserStack account", c.Title)
 	}
-	data, err := json.MarshalIndent(withSecrets(config, c.Secrets), "", "  ") // JSON, which mobile-auto's YAML reader takes as it is
+	filled := withSecrets(config, c.Secrets)
+	if unfilled(filled) {
+		// mobile-auto would take the reference itself for the access key.
+		return fmt.Errorf("the EFP Portal's settings for %s name a credential it did not send. Sign in again", c.Title)
+	}
+	data, err := json.MarshalIndent(filled, "", "  ") // JSON, which mobile-auto's YAML reader takes as it is
 	if err != nil {
 		return err
 	}
@@ -212,7 +245,31 @@ func (m *Manager) mobileAutoLocked(c Connector, launch *Launch) error {
 		"EFP_CONFIG="+path,
 		"MOBILE_AUTO_STATE_DIR="+filepath.Join(state, mobileAutoTool),
 	)
+	launch.Hold = m.holderLocked(c.ID)
 	return nil
+}
+
+// holderLocked keeps what a connector's tool leaves running (mobile-auto's
+// device keeper and BrowserStack Local).
+func (m *Manager) holderLocked(id string) *holder {
+	if m.helpers == nil {
+		m.helpers = map[string]*holder{}
+	}
+	h := m.helpers[id]
+	if h == nil {
+		h = &holder{}
+		m.helpers[id] = h
+	}
+	return h
+}
+
+// endHelpersLocked stops what a connector's tool left running: its settings,
+// and the state the helpers read, are about to go. A device held for the
+// agent is let go by BrowserStack once its idle time has passed.
+func (m *Manager) endHelpersLocked(id string) {
+	if h := m.helpers[id]; h != nil {
+		h.end()
+	}
 }
 
 // mobileAutoArtifactsEnv is where mobile-auto keeps its artifacts for a
@@ -224,5 +281,35 @@ func (r *Runner) mobileAutoArtifactsEnv() (string, error) {
 		return "", fmt.Errorf("mobile-auto keeps its files in %s/%s, and a link there leads outside the project folder. Remove it",
 			guestFolder, filepath.ToSlash(mobileAutoArtifacts))
 	}
+	// mobile-auto writes into folders of its own in there, which the sandbox
+	// could have made first as links.
+	if place := linkUnder(dir); place != "" {
+		rel, _ := filepath.Rel(r.Workspace, place)
+		return "", fmt.Errorf("mobile-auto keeps its files in %s/%s, and %s/%s is a link, which leads outside the project folder. Remove it",
+			guestFolder, filepath.ToSlash(mobileAutoArtifacts), "/workspace", filepath.ToSlash(rel))
+	}
 	return "MOBILE_AUTO_ARTIFACTS_DIR=" + dir, nil
+}
+
+// linkUnder is the first link, or junction, anywhere in a folder, or "" when
+// there is none or no folder.
+func linkUnder(dir string) string {
+	found := ""
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || path == dir {
+			return nil
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			found = path
+		} else if d.Type()&fs.ModeIrregular != 0 { // a junction; a file kept in the cloud is irregular too
+			if _, err := os.Readlink(path); err == nil {
+				found = path
+			}
+		}
+		if found != "" {
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
 }

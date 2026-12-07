@@ -29,6 +29,10 @@ type Launch struct {
 	// Cleanup, when set, removes what was made for this one run once it has
 	// ended (gh's sign-in).
 	Cleanup func()
+	// Hold, when set, keeps what the tool leaves running for the agent after
+	// a command (mobile-auto's helpers) until the connector's settings change,
+	// it is switched off, or the member signs out.
+	Hold *holder
 }
 
 // Record is one line of the log of what was run.
@@ -265,7 +269,7 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 		cmd.Stdin = in
 	}
 	// mobile-auto leaves helpers running for the agent (mobileauto.go).
-	proc, err := start(cmd, tool == mobileAutoTool)
+	proc, err := start(cmd, launch.Hold)
 	if err != nil {
 		fmt.Fprintf(errOut, "efp: %s could not be started: %v\n", tool, err)
 		return ExitRefused, "could not be started: " + err.Error()
