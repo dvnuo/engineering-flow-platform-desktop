@@ -2,12 +2,12 @@ package kit
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -164,8 +164,12 @@ func starterText(dir, name string, note func(file, why string)) (string, bool) {
 // error says the file is no YAML at all.
 func ParseCards(data []byte) ([]Card, error) {
 	cards := []Card{}
-	var parsed any
-	if err := yaml.Unmarshal(data, &parsed); err != nil {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return cards, fmt.Errorf("it is not valid YAML (%v)", err)
+	}
+	parsed, err := (&reader{budget: maxYAMLNodes}).value(&doc)
+	if err != nil {
 		return cards, fmt.Errorf("it is not valid YAML (%v)", err)
 	}
 	raw := parsed
@@ -398,18 +402,14 @@ func source(raw any) string {
 
 // params are the usable entries of a mapping that narrows a list: whole
 // numbers, true or false, text, and lists of text. An entry that is none of
-// them is left out on its own. The YAML mapping's order is not known here, so
-// of more than eight the first in the order of their names are kept.
+// them is left out on its own. Of more than eight usable ones the first eight
+// as the file has them are kept, as the runtime keeps them.
 func params(raw any) map[string]any {
 	m, ok := mapping(raw)
 	if !ok {
 		return nil
 	}
-	keys := make([]string, 0, len(m))
-	for key := range m {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
+	keys := keysOf(raw)
 	out := map[string]any{}
 	for _, key := range keys {
 		if len(out) >= maxParams {
@@ -450,19 +450,132 @@ func params(raw any) map[string]any {
 // mapping is a YAML mapping with its text keys; a key of another kind cannot
 // be one a card reads.
 func mapping(raw any) (map[string]any, bool) {
-	switch m := raw.(type) {
-	case map[string]any:
-		return m, true
-	case map[any]any:
-		out := map[string]any{}
-		for key, value := range m {
-			if s, ok := key.(string); ok {
-				out[s] = value
-			}
-		}
-		return out, true
+	if m, ok := raw.(yamlMap); ok {
+		return m.values, true
 	}
 	return nil, false
+}
+
+// keysOf is a mapping's text keys in the order the file has them.
+func keysOf(raw any) []string {
+	m, _ := raw.(yamlMap)
+	return m.keys
+}
+
+// The most nodes a cards.yaml stands for once its aliases are followed: a
+// few aliases of aliases are enough to stand for billions.
+const maxYAMLNodes = 100_000
+
+// yamlMap is a YAML mapping with its text keys, in the order they are
+// written: what is read in the order of the file (a list's params) needs it,
+// which a Go map does not keep.
+type yamlMap struct {
+	keys   []string
+	values map[string]any
+}
+
+func (m *yamlMap) set(key string, value any) {
+	if _, ok := m.values[key]; !ok {
+		m.keys = append(m.keys, key)
+	}
+	m.values[key] = value
+}
+
+// reader turns a YAML document into the values the cards are read from: a
+// mapping is a yamlMap, a sequence a []any, and a scalar what the YAML
+// package makes of it, as yaml.Unmarshal into an any would. Like the runtime's
+// reader it refuses a key written twice in one mapping, and it takes in a
+// mapping merged with "<<" under the keys the mapping does not write itself.
+type reader struct {
+	budget int
+}
+
+func (r *reader) value(n *yaml.Node) (any, error) {
+	if r.budget--; r.budget < 0 {
+		return nil, errors.New("it stands for too much once its aliases are followed")
+	}
+	switch n.Kind {
+	case 0:
+		return nil, nil // an empty file
+	case yaml.DocumentNode:
+		if len(n.Content) == 0 {
+			return nil, nil
+		}
+		return r.value(n.Content[0])
+	case yaml.AliasNode:
+		return r.value(n.Alias)
+	case yaml.SequenceNode:
+		list := make([]any, 0, len(n.Content))
+		for _, item := range n.Content {
+			v, err := r.value(item)
+			if err != nil {
+				return nil, err
+			}
+			list = append(list, v)
+		}
+		return list, nil
+	case yaml.MappingNode:
+		return r.mapping(n)
+	}
+	var v any
+	if err := n.Decode(&v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+func (r *reader) mapping(n *yaml.Node) (any, error) {
+	m := yamlMap{values: map[string]any{}}
+	written := map[string]bool{}
+	var merges []*yaml.Node
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		key, item := n.Content[i], n.Content[i+1]
+		if key.Kind == yaml.ScalarNode && key.ShortTag() == "!!merge" {
+			merges = append(merges, item)
+			continue
+		}
+		k, err := r.value(key)
+		if err != nil {
+			return nil, err
+		}
+		v, err := r.value(item)
+		if err != nil {
+			return nil, err
+		}
+		name, ok := k.(string)
+		if !ok {
+			continue
+		}
+		if written[name] {
+			return nil, fmt.Errorf("line %d: the key %q is written twice", key.Line, name)
+		}
+		written[name] = true
+		m.set(name, v)
+	}
+	// What a mapping merges in comes after its own keys; of a list of
+	// mappings to merge, the first one that has a key gives it.
+	for _, merge := range merges {
+		sources := []*yaml.Node{merge}
+		if merge.Kind == yaml.SequenceNode {
+			sources = merge.Content
+		}
+		for _, from := range sources {
+			v, err := r.value(from)
+			if err != nil {
+				return nil, err
+			}
+			other, ok := v.(yamlMap)
+			if !ok {
+				return nil, fmt.Errorf("line %d: only a mapping can be merged", from.Line)
+			}
+			for _, key := range other.keys {
+				if _, ok := m.values[key]; !ok {
+					m.set(key, other.values[key])
+				}
+			}
+		}
+	}
+	return m, nil
 }
 
 // clean is text without the space around it, cut to limit characters; any

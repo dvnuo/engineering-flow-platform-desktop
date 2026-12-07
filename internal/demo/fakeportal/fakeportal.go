@@ -87,6 +87,8 @@ type Server struct {
 	Old bool
 	// FailDeploy makes the deployments of apps published from Spark fail.
 	FailDeploy bool
+	// Asked is every request for a picker's list (suggestions.go), as it came.
+	Asked []string
 
 	mu         sync.Mutex
 	builds     map[string]*build // the app's own builds, by platform; "" is Windows
@@ -222,6 +224,8 @@ func New() *Server {
 	mux.HandleFunc("PUT /api/desktop/connectors/{id}", s.saveConnector)
 	mux.HandleFunc("POST /api/desktop/connectors/{id}/mode", s.connectorMode)
 	mux.HandleFunc("POST /api/desktop/usage", s.usage)
+	mux.HandleFunc("GET /api/desktop/suggestions", s.suggestionSources)
+	mux.HandleFunc("GET /api/desktop/suggestions/{source}", s.suggestions)
 	s.publishRoutes(mux)
 	mux.HandleFunc("GET /", s.page)
 	s.mux = mux

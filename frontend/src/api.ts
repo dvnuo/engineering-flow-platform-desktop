@@ -229,10 +229,57 @@ export interface StarterCard {
 export interface StarterInput {
   label: string;
   placeholder: string;
-  /** A list to pick from (jira.issues): not offered yet, so a plain text box. */
+  /** A list to pick from (jira.issues), when the Portal offers it to Spark; a plain text box otherwise. */
   source?: string;
+  /** What narrows that list; text may name another field of the form as {{name}}. */
   params?: Record<string, unknown>;
   multiline?: boolean;
+}
+
+/** A list the Portal offers a starter card's field to pick from (its DESKTOP_CONTRACT.md, section 15). */
+export interface StarterSource {
+  id: string;
+  /** The connector a member sets up for it, such as jira. */
+  connector: string;
+  /** Whether typing asks the Portal again; the others are a short list filtered here. */
+  searchable: boolean;
+}
+
+/** What one request for a list says: what was typed, the params with the form's values in them, the values used before. */
+export interface StarterAsk {
+  q: string;
+  params: Record<string, string[]>;
+  recent: string[];
+}
+
+/** One row of a list. `value` is what a pick puts into the prompt; the rest is only shown. */
+export interface StarterItem {
+  value: string;
+  title: string;
+  subtitle?: string;
+  /** An instant, shown as "2 hours ago". */
+  meta?: string;
+  badge?: string;
+  status?: string;
+  count?: number;
+  /** Values the row offers the form's other fields, by their names. */
+  fields?: Record<string, string>;
+}
+
+export interface StarterGroup {
+  id: string;
+  items: StarterItem[];
+}
+
+export interface StarterList {
+  source: string;
+  /** ok, not_configured (the member has not set up `connector`) or unavailable (`reason` says how). */
+  state: string;
+  groups: StarterGroup[];
+  connector: string;
+  reason: string;
+  /** shared: the connector signs in with shared credentials; unknown: the member was not found there. */
+  identity: string;
 }
 
 export interface StarterField {
@@ -936,6 +983,10 @@ export interface Api {
   AppDelete(id: string): Promise<void>;
   /** The member's own tasks on the Portal; needs the sign-in. */
   PortalTasks(): Promise<PortalTasks>;
+  /** The lists a starter card's field may pick from; none while Spark is not signed in to the Portal. */
+  StarterSources(): Promise<StarterSource[]>;
+  /** One such list: the member's recent work, which the Portal reads with their own connector settings. */
+  StarterSuggestions(source: string, ask: StarterAsk): Promise<StarterList>;
   UpdateState(): Promise<UpdateState>;
   CheckForUpdate(): Promise<UpdateState>;
   /** Downloads the newer build, puts it in place and restarts the app; settles when the app is about to close. */

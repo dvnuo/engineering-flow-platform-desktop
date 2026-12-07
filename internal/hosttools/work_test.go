@@ -295,3 +295,34 @@ func TestAListThatFindsTheSignInEnded(t *testing.T) {
 		t.Fatalf("apps: %v", err)
 	}
 }
+
+// The lists of the starter cards' fields come from the Portal with the
+// sign-in, and none while Spark is not signed in.
+func TestStarterListsComeWithTheSignIn(t *testing.T) {
+	d := newDesk(t)
+	ctx := context.Background()
+	if sources, err := d.m.Portal().SuggestionSources(ctx); err != nil || len(sources) != 0 {
+		t.Fatalf("before signing in: %v %v", sources, err)
+	}
+	d.signIn()
+	sources, err := d.m.Portal().SuggestionSources(ctx)
+	if err != nil || len(sources) < 5 || sources[0].ID != "jira.issues" || !sources[0].Searchable {
+		t.Fatalf("sources: %+v %v", sources, err)
+	}
+	// A list that depends on another field is asked with that field's value.
+	paths, err := d.m.Portal().Suggestions(ctx, "github.paths", portalapi.SuggestionAsk{Q: "client", Params: map[string][]string{"repo": {"example/payments"}}})
+	if err != nil || paths.State != "ok" || len(paths.Groups) != 1 || paths.Groups[0].Items[0].Value != "src/payments/client.py" {
+		t.Fatalf("paths: %+v %v", paths, err)
+	}
+	if asked := d.portal.Asked; len(asked) != 1 || asked[0] != "/api/desktop/suggestions/github.paths?p.repo=example%2Fpayments&q=client" {
+		t.Errorf("asked %v", asked)
+	}
+	off, err := d.m.Portal().Suggestions(ctx, "confluence.pages", portalapi.SuggestionAsk{})
+	if err != nil || off.State != "not_configured" || off.Connector != "confluence" {
+		t.Errorf("a connector not set up: %+v %v", off, err)
+	}
+	d.m.SignOut()
+	if sources, err := d.m.Portal().SuggestionSources(ctx); err != nil || len(sources) != 0 {
+		t.Fatalf("after signing out: %v %v", sources, err)
+	}
+}
