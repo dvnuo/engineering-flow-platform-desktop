@@ -953,8 +953,12 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border: 1px
 .kit-none { color: var(--muted); }
 .facts.plain { margin-top: 0; padding-top: 0; border-top: none; }
 /* Each skill's name, then what it is for on the same line: the descriptions
-   are written for the model and run long, so two lines each, name included. */
-.kit-skills { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+   are written for the model and run long, so two lines each, name included,
+   in two columns of a wider dialog: a kit of a dozen long skills fits a
+   window of the usual size without scrolling. One column where it is narrow. */
+.modal.kit-dialog { max-width: 720px; }
+.kit-dialog .notes { margin-top: 12px; padding: 0; background: none; list-style: none; font-size: 12px; }
+.kit-skills { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 16px; align-items: start; }
 .kit-skills li { min-width: 0; }
 .kit-skills .clamp { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 .kit-skills .clamp code { color: var(--text); margin-right: 4px; }
