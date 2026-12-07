@@ -87,9 +87,10 @@ The frontend comes first because the app embeds `frontend\dist`. Behind a
 company proxy, point `GOPROXY` and npm's `registry` at it; every Go module,
 the build tool's included, is pinned in `go.sum`. `frontend/package.json`
 overrides `tinyexec` (which mermaid brings in, and which is not part of the
-built page) to 1.4.0, the release that downloads through the company's
-Nexus (1.5.0, which the lock held before, does not). What the Jenkins job needs
-from an agent, and its settings, are described at the top of `Jenkinsfile`.
+built page) to 1.4.0, for every package that asks for it: that release
+downloads through the company's Nexus, and 1.5.0, which the lock held
+before, does not. What the Jenkins job needs from an agent, and its
+settings, are described at the top of `Jenkinsfile`.
 The executable carries no code-signing certificate.
 
 The Mac app is built on a Mac, which also needs Xcode's command line tools
