@@ -2,7 +2,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent 
 import { api, type AgentView, type Attachment, type Command, type Message, type Part, type Permission, type QuestionRequest, type Session } from '../api';
 import {
   abort, againOf, agentOf, asTyped, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, openDialog, openWindow, redoChat, rejectQuestion,
-  replyPermission, replyQuestion, resend, resendFrom, send, sessionTitle, shownMessages, splitAttachments, togglePanel, useStore, useT, type Chat,
+  replyPermission, replyQuestion, resend, resendFrom, sessionTitle, shownMessages, splitAttachments, togglePanel, useStore, useT, type Chat,
   type Pending,
 } from '../store';
 import {
@@ -17,6 +17,7 @@ import { Composer } from './Composer';
 import { FindBar, type FindStart } from './Find';
 import { Attached, FileChip } from './Images';
 import { SidePanel } from './Panel';
+import { Starters, useStarters, Welcome } from './Starters';
 import { previewClick } from './Preview';
 import { stateLabel } from './Sidebar';
 import { DiffView, Markdown, Reasoning, TodoCard, ToolRow, useToolLabel, WorkGroup } from './Tools';
@@ -28,6 +29,7 @@ export function ChatView() {
   const agent = useStore((s) => agentOf(s, s.agent));
   const chat = useStore((s) => chatOf(s, s.agent, s.session));
   const sessions = useStore((s) => s.sessions[s.agent]);
+  const starters = useStarters(agent?.managed ? agentName : '');
 
   if (!agent || !agent.managed) {
     return (
@@ -52,16 +54,10 @@ export function ChatView() {
               <div className="home-inner">
                 <div className="home-mark"><Mark size={48} state={agent.state === 'starting' ? 'thinking' : agent.state === 'stopped' ? 'sleep' : 'idle'} /></div>
                 <h1>{t('greeting')}</h1>
+                {starters.welcome && <Welcome agent={agent.name} text={starters.welcome} />}
                 <p className="home-sub">{t('greetingSub', { agent: agent.name, folder: agent.workspace })}</p>
                 <Composer key={`${agentName}\n`} agent={agent} chat={chat} session="" />
-                {/* A suggestion is sent as it is, as a message the user could have written. */}
-                <div className="chips">
-                  {(['suggest1', 'suggest2', 'suggest3'] as const).map((key) => (
-                    <button key={key} type="button" className="chip" disabled={agent.sandbox === 'missing'} onClick={() => void send(t(key))}>
-                      {t(key)}
-                    </button>
-                  ))}
-                </div>
+                <Starters key={agentName} agent={agent} cards={starters.cards} />
               </div>
             </div>
           ) : (

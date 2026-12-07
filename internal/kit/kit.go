@@ -8,6 +8,8 @@
 //	AGENTS.md              what the agent is told about itself
 //	instructions/*.md      more of the same, one subject a file
 //	skills/<name>/SKILL.md one folder a skill, with whatever the skill needs
+//	portal/welcome.md      what a chat with no messages yet says (starters.go)
+//	portal/cards.yaml      the prompts it offers to start with
 //
 // The skills may also sit at the top of the folder, as they do in a skills
 // repository. A skill's file may be called skill.md, and its front matter may
@@ -69,6 +71,10 @@ type Summary struct {
 	Skills       []Skill  `json:"skills"`
 	Skipped      []string `json:"skipped"` // what was left out, and why, a line each
 	Stamp        string   `json:"stamp"`   // names the content: the same stamp, the same files
+	// What a chat with no messages yet shows (starters.go). Not files of the
+	// kit, so not part of its stamp.
+	Welcome string `json:"welcome"`
+	Cards   []Card `json:"cards"`
 }
 
 // Empty says the kit gives the agent nothing.
@@ -339,6 +345,8 @@ func (b *builder) read(src string) error {
 		}
 	}
 
+	b.starters(src)
+
 	// The skills: in their own folder, or at the top as in a skills repository.
 	root, own := src, false
 	if name, ok := entry(src, SkillsDir); ok && folder(filepath.Join(src, name)) {
@@ -416,7 +424,7 @@ func stage(src, dst string) (fresh string, s Summary, err error) {
 	if err := os.MkdirAll(fresh, 0o755); err != nil {
 		return fresh, Summary{}, err
 	}
-	b := &builder{root: fresh, summary: Summary{Instructions: []string{}, Skills: []Skill{}, Skipped: []string{}}}
+	b := &builder{root: fresh, summary: Summary{Instructions: []string{}, Skills: []Skill{}, Skipped: []string{}, Cards: []Card{}}}
 	if err := b.read(src); err != nil {
 		return fresh, Summary{}, err
 	}
@@ -496,6 +504,9 @@ func Read(dst string) (Summary, bool) {
 	}
 	if s.Skipped == nil {
 		s.Skipped = []string{}
+	}
+	if s.Cards == nil {
+		s.Cards = []Card{}
 	}
 	return s, true
 }

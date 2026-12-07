@@ -1705,12 +1705,13 @@ export async function loadTasks() {
 
 // --- an agent's instructions and skills ---
 
-export async function loadKit(agent: string) {
+/** Reads what an agent has of instructions and skills; quiet says nothing when that fails (the start screen). */
+export async function loadKit(agent: string, quiet = false) {
   try {
     const view = await api.AgentKit(agent);
     set({ kits: { ...state.kits, [agent]: view } });
   } catch (e) {
-    fail(e);
+    if (!quiet) fail(e);
   }
 }
 

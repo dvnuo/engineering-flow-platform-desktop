@@ -47,7 +47,8 @@ type File struct {
 }
 
 // Type is an assistant type on offer. Files is what its kit holds, by the
-// path inside the archive: AGENTS.md, instructions/..., skills/...
+// path inside the archive: AGENTS.md, instructions/..., portal/welcome.md,
+// portal/cards.yaml, skills/...
 type Type struct {
 	ID          string
 	Name        string
@@ -183,6 +184,8 @@ func New() *Server {
 			"skills/review-pull-request/skill.md":     "---\nname: review-pull-request\ndescription: Review a pull request and list what should change before it is merged\ntriggers: [review, 评审]\n---\n\n# Review a pull request\n\nFollow checklist.md.\n",
 			"skills/review-pull-request/checklist.md": "- tests\n- naming\n- error handling\n",
 			"skills/write_tests/SKILL.md":             "---\nname: Write Tests\ndescription: Write unit tests for the code the member points at\n---\n\n# Write tests\n",
+			"portal/welcome.md":                       demoWelcome,
+			"portal/cards.yaml":                       demoCards,
 		}},
 		{ID: "type-analyst", Name: "Business analyst", Description: "Requirements, stories and roadmaps", Icon: "briefcase", Files: map[string]string{
 			"AGENTS.md": "# Business analyst assistant\n\nYou help a member turn what the business needs into requirements a team can build.\n",

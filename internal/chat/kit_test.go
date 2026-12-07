@@ -43,6 +43,8 @@ func reviewerKit(t *testing.T) string {
 		"instructions/git.instructions.md":    "# Git\n",
 		"skills/review-pull-request/skill.md": skillFile("review-pull-request", "Review a pull request"),
 		"skills/review-pull-request/list.md":  "- tests\n",
+		"portal/welcome.md":                   "I review pull requests.\n",
+		"portal/cards.yaml":                   "- title: Review\n  prompt: Review {{input}}.\n  input: {label: Pull request}\n",
 	})
 }
 
@@ -135,7 +137,7 @@ func TestAgentStartsWithItsKit(t *testing.T) {
 		t.Fatal("an agent without a kit has one")
 	}
 	if st := f.hub.KitStatus(); st.Agent != "demo" || st.Agents || st.Instructions == nil || st.Skills == nil || st.Skipped == nil ||
-		len(st.Skills) != 0 || st.Error != "" || st.Pending {
+		len(st.Skills) != 0 || st.Error != "" || st.Pending || st.Cards == nil || st.Welcome != "" {
 		t.Fatalf("status without a kit: %+v", st)
 	}
 
@@ -177,6 +179,11 @@ func TestAgentStartsWithItsKit(t *testing.T) {
 		!reflect.DeepEqual(st.Skills, []kit.Skill{{Name: "review-pull-request", Description: "Review a pull request"}}) ||
 		st.Error != "" || st.Pending {
 		t.Fatalf("status: %+v", st)
+	}
+	// And what a conversation starts with, which is no file of the kit.
+	if st.Welcome != "I review pull requests." || len(st.Cards) != 1 || st.Cards[0].Input == nil ||
+		st.Cards[0].Input.Label != "Pull request" || exists(f.own("kit/portal")) {
+		t.Errorf("the start of a conversation: %q %+v", st.Welcome, st.Cards)
 	}
 	// The app heard of it, and of the step that fetched it.
 	payload, _ := f.rec.wait(t, from, "the kit to be announced", func(name string, _ any) bool { return name == EvKit })

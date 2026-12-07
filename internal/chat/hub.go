@@ -142,6 +142,10 @@ type KitStatus struct {
 	// Pending says the running server was started with other instructions or
 	// skills, and was busy: these take effect when the agent is started again.
 	Pending bool `json:"pending"`
+	// What a conversation with no messages yet shows: words under the
+	// greeting, and the prompts it offers to start with.
+	Welcome string     `json:"welcome"`
+	Cards   []kit.Card `json:"cards"`
 }
 
 // retireScript stops the running server: the one serveScript started, by the
@@ -746,12 +750,12 @@ func (h *Hub) syncKit(ctx context.Context) kit.Summary {
 
 // EmptyKit is the status of an agent whose kit cannot be looked at, with the reason.
 func EmptyKit(agent, problem string) KitStatus {
-	return KitStatus{Agent: agent, Instructions: []string{}, Skills: []kit.Skill{}, Skipped: []string{}, Error: problem}
+	return KitStatus{Agent: agent, Instructions: []string{}, Skills: []kit.Skill{}, Skipped: []string{}, Error: problem, Cards: []kit.Card{}}
 }
 
 func (h *Hub) kitStatusLocked() KitStatus {
 	st := KitStatus{Agent: h.name, Agents: h.kit.Agents, Instructions: h.kit.Instructions, Skills: h.kit.Skills,
-		Skipped: h.kit.Skipped, Error: h.kitErr, Pending: h.kitPending}
+		Skipped: h.kit.Skipped, Error: h.kitErr, Pending: h.kitPending, Welcome: h.kit.Welcome, Cards: h.kit.Cards}
 	if st.Instructions == nil {
 		st.Instructions = []string{}
 	}
@@ -760,6 +764,9 @@ func (h *Hub) kitStatusLocked() KitStatus {
 	}
 	if st.Skipped == nil {
 		st.Skipped = []string{}
+	}
+	if st.Cards == nil {
+		st.Cards = []kit.Card{}
 	}
 	return st
 }
