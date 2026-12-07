@@ -43,8 +43,24 @@
   };
   const placed = async (label) => {
     const r = one('.browser-slot').getBoundingClientRect();
-    await report(label + ': window ' + window.innerWidth + 'x' + window.innerHeight + ' at ratio ' + window.devicePixelRatio
-      + ' | slot ' + [r.left, r.top, r.width, r.height].map(Math.round).join(','));
+    const flags = (window.wails && window.wails.flags) || {};
+    await report(label + ': window ' + window.innerWidth + 'x' + window.innerHeight + ' (outer ' + window.outerWidth + 'x' + window.outerHeight
+      + ') at ratio ' + window.devicePixelRatio + ' | slot ' + [r.left, r.top, r.width, r.height].map(Math.round).join(',')
+      + ' | edge resizing ' + flags.enableResize + ', border ' + flags.borderThickness);
+    // The window is resized by this page from a strip along its edges: the
+    // browser's page, a window of its own, must leave that strip to Spark's.
+    const at = async (what, x, y) => {
+      const who = await smoke.WindowAt(x, y, window.devicePixelRatio || 1);
+      await report(label + ': ' + what + ' (' + Math.round(x) + ',' + Math.round(y) + ') -> ' + who);
+      return who;
+    };
+    const midY = r.top + r.height / 2;
+    const midX = r.left + r.width / 2;
+    expect(/^page /.test(await at('the page', midX, midY)), 'the page lies over the slot');
+    expect(/^spark /.test(await at('right edge', window.innerWidth - 2, midY)), 'the right edge is Spark\'s');
+    expect(/^spark /.test(await at('bottom edge', midX, window.innerHeight - 2)), 'the bottom edge is Spark\'s');
+    expect(/^spark /.test(await at('bottom right corner', window.innerWidth - 2, window.innerHeight - 2)), 'the corner is Spark\'s');
+    expect(/^spark /.test(await at('inside the strip', window.innerWidth - (flags.borderThickness || 6) + 1, midY)), 'the whole strip is Spark\'s');
   };
   try {
     await until('the page', () => one('.app'));

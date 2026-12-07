@@ -28,6 +28,19 @@ function covered(r: DOMRect): boolean {
   return false;
 }
 
+type WailsFlags = { enableResize?: boolean; borderThickness?: number };
+
+/**
+ * How far the page keeps from the window's edges. On Windows the window has
+ * no frame: it is resized by this page, which watches for the pointer within
+ * a few pixels of an edge (Wails's runtime). The page's own window would take
+ * the pointer there, so it stops short of that strip, and a little more.
+ */
+function edgeClearance(): number {
+  const flags = (window as { wails?: { flags?: WailsFlags } }).wails?.flags;
+  return flags?.enableResize ? (flags.borderThickness ?? 6) + 2 : 0;
+}
+
 /** Keeps the page over the slot while the tab is shown; notes go to its left meanwhile. */
 function usePlacement(agent: string, slot: React.RefObject<HTMLDivElement | null>) {
   useEffect(() => {
@@ -39,8 +52,14 @@ function usePlacement(agent: string, slot: React.RefObject<HTMLDivElement | null
       let box: BrowserBox | null = null;
       if (el?.isConnected) {
         const r = el.getBoundingClientRect();
-        if (r.width > 1 && r.height > 1 && !covered(r)) {
-          box = { x: r.left, y: r.top, width: r.width, height: r.height, scale: window.devicePixelRatio || 1 };
+        const edge = edgeClearance();
+        // Wails measures the right and bottom edges from the outer size.
+        const left = Math.max(r.left, edge);
+        const top = Math.max(r.top, edge);
+        const right = Math.min(r.right, Math.min(window.innerWidth, window.outerWidth || window.innerWidth) - edge);
+        const bottom = Math.min(r.bottom, Math.min(window.innerHeight, window.outerHeight || window.innerHeight) - edge);
+        if (right - left > 1 && bottom - top > 1 && !covered(r)) {
+          box = { x: left, y: top, width: right - left, height: bottom - top, scale: window.devicePixelRatio || 1 };
         }
       }
       const at = box ? `${box.x},${box.y},${box.width},${box.height},${box.scale}` : '';

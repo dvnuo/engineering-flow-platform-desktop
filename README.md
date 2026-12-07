@@ -663,7 +663,9 @@ What the browser holds back:
 The page is laid over the tab, not part of Spark's page (a window of its
 own on Windows, a view beside Spark's page in its window on a Mac): it shows
 in the main window only (not in a conversation's own window), and hides
-while a menu or a dialog of Spark's lies over it. Each assistant has one
+while a menu or a dialog of Spark's lies over it. On Windows it stops a few
+pixels short of the window's edges, which Spark's page watches for the
+pointer to resize the window by. Each assistant has one
 page. It needs no Portal sign-in. On a Mac it needs macOS 11 or later; below
 that the tab is not shown and `efp browser` says it is not available.
 
@@ -1243,7 +1245,10 @@ it with `efp browser`: open (the Browser tab must come forward with the page
 over it), page, a password refused, type, a click on **Send** that waits for
 **Allow once** in the tab, then Settings over the page (which must hide it),
 the member taking it over (the assistant's click must wait), a picture, and
-the Files tab and back. The browser's own tests drive a real WebView2 page in
+the Files tab and back; each time the page is placed it asks Windows whose
+window lies under the window's right and bottom edges, which must be Spark's
+page, not the browser's, or the window could not be resized from them. The
+browser's own tests drive a real WebView2 page in
 a window of their own, shown on the screen while they run; one of them
 drives it the way a Mac does (`webkit.go` and `webkit.js`, with WebView2 in
 place of the three calls into WebKit):
@@ -1705,5 +1710,16 @@ editors; the data store on macOS 14 and later lasting across starts, and
 questions; a page whose process ends; pictures; going back after a page an
 Enter sent (WebKit may leave out of back a page that went on without the
 member's hand, as Chromium does); the browser closing with Spark.
+
+0.27.1 gives the window's right and bottom edges back while the Browser tab
+is open. The window has no frame on Windows: Spark's page resizes it when
+the pointer comes within a few pixels of an edge, and the browser's page, a
+window of its own over the tab, took the pointer there, so the window could
+not be resized from those edges and the pointer did not change. The page
+now keeps clear of that strip. `tools\smoke\browser.js` asks Windows which
+window lies under the page, the right and bottom edges and the corner: the
+page in the middle, Spark's page along the edges. It failed at the right
+edge before the change and passes after it, on Windows at 100% scale; a
+screen scaled above 100% and a maximised window were not tried.
 
 The app starts no task.
