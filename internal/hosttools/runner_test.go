@@ -22,6 +22,37 @@ import (
 // was given and does what its first argument says.
 const helperEnv = "HOSTTOOLS_TEST_TOOL"
 
+// inspectHelper answers as inspect-image does: the question it read, the
+// picture's name and where the configuration was, as the model's answer; a
+// question that says "refuse" gets inspect-image's error.
+func inspectHelper(args []string) int {
+	var question, image string
+	for i := 0; i+1 < len(args); i++ {
+		switch args[i] {
+		case "--prompt-file":
+			data, _ := os.ReadFile(args[i+1])
+			question = string(data)
+		case "--image":
+			image = args[i+1]
+		}
+	}
+	if strings.Contains(question, "refuse") {
+		fmt.Println(`{"ok":false,"error":{"code":"image_too_large","message":"The image is larger than 3145728 bytes.","hint":"Send a smaller one."}}`)
+		return 1
+	}
+	answer := map[string]any{"question": question, "image": filepath.Base(image), "config": os.Getenv("EFP_CONFIG") != ""}
+	if strings.Contains(question, "words") {
+		answer = nil
+	}
+	result := map[string]any{"answer": answer, "summary": "a picture"}
+	if answer == nil {
+		result["answer"] = "In words."
+	}
+	out, _ := json.Marshal(map[string]any{"ok": true, "data": map[string]any{"model": "vision-1", "result": result}})
+	fmt.Println(string(out))
+	return 0
+}
+
 func TestMain(m *testing.M) {
 	if os.Getenv(helperEnv) == "1" {
 		os.Exit(helper(os.Args[1:]))
@@ -30,6 +61,9 @@ func TestMain(m *testing.M) {
 }
 
 func helper(args []string) int {
+	if len(args) > 0 && args[0] == "inspect" {
+		return inspectHelper(args)
+	}
 	dir, _ := os.Getwd()
 	fmt.Printf("dir=%s\n", dir)
 	fmt.Printf("secret=%s\n", os.Getenv("TOOL_SECRET"))

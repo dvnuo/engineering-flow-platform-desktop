@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"engineering-flow-platform-spark/internal/apps"
+	"engineering-flow-platform-spark/internal/devices"
 	"engineering-flow-platform-spark/internal/hosttools"
 	"engineering-flow-platform-spark/internal/portalapi"
 )
@@ -68,11 +69,18 @@ func (a *App) dispatcher(h *appHost) *apps.Dispatcher {
 		return d
 	}
 	home, _ := os.UserHomeDir()
+	// The demo's apps reach a made-up phone; everyone else's, the member's adb.
+	var phones devices.Bridge = &devices.ADB{}
+	if a.main.Settings().Demo {
+		phones = &devices.Demo{}
+	}
 	d := &apps.Dispatcher{
 		Store:   apps.NewStore(dir),
 		Server:  h.server,
 		Tools:   toolRunner{a},
 		Dialogs: appDialogs{a},
+		Devices: phones,
+		Model:   toolRunner{a},
 		Private: []string{a.main.Dir(), tools.DataDir, tools.BinDir},
 		Home:    home,
 	}
@@ -85,6 +93,10 @@ type toolRunner struct{ a *App }
 
 func (t toolRunner) RunConnector(ctx context.Context, run hosttools.ConnectorRun) (hosttools.ConnectorResult, error) {
 	return t.a.toolbox().RunConnector(ctx, run)
+}
+
+func (t toolRunner) AskImage(ctx context.Context, q hosttools.ImageQuestion) (hosttools.ImageAnswer, error) {
+	return t.a.toolbox().AskImage(ctx, q)
 }
 
 // appDialogs are the member's choices for an app, in Spark's main window.

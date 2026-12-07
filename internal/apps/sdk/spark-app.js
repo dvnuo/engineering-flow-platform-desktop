@@ -8,7 +8,8 @@
      const out = await spark.connector.run("jira", ["issue", "view", "DEMO-1", "--json"]);
 
    A call that fails rejects with an Error whose .code says why
-   (-32001 not allowed, -32002 not found, -32602 bad parameters, -32000 failed). */
+   (-32001 not allowed, -32002 not found, -32602 bad parameters, -32000 failed,
+   -32601 no such call). */
 (function () {
   "use strict";
   if (window.spark) return;
@@ -118,6 +119,29 @@
       run: function (connector, args, options) {
         options = options || {};
         return call("spark.connector.run", { connector: connector, args: args || [], stdin: options.stdin || "" });
+      },
+    },
+    device: {
+      // Android phones plugged into this computer, through the member's adb: each {serial, model, state}.
+      phones: function () { return call("spark.device.phones").then(function (r) { return r.phones; }); },
+      // A phone's screenshots and recordings, the newest first: each {path, name, size, modified, kind}.
+      media: function (serial) { return call("spark.device.media", { serial: serial }).then(function (r) { return r.files; }); },
+      // Copies them into a folder the app was given: each {path, name, size, skipped}.
+      pull: function (serial, paths, folder, dir) {
+        return call("spark.device.pull", { serial: serial, paths: paths || [], folder: folder, dir: dir || "" }).then(function (r) { return r.files; });
+      },
+      // Removes them from the phone; only from the member's click.
+      remove: function (serial, paths) {
+        return call("spark.device.remove", { serial: serial, paths: paths || [] }).then(function (r) { return r.removed; });
+      },
+      // Saves what the phone shows now as a .png: {name, size}.
+      screenshot: function (serial, folder, path) { return call("spark.device.screenshot", { serial: serial, folder: folder, path: path }); },
+    },
+    model: {
+      // The member's image model looks at one picture of the app's: {answer, result, model}.
+      ask: function (prompt, image) {
+        image = image || {};
+        return call("spark.model.ask", { prompt: String(prompt), image: where(image.folder, image.path) });
       },
     },
     ui: {

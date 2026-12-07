@@ -660,6 +660,14 @@ function appCall(method: string, params: Record<string, unknown>): unknown {
     case 'spark.files.folders': return { folders: [{ id: 'f1', name: 'evidence', path: 'C:\\Users\\demo\\evidence' }] };
     case 'spark.connector.run':
       return { out: JSON.stringify({ key: 'DEMO-1', summary: 'Login fails on the second try', status: 'In Progress' }, null, 2), err: '', exit: 0, truncated: false };
+    case 'spark.device.phones': return { phones: [{ serial: 'demo-phone', model: 'Demo phone', state: 'device' }] };
+    case 'spark.device.media':
+      return { files: [{ path: '/sdcard/DCIM/Screenshots/Screenshot_1.png', name: 'Screenshot_1.png', size: 2048, modified: utc(minutesAgo(3)), kind: 'picture' }] };
+    case 'spark.device.pull':
+      return { files: ((params.paths as string[]) ?? []).map((p) => ({ path: p, name: p.split('/').pop(), size: 2048, skipped: false })) };
+    case 'spark.device.remove': return { removed: ((params.paths as string[]) ?? []).length };
+    case 'spark.device.screenshot': return { name: String(params.path), size: 2048 };
+    case 'spark.model.ask': return { answer: '{"covered":["The sign-in page shows"],"missing":[]}', model: 'demo-vision' };
   }
   throw { code: -32601, message: `Spark has no method ${method}` };
 }

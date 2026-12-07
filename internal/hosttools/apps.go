@@ -95,13 +95,19 @@ func (m *Manager) RunConnector(ctx context.Context, run ConnectorRun) (Connector
 		rec.Millis = time.Since(started).Milliseconds()
 		m.Log(rec)
 	}()
+	return captured(ctx, launch, tool, run.Args, run.Dir, run.Stdin, timeout, limit, &rec)
+}
 
+// captured runs a tool for an app: its output kept in memory and capped, and
+// stopped when the app gives up or the time is up. rec learns how it ended.
+func captured(ctx context.Context, launch Launch, tool string, args []string, dir, stdin string,
+	timeout time.Duration, limit int, rec *Record) (ConnectorResult, error) {
 	out := &capped{max: limit}
 	errOut := &capped{max: limit}
-	cmd := exec.Command(launch.Path, run.Args...)
-	cmd.Dir, cmd.Env = run.Dir, launch.Env
+	cmd := exec.Command(launch.Path, args...)
+	cmd.Dir, cmd.Env = dir, launch.Env
 	cmd.Stdout, cmd.Stderr = out, errOut
-	cmd.Stdin = strings.NewReader(run.Stdin)
+	cmd.Stdin = strings.NewReader(stdin)
 	proc, err := start(cmd, nil)
 	if err != nil {
 		rec.Exit, rec.Note = ExitRefused, "could not be started: "+err.Error()
