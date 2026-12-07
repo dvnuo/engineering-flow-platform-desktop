@@ -220,6 +220,17 @@ func TestWhatTheMemberDidIsToldFirst(t *testing.T) {
 	if out := must(t, m, "where"); strings.Contains(out, "switched") {
 		t.Fatalf("told twice: %s", out)
 	}
+	// A page that does not load: the error says why once, and what else
+	// happened meanwhile is still told.
+	b := m.browser("a")
+	b.note("Downloaded /workspace/downloads/a.pdf")
+	out, err := do(t, m, "open", "https://broken.example")
+	if err == nil || !strings.Contains(out, "a.pdf") {
+		t.Fatalf("the download is not told: %q, %v", out, err)
+	}
+	if notes := b.takeNotes(); len(notes) != 0 {
+		t.Fatalf("left untold: %q", notes)
+	}
 }
 
 func TestTabsHaveALimit(t *testing.T) {
@@ -293,9 +304,9 @@ func TestAPageThatOpensAWindowOpensATab(t *testing.T) {
 	if n := len(m.State("a").Tabs); n != 3 {
 		t.Fatalf("a refused address made a tab: %d", n)
 	}
-	_, err := do(t, m, "page")
-	if err == nil || !strings.Contains(err.Error(), "Spark's own") {
-		t.Fatalf("the refusal is not told: %v", err)
+	out, err := do(t, m, "page")
+	if err == nil || !strings.Contains(out, "Spark's own") {
+		t.Fatalf("the refusal is not told: %q, %v", out, err)
 	}
 }
 
@@ -310,10 +321,11 @@ func TestTheMemberPicksAndClosesTabs(t *testing.T) {
 	if got := pages.shown(); len(got) != 1 || got[0] != "https://one.example" {
 		t.Fatalf("shown: %v", got)
 	}
-	// The assistant hears that the member switched.
-	_, err := do(t, m, "page")
-	if err == nil || !strings.Contains(err.Error(), "The member switched to tab [1]") {
-		t.Fatalf("not told of the switch: %v", err)
+	// The assistant hears that the member switched, before the command's
+	// error (the stand-in page cannot be read).
+	out, err := do(t, m, "page")
+	if err == nil || !strings.Contains(out, "The member switched to tab [1]") || strings.Contains(err.Error(), "switched") {
+		t.Fatalf("not told of the switch first: %q, %v", out, err)
 	}
 
 	// A new tab of the member's has no page until they type an address.

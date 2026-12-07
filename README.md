@@ -2018,6 +2018,9 @@ tells it, first, and what came of the command after. The built app's
 browser run, `tools\smoke\browser.js`, now goes through the tabs too (`open
 --new`, a tab picked in the strip, a link to a new window opening a tab)
 and passes on Windows; 0.29.0's strip had not been tried in the built app.
+It now says so when another program's window lies over Spark's, which it
+took for Spark's own before and failed as if the page were not shown. A
+page that fails to open no longer drops what else happened meanwhile.
 Tried with the Go tests on Windows and that run; not tried on a Mac.
 
 The app starts no task.

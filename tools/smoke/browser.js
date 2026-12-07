@@ -54,6 +54,8 @@
     const at = async (what, x, y) => {
       const who = await smoke.WindowAt(x, y, window.devicePixelRatio || 1);
       await report(label + ': ' + what + ' (' + Math.round(x) + ',' + Math.round(y) + ') -> ' + who);
+      // Nothing of Spark's can be told from there: leave Spark's window uncovered.
+      expect(!/^other /.test(who), 'another program\'s window lies over Spark (' + who + ')');
       return who;
     };
     const midY = r.top + r.height / 2;
