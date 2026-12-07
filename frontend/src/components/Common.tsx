@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent, type ReactNode } from 'react';
-import { dismissToast, useStore } from '../store';
+import { dismissToast, useStore, useT } from '../store';
 import { IconAlert, IconChevron, IconX } from '../icons';
 
 export interface MenuItem {
@@ -320,6 +320,29 @@ export function Toasts() {
 
 export function Spinner({ size = 14 }: { size?: number }) {
   return <span className="spinner" style={{ width: size, height: size }} aria-hidden="true" />;
+}
+
+/** A list of a view (Apps, Tasks) that could not be loaded, and a way to try again. */
+export function Problem({ text, retry }: { text: string; retry: () => void }) {
+  const t = useT();
+  return (
+    <div className="callout error selectable page-callout">
+      <IconAlert size={16} />
+      <div>
+        {text}
+        <div className="callout-note"><button type="button" className="link-btn" onClick={retry}>{t('retry')}</button></div>
+      </div>
+    </div>
+  );
+}
+
+/** Brings what was picked in a view's list into view on the page. */
+export function useShown(picked: boolean) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (picked) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [picked]);
+  return ref;
 }
 
 export async function copyText(text: string): Promise<boolean> {

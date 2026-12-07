@@ -2023,4 +2023,11 @@ took for Spark's own before and failed as if the page were not shown. A
 page that fails to open no longer drops what else happened meanwhile.
 Tried with the Go tests on Windows and that run; not tried on a Mac.
 
+0.31.3 changes no behaviour: `Problem` (a list that could not be loaded,
+with Retry) and `useShown` (bring what was picked into view), which the Apps
+and Tasks views share, moved from `tasks/Tasks.tsx` to `Common.tsx`, so the
+Apps view no longer reaches into the Tasks view's file. Tried with `npm run
+build` and the page in the browser against the stand-ins (both views, their
+lists and their errors).
+
 The app starts no task.
