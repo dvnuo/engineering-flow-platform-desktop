@@ -12,19 +12,19 @@ import (
 )
 
 var (
-	user32Shot                 = windows.NewLazySystemDLL("user32.dll")
-	gdi32Shot                  = windows.NewLazySystemDLL("gdi32.dll")
-	procPrintWindow            = user32Shot.NewProc("PrintWindow")
-	procGetClientRect          = user32Shot.NewProc("GetClientRect")
-	procIsIconic               = user32Shot.NewProc("IsIconic")
-	procGetDC                  = user32Shot.NewProc("GetDC")
-	procReleaseDC              = user32Shot.NewProc("ReleaseDC")
-	procCreateCompatibleDC     = gdi32Shot.NewProc("CreateCompatibleDC")
-	procCreateCompatibleBitmap = gdi32Shot.NewProc("CreateCompatibleBitmap")
-	procSelectObject           = gdi32Shot.NewProc("SelectObject")
-	procDeleteObject           = gdi32Shot.NewProc("DeleteObject")
-	procDeleteDC               = gdi32Shot.NewProc("DeleteDC")
-	procGetDIBits              = gdi32Shot.NewProc("GetDIBits")
+	user32Shot             = windows.NewLazySystemDLL("user32.dll")
+	gdi32Shot              = windows.NewLazySystemDLL("gdi32.dll")
+	procPrintWindow        = user32Shot.NewProc("PrintWindow")
+	procGetClientRect      = user32Shot.NewProc("GetClientRect")
+	procIsIconic           = user32Shot.NewProc("IsIconic")
+	procGetDC              = user32Shot.NewProc("GetDC")
+	procReleaseDC          = user32Shot.NewProc("ReleaseDC")
+	procCreateCompatibleDC = gdi32Shot.NewProc("CreateCompatibleDC")
+	procSelectObject       = gdi32Shot.NewProc("SelectObject")
+	procDeleteObject       = gdi32Shot.NewProc("DeleteObject")
+	procDeleteDC           = gdi32Shot.NewProc("DeleteDC")
+	procCreateDIBSection   = gdi32Shot.NewProc("CreateDIBSection")
+	procGdiFlush           = gdi32Shot.NewProc("GdiFlush")
 )
 
 // bitmapInfo is BITMAPINFO with its header and no colour table.
@@ -79,23 +79,24 @@ func captureWindow() (*image.RGBA, error) {
 		return nil, errors.New("the screen could not be drawn on")
 	}
 	defer procDeleteDC.Call(mem)
-	bitmap, _, _ := procCreateCompatibleBitmap.Call(screen, uintptr(w), uintptr(ht))
-	if bitmap == 0 {
+	// Drawn straight into memory of its own (a DIB section, top-down, 32 bits a
+	// pixel): GetDIBits on a compatible bitmap reads nothing back from a
+	// window WebView2 draws.
+	info := bitmapInfo{size: bitmapInfoHdrSize, width: w, height: -ht, planes: 1, bitCount: 32, compression: biRGB}
+	var bits unsafe.Pointer // memory GDI holds, not Go's
+	bitmap, _, _ := procCreateDIBSection.Call(mem, uintptr(unsafe.Pointer(&info)), dibRGBColors, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	if bitmap == 0 || bits == nil {
 		return nil, errors.New("there is no room for the picture")
 	}
 	defer procDeleteObject.Call(bitmap)
 	old, _, _ := procSelectObject.Call(mem, bitmap)
 	drawn, _, drawErr := procPrintWindow.Call(uintptr(h), mem, printClientOnly|printFullContent)
-	procSelectObject.Call(mem, old) // GetDIBits reads a bitmap no device holds
+	procGdiFlush.Call() // what GDI still owes the bitmap is in it
+	procSelectObject.Call(mem, old)
 	if drawn == 0 {
 		return nil, fmt.Errorf("Spark's window could not be drawn: %v", drawErr)
 	}
-	info := bitmapInfo{size: bitmapInfoHdrSize, width: w, height: -ht, planes: 1, bitCount: 32, compression: biRGB}
-	pixels := make([]byte, int(w)*int(ht)*4)
-	lines, _, _ := procGetDIBits.Call(mem, bitmap, 0, uintptr(ht), uintptr(unsafe.Pointer(&pixels[0])), uintptr(unsafe.Pointer(&info)), dibRGBColors)
-	if int32(lines) != ht {
-		return nil, errors.New("the picture could not be read")
-	}
+	pixels := unsafe.Slice((*byte)(bits), int(w)*int(ht)*4)
 	img := image.NewRGBA(image.Rect(0, 0, int(w), int(ht)))
 	for i := 0; i < len(pixels); i += 4 {
 		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = pixels[i+2], pixels[i+1], pixels[i], 0xff

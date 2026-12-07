@@ -333,7 +333,10 @@ func TestEfpAppIsWrittenForTheAssistantAndRunByTheRunner(t *testing.T) {
 	logged := 0
 	r := &hosttools.Runner{
 		Agent: "demo", Folder: folder, Workspace: project, Poll: 20 * time.Millisecond,
-		Lookup:   func(string) (hosttools.Launch, error) { t.Error("efp app was looked up as a tool"); return hosttools.Launch{}, os.ErrNotExist },
+		Lookup: func(string) (hosttools.Launch, error) {
+			t.Error("efp app was looked up as a tool")
+			return hosttools.Launch{}, os.ErrNotExist
+		},
 		Log:      func(hosttools.Record) { logged++ },
 		Builtins: map[string]hosttools.Builtin{"app": b},
 	}

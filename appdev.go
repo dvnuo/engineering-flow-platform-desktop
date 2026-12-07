@@ -406,7 +406,7 @@ func (a *App) appSub(ctx context.Context, agent string, c hosttools.BuiltinCall,
 		send := map[string]any{"gone": p.has("gone")}
 		timeout := 10.0
 		if t, ok := p.flags["timeout"]; ok {
-			if timeout, err = strconv.ParseFloat(t, 64); err != nil || timeout <= 0 || math.IsInf(timeout, 0) {
+			if timeout, err = strconv.ParseFloat(t, 64); err != nil || !(timeout > 0) || math.IsInf(timeout, 0) {
 				return "", errors.New("--timeout takes a number of seconds")
 			}
 			timeout = math.Min(timeout, 60)

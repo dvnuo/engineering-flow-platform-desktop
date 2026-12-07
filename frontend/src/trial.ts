@@ -56,7 +56,16 @@ export function watchTrialLogs(f: () => void) {
   return () => logWatchers.delete(f);
 }
 
+/** How many lines were logged in all, the dropped ones too: what a command logged is the lines since. */
+let logged = 0;
+
+/** The lines logged since logged was since, of those still kept. */
+function logsSince(since: number) {
+  return logs.slice(Math.max(0, logs.length - (logged - since)));
+}
+
 function addLog(level: string, text: string) {
+  logged++;
   logs = [...logs.slice(-(maxLogs - 1)), { level, text, at: Math.round(performance.now() - loadedAt) }];
   if (level === 'error' || level === 'call') patchTrial({ errors: (getState().trial?.errors ?? 0) + 1 });
   logWatchers.forEach((f) => f());
@@ -405,13 +414,13 @@ async function opened(by: Promise<'open' | 'asks'>, agent: string) {
 /** Carries out a command of the page, keeping what the page logs meanwhile. */
 async function drive(trial: Trial, op: string, args: Record<string, unknown>, within: number, acts: boolean) {
   await fresh(trial);
-  const before = logs.length;
+  const before = logged;
   driving++;
   if (acts) patchTrial({ guarded: true });
   try {
     const result = await askHelper<Record<string, unknown>>(op, args, within);
     if (acts) await sleep(400); // what the click set off
-    return { ...result, logs: logs.slice(before) };
+    return { ...result, logs: logsSince(before) };
   } finally {
     driving--;
     drivenUntil = performance.now() + 2000;

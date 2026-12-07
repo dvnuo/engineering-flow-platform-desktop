@@ -4,8 +4,14 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
+	"time"
+
+	"engineering-flow-platform-spark/internal/chat"
+	"engineering-flow-platform-spark/internal/hosttools"
 
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -28,6 +34,28 @@ func (s *Smoke) Report(line string) {
 	}
 	defer f.Close()
 	_, _ = f.WriteString(line + "\n")
+}
+
+// EfpApp runs `efp app` with args the way an assistant's sandbox runs it:
+// through the request folder of the project at workspace, answered by the
+// runner of that assistant's connection. It says what came of it.
+func (s *Smoke) EfpApp(workspace string, args []string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	answer, err := hosttools.Call(ctx, filepath.Join(workspace, chat.FolderName), append([]string{"app"}, args...), "/workspace", nil)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	return fmt.Sprintf("exit %d\n%s%s", answer.Exit, answer.Out, answer.Err)
+}
+
+// Write puts text into a file, as an assistant writes the app it makes;
+// "" when it did.
+func (s *Smoke) Write(path, text string) string {
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 func hooks(o *options.App) { hooksFrom(o, "EFP_DESKTOP_SMOKE_SCRIPT") }

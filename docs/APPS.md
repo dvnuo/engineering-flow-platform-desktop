@@ -63,7 +63,8 @@ message box: the assistant writes the rest from what the member described.
 The app is listed under **Being made**. **Try** opens it in the **App** tab
 of the panel beside that assistant's conversation, with the same rules and
 questions as a published app. It loads again by itself when its files
-change. **Keep working on it** goes back to the assistant.
+change, and its files are read as **Publish** would send them: hidden files
+and links are not served. **Keep working on it** goes back to the assistant.
 
 ## Trying it, for the assistant: `efp app`
 
