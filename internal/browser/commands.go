@@ -86,13 +86,29 @@ func (b *agentBrowser) run(ctx context.Context, sub string, rest []string, save 
 	defer b.work.Unlock()
 	b.setDriving(true)
 	defer b.setDriving(false)
+	// Every command tells what happened since the one before it (the member
+	// switched tabs, a download finished), first, so what the command itself
+	// says comes after it, as it happened; and what came of the command that
+	// it did not say itself, last.
+	earlier := b.takeNotes()
 	out, err := b.command(ctx, sub, rest, save)
+	later := b.takeNotes()
 	if err != nil {
-		if notes := b.takeNotes(); len(notes) > 0 {
+		if notes := append(earlier, later...); len(notes) > 0 {
 			err = fmt.Errorf("%w\n%s", err, bullets(notes))
 		}
+		return out, err
 	}
-	return out, err
+	if len(earlier) == 0 && len(later) == 0 {
+		return out, nil
+	}
+	parts := []string{}
+	for _, part := range []string{bullets(earlier), out, bullets(later)} {
+		if part = strings.Trim(part, "\n"); part != "" {
+			parts = append(parts, part)
+		}
+	}
+	return strings.Join(parts, "\n\n"), nil
 }
 
 func (b *agentBrowser) setDriving(on bool) {

@@ -1,9 +1,10 @@
 // The browser beside a conversation, in the built app: run with -Script browser.js.
 // Serves a page on this computer, opens the Browser tab, and drives the page
 // with `efp browser` through the demo assistant's request folder: open, page,
-// type, a click that sends (answered with the tab's "Allow once"), shot. The
-// pictures show the page laid over the tab, hidden under a dialog of Spark's,
-// and taken over by the member.
+// type, a click that sends (answered with the tab's "Allow once"), shot, then
+// tabs: one opened with open --new, one the member picks in the strip, one a
+// link to a new window opens. The pictures show the page laid over the tab,
+// hidden under a dialog of Spark's, taken over by the member, and each tab.
 (async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   while (!(window.go && window.go.desktop && window.go.desktop.Smoke)) await sleep(100);
@@ -33,6 +34,7 @@
   <button id="send">Send</button>
 </form>
 <label>Password <input type="password" id="pw"></label>
+<a id="pop" href="/sent?body=popup" target="_blank">Open popup</a>
 <p style="height:1200px">A long page.</p>
 </body></html>`;
   let workspace = '';
@@ -163,6 +165,7 @@
     await until('tab 1 in use', () => one('.browser-tab.on').dataset.tab === '1');
     const where = await efp('where');
     expect(/Smoke mail/.test(where) && /tab \[1\]/.test(where), 'the commands act on the tab the member picked');
+    expect(/The member switched to tab \[1\]/.test(where), 'the next command tells the assistant of the switch');
     await sleep(1000);
     await placed('first tab again');
     await shot('b8-first-tab-again');
@@ -170,7 +173,15 @@
     expect(/^exit 0/.test(closed) && /Closed tab \[2\]/.test(closed), 'efp browser close 2 closed the second tab');
     await until('the strip gone', () => !one('.browser-tabs'));
 
-    await efp('close');
+    // A link to a new window opens a tab beside its page, which comes into use.
+    const popped = await efp('click', '#pop');
+    expect(/^exit 0/.test(popped) && /opened a new tab, \[\d+\], which is now the one in use/.test(popped), 'a link to a new window opened a tab');
+    await until('the new tab in use', () => all('.browser-tab').length === 2 && one('.browser-address').value.includes('popup'));
+    await sleep(1000);
+    await placed('opened by the page');
+    await shot('b9-tab-the-page-opened');
+
+    await efp('close', '--all');
     await report('PASSED');
   } catch (e) {
     await report('FAILED ' + (e && e.stack ? e.stack : e));

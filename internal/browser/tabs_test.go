@@ -196,6 +196,32 @@ func TestAFailedNewTabGivesBackTheOneInUse(t *testing.T) {
 	}
 }
 
+// What the member did between two commands is told by the next one, before
+// what that command did: a smoke run's click said the page opened tab [3],
+// now in use, and only then that the member had switched to tab [1] earlier,
+// which read as if tab [1] were in use.
+func TestWhatTheMemberDidIsToldFirst(t *testing.T) {
+	m, _ := tabsManager(t)
+	must(t, m, "open", "https://one.example")
+	must(t, m, "open", "https://two.example", "--new")
+	if err := m.SelectTab("a", 1); err != nil {
+		t.Fatal(err)
+	}
+	out := must(t, m, "open", "https://three.example", "--new")
+	switched, opened := strings.Index(out, "The member switched to tab [1]"), strings.Index(out, "Opened")
+	if switched < 0 || opened < switched {
+		t.Fatalf("the member's switch is not told first:\n%s", out)
+	}
+	// A command that only reads tells it too, and the next does not again.
+	if err := m.SelectTab("a", 2); err != nil {
+		t.Fatal(err)
+	}
+	wantIn(t, must(t, m, "tabs"), "The member switched to tab [2]", "*[2]")
+	if out := must(t, m, "where"); strings.Contains(out, "switched") {
+		t.Fatalf("told twice: %s", out)
+	}
+}
+
 func TestTabsHaveALimit(t *testing.T) {
 	m, _ := tabsManager(t)
 	must(t, m, "open", "https://example.com/0")
@@ -237,16 +263,13 @@ func TestAPageThatOpensAWindowOpensATab(t *testing.T) {
 		t.Fatalf("shown: %v", got)
 	}
 
-	// What the member set off: the assistant hears of it next time.
+	// What the member set off: the assistant hears of it with its next
+	// command, whatever that is, and only once.
 	m.active("a").popup("https://docs.example/b")
 	waitFor(t, func() bool { s := m.State("a"); return s.Open && s.URL == "https://docs.example/b" })
-	wantIn(t, must(t, m, "where"), "https://docs.example/b")
-	out, err := do(t, m, "page")
-	if err == nil {
-		t.Fatalf("the fake page read: %q", out)
-	}
-	if !strings.Contains(err.Error(), "opened tab [3], which is now the one in use") {
-		t.Fatalf("the note is not told: %v", err)
+	wantIn(t, must(t, m, "where"), "https://docs.example/b", "opened tab [3], which is now the one in use")
+	if out := must(t, m, "tabs"); strings.Contains(out, "opened tab [3]") {
+		t.Fatalf("told twice: %s", out)
 	}
 	// A tab opens beside the page that opened it.
 	var order []int
@@ -270,7 +293,7 @@ func TestAPageThatOpensAWindowOpensATab(t *testing.T) {
 	if n := len(m.State("a").Tabs); n != 3 {
 		t.Fatalf("a refused address made a tab: %d", n)
 	}
-	_, err = do(t, m, "page")
+	_, err := do(t, m, "page")
 	if err == nil || !strings.Contains(err.Error(), "Spark's own") {
 		t.Fatalf("the refusal is not told: %v", err)
 	}
