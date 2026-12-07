@@ -15,7 +15,9 @@
 // stands for a change of its files.
 //
 // This file keeps the stand-in's state and the methods that change it; the
-// other files of this folder hold the parts that keep none of their own.
+// other files of this folder hold the parts that change none of it. kit.ts
+// and browser.ts read some of it (agents, settings, portalSignedIn) when
+// called, never as they load: this file imports them before its state exists.
 
 import type {
   AgentChoice, AgentView, Api, AppCard, AppDraft, AppList, AppOpening, AppRelease, AppVisibility, Attachment,

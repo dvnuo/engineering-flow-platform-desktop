@@ -1999,7 +1999,7 @@ the model menu, the panel, apps, connectors and so on) around `core.ts`,
 which holds the state; `api.ts` is `api/`, the calls in `bridge.ts` and the
 types by what they are about; `i18n.ts` is `i18n/`, a file for each
 language; and `mock.ts` is `mock/`, the stand-in's state and methods in its
-`index.ts` and the parts that keep none beside them. Each folder's
+`index.ts` and the parts that change none of it beside them. Each folder's
 `index.ts` names what the rest of the page may use, as the old file did. The
 components moved into folders by the part of the window they draw (`frame`,
 `agents`, `chat`, `panel`, `apps`, `connectors`, `tasks`); the Tasks view's
