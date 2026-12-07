@@ -216,10 +216,11 @@ export function Menu(props: {
 
 /**
  * Text that can run long, such as what a skill is for, kept to two lines.
- * When it is cut, a click (or Enter or Space) shows all of it and another puts it
- * back; text that fits is plain text.
+ * When it is cut, a click (or Enter or Space) shows all of it and another
+ * puts it back; text that fits is plain text. lead, such as the skill's
+ * name, goes in front of it on the first line and counts toward the two.
  */
-export function Clamp({ text }: { text: string }) {
+export function Clamp({ text, lead }: { text: string; lead?: ReactNode }) {
   const box = useRef<HTMLSpanElement>(null);
   const [openFor, setOpenFor] = useState<string | null>(null); // the text that was opened: other text starts closed
   const [cut, setCut] = useState(false);
@@ -258,7 +259,7 @@ export function Clamp({ text }: { text: string }) {
         },
       })}
     >
-      {text}
+      {lead}{text}
     </span>
   );
 }
