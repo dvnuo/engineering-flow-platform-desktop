@@ -2067,4 +2067,23 @@ tests (adb stood in for by the test program) and `npm run typecheck`; not
 with a real phone, a real AI Platform model or a Mac. The EFP Portal accepts
 an app that asks for them from its change of the same day.
 
+0.33.0 brings the app those permissions were for, `examples/apps/test-evidence`,
+which the demo's stand-in Portal lists as Test evidence, and one more SDK call,
+`spark.files.move`, which moves or renames a file or folder inside one folder
+the app was given (never over another file). The app pulls a test run's
+screenshots and screen recordings from an Android phone, or watches an Inbox
+folder that pictures from another phone are imported into; sorts them into a
+folder per case, made from a Zephyr cycle or a Confluence table, in Jira ID
+descending order; stitches pictures side by side at full size, zips files and
+compresses a recording under 20 MB in the frame (WebCodecs through the vendored
+Mediabunny, MPL-2.0); renames by a rule; lets the model check each case's
+pictures against its check points (its Zephyr test steps or its table row);
+then uploads each case to its Zephyr execution with its status and defect, or
+to the Confluence page with its status and links in its table row. The demo's
+stand-in tools answer each of those commands. Writing a Confluence page needs
+the tools release with `confluence page body-storage --output`. Tried with the
+app's node tests, the page in a browser against a stand-in SDK (every step, in
+English and Chinese), and in the built app with `tools\smoke\evidence.js`; not
+with a real phone, Zephyr, Confluence or model, or on a Mac.
+
 The app starts no task.

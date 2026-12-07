@@ -55,7 +55,13 @@ address:
 
 `spark-app.css` gives the page Spark's look (fonts, colours in light and
 dark, buttons, inputs, cards); it is optional. `examples/apps/hello` is a
-whole app that uses each part of the SDK.
+whole app that uses each part of the SDK. `examples/apps/test-evidence` is a
+working one: QA members pull the screenshots and screen recordings of a test
+run from an Android phone (or import them from another phone into a folder),
+stitch, zip or compress them, have the model check the pictures against each
+case's check points, and upload them to a Zephyr test cycle or a table on a
+Confluence page with each case's status. Its pure parts (`logic.js`) are
+tested with `node examples/apps/test-evidence_test.js`.
 
 ## Making and publishing it in Spark
 
@@ -188,6 +194,7 @@ await spark.files.list(folder.id, 'logs');         // {entries: [{name, dir, siz
 await spark.files.stat(folder.id, 'a.txt');
 await spark.files.readText(folder.id, 'a.txt');    // readBase64 for bytes; 20 MB at most
 await spark.files.writeText('app', 'out/report.md', text); // writeBase64; mkdir
+await spark.files.move(folder.id, 'inbox/a.png', 'DEMO-1/a.png'); // inside one folder; never over a file
 const src = await spark.files.url(folder.id, 'shot.png');  // for <img>, <video>, until the app closes
 ```
 

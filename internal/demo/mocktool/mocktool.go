@@ -73,6 +73,14 @@ func Main(name string, args []string, stdout, stderr io.Writer) int {
 		}
 		return true
 	}
+	fail := func(code, message string) int {
+		out, _ := json.MarshalIndent(obj{"ok": false, "error": obj{"code": code, "message": message}}, "", "  ")
+		fmt.Fprintln(stdout, string(out))
+		return 0
+	}
+	if code, ok := evidence(name, args, has, say, fail); ok {
+		return code
+	}
 	switch {
 	case has("version"):
 		return say(obj{"version": "0.1.0-demo", "commit": "demo", "date": "2026-12-04"})

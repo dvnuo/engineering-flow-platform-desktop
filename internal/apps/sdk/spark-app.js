@@ -101,6 +101,8 @@
         return call("spark.files.write", p);
       },
       mkdir: function (folder, path) { return call("spark.files.mkdir", where(folder, path)); },
+      // Renames a file or folder inside one folder, making the folders it goes into; never replaces one.
+      move: function (folder, from, to) { return call("spark.files.move", { folder: folder, from: from, to: to }); },
       url: function (folder, path) { return call("spark.files.url", where(folder, path)).then(function (r) { return r.url; }); },
       // Files the member picks: each {file, name, size}; read them with readPicked, show them with pickedUrl.
       pickFiles: function (options) {

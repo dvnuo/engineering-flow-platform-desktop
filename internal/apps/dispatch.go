@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -152,6 +153,8 @@ func (d *Dispatcher) Call(ctx context.Context, sess *Session, method string, par
 		return d.write(sess, params)
 	case "spark.files.mkdir":
 		return d.mkdir(sess, params)
+	case "spark.files.move":
+		return d.move(sess, params)
 	case "spark.files.url":
 		return d.url(sess, params)
 	case "spark.files.pickFiles":
@@ -519,6 +522,67 @@ func (d *Dispatcher) mkdir(sess *Session, params json.RawMessage) (any, error) {
 		}
 	}
 	return map[string]any{}, nil
+}
+
+// move renames a file or folder inside one folder of the app's, making the
+// folders it goes into; it never replaces what is there.
+func (d *Dispatcher) move(sess *Session, params json.RawMessage) (any, error) {
+	var p struct {
+		Folder string `json:"folder"`
+		From   string `json:"from"`
+		To     string `json:"to"`
+	}
+	if err := decode(params, &p); err != nil {
+		return nil, err
+	}
+	root, from, err := d.open(sess, where{Folder: p.Folder, Path: p.From})
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	to, err := relPath(p.To)
+	if err != nil {
+		return nil, err
+	}
+	if from == "." || to == "." {
+		return nil, fail(CodeBadParams, "name what to move and where")
+	}
+	info, err := root.Lstat(from)
+	if err != nil || info.Mode()&fs.ModeSymlink != 0 {
+		return nil, fail(CodeNotFound, "%s is not there", p.From)
+	}
+	if from == to {
+		return map[string]any{}, nil
+	}
+	if info.IsDir() && insideItself(from, to) {
+		return nil, fail(CodeBadParams, "a folder cannot go inside itself")
+	}
+	// The same name in another case is a rename on any system; another file
+	// of that name is never replaced.
+	if there, err := root.Lstat(to); err == nil && !(strings.EqualFold(from, to) && os.SameFile(info, there)) {
+		return nil, fail(CodeFailed, "%s is already there", p.To)
+	}
+	if parent := filepath.Dir(filepath.FromSlash(to)); parent != "." {
+		if err := root.MkdirAll(parent, 0o755); err != nil {
+			return nil, fail(CodeFailed, "the folder for %s cannot be made: %v", p.To, err)
+		}
+	}
+	if err := root.Rename(from, to); err != nil {
+		return nil, fail(CodeFailed, "%s cannot be moved: %v", p.From, err)
+	}
+	return map[string]any{}, nil
+}
+
+// foldsCase says whether names that differ only in case are one name here:
+// so on Windows and on a Mac's usual disks, not elsewhere.
+var foldsCase = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+
+// insideItself says whether to lies inside the folder from (not from itself renamed).
+func insideItself(from, to string) bool {
+	if foldsCase {
+		from, to = strings.ToLower(from), strings.ToLower(to)
+	}
+	return from != to && strings.HasPrefix(to+"/", from+"/")
 }
 
 // url is an address the app's page can show a file at (an image, a video), for as long as the app is open.
