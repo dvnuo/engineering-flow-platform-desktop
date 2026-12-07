@@ -5,8 +5,8 @@
 // main window as a person would and says what is still running.
 (async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  while (!(window.go && window.go.main && window.go.main.Smoke)) await sleep(100);
-  const report = (line) => window.go.main.Smoke.Report(String(line));
+  while (!(window.go && window.go.desktop && window.go.desktop.Smoke)) await sleep(100);
+  const report = (line) => window.go.desktop.Smoke.Report(String(line));
   const until = async (what, test, timeout = 90000) => {
     const start = Date.now();
     while (Date.now() - start < timeout) {

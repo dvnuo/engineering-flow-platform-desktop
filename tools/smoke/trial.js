@@ -7,8 +7,8 @@
 // with the window's picture (t2-tried) to check the crop.
 (async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  while (!(window.go && window.go.main && window.go.main.Smoke)) await sleep(100);
-  const smoke = window.go.main.Smoke;
+  while (!(window.go && window.go.desktop && window.go.desktop.Smoke)) await sleep(100);
+  const smoke = window.go.desktop.Smoke;
   const report = (line) => smoke.Report(String(line));
   const until = async (what, test, timeout = 90000) => {
     const start = Date.now();
@@ -61,12 +61,12 @@
     await until('the page', () => one('.app'));
     click(/演示|示範|demo/i);
     await until('the agent to connect', () => one('.pill.ready'));
-    const list = await window.go.main.App.ListAgents();
+    const list = await window.go.desktop.App.ListAgents();
     const agent = list.agents.find((a) => a.state === 'ready') || list.agents[0];
     await report('assistant: ' + agent.name + ' at ' + agent.workspace);
     workspace = agent.workspace;
 
-    const made = await window.go.main.App.AppNew(agent.name, 'Smoke Notes', 'Release notes, tried by the smoke run');
+    const made = await window.go.desktop.App.AppNew(agent.name, 'Smoke Notes', 'Release notes, tried by the smoke run');
     await report('made: ' + made.folder + ' (' + made.path + ')');
     const wrote = await smoke.Write(made.folder + '\\index.html', page('Release notes'));
     expect(wrote === '', 'the page was written: ' + wrote);
@@ -98,7 +98,7 @@
     await report('window: ' + window.innerWidth + 'x' + window.innerHeight + ' at ratio ' + window.devicePixelRatio
       + ' | frame: ' + [r.left, r.top, r.width, r.height].map(Math.round).join(','));
     // The marks' picture takes the same picture, into the uploads folder.
-    const marks = await window.go.main.App.AppTrialPicture(agent.name, { x: r.left, y: r.top, width: r.width, height: r.height, scale: window.devicePixelRatio });
+    const marks = await window.go.desktop.App.AppTrialPicture(agent.name, { x: r.left, y: r.top, width: r.width, height: r.height, scale: window.devicePixelRatio });
     await report('MARKS ' + marks.path);
 
     // The assistant changes the page; the next command sees the change.

@@ -7,8 +7,8 @@
 // the workbook, the document, and a page of the reply.
 (async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  while (!(window.go && window.go.main && window.go.main.Smoke)) await sleep(100);
-  const report = (line) => window.go.main.Smoke.Report(String(line));
+  while (!(window.go && window.go.desktop && window.go.desktop.Smoke)) await sleep(100);
+  const report = (line) => window.go.desktop.Smoke.Report(String(line));
   const until = async (what, test, timeout = 60000) => {
     const start = Date.now();
     while (Date.now() - start < timeout) {
@@ -17,7 +17,7 @@
     }
     throw new Error('timed out waiting for ' + what + ' | page: ' + document.body.innerText.slice(0, 400).replace(/\n/g, ' / '));
   };
-  const shot = async (name) => { await window.go.main.Smoke.Report('SHOT ' + name); await sleep(4500); };
+  const shot = async (name) => { await window.go.desktop.Smoke.Report('SHOT ' + name); await sleep(4500); };
   const one = (sel) => document.querySelector(sel);
   const all = (sel) => [...document.querySelectorAll(sel)];
   const click = (pattern) => { const b = all('button').find((b) => pattern.test(b.textContent) && !b.disabled); if (!b) throw new Error('no button ' + pattern); b.click(); };
@@ -99,10 +99,10 @@
     one('[data-action="panel-close"]').click();
     await until('the panel to close', () => !one('.side-panel'), 5000);
     await report('closed');
-    await window.go.main.Smoke.Report('DONE');
+    await window.go.desktop.Smoke.Report('DONE');
   } catch (e) {
     await report('FAILED ' + (e && e.message ? e.message : e));
     await shot('failed');
-    await window.go.main.Smoke.Report('DONE');
+    await window.go.desktop.Smoke.Report('DONE');
   }
 })();

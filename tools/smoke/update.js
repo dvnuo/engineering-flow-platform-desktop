@@ -8,9 +8,9 @@
 // the phases, running <new>, nothing newer.
 (async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  while (!(window.go && window.go.main && window.go.main.Smoke)) await sleep(100);
-  const app = window.go.main.App;
-  const report = (line) => window.go.main.Smoke.Report(String(line));
+  while (!(window.go && window.go.desktop && window.go.desktop.Smoke)) await sleep(100);
+  const app = window.go.desktop.App;
+  const report = (line) => window.go.desktop.Smoke.Report(String(line));
   const one = (sel) => document.querySelector(sel);
   const shot = async (name) => { await report('SHOT ' + name); await sleep(4500); };
   try {

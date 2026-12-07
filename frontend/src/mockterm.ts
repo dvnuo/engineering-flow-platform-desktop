@@ -1,5 +1,5 @@
 // A pretend shell for the Terminal tab in `npm run dev`, told through the
-// same events as the real one (terminal.go): a few commands over the demo
+// same events as the real one (internal/desktop/terminal.go): a few commands over the demo
 // project's files.
 
 import type { TerminalView } from './api';

@@ -7,8 +7,8 @@
 // shell ends and starts again, and Ctrl+` closes and opens the panel.
 (async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  while (!(window.go && window.go.main && window.go.main.Smoke)) await sleep(100);
-  const report = (line) => window.go.main.Smoke.Report(String(line));
+  while (!(window.go && window.go.desktop && window.go.desktop.Smoke)) await sleep(100);
+  const report = (line) => window.go.desktop.Smoke.Report(String(line));
   const until = async (what, test, timeout = 60000) => {
     const start = Date.now();
     while (Date.now() - start < timeout) {
@@ -17,7 +17,7 @@
     }
     throw new Error('timed out waiting for ' + what + ' | page: ' + document.body.innerText.slice(0, 400).replace(/\n/g, ' / '));
   };
-  const shot = async (name) => { await window.go.main.Smoke.Report('SHOT ' + name); await sleep(4500); };
+  const shot = async (name) => { await window.go.desktop.Smoke.Report('SHOT ' + name); await sleep(4500); };
   const one = (sel) => document.querySelector(sel);
   const all = (sel) => [...document.querySelectorAll(sel)];
   const click = (pattern) => { const b = all('button').find((b) => pattern.test(b.textContent) && !b.disabled); if (!b) throw new Error('no button ' + pattern); b.click(); };
@@ -33,8 +33,8 @@
   // What a member types, as xterm.js passes it on: through the app's binding.
   const typeIn = async (text) => {
     const pill = one('.pill-name').textContent;
-    const view = await window.go.main.App.TerminalOpen(pill, 80, 24);
-    await window.go.main.App.TerminalWrite(view.id, text);
+    const view = await window.go.desktop.App.TerminalOpen(pill, 80, 24);
+    await window.go.desktop.App.TerminalWrite(view.id, text);
   };
   const ctrlBackquote = () => (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: '`', code: 'Backquote', ctrlKey: true, bubbles: true, cancelable: true }));
   try {

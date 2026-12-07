@@ -1,7 +1,7 @@
 // An app being made, tried beside the conversation of the assistant that
 // makes it. Its frame lives in TrialHost (components/Trial.tsx) for as long as
 // it is open, laid over the App tab of the panel when that is shown, so that
-// what the assistant asks with `efp app` (appdev.go) is carried out whatever
+// what the assistant asks with `efp app` (internal/appdev) is carried out whatever
 // the member looks at. Spark's helper in the app's pages (dev.js) reports what
 // they log and does what is asked; this file keeps the logs, asks the helper,
 // reloads the app when its files change, and answers the assistant.
@@ -368,7 +368,7 @@ export async function marksPicture() {
   return api.AppTrialPicture(trial.agent, trialBox());
 }
 
-// --- what the assistant asks (appdev.go) ---
+// --- what the assistant asks (internal/appdev) ---
 
 interface TrialAsk {
   id: string;

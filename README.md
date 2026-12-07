@@ -69,7 +69,7 @@ npm ci
 npm run build            # type check and bundle -> frontend\dist
 cd ..
 go vet ./internal/... ./tools/...
-go vet -tags desktop,production .
+go vet -tags desktop,production . ./internal/desktop
 go test ./internal/... ./tools/...
 go tool wails build -clean -s -m -nosyncgomod -skipbindings -trimpath -platform windows/amd64
 go run ./tools/release describe      # the version, size and SHA-256; see "Releases and updates"
@@ -164,9 +164,9 @@ to the latest first. The order is kept on this computer (the app's
 its menu in the list or the button at the top of the conversation, so that
 several can be worked in side by side. Such a window shows the conversation
 and nothing else. Wails draws one window per program, so it is this same
-program started again (`window.go`): it holds nothing of its own and asks
+program started again (`internal/desktop/window.go`): it holds nothing of its own and asks
 the main window for everything over a connection on 127.0.0.1 that only it
-has the key to, and hears what happens the same way (`bridge.go`), so both
+has the key to, and hears what happens the same way (`internal/bridge`), so both
 windows show the conversation as it goes. The list marks a conversation that
 is open in a window of its own; that window, not the main one, flashes the
 taskbar when its turn ends or it asks something. Opened again, the window
@@ -559,9 +559,10 @@ form, a few steps, a report), with no chat box. Open runs it here, full-page
 in the main window: the first time, Spark names what it asks to use (folders
 the member picks, a connector as them) and the member allows it or not. The
 app reaches past its page only by asking Spark, which checks each request
-(`apps.go`, `internal/apps`).
+(`internal/desktop/apps.go`, `internal/apps`).
 
-Apps are made and published here too (`appmake.go`, `internal/apppublish`).
+Apps are made and published here too (`internal/desktop/appmake.go`,
+`internal/apppublish`).
 **New app** makes the app's folder in an assistant's project, with a first
 page and the guide (`.spark/spark-apps.md` and `.spark/example-app` in the
 project), and hands it to that assistant to write. **Publish** sends the
@@ -574,8 +575,8 @@ process. **Open an app from a folder…** runs one from this computer, for its
 author. How to write one: `docs/APPS.md`; a whole example:
 `examples/apps/hello`.
 
-An app being made is tried beside its assistant's conversation (`appdev.go`,
-`frontend/src/trial.ts`, `components/Trial.tsx`). **Try** opens it in the
+An app being made is tried beside its assistant's conversation
+(`internal/appdev`, `frontend/src/trial.ts`, `components/Trial.tsx`). **Try** opens it in the
 **App** tab of the side panel, under the same rules and questions as a
 published app, and loads it again by itself when its files change; what it
 throws or logs as an error shows in a bar under it, with **Send to
@@ -593,7 +594,7 @@ sending. The pages of a tried app get a helper script
 (`internal/apps/sdk/dev.js`) that the pages of a published app never get, and
 its files are read from the folder as publishing would send them: no hidden
 files, no links (`internal/apps/folderfs.go`). The picture is taken of Spark's
-own window (`shot_windows.go`); on a Mac there is none yet.
+own window (`internal/nativewin`); on a Mac there is none yet.
 
 **Tasks** lists the member's tasks on the Portal, newest first, with their
 state, and reads the list again every 20 seconds while it is open. A task
@@ -605,7 +606,7 @@ schedules nothing itself.
 
 The **Browser** tab of the side panel (or the globe in the conversation's top
 bar) holds a web browser of the assistant's own, on this computer
-(`browser.go`, `internal/browser`, `components/Browser.tsx`). The member uses
+(`internal/desktop/browser.go`, `internal/browser`, `components/Browser.tsx`). The member uses
 it as any browser: an address bar, back, forward, reload. The assistant
 drives the same page with `efp browser` in its sandbox, a command Spark
 answers itself, as it answers `efp app`:
@@ -672,7 +673,7 @@ that the tab is not shown and `efp browser` says it is not available.
 ## Usage on the Portal
 
 Spark tells the EFP Portal how much it is used, so that the Portal's Usage
-pages count Spark with the assistants the Portal hosts (`usage.go`,
+pages count Spark with the assistants the Portal hosts (`internal/desktop/usage.go`,
 `internal/usage`; the Portal's `docs/DESKTOP_CONTRACT.md`, section 14). It
 sends numbers only, never what was said:
 
@@ -991,23 +992,26 @@ skills is replaced, when no conversation is busy.
 
 | Path | What it is |
 | --- | --- |
-| `main.go`, `app.go` | the window and the methods the page can call |
-| `bridge.go`, `window.go` | a conversation in a window of its own: the main window's bridge, and the second process that draws the window |
-| `images.go`, `share.go`, `internal/share` | pictures from the project folder, and the copy of a conversation shared on the Portal |
-| `files.go`, `terminal.go`, `internal/terminal` | the Files and Terminal tabs: a folder of the project as the tree lists it, and the shell in the sandbox (the helper `terminal.py` and the lines it speaks) |
-| `preview.go`, `internal/apps/preview.go`, `internal/sheet` | the Preview tab: what it is given of a file, pages and PDFs served to its frame by the apps' loopback server, and Excel workbooks read with the standard library |
+| `main.go` | what has to be at the top of the module: the built page (`frontend/dist`) and the Portal the pipeline names (`-X main.PortalURL`); the program itself is `internal/desktop` |
+| `internal/desktop` | the window and the methods the page can call (`window.go.desktop.App`), one file for each part of the interface: `app.go` (the App and its start and end), `run.go` (the window's options, and which program this run is), `settings.go`, `agents.go`, `sessions.go`, `attach.go`, `system.go` (dialogs, the file manager, the taskbar), and the files named below |
+| `internal/desktop/window.go`, `internal/bridge` | a conversation in a window of its own: the second process that draws the window, and the bridge on 127.0.0.1 between it and the main window's process |
+| `internal/nativewin` | what Spark asks of the system about its own window: its handle, the taskbar button's flash, a picture of what it shows |
+| `internal/attach` | files and folders put into a project: copies under a name not taken yet, what was pasted, a folder made with no link on the way |
+| `internal/desktop/images.go`, `internal/desktop/share.go`, `internal/share` | pictures from the project folder, and the copy of a conversation shared on the Portal |
+| `internal/desktop/files.go`, `internal/desktop/terminal.go`, `internal/terminal` | the Files and Terminal tabs: a folder of the project as the tree lists it, and the shell in the sandbox (the helper `terminal.py` and the lines it speaks) |
+| `internal/desktop/preview.go`, `internal/apps/preview.go`, `internal/sheet` | the Preview tab: what it is given of a file, pages and PDFs served to its frame by the apps' loopback server, and Excel workbooks read with the standard library |
 | `internal/lorica` | running `lor`: list, create, start, stop, remove, exec |
 | `internal/opencode` | OpenCode's HTTP API and event stream, over a `lor exec` runner |
 | `internal/chat` | one hub per agent: connect, sessions, messages, permissions, questions, the agent's instructions and skills, recovery |
 | `internal/kit` | copies instructions and skills from a folder into the project folder, as OpenCode reads them |
 | `internal/store` | settings, the agent list (with each agent's source of instructions and skills) and cached transcripts |
 | `internal/hosttools` | what a sign-in to the Portal brings: the sign-in itself, tools on this PC (downloads, the sandbox's `efp` script, the runner, the proxy, the call log), assistant types, and the lists of apps and tasks |
-| `tools.go`, `work.go` | what the page can call for them, and the demo's stand-in Portal |
-| `apps.go`, `internal/apps`, `frontend/src/apphost.ts` | Spark apps: download and check, the loopback server their frames load from, what they may ask for (storage, files, connectors) and the permissions; the SDK is `internal/apps/sdk`, the guide `docs/APPS.md`, an example `examples/apps/hello` |
-| `appdev.go`, `shot_windows.go`, `shot_other.go`, `internal/hosttools/builtin.go`, `internal/apps/folderfs.go`, `internal/apps/sdk/dev.js`, `frontend/src/trial.ts`, `frontend/src/components/Trial.tsx` | an app being made, tried beside its assistant's conversation: `efp app` (a command Spark answers itself), the picture of the window, the folder read as publishing sends it, the helper in its pages, the App tab with its errors and the member's marks |
-| `browser.go`, `internal/browser`, `frontend/src/components/Browser.tsx` | the browser beside a conversation: `efp browser`, the page laid over the Browser tab (WebView2 on Windows, driven through the DevTools protocol, `view_windows.go`; WKWebView on a Mac, `view_darwin.go`, `webkit*.go`, with the keys of `webkit.js`), the helper it reads pages with (`internal/browser/helper.js`), what the member allows |
-| `internal/selfupdate`, `update.go` | the app's own updates: the check, the download and what is checked of it, the swap and the restart |
-| `usage.go`, `internal/usage` | what was used, kept until the Portal has it (see "Usage on the Portal") |
+| `internal/desktop/tools.go`, `internal/desktop/work.go` | what the page can call for them, and the demo's stand-in Portal |
+| `internal/desktop/apps.go`, `internal/desktop/appmake.go`, `internal/apps`, `internal/apppublish`, `frontend/src/apphost.ts` | Spark apps: download and check, the loopback server their frames load from, what they may ask for (storage, files, connectors) and the permissions; the SDK is `internal/apps/sdk`, the guide `docs/APPS.md` (given to an assistant that makes an app, through `docs/embed.go`), an example `examples/apps/hello` |
+| `internal/appdev`, `internal/desktop/appdev.go`, `internal/hosttools/builtin.go`, `internal/hosttools/shot.go`, `internal/apps/folderfs.go`, `internal/apps/sdk/dev.js`, `frontend/src/trial.ts`, `frontend/src/components/Trial.tsx` | an app being made, tried beside its assistant's conversation: `efp app` (a command Spark answers itself), the picture of the window, the folder read as publishing sends it, the helper in its pages, the App tab with its errors and the member's marks |
+| `internal/desktop/browser.go`, `internal/browser`, `frontend/src/components/Browser.tsx` | the browser beside a conversation: `efp browser`, the page laid over the Browser tab (WebView2 on Windows, driven through the DevTools protocol, `view_windows.go`; WKWebView on a Mac, `view_darwin.go`, `webkit*.go`, with the keys of `webkit.js`), the helper it reads pages with (`internal/browser/helper.js`), what the member allows |
+| `internal/selfupdate`, `internal/desktop/update.go` | the app's own updates: the check, the download and what is checked of it, the swap and the restart |
+| `internal/desktop/usage.go`, `internal/usage` | what was used, kept until the Portal has it (see "Usage on the Portal") |
 | `internal/version` | the version, in one place |
 | `internal/platform` | what differs between Windows and a Mac in the names of files and of the Portal's addresses |
 | `internal/archive` | unpacking a download and packing a Mac's app, with nothing let out of its folder |
@@ -1016,7 +1020,7 @@ skills is replaced, when no conversation is busy.
 | `internal/mocklor`, `internal/fakeopencode`, `internal/fakeportal`, `internal/mocktool` | the stand-ins behind demo mode and the tests |
 | `frontend/src` | the interface: `store.ts` (state), `commands.ts` (the app's slash commands), `components/`, `brand.tsx`, `styles.css` |
 | `brand/Spark` | where the app's icons, flame and wordmark come from, in the Spark A08 brand package |
-| `tools/smoke`, `smoke.go` | the end-to-end check of the built app |
+| `tools/smoke`, `internal/desktop/smoke*.go` | the end-to-end check of the built app |
 | `tools/e2e` | a script that serves the EFP Portal's own code for `TestAgainstARealPortal`, and a stand-in GitHub (`internal/fakegithub`) on two local ports, to try a release from publishing to the update |
 
 Settings, the agent list and cached history are in `%APPDATA%\Spark`
@@ -1132,7 +1136,7 @@ in `frontend/src/i18n.ts`.
 ```
 go test ./internal/... ./tools/...
 go vet ./internal/... ./tools/...
-go vet -tags desktop,production .
+go vet -tags desktop,production . ./internal/desktop
 cd frontend && npm run typecheck
 ```
 
@@ -1723,5 +1727,18 @@ the middle, Spark's page along the edges, and the page at the edge once the
 window is maximised. It failed at the right edge before the change and
 passes after it, on Windows at 100% scale; a screen scaled above 100% was
 not tried.
+
+0.27.2 changes no behaviour: the program moved from the module's top folder
+into `internal/desktop` (the page calls `window.go.desktop.App`), and the
+parts that were not the page's methods went into packages of their own:
+`internal/bridge` (a conversation's own window), `internal/appdev` (`efp
+app`), `internal/attach` (files put into a project) and `internal/nativewin`
+(the window's handle, flash and picture). The tests of the top folder, which
+`go test ./internal/... ./tools/...` never ran, now run with the rest. Tried
+with the Go tests on Windows, `go vet` for Windows and a Mac, the type check,
+and in the built app with `tools\smoke\window.js`, `browser.js`, `trial.js`,
+`apps.js` and `effort.js`; `drive.js` stops at steps written before 0.20.0
+and 0.24.0 moved Help into Settings and gave the search its own list, as it
+does on 0.27.1.
 
 The app starts no task.
