@@ -18,5 +18,6 @@ export { loadMcp, loadTools, portalCancelSignIn, portalSignIn, portalSignOut, re
 export { loadApps, loadTasks } from './portal';
 export { allowApp, closeApp, endPublish, forgetApp, forgetDraft, keepMaking, loadMaking, makeApp, publishApp, reloadApp, runApp, runAppFolder } from './apps';
 export { loadKit, saveKit } from './kit';
+export { loadSchedules, openRun, openSchedule, removeSchedule, runScheduleNow, saveSchedule } from './schedules';
 export { checkForUpdate, installUpdate, updating } from './update';
 export { chatMarkdown, compactChat, exportChat, forkChat, redoChat, renameChat, sessionTitle, shownMessages, undoChat } from './slash';

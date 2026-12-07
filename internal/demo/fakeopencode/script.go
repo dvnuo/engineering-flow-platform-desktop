@@ -28,6 +28,26 @@ func (r *run) say(hans, hant, en string) string {
 func (r *run) play(text string) string {
 	say := r.say
 	switch {
+	case strings.Contains(text, "[DONE]") && strings.Contains(text, "[WAITING]"):
+		// A watch of Spark's scheduled conversations: the first check finds
+		// the build going, every check after it finds it over.
+		again := strings.HasPrefix(strings.TrimSpace(text), "Check it again now")
+		output := `{"number":483,"building":true,"result":null,"progress":40,"stage":"integration tests"}`
+		if again {
+			output = `{"number":483,"building":false,"result":"SUCCESS","tests":{"total":1207,"failed":0}}`
+		}
+		_ = r.stream("reasoning", say("查一下这次构建现在的状态。", "查看這次建置現在的狀態。", "Look up where the build stands now.")) &&
+			r.tool("bash", obj{"command": "jenkins build status release-build 483", "description": "Read the build's status"},
+				"jenkins build status release-build 483", output, nil) &&
+			r.stream("text", map[bool]string{
+				false: say("构建 #483 还在跑，现在在集成测试阶段。\n\n[WAITING] 构建 #483 进行到约 40%（集成测试）。",
+					"建置 #483 仍在進行，現在是整合測試階段。\n\n[WAITING] 建置 #483 進行到約 40%（整合測試）。",
+					"Build #483 is still running; it is in the integration tests now.\n\n[WAITING] Build #483 is at about 40% (integration tests)."),
+				true: say("构建 #483 已经跑完。\n\n[DONE] 构建 #483 通过：1207 个测试，0 个失败。",
+					"建置 #483 已經完成。\n\n[DONE] 建置 #483 通過：1207 個測試，0 個失敗。",
+					"Build #483 has finished.\n\n[DONE] Build #483 passed: 1,207 tests, 0 failures."),
+			}[again])
+
 	case mentions(text, "模拟错误", "模擬錯誤", "simulate error"):
 		if r.stream("reasoning", say("用户想看出错时的样子。", "用戶想看看出錯時的樣子。", "The user wants to see what a failure looks like.")) {
 			r.pause(10)

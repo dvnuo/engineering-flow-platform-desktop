@@ -12,7 +12,6 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/mac"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
-	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"engineering-flow-platform-spark/internal/bridge"
 	"engineering-flow-platform-spark/internal/demo/mocklor"
@@ -100,18 +99,19 @@ func Main(b Build) int {
 		Bind:        []interface{}{app},
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId: "engineering-flow-platform-spark-7c1f5a0e",
-			OnSecondInstanceLaunch: func(options.SecondInstanceData) {
-				if app.ctx != nil {
-					runtime.WindowUnminimise(app.ctx)
-					runtime.WindowShow(app.ctx)
-				}
-			},
+			// Started again: the window comes forward, from the background too.
+			OnSecondInstanceLaunch: func(options.SecondInstanceData) { app.showWindow() },
 		},
 		Windows: &windows.Options{
 			WebviewUserDataPath: filepath.Join(app.main.Dir(), "webview"),
 			Theme:               windows.SystemDefault,
 		},
 		Mac: &mac.Options{TitleBar: mac.TitleBarDefault()},
+	}
+	if onWindows {
+		// While a scheduled conversation is on, closing hides the window to
+		// the notification area (background.go).
+		opts.OnBeforeClose = app.beforeClose
 	}
 	hooks(opts)
 	if err := wails.Run(opts); err != nil {

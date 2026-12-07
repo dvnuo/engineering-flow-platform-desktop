@@ -1,0 +1,78 @@
+// Scheduled conversations (internal/desktop/schedules.go): the list, kept
+// current by schedules:changed, and what the Scheduled view does with it.
+
+import { api, errorText, type ScheduleInput, type ScheduleList, type ScheduleView } from '../api';
+import { selectAgent } from './agents';
+import { fail, set, state, t, toast } from './core';
+
+export async function loadSchedules() {
+  if (state.single) return; // the main window keeps them
+  set({ schedules: { ...state.schedules, loading: true } });
+  try {
+    putSchedules(await api.ListSchedules());
+  } catch (e) {
+    set({ schedules: { ...state.schedules, loading: false, error: errorText(e) } });
+  }
+}
+
+export function putSchedules(list: ScheduleList) {
+  if (state.single) return;
+  set({ schedules: { data: list, loading: false, error: '' } });
+}
+
+/** Opens a schedule in the Scheduled view; 'new' for the form of a new one. */
+export function openSchedule(id: string) {
+  set({ schedule: id, view: 'schedules', pane: true });
+}
+
+/** Saves the form; says what was saved, or null when it was refused (the member was told why). */
+export async function saveSchedule(input: ScheduleInput): Promise<ScheduleView | null> {
+  try {
+    const saved = await api.SaveSchedule(input);
+    const list = state.schedules.data;
+    if (list) {
+      const known = list.schedules.some((s) => s.id === saved.id);
+      const schedules = known ? list.schedules.map((s) => (s.id === saved.id ? saved : s)) : [...list.schedules, saved];
+      putSchedules({ ...list, schedules });
+    }
+    set({ schedule: saved.id });
+    toast(t(saved.rule.kind === 'watch' && saved.on && !input.id ? 'scheduleWatchStarted' : 'scheduleSaved'));
+    return saved;
+  } catch (e) {
+    fail(e);
+    return null;
+  }
+}
+
+export async function removeSchedule(id: string): Promise<boolean> {
+  try {
+    await api.RemoveSchedule(id);
+    const list = state.schedules.data;
+    if (list) putSchedules({ ...list, schedules: list.schedules.filter((s) => s.id !== id) });
+    if (state.schedule === id) set({ schedule: '' });
+    return true;
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+}
+
+export async function runScheduleNow(id: string) {
+  try {
+    await api.RunScheduleNow(id);
+    toast(t('scheduleStarted'));
+  } catch (e) {
+    fail(e);
+  }
+}
+
+/** Opens the conversation of a run: from the Scheduled view, or a click on a notification. */
+export function openRun(agent: string, session: string) {
+  if (state.single || !agent || !session) return;
+  selectAgent(agent, session);
+}
+
+/** Tells the Go side the language the page shows, for its notifications and its icon in the notification area. */
+export function tellLanguage() {
+  if (!state.single) void api.UseLanguage(state.lang).catch(() => undefined);
+}

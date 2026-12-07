@@ -1,0 +1,71 @@
+package desktop
+
+// What Spark itself says outside its page: the icon in the notification area
+// and the system's notifications of scheduled conversations. The page tells
+// the language it shows (UseLanguage); until it has, English.
+
+type words struct {
+	trayTip, trayOpen, trayQuit     string
+	backgroundTitle, backgroundBody string
+	runTitle                        string // with the schedule's name
+	runDone, runWaiting             string
+	runFailed                       string // with why
+	runStopped                      string // with the minutes it may take
+	runGaveUp                       string // with the hours a watch may take
+}
+
+var wordsOf = map[string]words{
+	"en": {
+		trayTip:         "Spark – scheduled conversations keep running",
+		trayOpen:        "Open Spark",
+		trayQuit:        "Quit Spark",
+		backgroundTitle: "Spark is still running",
+		backgroundBody:  "Your scheduled conversations go on. To quit Spark, right-click its icon in the notification area.",
+		runTitle:        "Scheduled: %s",
+		runDone:         "The reply is ready.",
+		runWaiting:      "The assistant is waiting for your answer.",
+		runFailed:       "It did not finish: %s",
+		runStopped:      "It ran longer than %d minutes and was stopped.",
+		runGaveUp:       "Still not over after %d hours; the watch stopped.",
+	},
+	"zh-Hans": {
+		trayTip:         "Spark – 定时对话在后台运行",
+		trayOpen:        "打开 Spark",
+		trayQuit:        "退出 Spark",
+		backgroundTitle: "Spark 仍在运行",
+		backgroundBody:  "定时对话会继续运行。要退出 Spark，请右键点通知区域里的 Spark 图标。",
+		runTitle:        "定时：%s",
+		runDone:         "回复已经好了。",
+		runWaiting:      "助手在等你回答。",
+		runFailed:       "没有完成：%s",
+		runStopped:      "运行超过 %d 分钟，已停止。",
+		runGaveUp:       "盯了 %d 小时还没完成，已停止。",
+	},
+	"zh-Hant-HK": {
+		trayTip:         "Spark – 定時對話在背景執行",
+		trayOpen:        "打開 Spark",
+		trayQuit:        "結束 Spark",
+		backgroundTitle: "Spark 仍在執行",
+		backgroundBody:  "定時對話會繼續執行。要結束 Spark，請在通知區域的 Spark 圖示上按右鍵。",
+		runTitle:        "定時：%s",
+		runDone:         "回覆已經好了。",
+		runWaiting:      "助手正在等你回答。",
+		runFailed:       "未能完成：%s",
+		runStopped:      "執行超過 %d 分鐘，已停止。",
+		runGaveUp:       "盯了 %d 小時仍未完成，已停止。",
+	},
+}
+
+// UseLanguage tells Spark the language the page shows: en, zh-Hans or zh-Hant-HK.
+func (a *App) UseLanguage(lang string) {
+	if _, ok := wordsOf[lang]; ok {
+		a.lang.Store(&lang)
+	}
+}
+
+func (a *App) words() words {
+	if lang := a.lang.Load(); lang != nil {
+		return wordsOf[*lang]
+	}
+	return wordsOf["en"]
+}

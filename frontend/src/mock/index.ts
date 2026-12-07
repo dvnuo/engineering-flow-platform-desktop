@@ -28,6 +28,7 @@ import type {
 import { demoFolder, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './files';
 import { demoTerminals } from './terminal';
 import { demoBrowser } from './browser';
+import { demoSchedules } from './schedules';
 import { emit, handlers, id, lorAt, none, query, sleep, type Handler } from './core';
 import { mockForms } from './forms';
 import { assistantTypes, checkKit, kitStatus, kitView, mockList, mockSources } from './kit';
@@ -550,7 +551,7 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
   c.busy = false;
   c.permissions = [];
   c.questions = [];
-  if (first) {
+  if (first && /^New session - /.test(c.session.title)) {
     c.session = { ...c.session, title: text.slice(0, 36), updated: Date.now() };
     emit('chat:session', { agent, session: c.session, removed: false });
   }
@@ -1466,6 +1467,26 @@ const mock: Api = {
     tellWindows();
   },
   ...demoBrowser(),
+  ...demoSchedules({
+    agents: () => agents.filter((a) => a.managed).map((a) => a.name),
+    async ready(name) {
+      if (!agents.some((a) => a.name === name)) throw `no assistant named "${name}"`;
+      void startAgent(name);
+      for (let i = 0; i < 100 && agents.find((a) => a.name === name)?.state !== 'ready'; i++) await sleep(200);
+      const a = agents.find((x) => x.name === name);
+      if (a?.state !== 'ready') throw 'the assistant could not start';
+      return { model: a.model, effort: a.effort };
+    },
+    async open(agent, title) {
+      const session = await mock.CreateSession(agent);
+      await mock.RenameSession(agent, session.id, title);
+      emit('chat:session', { agent, session: find(agent, session.id).session, removed: false });
+      return session.id;
+    },
+    send: (agent, session, text, model, effort) => mock.SendMessage(agent, session, text, model, effort),
+    busy: (agent, session) => find(agent, session).busy,
+    seeded: (agent, title) => [...conversations(agent).values()].find((c) => c.session.title === title)?.session.id,
+  }),
 };
 
 // A model or thinking level picked is told to every page, as the app's main

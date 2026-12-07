@@ -872,6 +872,31 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border: 1px
 .row-main .panel-sub { flex-wrap: wrap; row-gap: 0; }
 .row-fact { color: var(--faint); }
 .row-fact::before { content: '·'; margin-right: 7px; }
+.row-item.still { cursor: default; }
+
+/* Scheduled conversations: the form, and the runs as rows. */
+.nav-meta { flex: 0 0 auto; color: var(--faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.schedule-intro { margin: 6px 2px 16px; }
+.schedule-form { margin-top: 4px; }
+.schedule-rule { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 14px; margin-top: -2px; }
+.schedule-rule .field input[type='number'], .schedule-idle .field input { width: 96px; }
+.schedule-rule .field input[type='time'] { width: 124px; }
+.schedule-rule .field input[type='datetime-local'] { width: 214px; }
+.schedule-zone { color: var(--faint); font-size: 12px; margin-bottom: 19px; }
+.field .choice input { flex: 0 0 auto; width: auto; padding: 0; border: 0; box-shadow: none; }
+.schedule-idle { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 10px; }
+.schedule-idle .field { margin-bottom: 0; }
+.field .presence-now { color: var(--muted); margin: 0; }
+.presence-now .ok { color: var(--ok); }
+.presence-now .bad { color: var(--bad); }
+.schedule-choice select, .schedule-choice input { flex: 0 0 auto; width: 230px; padding: 5px 9px; border-radius: 8px; border: 1px solid var(--control); background: var(--bg); outline: none; user-select: text; }
+.schedule-choice select:focus, .schedule-choice input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); }
+.schedule-form .advanced .switch { margin: 12px 0 0; }
+.schedule-form > .switch { margin: 14px 0 0; }
+.schedule-actions { margin-top: 16px; }
+.run-hand { margin-left: 8px; font-weight: 400; vertical-align: 1px; }
+.run-why { max-width: 460px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-status { margin-top: 3px; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
 .panel { padding: 16px 18px 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
 .panel-head { display: flex; align-items: center; gap: 12px; }
 .panel-icon { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 8px; background: var(--hover); color: var(--muted); flex: 0 0 auto; }

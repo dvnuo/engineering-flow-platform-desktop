@@ -7,6 +7,7 @@ import { putTools } from './connectors';
 import { fail, set, state } from './core';
 import { wire } from './events';
 import { readOrder } from './order';
+import { loadSchedules, tellLanguage } from './schedules';
 import { loadUpdate } from './update';
 
 export async function boot() {
@@ -17,7 +18,10 @@ export async function boot() {
   const env = await api.Environment();
   set({ env });
   applyAppearance(env.settings);
+  tellLanguage();
   if (!single) void loadUpdate();
+  // Their runs mark conversations in the list.
+  if (!single) void loadSchedules();
   // Whether a member is signed in to the Portal decides what the rail offers.
   void api.ToolsStatus().then(putTools).catch(() => undefined);
   await refreshAgents();
@@ -39,6 +43,7 @@ export async function saveSettings(settings: Settings): Promise<boolean> {
     const env = await api.SaveSettings(settings);
     set({ env });
     applyAppearance(env.settings);
+    tellLanguage();
     if (!before || before.demo !== env.settings.demo || before.lorPath !== env.settings.lorPath) {
       // Another lor: everything that came from the old one is stale.
       set({ agent: '', session: '', sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, kits: {}, connector: '' });

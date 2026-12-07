@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 import { appWindow, errorText, onFileDrop } from './api';
 import {
   agentOf, attachDropped, boot, getState, newChat, openDialog, sessionTitle, setDragging, setView, togglePane, togglePanel, useStore, useT,
-  windowFocused,
+  windowFocused, type View,
 } from './store';
 import { isMac } from './platform';
 import { setChatLook, zoomChat } from './chatlook';
@@ -11,6 +11,7 @@ import { Rail } from './components/frame/Rail';
 import { AgentsPane } from './components/agents/Sidebar';
 import { ConnectorsPane, ConnectorsView } from './components/connectors/Connectors';
 import { TasksPane, TasksView } from './components/tasks/Tasks';
+import { SchedulesPane, SchedulesView } from './components/schedules/Schedules';
 import { AppHost, AppsPane, AppsView } from './components/apps/Apps';
 import { TrialHost } from './components/panel/Trial';
 import { listenTrial } from './trial';
@@ -18,6 +19,14 @@ import { ChatView, Header } from './components/chat/Chat';
 import { DialogHost, Welcome } from './components/frame/Dialogs';
 import { Toasts } from './components/Common';
 import { WindowControls } from './components/frame/Window';
+
+/** What each view of the rail shows: its list column, and the page the list opens. */
+const panes: Record<View, ComponentType> = {
+  agents: AgentsPane, schedules: SchedulesPane, connectors: ConnectorsPane, apps: AppsPane, tasks: TasksPane,
+};
+const pages: Record<View, ComponentType> = {
+  agents: ChatView, schedules: SchedulesView, connectors: ConnectorsView, apps: AppsView, tasks: TasksView,
+};
 
 /**
  * When the flame winks while the app starts, in milliseconds. The first wink
@@ -137,8 +146,10 @@ export default function App() {
       </div>
     );
   }
-  const list = view === 'connectors' ? <ConnectorsPane /> : view === 'apps' ? <AppsPane /> : view === 'tasks' ? <TasksPane /> : <AgentsPane />;
-  const page = view === 'connectors' ? <ConnectorsView /> : view === 'apps' ? <AppsView /> : view === 'tasks' ? <TasksView /> : <ChatView />;
+  const List = panes[view];
+  const Page = pages[view];
+  const list = <List />;
+  const page = <Page />;
   return (
     <div className={`app${pane ? '' : ' no-pane'}`}>
       <Rail />

@@ -141,16 +141,17 @@ from real data and nothing leaves the machine.
 
 Three columns, as in the EFP Portal:
 
-- a rail that picks the view. At its top are Agents and, for someone signed
-  in to the Portal, Apps and Tasks; at its foot, as on the Portal,
+- a rail that picks the view. At its top are Agents, for someone signed
+  in to the Portal Apps and Tasks, and Scheduled; at its foot, as on the Portal,
   Connectors, then Settings. The keys and commands are behind the link at the
   foot of Settings and behind `/help`;
 - the list of that view: the agents with their conversations, the connectors
   (the MCP servers of the selected agent, then the EFP Portal and its
-  connectors), the apps, or the tasks. Picking the view that is already open
-  folds this column away;
+  connectors), the apps, the tasks, or the scheduled conversations. Picking
+  the view that is already open folds this column away;
 - the page the list opens: a conversation, the connectors (the one picked,
-  then all of them, each with its switch), the apps as cards, or the tasks.
+  then all of them, each with its switch), the apps as cards, the tasks, or a
+  schedule with its runs.
 
 The list of conversations has a search (`Ctrl+K`, see "Conversations"), and
 a conversation's row shows what it is doing: working, waiting for an answer,
@@ -688,8 +689,74 @@ own window (`internal/nativewin`); on a Mac there is none yet.
 **Tasks** lists the member's tasks on the Portal, newest first, with their
 state, and reads the list again every 20 seconds while it is open. A task
 opens on the Portal, which is where tasks are started and managed. They run
-on the assistants the Portal hosts, not on this computer, and the app
-schedules nothing itself.
+on the assistants the Portal hosts, not on this computer. What Spark runs
+by itself on this computer is under "Scheduled conversations".
+
+## Scheduled conversations
+
+**Scheduled** in the rail, there for everyone (no Portal sign-in needed),
+holds prompts Spark sends to an assistant by itself. Each run opens a new
+conversation with that assistant, named `<name> · MM-DD HH:MM` before its
+first message (OpenCode keeps a name given that early) and marked with a
+clock in the list of conversations. It runs on this computer, in the
+assistant's project folder, with its connectors and tools on this PC, and
+with its model and thinking level as they are at the time.
+
+**When**: once at a date and time, every day, weekdays, some days of the
+week, or every few hours from a time of day (`internal/schedule`). Times are
+Hong Kong time, whatever the computer's zone. A schedule for once switches
+itself off when its time comes, whether it ran, was skipped or was missed.
+**Until done** is a watch: the
+prompt is asked at once and again every few minutes (5 to 120, 10 by
+default) in the same conversation, until the assistant says that what it
+watches is over or the hours set run out (1 to 72, 12 by default). Spark
+adds a few lines to the first message asking the assistant to check once
+per reply and to end each reply with a `[DONE]` or `[WAITING]` line and one
+sentence. The last such line of a reply is read, its sentence shown as the
+watch's status, and a reply without one counts as not over. A watch starts
+when it is saved switched on or with **Start watching**, and switches itself
+off when it ends; the member is told when it is over or gave up.
+
+**Run only**: any time, only when I am away (the screen is locked, or no
+keyboard or mouse for some minutes, 10 by default), or only when I am at the
+computer. Spark reads this once, when a run is due, and listens for nothing
+in between (`internal/computer`: `GetLastInputInfo` and
+`WTSQuerySessionInformationW` on Windows, CoreGraphics on a Mac). A run whose
+condition is not met is skipped, with the reason; a computer that cannot
+tell skips such runs. The form shows what Spark reads now.
+
+**More options**. *Missed runs*, for a time that passed more than five
+minutes before Spark saw it (Spark was not running, or the computer slept):
+run once when Spark is next up, for all the times missed together, or skip
+them. *When the assistant asks* for a permission or answers: wait for the
+member, who is told, or refuse each request; a schedule never allows
+anything by itself. *Longest run*, 60 minutes by default: past it the turn
+is stopped, and time spent waiting for the member does not count. *Tell me
+when it is done* is off by default; a failure and a run waiting for the
+member are always told.
+
+A run due while the schedule's run before still goes on is skipped. **Run
+now** starts one at once, whatever the condition, to try a schedule out. The
+last 20 runs are kept with each schedule (`schedules.json` beside the agent
+list; the demo mode keeps its own), with how each ended and why, and open
+their conversations.
+
+The member hears through the system's notifications (a toast on Windows; a
+Mac asks once for permission) and the taskbar's flash, and a click on one
+opens the run's conversation. On Windows, the first notification registers
+Spark with the system the way Wails does it: keys under
+`HKEY_CURRENT_USER\Software\Classes` (the program's AppUserModelId and a
+CLSID that points at it) and the app's icon in the temporary folder. The
+computer is kept from sleeping while a run goes on (a power request on
+Windows, `caffeinate` on a Mac); a sleeping computer is not woken.
+
+**In the background.** Schedules need Spark running. On Windows, while a
+schedule is on with a time to come or a run goes on, closing the window
+hides it and leaves Spark's icon in the notification area: a click on it
+opens Spark, and its menu opens or quits it; starting Spark again shows the
+window too. The first time, a notification says so. On a Mac closing the
+window quits Spark as before (Wails takes the red button and Cmd+Q the same
+way), so schedules run while Spark is open, minimised or not.
 
 ## The browser beside a conversation
 
@@ -974,6 +1041,12 @@ page's scripts cannot see. Where it differs from Windows:
   without it.
 - `shot --full` draws the page from the PDF WebKit makes of it.
 
+**Scheduled conversations** run only while Spark is open: there is no icon
+in the menu bar to keep it running after its window closes (see "Scheduled
+conversations"). Whether the member is away is read from CoreGraphics (the
+seconds since the last input, and the session's locked screen); a Spark
+built without cgo cannot tell.
+
 **lor.** The app looks for `lor` on its PATH. A Mac gives an app started
 from the Dock only the system's folders, so the app adds `/opt/homebrew/bin`,
 `/usr/local/bin`, `~/.local/bin` and `~/bin`; a `lor` anywhere else is named
@@ -1105,7 +1178,8 @@ skills is replaced, when no conversation is busy.
 | `main.go` | what has to be at the top of the module: the built page (`frontend/dist`) and the Portal the pipeline names (`-X main.PortalURL`); the program itself is `internal/desktop` |
 | `internal/desktop` | the window and the methods the page can call (`window.go.desktop.App`), one file for each part of the interface: `app.go` (the App and its start and end), `run.go` (the window's options, and which program this run is), `settings.go`, `agents.go`, `sessions.go`, `attach.go`, `system.go` (dialogs, the file manager, the taskbar), and the files named below |
 | `internal/desktop/window.go`, `internal/bridge` | a conversation in a window of its own: the second process that draws the window, and the bridge on 127.0.0.1 between it and the main window's process |
-| `internal/nativewin` | what Spark asks of the system about its own window: its handle, the taskbar button's flash, a picture of what it shows |
+| `internal/nativewin` | what Spark asks of the system about its own window: its handle, the taskbar button's flash, a picture of what it shows, and its icon in the notification area (`tray_windows.go`) |
+| `internal/schedule`, `internal/computer`, `internal/desktop/schedules.go`, `internal/desktop/background.go`, `internal/chat/standing.go` | scheduled conversations: when each is due and what its condition allows, what the computer says of its member and keeping it awake, the runs and watches, the window hidden to the notification area and the notifications |
 | `internal/attach` | files and folders put into a project: copies under a name not taken yet, what was pasted, a folder made with no link on the way |
 | `internal/desktop/images.go`, `internal/desktop/share.go`, `internal/share` | pictures from the project folder, and the copy of a conversation shared on the Portal |
 | `internal/desktop/files.go`, `internal/desktop/terminal.go`, `internal/terminal` | the Files and Terminal tabs: a folder of the project as the tree lists it, and the shell in the sandbox (the helper `terminal.py` and the lines it speaks) |
@@ -1131,7 +1205,7 @@ skills is replaced, when no conversation is busy.
 | `tools/release` | describes a build and publishes it as a GitHub release |
 | `internal/ghrelease` | the calls to GitHub's API that publishing needs, with the standard library alone |
 | `internal/demo` | the stand-ins behind demo mode and the tests: `mocklor` (lor), `fakeopencode` (OpenCode in a sandbox), `fakeportal` (the EFP Portal), `fakegithub` (GitHub), `mocktool` (the connectors' tools) |
-| `frontend/src` | the interface: `store/` (the state and what changes it, a file for each part of the page), `api/` (the Go side as the page sees it), `commands.ts` (the app's slash commands), `i18n/` (a file for each language), `components/` (by the part of the window: `frame`, `agents`, `chat`, `panel`, `apps`, `connectors`, `tasks`), `mock/` (the stand-in of `npm run dev`), `brand.tsx`, `styles.css` |
+| `frontend/src` | the interface: `store/` (the state and what changes it, a file for each part of the page), `api/` (the Go side as the page sees it), `commands.ts` (the app's slash commands), `i18n/` (a file for each language), `components/` (by the part of the window: `frame`, `agents`, `chat`, `panel`, `apps`, `connectors`, `tasks`, `schedules`), `mock/` (the stand-in of `npm run dev`), `brand.tsx`, `styles.css` |
 | `brand/Spark` | where the app's icons, flame and wordmark come from, in the Spark A08 brand package |
 | `tools/smoke`, `internal/desktop/smoke*.go` | the end-to-end check of the built app |
 | `tools/e2e` | a script that serves the EFP Portal's own code for `TestAgainstARealPortal`, and a stand-in GitHub (`internal/demo/fakegithub`) on two local ports, to try a release from publishing to the update |
@@ -1272,6 +1346,13 @@ the lists of apps and tasks, against the stand-in Portal. The `portalapi`
 tests cover what an address typed in may be and that the sign-in is sent to
 the Portal alone. The `sysproxy` tests cover the Windows proxy rules and the
 `secret` tests sealing with a key.
+The `schedule` tests cover when each kind of rule is due, in Hong Kong time
+on a computer in any zone, the times missed folded into one run, the
+condition against a made-up presence, and how a watch's reply is read; the
+desktop's run schedules against the stand-ins (a run in a conversation of
+its own that keeps its name, a watch checked once and switched off, a watch
+the assistant says is over, the runs a Spark that ended left, a missed and a
+busy schedule dealt with once).
 The `selfupdate` tests cover the version rules and what the Portal's
 description of a build must hold, every refusal (an older build, a build for
 another kind of computer, a download that was changed, a build that says it
@@ -1410,6 +1491,16 @@ does: open, page, type, click (which must show the error the page logs),
 wait, logs, a picture (`efp app shot`, and the marks' picture into the
 uploads folder), then a change to the page on disk that the next command must
 see. Compare the saved pictures with the window's.
+
+`-Script tools\smoke\schedules.js -Leave` drives scheduled conversations,
+and takes about seven minutes: a watch made in the form, going after its
+first check and over at its next, five minutes later; a daily schedule run
+by hand, whose conversation must have the schedule's name and the clock
+mark; three schedules due a minute or two later, any time, away and here,
+of which the first and exactly one of the other two must run; then the
+window closed, a schedule that comes due meanwhile. `-Leave` leaves Spark in
+the notification area, so its icon can be tried: a click opens Spark, the
+window closed again brings the icon back, and Quit in its menu ends Spark.
 
 An update of the built app is driven the same way. It needs a Portal that
 offers a newer build (`tools\e2e\portal.py` serves the Portal's own code
@@ -2085,5 +2176,27 @@ the tools release with `confluence page body-storage --output`. Tried with the
 app's node tests, the page in a browser against a stand-in SDK (every step, in
 English and Chinese), and in the built app with `tools\smoke\evidence.js`; not
 with a real phone, Zephyr, Confluence or model, or on a Mac.
+
+0.34.0 brings scheduled conversations (see "Scheduled conversations"): a
+prompt an assistant is sent by itself, once, every day, on weekdays, on
+chosen days or every few hours, in Hong Kong time, each run in a
+conversation of its own; or a watch, which asks again in one conversation
+every few minutes until the assistant says it is over. A schedule can run
+only while the member is away (the screen locked, or no input for a while)
+or only while they are here, read once when the run is due. On Windows,
+while a schedule is on, closing the window leaves Spark in the notification
+area. The demo's stand-in assistant answers a watch: going the first time, over when
+asked again. Tried with the Go tests (the rules, the computer's state on
+Windows, runs and watches against the stand-ins), `npm run typecheck`, the
+page in the browser against the stand-ins, and the built app on Windows
+with `tools\smoke\schedules.js` (the computer was away, so the schedule for
+here was skipped; the run due with the window closed ran; the toasts for the
+watch and for Spark going on in the background are in Windows' notification
+history). Its icon in the notification area was driven through the icon's
+window messages, as Explorer sends them: a click, the window closed again,
+Quit in its menu. Not tried: a real click on the icon, a toast while the
+screen is locked, a Mac (reading the computer's state through
+CoreGraphics needs cgo and was never compiled; keeping awake through
+`caffeinate` was compiled only), a real sandbox and model.
 
 The app starts no task.

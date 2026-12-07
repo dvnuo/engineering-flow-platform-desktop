@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import type { AgentView, SearchHit, SearchResult, Session } from '../../api';
 import { api } from '../../api';
 import {
@@ -7,7 +7,7 @@ import {
 } from '../../store';
 import type { Key } from '../../i18n';
 import {
-  IconBox, IconEdit, IconFolder, IconMore, IconPlay, IconPlus, IconPower, IconRefresh, IconSearch, IconShare, IconTrash, IconWindow, IconX,
+  IconBox, IconClock, IconEdit, IconFolder, IconMore, IconPlay, IconPlus, IconPower, IconRefresh, IconSearch, IconShare, IconTrash, IconWindow, IconX,
 } from '../../icons';
 import { Menu, Spinner, type MenuItem } from '../Common';
 
@@ -293,6 +293,16 @@ function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf 
   const elsewhere = useStore((s) => s.elsewhere);
   const member = useStore((s) => s.tools?.signedIn === true);
   const kept = useStore((s) => s.order[agent]);
+  const schedules = useStore((s) => s.schedules.data);
+  // The conversations scheduled runs opened, with the schedule's name.
+  const scheduled = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const s of schedules?.schedules ?? []) {
+      if (s.agent !== agent) continue;
+      for (const run of s.runs) if (run.session) names.set(run.session, s.name);
+    }
+    return names;
+  }, [schedules, agent]);
   const [renaming, setRenaming] = useState('');
   const [dragged, setDragged] = useState('');
   const [slot, setSlot] = useState(-1); // where the dragged one would land: before row `slot`, or after the last
@@ -378,6 +388,9 @@ function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf 
             onDragEnd={end}
           >
             <span className="session-title">{sessionTitle(s, t('untitled'))}</span>
+            {scheduled.has(s.id) && (
+              <span className="session-elsewhere" data-scheduled title={t('scheduledChat', { name: scheduled.get(s.id)! })}><IconClock size={13} /></span>
+            )}
             {elsewhere[chatKey(agent, s.id)] && (
               <span className="session-elsewhere" title={t('inOwnWindow')}><IconWindow size={13} /></span>
             )}

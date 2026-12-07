@@ -12,3 +12,9 @@ func Handle() uintptr { return 0 }
 
 // AllowForeground needs nothing here: a Mac brings a window forward when asked.
 func AllowForeground(int) {}
+
+// ShowTray shows nothing here: a Mac app that is hidden stays in the Dock.
+func ShowTray(TrayWords, func(), func()) bool { return false }
+
+// HideTray has nothing to take away here.
+func HideTray() {}
