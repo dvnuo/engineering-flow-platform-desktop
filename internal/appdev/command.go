@@ -47,9 +47,9 @@ app, look at its page and its errors, use it, and look at a picture of it.
                               /workspace; read the file to look at it
 
 After each command that acts on the page, what the page logged meanwhile is shown.
-While you drive the app, Spark keeps it from the member's files and connectors
-(their calls fail with "held back") unless the member allows it in the panel; use
-sample data, or ask the member to try that part.
+While you drive the app, Spark keeps it from the member's files, phones,
+connectors and model (their calls fail with "held back") unless the member
+allows it in the panel; use sample data, or ask the member to try that part.
 `
 
 // Builtin is efp app for an assistant.
@@ -348,7 +348,7 @@ func describeOpened(answer json.RawMessage, path string) string {
 	var got struct {
 		Name  string    `json:"name"`
 		Shown bool      `json:"shown"`
-		Held  bool      `json:"held"` // the member's switch lets the assistant use files and connectors
+		Held  bool      `json:"held"` // the member's switch lets the assistant use files, phones, connectors and model
 		Logs  []logLine `json:"logs"`
 	}
 	_ = json.Unmarshal(answer, &got)
@@ -362,7 +362,7 @@ func describeOpened(answer json.RawMessage, path string) string {
 		b.WriteString(" The member is looking at something else in Spark now: it shows when they come back to this conversation, and efp app shot works then.")
 	}
 	if got.Held {
-		b.WriteString(" While you drive it, its calls to the member's files and connectors are held back.")
+		b.WriteString(" While you drive it, its calls to the member's files, phones, connectors and model are held back.")
 	}
 	errs := 0
 	for _, l := range got.Logs {

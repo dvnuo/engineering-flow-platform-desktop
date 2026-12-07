@@ -634,9 +634,21 @@ Two views that a sign-in to the Portal adds.
 with them, as cards. A Spark app is a fixed flow in a page of its own (a
 form, a few steps, a report), with no chat box. Open runs it here, full-page
 in the main window: the first time, Spark names what it asks to use (folders
-the member picks, a connector as them) and the member allows it or not. The
-app reaches past its page only by asking Spark, which checks each request
+the member picks, the Android phones plugged in, the member's image model, a
+connector as them) and the member allows it or not. The app reaches past its
+page only by asking Spark, which checks each request
 (`internal/desktop/apps.go`, `internal/apps`).
+
+Phones are reached through the member's own adb, Android's platform-tools,
+which Spark looks for on the PATH, in the Android SDK and where Homebrew puts
+it, and does not carry (Google's licence does not allow handing it on). An
+app sees a phone's screenshots and screen recordings only, in the folders
+phones keep them in, copies them into a folder the member gave it, removes
+them from the member's click, and takes a screenshot (`internal/devices`).
+adb's own server is left running, as Android Studio leaves it. The demo mode
+has a made-up phone. The model is the Image analysis connector's: one
+picture and a question at a time, answered by `inspect-image` on this
+computer (`internal/hosttools/askimage.go`), counted as one of its runs.
 
 Apps are made and published here too (`internal/desktop/appmake.go`,
 `internal/apppublish`).
@@ -661,8 +673,8 @@ assistant**. The assistant tries it too, with `efp app` in its sandbox (open,
 logs, the page as text with numbered parts, click, type, press, scroll,
 wait, a picture), a command Spark answers itself over the same channel as the
 tools on this PC, for an app in that assistant's project only. While the
-assistant drives the app, its calls to the member's files and connectors are
-held back unless the member allows them in the panel, and calls that need the
+assistant drives the app, its calls to the member's files, phones, connectors
+and model are held back unless the member allows them in the panel, and calls that need the
 member's own click are refused. The member can mark places on the page
 (**Mark**: click an element or drag a box), write what should change at each,
 and send them to the assistant: the composer gets each mark's element and
@@ -1108,7 +1120,7 @@ skills is replaced, when no conversation is busy.
 | `internal/sysproxy` | the proxy the tools and the app's own requests go through: the app's proxy variables, or else the system's setting (WinHTTP on Windows, `scutil --proxy` on a Mac) |
 | `internal/secret` | what is kept of the member's sign-in and connectors, sealed for this account of this computer (DPAPI on Windows, a key in the login keychain on a Mac) |
 | `internal/desktop/tools.go`, `internal/desktop/work.go` | what the page can call for them, and the demo's stand-in Portal |
-| `internal/desktop/apps.go`, `internal/desktop/appmake.go`, `internal/apps`, `internal/apppublish`, `frontend/src/apphost.ts` | Spark apps: download and check, the loopback server their frames load from, what they may ask for (storage, files, connectors) and the permissions; the SDK is `internal/apps/sdk`, the guide `docs/APPS.md` (given to an assistant that makes an app, through `docs/embed.go`), an example `examples/apps/hello` |
+| `internal/desktop/apps.go`, `internal/desktop/appmake.go`, `internal/apps`, `internal/apppublish`, `frontend/src/apphost.ts` | Spark apps: download and check, the loopback server their frames load from, what they may ask for (storage, files, phones, the image model, connectors) and the permissions; phones through `internal/devices`; the SDK is `internal/apps/sdk`, the guide `docs/APPS.md` (given to an assistant that makes an app, through `docs/embed.go`), an example `examples/apps/hello` |
 | `internal/appdev`, `internal/desktop/appdev.go`, `internal/hosttools/builtin.go`, `internal/hosttools/shot.go`, `internal/apps/folderfs.go`, `internal/apps/sdk/dev.js`, `frontend/src/trial.ts`, `frontend/src/components/panel/Trial.tsx` | an app being made, tried beside its assistant's conversation: `efp app` (a command Spark answers itself), the picture of the window, the folder read as publishing sends it, the helper in its pages, the App tab with its errors and the member's marks |
 | `internal/desktop/browser.go`, `internal/browser`, `frontend/src/components/panel/Browser.tsx` | the browser beside a conversation: `efp browser`, the page laid over the Browser tab (WebView2 on Windows, driven through the DevTools protocol, `view_windows.go`; WKWebView on a Mac, `view_darwin.go`, `webkit*.go`, with the keys of `webkit.js`), the helper it reads pages with (`internal/browser/helper.js`), what the member allows |
 | `internal/selfupdate`, `internal/desktop/update.go` | the app's own updates: the check, the download and what is checked of it, the swap and the restart |
@@ -2041,5 +2053,18 @@ scroll by 42px. Where the dialog is too narrow for two columns of 260px it
 keeps one. Tried with `npm run build`, the page in the browser against the
 stand-ins (the stock kit, eight, thirteen and sixteen long skills, a skill
 opened, a 720px window), and in the built app with `tools\smoke\drive.js`.
+
+0.32.0 gives apps two more permissions, for an app that collects the test
+evidence of QA members who test on their own phones. `device`: the Android
+phones plugged into this computer, through the member's own adb (which phones,
+their screenshots and screen recordings, copying them into a folder the app
+was given with the time they were taken, removing them from the member's
+click, a new screenshot); nothing else of a phone is reached. `model`: one
+picture and a question to the member's Image analysis model, which answers
+through `inspect-image` on this computer. The demo mode has a made-up phone
+with a few screenshots, and one more every twenty seconds. Tried with the Go
+tests (adb stood in for by the test program) and `npm run typecheck`; not
+with a real phone, a real AI Platform model or a Mac. The EFP Portal accepts
+an app that asks for them from its change of the same day.
 
 The app starts no task.

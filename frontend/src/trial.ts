@@ -87,9 +87,10 @@ export function assistantDriving() {
   return driving > 0 || performance.now() < drivenUntil;
 }
 
-/** Calls that reach the member's files and connectors. */
+/** Calls that reach the member's files, phones, connectors and model. */
 export function reachesTheMember(method: string) {
-  return method.startsWith('spark.files.') || method === 'spark.connector.run';
+  return method.startsWith('spark.files.') || method.startsWith('spark.device.') ||
+    method === 'spark.connector.run' || method === 'spark.model.ask';
 }
 
 /** Whether a call of the tried app is held back, and why, in words for the assistant. */
@@ -97,7 +98,7 @@ export function heldBack(method: string): string {
   const trial = getState().trial;
   if (!trial || !reachesTheMember(method) || trial.trusted || !trial.guarded) return '';
   patchTrial({ held: trial.held + 1 });
-  return 'held back: the assistant opened or drove this app, so it does not reach the member\'s files and connectors ' +
+  return 'held back: the assistant opened or drove this app, so it does not reach the member\'s files, phones, connectors and model ' +
     'unless the member allows that in the panel beside the conversation';
 }
 

@@ -87,7 +87,7 @@ export function TrialTab() {
     return () => setTrialSlot(null);
   }, []);
   const reload = () => void tryApp(trial.agent, trial.folder, trial.path, 'member').catch(fail);
-  const reaches = (trial.opening?.app.permissions ?? trial.asking?.permissions ?? []).some((p) => p === 'files' || p.startsWith('connector:'));
+  const reaches = (trial.opening?.app.permissions ?? trial.asking?.permissions ?? []).some((p) => p === 'files' || p === 'device' || p === 'model' || p.startsWith('connector:'));
   const items = [
     { label: t('trialTrust'), checked: trial.trusted, onSelect: () => trustTrial(!trial.trusted), name: 'trial-trust' },
     { label: t('trialClose'), onSelect: () => endTrial(), name: 'trial-close' },

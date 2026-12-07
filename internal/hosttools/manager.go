@@ -155,10 +155,11 @@ func (m *Manager) Open(portal string) {
 	defer m.mu.Unlock()
 	m.on, m.paths, m.jobs, m.failed = map[string]bool{}, map[string]string{}, map[string]*job{}, map[string]string{}
 	m.portal = portal
-	// No gh or inspect-image runs yet: a folder there is what a run the app's
-	// end cut short left behind.
+	// No gh or inspect-image runs, nor apps' questions, yet: a folder there is
+	// what a run the app's end cut short left behind.
 	_ = os.RemoveAll(m.ghRuns())
 	_ = os.RemoveAll(m.inspectImageRuns())
+	_ = os.RemoveAll(m.dir("ask"))
 
 	var state struct {
 		On []string `json:"on"`

@@ -31,6 +31,9 @@ my-app/
 }
 ```
 
+(Other permissions: `device` for the phones plugged in, `model` for the
+member's image model; see Permissions.)
+
 - `type` is `spark`.
 - `entry` is the first page, `index.html` when left out.
 - `permissions` lists what the app asks for; see below. Storage, links and
@@ -95,12 +98,12 @@ always sees what you wrote last. A good round: change the files, `efp app
 page`, use the part you changed, `efp app logs`, and `efp app shot` when the
 look matters. Fix what you find before you tell the member it is ready.
 
-While you drive the app, Spark holds back its calls to the member's files and
-connectors (they fail with "held back") unless the member allows them in the
-panel: use sample data in the app while you build it, or ask the member to
-try that part themselves. Calls that need the member's own click (opening a
-link, picking a folder or a file, saving, copying) are refused while you
-drive it.
+While you drive the app, Spark holds back its calls to the member's files,
+phones, connectors and model (they fail with "held back") unless the member
+allows them in the panel: use sample data in the app while you build it, or
+ask the member to try that part themselves. Calls that need the member's own
+click (opening a link, picking a folder or a file, saving, copying, removing
+a phone's files) are refused while you drive it.
 
 The member can mark places on the page in the panel and send them to you,
 each with what should change there: a mark names the element (a CSS selector
@@ -142,6 +145,8 @@ the foot of the Apps view tries an app from any folder.
 | Permission | What the member is told | What it allows |
 | --- | --- | --- |
 | `files` | Folders and files you pick | `spark.files.*` on folders the member picked for the app |
+| `device` | Android phones plugged into this computer: see, copy and remove their screenshots and screen recordings | `spark.device.*` |
+| `model` | Your Image analysis model: send it pictures from the folders above, with the app's questions | `spark.model.ask` |
 | `connector:jira` (also `confluence`, `jenkins`, `nexus`, `heet`, `splunk`) | Jira, as you: read and change things there | `spark.connector.run` of that connector's tool, with the member's own settings |
 
 The first time an app opens, Spark names it, its owner and each permission,
@@ -211,6 +216,47 @@ path, and so are an option's value (`--file=x`, `-fx`) and what follows an
 app. Text that is no path is fine; write `-R o/r` rather than `-Ro/r`. A run ends
 when the app closes. The tool has to be switched on under Connectors.
 
+**Phones** (`device`): the Android phones plugged into the member's computer,
+through their own adb (Android's platform-tools; Spark does not carry it).
+Only screenshots and screen recordings are reached, in the folders phones
+keep them in (`DCIM/Screenshots`, `Pictures/Screenshots`, `Movies` and the
+makers' screen-recorder folders), never the camera's photos or anything else.
+
+```js
+const phones = await spark.device.phones();          // [{serial, model, state}]; state "device" when usable
+const files = await spark.device.media(serial);      // [{path, name, size, modified, kind: 'picture'|'video'}], newest first
+await spark.device.pull(serial, [files[0].path], folder.id, 'inbox'); // [{path, name, size, skipped}]
+await spark.device.remove(serial, files.map((f) => f.path));          // from the member's click only
+await spark.device.screenshot(serial, folder.id, 'inbox/now.png');    // {name, size}
+```
+
+`pull` copies into a folder the app was given (`"app"` or one the member
+picked, under `dir`), keeping the time each was taken. A file already there
+with the same size is skipped, so pulling again brings only what is new; one
+of another size gets a name of its own (`name (2).png`). A path the phone
+does not list now is refused. An error says what the member can do: no adb on
+the computer (`-32002`), a phone that has not allowed this computer yet
+(unlock it and allow USB debugging), a phone unplugged. `state` other than
+`"device"` (`"unauthorized"`, `"offline"`) means the phone cannot be used yet.
+`remove`, like `pickFolder`, is taken only while the member works in the app:
+call it from their click, after showing them what goes.
+
+**The model** (`model`): the member's Image analysis model looks at one
+picture and answers a question about it.
+
+```js
+const r = await spark.model.ask('List the check points this picture shows. Answer JSON: {"covered": [], "missing": []}',
+  {folder: 'app', path: 'review/DEMO-1.jpg'});
+// {answer, result, model}: answer is the model's answer as text (JSON text when it gave an object)
+```
+
+The picture is a file in the app's own folder or one the member gave it:
+JPEG, PNG, WEBP or GIF, at most 3 MB unless the connector says otherwise, so
+scale a large picture down first. A question counts as a tool run: an app
+runs two at a time. The member's Image analysis
+connector must be switched on under Connectors; the error says so when it is
+not. The question is at most 32 KB.
+
 **UI**:
 
 ```js
@@ -221,10 +267,11 @@ await spark.ui.copy(text);
 A click on an `http(s)` link in the page goes through `openLink` by itself.
 
 `openLink`, `copy`, `pickFolder`, `pickFiles` and `save` put something in
-front of the member or into their clipboard, so Spark takes them only while
-the member is working in the app: its page is shown, it has the focus, and
-Spark is asking nothing else. Call them from a click or a key, not from a
-timer or as the page loads; otherwise they are refused (`-32001`).
+front of the member or into their clipboard, and `device.remove` empties a
+phone, so Spark takes them only while the member is working in the app: its
+page is shown, it has the focus, and Spark is asking nothing else. Call them
+from a click or a key, not from a timer or as the page loads; otherwise they
+are refused (`-32001`).
 
 The app stays open while the member looks at another view of Spark, and is
 as they left it when they come back.

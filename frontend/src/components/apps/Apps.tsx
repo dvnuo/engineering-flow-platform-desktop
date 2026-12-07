@@ -23,12 +23,16 @@ const connectorNames: Record<string, string> = {
 /** A permission as a card names it, in a word. */
 function permissionShort(t: (key: Key) => string, permission: string) {
   if (permission === 'files') return t('appPermFilesShort');
+  if (permission === 'device') return t('appPermDeviceShort');
+  if (permission === 'model') return t('appPermModelShort');
   return connectorNames[permission.slice('connector:'.length)] ?? permission;
 }
 
 /** A permission in the member's words. */
 export function permissionText(t: (key: Key, vars?: Record<string, string>) => string, permission: string) {
   if (permission === 'files') return t('appPermFiles');
+  if (permission === 'device') return t('appPermDevice');
+  if (permission === 'model') return t('appPermModel');
   if (permission.startsWith('connector:')) {
     const id = permission.slice('connector:'.length);
     return t('appPermConnector', { name: connectorNames[id] ?? id });

@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"engineering-flow-platform-spark/internal/devices"
 	"engineering-flow-platform-spark/internal/hosttools"
 )
 
@@ -46,7 +47,7 @@ var Connectors = []string{"jira", "confluence", "jenkins", "nexus", "heet", "spl
 
 // Known is every permission an app may name, in the order Spark shows them.
 func Known() []string {
-	known := []string{PermissionFiles}
+	known := []string{PermissionFiles, PermissionDevice, PermissionModel}
 	for _, c := range Connectors {
 		known = append(known, connectorPrefix+c)
 	}
@@ -93,6 +94,8 @@ type Dispatcher struct {
 	Server  *Server
 	Tools   Runner
 	Dialogs Dialogs
+	Devices devices.Bridge // the phones plugged in (the device permission)
+	Model   Asker          // the member's image model (the model permission)
 	// Folders no app is given, nor any folder inside or around them: Spark's own data.
 	Private []string
 	// Home is the member's home folder: an app may have folders inside it, never it or one around it.
@@ -158,6 +161,20 @@ func (d *Dispatcher) Call(ctx context.Context, sess *Session, method string, par
 
 	case "spark.connector.run":
 		return d.runConnector(ctx, sess, params)
+
+	case "spark.device.phones":
+		return d.phones(ctx, sess)
+	case "spark.device.media":
+		return d.media(ctx, sess, params)
+	case "spark.device.pull":
+		return d.pull(ctx, sess, params)
+	case "spark.device.remove":
+		return d.remove(ctx, sess, params)
+	case "spark.device.screenshot":
+		return d.screenshot(ctx, sess, params)
+
+	case "spark.model.ask":
+		return d.ask(ctx, sess, params)
 	}
 	return nil, fail(CodeUnknownMethod, "Spark has no method %s", method)
 }
@@ -620,6 +637,27 @@ func (d *Dispatcher) save(sess *Session, params json.RawMessage) (any, error) {
 
 // ---- connectors ----------------------------------------------------------------------
 
+// startRun counts one more tool an app runs (a connector's, or the model's),
+// or says why it must wait: an app runs two at a time. endRun counts it off.
+func (d *Dispatcher) startRun(sess *Session) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.runs == nil {
+		d.runs = map[string]int{}
+	}
+	if d.runs[sess.App] >= maxRunsAtOnce {
+		return fail(CodeFailed, "this app already runs %d tools; wait for one to end", maxRunsAtOnce)
+	}
+	d.runs[sess.App]++
+	return nil
+}
+
+func (d *Dispatcher) endRun(sess *Session) {
+	d.mu.Lock()
+	d.runs[sess.App]--
+	d.mu.Unlock()
+}
+
 func (d *Dispatcher) runConnector(ctx context.Context, sess *Session, params json.RawMessage) (any, error) {
 	var p struct {
 		Connector string   `json:"connector"`
@@ -647,21 +685,10 @@ func (d *Dispatcher) runConnector(ctx context.Context, sess *Session, params jso
 			return nil, fail(CodeBadParams, "an argument is too long, or holds a NUL")
 		}
 	}
-	d.mu.Lock()
-	if d.runs == nil {
-		d.runs = map[string]int{}
+	if err := d.startRun(sess); err != nil {
+		return nil, err
 	}
-	if d.runs[sess.App] >= maxRunsAtOnce {
-		d.mu.Unlock()
-		return nil, fail(CodeFailed, "this app already runs %d tools; wait for one to end", maxRunsAtOnce)
-	}
-	d.runs[sess.App]++
-	d.mu.Unlock()
-	defer func() {
-		d.mu.Lock()
-		d.runs[sess.App]--
-		d.mu.Unlock()
-	}()
+	defer d.endRun(sess)
 
 	work := d.Store.WorkDir(sess.App)
 	if err := os.MkdirAll(work, 0o700); err != nil {

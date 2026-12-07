@@ -5,7 +5,8 @@
 // asks goes to Spark's page, which holds the app's frame (frontend/src/trial.ts);
 // the frame carries it out with Spark's helper (internal/apps/sdk/dev.js).
 // While the assistant drives the app, the page keeps it from the member's
-// files and connectors and from what only the member's own click may do.
+// files, phones, connectors and model and from what only the member's own
+// click may do.
 package appdev
 
 import (

@@ -30,12 +30,15 @@ const NotAllowed = -32001;
 const BadParams = -32602;
 
 /**
- * Calls that put something in front of the member or into their clipboard:
- * only while they are working in the app (its frame has the focus, it is the
- * page shown) and Spark asks them nothing else, so that an app cannot pop
- * dialogs over Spark or change the clipboard behind their back.
+ * Calls that put something in front of the member or into their clipboard,
+ * or remove what is on their phone: only while they are working in the app
+ * (its frame has the focus, it is the page shown) and Spark asks them nothing
+ * else, so that an app cannot pop dialogs over Spark, change the clipboard or
+ * empty a phone behind their back.
  */
-const forTheMember = new Set(['spark.ui.openLink', 'spark.ui.copy', 'spark.files.pickFolder', 'spark.files.pickFiles', 'spark.files.save']);
+const forTheMember = new Set([
+  'spark.ui.openLink', 'spark.ui.copy', 'spark.files.pickFolder', 'spark.files.pickFiles', 'spark.files.save', 'spark.device.remove',
+]);
 
 function memberIsInApp(frame: HTMLIFrameElement | null) {
   const s = getState();
