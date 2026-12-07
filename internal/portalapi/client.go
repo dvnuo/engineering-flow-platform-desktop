@@ -18,7 +18,9 @@ import (
 	"time"
 )
 
-// Session is a sign-in to the Portal, as Spark keeps it on this machine.
+// Session is a sign-in to the Portal, as Spark keeps it on this machine. It
+// holds the member's token: a Session, or a Client carrying one, is never
+// handed to the page or written to a log.
 type Session struct {
 	Portal string `json:"portal"`
 	Token  string `json:"token"`
@@ -219,8 +221,10 @@ func (c Client) read(ctx context.Context, path string, out any) error {
 	return err
 }
 
-// write is a send that changes something, or sends a copy that can be
-// megabytes, so it has longer than a read to get there.
+// write is a send with longer than a read to get there, for the calls about
+// shares, connector forms and publishing, reads among them: a copy of a
+// conversation can be megabytes. A 404 is left as ErrNoSupport, for the
+// caller to say what it means there.
 func (c Client) write(ctx context.Context, method, path string, body, out any) error {
 	return c.send(ctx, 3*time.Minute, method, path, body, out)
 }
