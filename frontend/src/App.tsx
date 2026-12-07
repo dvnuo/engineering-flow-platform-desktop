@@ -5,6 +5,7 @@ import {
   windowFocused,
 } from './store';
 import { isMac } from './platform';
+import { setChatLook, zoomChat } from './chatlook';
 import { Mark, Wordmark, reducedMotion } from './brand';
 import { Rail } from './components/Rail';
 import { AgentsPane } from './components/Sidebar';
@@ -166,6 +167,20 @@ export default function App() {
  * a dialog is open, but for the settings themselves.
  */
 function shortcut(e: KeyboardEvent) {
+  // Reading zoom works in detached conversations and Settings too. The
+  // terminal and embedded pages keep their own shortcuts.
+  if ((isMac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.isComposing && !e.defaultPrevented &&
+      !document.activeElement?.closest('.side-panel, .app-host, .trial-host')) {
+    const plus = e.key === '+' || e.key === '=';
+    const minus = e.key === '-' && !e.shiftKey;
+    const reset = e.key === '0' && !e.shiftKey;
+    if (plus || minus || reset) {
+      e.preventDefault();
+      if (reset) setChatLook({ zoom: 100 });
+      else zoomChat(plus ? 10 : -10);
+      return;
+    }
+  }
   // Ctrl+` (on a Mac too, as in other editors): the terminal of the assistant shown.
   if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && (e.code === 'Backquote' || e.key === '`')) {
     const s = getState();

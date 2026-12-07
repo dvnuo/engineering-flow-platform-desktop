@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, errorText, type AppGrant, type KitChoice, type Settings } from '../api';
 import { isMac } from '../platform';
+import { MAX_CHAT_ZOOM, MIN_CHAT_ZOOM, resetChatLook, setChatLook, useChatLook, zoomChat } from '../chatlook';
 import {
   addAgent, allowApp, checkForUpdate, fail, forgetApp, deleteSession, installUpdate, openDialog, removeAgent, saveSettings, sessionTitle, toast, updating, useStore, useT,
   type Dialog,
@@ -371,6 +372,7 @@ function SettingsDialog() {
           />
         </div>
         {env.browser && <BrowserSetting off={env.settings.noBrowser} onPick={(noBrowser) => apply({ noBrowser })} />}
+        <ChatReadingSettings />
       </div>
 
       <button type="button" className={`disclosure${open ? ' open' : ''}`} aria-expanded={open} data-action="settings-advanced" onClick={() => setOpen(!open)}>
@@ -432,6 +434,33 @@ function SettingsDialog() {
         </div>
       )}
     </Modal>
+  );
+}
+
+/** Local reading preferences apply immediately, independently of agent settings. */
+function ChatReadingSettings() {
+  const t = useT();
+  const look = useChatLook();
+  return (
+    <>
+      <div className="setting" data-setting="chat-zoom">
+        <span className="setting-main">
+          <span className="setting-name">{t('chatTextSize')}</span>
+          <small className="setting-hint">{t('chatTextSizeHint')} · {isMac ? '⌘' : 'Ctrl'} + / − / 0</small>
+        </span>
+        <div className="row reading-controls">
+          <button type="button" className="btn small" aria-label={t('chatZoomOut')} data-action="chat-zoom-out" disabled={look.zoom <= MIN_CHAT_ZOOM} onClick={() => zoomChat(-10)}>−</button>
+          <output aria-live="polite">{look.zoom}%</output>
+          <button type="button" className="btn small" aria-label={t('chatZoomIn')} data-action="chat-zoom-in" disabled={look.zoom >= MAX_CHAT_ZOOM} onClick={() => zoomChat(10)}>+</button>
+        </div>
+      </div>
+      <div className="setting" data-setting="chat-width">
+        <span className="setting-name">{t('chatWidth')}</span>
+        <Segmented label={t('chatWidth')} value={look.width} onPick={(width) => setChatLook({ width: width as typeof look.width })}
+          options={[{ value: 'standard', label: t('chatWidthStandard') }, { value: 'wide', label: t('chatWidthWide') }, { value: 'full', label: t('chatWidthFull') }]} />
+      </div>
+      <div className="reading-reset"><button type="button" className="link-btn" data-action="chat-reading-reset" onClick={resetChatLook}>{t('chatReadingReset')}</button></div>
+    </>
   );
 }
 
@@ -562,6 +591,9 @@ function Help() {
         <div><dt><kbd>{mod}</kbd> <kbd>B</kbd></dt><dd>{t('keyPane')}</dd></div>
         <div><dt><kbd>Ctrl</kbd> <kbd>`</kbd></dt><dd>{t('panelTerminal')}</dd></div>
         <div><dt><kbd>{mod}</kbd> <kbd>,</kbd></dt><dd>{t('settings')}</dd></div>
+        <div><dt><kbd>{mod}</kbd> <kbd>+</kbd></dt><dd>{t('chatZoomIn')}</dd></div>
+        <div><dt><kbd>{mod}</kbd> <kbd>−</kbd></dt><dd>{t('chatZoomOut')}</dd></div>
+        <div><dt><kbd>{mod}</kbd> <kbd>0</kbd></dt><dd>{t('chatZoomReset')}</dd></div>
       </dl>
       <ul className="notes">
         <li>{t('helpUndoNote')}</li>

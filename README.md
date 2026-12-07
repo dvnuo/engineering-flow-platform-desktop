@@ -351,9 +351,13 @@ people know:
 Keys: `Enter` sends, `Shift+Enter` breaks the line, `/` opens the command
 menu, `Esc` stops the turn or closes a menu or dialog, and with `Ctrl` (`⌘`
 on a Mac) `N` a new conversation, `K` the search, `F` finds in the open
-conversation, `B` folds the list column, `,` Settings.
+conversation, `B` folds the list column, `,` Settings, and `+`, `-` and `0`
+make the conversation's text larger, smaller and its usual size.
 
 **Settings** has the language and the look, which take effect when picked,
+the size of the conversation's text (80% to 160%, in steps of 10) and its
+width (standard, wide, or the whole window), kept on this computer and
+applied to every window of the app at once,
 and under Advanced, open by itself only while `lor` has not been found,
 demo mode, the Portal's address, where `lor` is and the projects folder,
 which are saved together.
@@ -1049,8 +1053,10 @@ greys, light and dark, 8 px buttons, 12 px cards, 16 px message box. The flame
 is the one colourful thing in the window. The lists and controls are one step
 smaller than a 14 px body and rows are low: the app is a dense tool. What is
 read at length, the messages and the message box, is 15 px in a column of at
-most 768 px. Colour is otherwise kept for the state of an agent, errors and
-code.
+most 768 px. Settings can make the conversation's text 80% to 160% of that
+and its column wider (992 px) or as wide as the window; only the
+conversation's own text grows, not the lists, the header or the panel beside
+it. Colour is otherwise kept for the state of an agent, errors and code.
 
 The flame is the package's own web component, `<efp-flame>`
 (`frontend/src/assets/spark/efp-flame.js`, used through
@@ -1777,5 +1783,15 @@ Tried in the browser view of the page (`npm run dev`), light and dark.
 0.27.6 puts a skill's name in front of what it is for, on the same line, so
 each skill takes two lines in all rather than three. Tried in the browser
 view of the page (`npm run dev`), light and dark.
+
+0.27.7 lets the conversation be read larger and wider (from itwake's
+`feature/chat-reading-controls`). Settings has the text size of the
+conversation, 80% to 160%, and its width: standard, wide or the whole
+window; `Ctrl` (`⌘` on a Mac) with `+`, `-` and `0` change the size from
+anywhere but the terminal and an app beside the conversation. The messages,
+the message box, code, steps and questions grow with it; the lists, the
+header and the panel do not. The choice is kept on this computer and a
+conversation's own window follows it. Tried in the browser view of the page
+(`npm run dev`).
 
 The app starts no task.

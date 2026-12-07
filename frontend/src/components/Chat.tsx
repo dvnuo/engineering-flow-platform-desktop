@@ -11,6 +11,7 @@ import {
 } from '../icons';
 import { Mark, type MarkState } from '../brand';
 import { isMac } from '../platform';
+import { useChatLook } from '../chatlook';
 import { copyText, Spinner } from './Common';
 import { Composer } from './Composer';
 import { FindBar, type FindStart } from './Find';
@@ -675,6 +676,7 @@ function EditBox(props: { agent: string; initial: string; files: Attachment[]; o
   const [text, setText] = useState(props.initial);
   const [sending, setSending] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
+  const { zoom, width } = useChatLook();
 
   useEffect(() => {
     const el = area.current;
@@ -686,7 +688,7 @@ function EditBox(props: { agent: string; initial: string; files: Attachment[]; o
     if (!el) return;
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 320)}px`;
-  }, [text]);
+  }, [text, zoom, width]);
 
   const canSend = (text.trim().length > 0 || props.files.length > 0) && !sending;
   const submit = async () => {
