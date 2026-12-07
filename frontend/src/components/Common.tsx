@@ -214,10 +214,9 @@ export function Menu(props: {
   );
 }
 
-/** A dialog over the page. Escape and a click on the backdrop close it unless it is busy. */
 /**
  * Text that can run long, such as what a skill is for, kept to two lines.
- * When it is cut, a click (or Enter) shows all of it and another puts it
+ * When it is cut, a click (or Enter or Space) shows all of it and another puts it
  * back; text that fits is plain text.
  */
 export function Clamp({ text }: { text: string }) {
@@ -248,13 +247,13 @@ export function Clamp({ text }: { text: string }) {
         onClick: () => {
           // Letting go after picking out some of the text is not a click on it.
           const picked = window.getSelection();
-          if (picked && !picked.isCollapsed && box.current?.contains(picked.anchorNode)) return;
+          if (picked && !picked.isCollapsed && (box.current?.contains(picked.anchorNode) || box.current?.contains(picked.focusNode))) return;
           toggle();
         },
         onKeyDown: (e: KeyEvent) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            toggle();
+            if (!e.repeat) toggle(); // held down, it would open and shut again and again
           }
         },
       })}
@@ -264,6 +263,7 @@ export function Clamp({ text }: { text: string }) {
   );
 }
 
+/** A dialog over the page. Escape and a click on the backdrop close it unless it is busy. */
 export function Modal(props: { title: string; onClose: () => void; busy?: boolean; wide?: boolean; children: ReactNode; footer?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const { onClose, busy } = props;

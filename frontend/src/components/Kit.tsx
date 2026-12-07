@@ -86,7 +86,8 @@ export function KitPicker({ value, onChange, disabled, saved, problem }: {
           <button type="button" className="btn" onClick={() => void browse()} disabled={disabled}>{t('browse')}</button>
         </div>
       )}
-      <small><Clamp text={hint} /></small>
+      {/* Only the Portal's description of a type can run long; the app's own hints are kept whole. */}
+      <small>{type?.description ? <Clamp text={type.description} /> : hint}</small>
       {(problem || error) && <small className="bad selectable" data-kit-problem>{problem || error}</small>}
     </div>
   );
