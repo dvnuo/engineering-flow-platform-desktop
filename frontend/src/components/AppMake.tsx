@@ -4,10 +4,11 @@
 // Portal deploy it; managing it (who may open it, its versions, deleting it)
 // happens here too. Nothing of it needs the Portal's pages.
 
+import { tryDraft } from '../trial';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, errorText, type AppDraft, type AppRelease, type AppVisibility, type ManagedView, type PublishReady, type PublishStep } from '../api';
 import {
-  endPublish, fail, forgetDraft, keepMaking, loadApps, loadMaking, makeApp, openDialog, publishApp, runApp, runAppFolder, toast, useStore, useT,
+  endPublish, fail, forgetDraft, keepMaking, loadApps, loadMaking, makeApp, openDialog, publishApp, runApp, toast, useStore, useT,
 } from '../store';
 import type { Key } from '../i18n';
 import { IconAlert, IconBuilding, IconCheck, IconEdit, IconMore, IconShield, IconUsers, IconX } from '../icons';
@@ -41,15 +42,15 @@ export function MakingSection() {
 function DraftCard({ draft }: { draft: AppDraft }) {
   const t = useT();
   const when = useWhen();
-  const opening = useStore((s) => s.opening);
-  const trying = opening === `folder:${draft.folder}`;
+  const trying = useStore((s) => s.trial?.folder === draft.folder && s.trial.busy);
   const items = [
     { label: t('appContinue'), onSelect: () => keepMaking(draft), name: 'draft-continue' },
     ...(draft.appId ? [{ label: t('appManage'), onSelect: () => openDialog({ kind: 'app-manage', id: draft.appId, name: draft.name }), name: 'draft-manage' }] : []),
     { label: t('appDraftForget'), onSelect: () => void forgetDraft(draft), name: 'draft-forget' },
   ];
+  // Tried beside the conversation of the assistant that makes it, which can try it too.
   const tryIt = () => {
-    if (!draft.problem && !trying) void runAppFolder(draft.folder);
+    if (!draft.problem && !trying) void tryDraft(draft.agent, draft.folder, draft.path);
   };
   return (
     <section className="card" data-draft={draft.id} onClick={tryIt}>

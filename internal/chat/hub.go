@@ -305,6 +305,8 @@ type Hub struct {
 	// Tools, when set before Connect, are the tools the agent can run on
 	// this machine.
 	Tools Tools
+	// Builtins, set with Tools, are commands Spark answers itself (efp app).
+	Builtins []hosttools.Builtin
 
 	// Kit, when set before Connect, says where the agent's instructions and
 	// skills come from. It is asked on every connect.
@@ -440,7 +442,10 @@ func (h *Hub) Connect() error {
 	h.setState(ctx, StateReady, "")
 	if h.Tools != nil {
 		runner := &hosttools.Runner{Agent: h.name, Folder: filepath.Join(h.workspace, FolderName), Workspace: h.workspace,
-			Lookup: h.Tools.Lookup, Log: h.Tools.Log}
+			Lookup: h.Tools.Lookup, Log: h.Tools.Log, Builtins: map[string]hosttools.Builtin{}}
+		for _, b := range h.Builtins {
+			runner.Builtins[b.Command.Name] = b
+		}
 		ended := h.own(ctx)
 		go func() {
 			defer ended()
@@ -837,6 +842,9 @@ func (h *Hub) writeTools() error {
 	var commands []hosttools.Command
 	if h.Tools != nil {
 		commands = h.Tools.Commands()
+		for _, b := range h.Builtins {
+			commands = append(commands, b.Command)
+		}
 	}
 	return hosttools.WriteCommands(filepath.Join(h.workspace, FolderName), commands)
 }

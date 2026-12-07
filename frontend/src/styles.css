@@ -1004,3 +1004,32 @@ body.resizing iframe { pointer-events: none; }
 .terminal-end { display: flex; align-items: center; gap: 10px; padding: 7px 10px 7px 12px; border-top: 1px solid var(--border); background: var(--sunken); font-size: 12.5px; color: var(--muted); flex: 0 0 auto; }
 .terminal-end > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .terminal-end .error { color: var(--bad); }
+
+/* An app being made, tried in the App tab of the panel (Trial.tsx). Its frame
+   lies over the tab from a host of its own, so it is never taken off the page. */
+.trial-host { position: fixed; z-index: 10; display: flex; width: 640px; height: 480px; background: var(--bg); }
+.trial-host .app-frame { flex: 1 1 auto; }
+.trial { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.trial-head .icon-btn.sm { width: 28px; height: 28px; }
+.trial-note { margin: 8px 10px 0; }
+.notice.bad { color: var(--bad); background: var(--bad-soft); }
+.trial-guard { display: flex; align-items: center; gap: 7px; padding: 6px 10px 6px 12px; border-bottom: 1px solid var(--border); background: var(--sunken); color: var(--muted); font-size: 12px; line-height: 1.45; }
+.trial-guard svg { flex: 0 0 auto; color: var(--ok); }
+.trial-guard.open svg { color: var(--warn); }
+.trial-slot { flex: 1 1 auto; min-height: 140px; background: var(--bg); }
+.trial-errors { flex: 0 0 auto; border-top: 1px solid var(--border); }
+.trial-errors-bar { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px 4px 12px; color: var(--bad); font-size: 12.5px; }
+.trial-errors-bar > span:nth-child(2) { white-space: nowrap; font-weight: 500; }
+.trial-errors-last { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: var(--mono); font-size: 11.5px; }
+.trial-log { max-height: 180px; overflow: auto; margin: 0; padding: 8px 12px; border-top: 1px solid var(--border); background: var(--sunken); font: 11.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.trial-marks { flex: 0 1 auto; max-height: 46%; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.trial-marks-head { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 12px; color: var(--muted); font-size: 12.5px; }
+.trial-marks-head svg { color: #f76b15; }
+.trial-marks-none { padding: 0 12px 10px; color: var(--faint); font-size: 12.5px; }
+.trial-mark-list { list-style: none; margin: 0; padding: 0 8px 10px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.trial-mark { display: flex; align-items: flex-start; gap: 8px; }
+.trial-mark-n { flex: 0 0 auto; min-width: 20px; height: 20px; margin-top: 1px; padding: 0 5px; border-radius: 10px; background: #f76b15; color: #fff; font-size: 12px; font-weight: 600; line-height: 20px; text-align: center; }
+.trial-mark-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.trial-mark-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.trial-mark textarea { width: 100%; resize: vertical; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
+.trial-mark textarea:focus { outline: none; border-color: var(--focus); }

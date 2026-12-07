@@ -60,10 +60,51 @@ whole app that uses each part of the SDK.
 project, `apps/<name>` (`/workspace/apps/<name>` in the sandbox), with a
 first page that opens already, and puts a message to that assistant in the
 message box: the assistant writes the rest from what the member described.
-The app is listed under **Being made**. **Try** opens it from its folder,
-with the same rules and questions as a published app; its files are read
-anew each time, so **Reload** in the app's menu shows a change. **Keep
-working on it** goes back to the assistant.
+The app is listed under **Being made**. **Try** opens it in the **App** tab
+of the panel beside that assistant's conversation, with the same rules and
+questions as a published app. It loads again by itself when its files
+change, and its files are read as **Publish** would send them: hidden files
+and links are not served. **Keep working on it** goes back to the assistant.
+
+## Trying it, for the assistant: `efp app`
+
+Check your own work as you go, the way the member will use it: run
+`efp app` in the sandbox (`efp app --help` lists its commands). The app opens
+in the panel beside your conversation with the member, so they see what you
+do.
+
+- `efp app open apps/<name>` opens it, or loads it again; with no folder it
+  opens the one you are in, or the app you tried last.
+- `efp app logs` shows what it logged since it was loaded: console messages,
+  errors it threw, files it could not load, and Spark calls that failed.
+- `efp app page` shows the page as text, indented as its parts nest. What
+  can be clicked or typed into carries a number: `[3] button "Save"`.
+- `efp app click 3`, `efp app type 2 "2.4.0" --enter`, `efp app press Escape`,
+  `efp app scroll down` use it; a CSS selector works in place of a number.
+  Each prints what the page logged meanwhile, so an error a click causes
+  shows at once.
+- `efp app wait "Saved"` or `efp app wait --selector ".result"` waits for the
+  page to show something (`--gone`: until it is gone).
+- `efp app shot` takes a picture of the app as it is on the member's screen
+  and saves it in `/workspace/.spark/shots/`; read the file to look at it.
+  It works while the member has the conversation in front of them, and not
+  yet on a Mac.
+
+The app loads again before a command when its files changed, so a command
+always sees what you wrote last. A good round: change the files, `efp app
+page`, use the part you changed, `efp app logs`, and `efp app shot` when the
+look matters. Fix what you find before you tell the member it is ready.
+
+While you drive the app, Spark holds back its calls to the member's files and
+connectors (they fail with "held back") unless the member allows them in the
+panel: use sample data in the app while you build it, or ask the member to
+try that part themselves. Calls that need the member's own click (opening a
+link, picking a folder or a file, saving, copying) are refused while you
+drive it.
+
+The member can mark places on the page in the panel and send them to you,
+each with what should change there: a mark names the element (a CSS selector
+and its text), and a picture with the marks' numbers comes with them.
 
 **Publish** takes it to the EFP Portal with no visit there:
 

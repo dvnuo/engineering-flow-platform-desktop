@@ -760,6 +760,14 @@ export interface Api {
   AppGrants(id: string): Promise<AppGrant>;
   /** Takes back what the member allowed the app; it asks again next time. */
   AppForget(id: string): Promise<void>;
+  /** Opens an app of an assistant's project beside its conversation, with Spark's helper in its pages. */
+  AppTry(agent: string, folder: string): Promise<AppOpening>;
+  /** Which version of an app's folder is on disk: it changes when a file in it does. */
+  AppFolderStamp(folder: string): Promise<string>;
+  /** The answer to what the assistant asked of the tried app (appdev:command): JSON, or why not. */
+  AppDevAnswer(id: string, result: string, problem: string): Promise<void>;
+  /** A picture of the tried app with the member's marks, put in the project's uploads folder. */
+  AppTrialPicture(agent: string, box: { x: number; y: number; width: number; height: number; scale: number }): Promise<Attachment>;
   /** The apps being made on this computer, newest first. */
   AppDrafts(): Promise<AppDraft[]>;
   /** Makes a new app in an assistant's project, under apps/, with Spark's guide beside it. */

@@ -54,6 +54,9 @@ type Runner struct {
 	Lookup func(tool string) (Launch, error)
 	// Log receives every request once it has ended; nil for none.
 	Log func(Record)
+	// Builtins are commands Spark answers itself, by name; they come before
+	// any tool of the same name and are not logged.
+	Builtins map[string]Builtin
 
 	// Limits; zero means the default.
 	Poll      time.Duration // how often to look for requests (150 ms)
@@ -160,6 +163,7 @@ func (r *Runner) serve(ctx context.Context, req string) {
 	rec := Record{Time: started, Agent: r.Agent}
 	code, note := r.run(ctx, req, &rec)
 	rec.Exit, rec.Note, rec.Millis = code, note, time.Since(started).Milliseconds()
+	_, builtin := r.Builtins[rec.Tool]
 
 	// The exit code goes in under its final name in one step: the sandbox
 	// takes its presence to mean that the output is complete.
@@ -167,7 +171,7 @@ func (r *Runner) serve(ctx context.Context, req string) {
 	if err := os.WriteFile(tmp, []byte(strconv.Itoa(code)), 0o644); err == nil {
 		_ = os.Rename(tmp, filepath.Join(req, "exit"))
 	}
-	if r.Log != nil {
+	if r.Log != nil && !builtin {
 		r.Log(rec)
 	}
 
@@ -199,6 +203,9 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 	if why := refusedCommand(tool, args); why != "" {
 		return refuse(req, why)
 	}
+	if b, ok := r.Builtins[tool]; ok {
+		return r.runBuiltin(ctx, req, rec, b, args)
+	}
 	launch, err := r.Lookup(tool)
 	if err != nil {
 		return refuse(req, err.Error())
@@ -207,13 +214,7 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 		defer launch.Cleanup()
 	}
 
-	guestDir, _ := os.ReadFile(filepath.Join(req, "cwd"))
-	dir := r.Workspace
-	if mapped, ok := r.hostPath(strings.TrimSpace(string(guestDir))); ok {
-		if info, err := os.Stat(mapped); err == nil && info.IsDir() {
-			dir = mapped
-		}
-	}
+	dir := r.dirOf(req)
 	rec.Dir = dir
 	for i, a := range args {
 		args[i] = r.translate(a)

@@ -7,6 +7,7 @@
 import { useEffect, type RefObject } from 'react';
 import { api, type AppOpening } from './api';
 import { getState, openDialog, useStore } from './store';
+import { heldBack, memberIsInTrial, trialCallFailed } from './trial';
 
 /** The most a message of an app may carry: a file's worth with room. */
 const maxMessage = 32 << 20;
@@ -46,8 +47,14 @@ function askToOpen(app: string, url: string): Promise<boolean> {
   return new Promise((resolve) => openDialog({ kind: 'app-link', app, url, answer: resolve }));
 }
 
-/** Hears the calls of the app open in frame and answers them. */
-export function useAppHost(frame: RefObject<HTMLIFrameElement | null>, running: AppOpening) {
+/**
+ * Hears the calls of the app open in frame and answers them. trial is set for
+ * an app being made, tried beside its assistant's conversation (trial.ts):
+ * the member's own calls need the member there and not the assistant, calls
+ * to the member's files and connectors may be held back, and what fails is
+ * logged for the assistant.
+ */
+export function useAppHost(frame: RefObject<HTMLIFrameElement | null>, running: AppOpening, trial = false) {
   const dark = useStore((s) => s.dark);
   const lang = useStore((s) => s.lang);
   const context = { theme: dark ? 'dark' : 'light', language: lang };
@@ -80,8 +87,16 @@ export function useAppHost(frame: RefObject<HTMLIFrameElement | null>, running: 
         reply(target, msg.id, { error: { code: BadParams, message: 'the call is too large' } });
         return;
       }
-      if (forTheMember.has(msg.method) && !memberIsInApp(frame.current)) {
-        reply(target, msg.id, { error: { code: NotAllowed, message: 'only while the member is working in the app (call it from a click)' } });
+      if (forTheMember.has(msg.method) && !(trial ? memberIsInTrial(frame.current) : memberIsInApp(frame.current))) {
+        const message = 'only while the member is working in the app (call it from a click)';
+        if (trial) trialCallFailed(msg.method, message);
+        reply(target, msg.id, { error: { code: NotAllowed, message } });
+        return;
+      }
+      const held = trial ? heldBack(msg.method) : '';
+      if (held) {
+        trialCallFailed(msg.method, held);
+        reply(target, msg.id, { error: { code: NotAllowed, message: held } });
         return;
       }
       switch (msg.method) {
@@ -108,6 +123,7 @@ export function useAppHost(frame: RefObject<HTMLIFrameElement | null>, running: 
             return;
           }
           const open = await askToOpen(running.app.name, parsed.href);
+          if (trial && !open) trialCallFailed(msg.method, 'the member did not open the link');
           if (open) void api.OpenExternal(parsed.href);
           reply(target, msg.id, open ? { result: { opened: true } } : { error: { code: NotAllowed, message: 'the member did not open the link' } });
           return;
@@ -124,14 +140,17 @@ export function useAppHost(frame: RefObject<HTMLIFrameElement | null>, running: 
       }
       try {
         const answer = await api.AppCall(session, msg.method, text);
+        if (trial && answer.error) trialCallFailed(msg.method, answer.error.message);
         reply(target, msg.id, answer.error ? { error: answer.error } : { result: answer.result ?? {} });
       } catch (e) {
-        reply(target, msg.id, { error: { code: -32000, message: e instanceof Error ? e.message : String(e) } });
+        const message = e instanceof Error ? e.message : String(e);
+        if (trial) trialCallFailed(msg.method, message);
+        reply(target, msg.id, { error: { code: -32000, message } });
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [frame, running]);
+  }, [frame, running, trial]);
 
   return context;
 }

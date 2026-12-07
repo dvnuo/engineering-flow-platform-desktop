@@ -536,6 +536,27 @@ process. **Open an app from a folder…** runs one from this computer, for its
 author. How to write one: `docs/APPS.md`; a whole example:
 `examples/apps/hello`.
 
+An app being made is tried beside its assistant's conversation (`appdev.go`,
+`frontend/src/trial.ts`, `components/Trial.tsx`). **Try** opens it in the
+**App** tab of the side panel, under the same rules and questions as a
+published app, and loads it again by itself when its files change; what it
+throws or logs as an error shows in a bar under it, with **Send to
+assistant**. The assistant tries it too, with `efp app` in its sandbox (open,
+logs, the page as text with numbered parts, click, type, press, scroll,
+wait, a picture), a command Spark answers itself over the same channel as the
+tools on this PC, for an app in that assistant's project only. While the
+assistant drives the app, its calls to the member's files and connectors are
+held back unless the member allows them in the panel, and calls that need the
+member's own click are refused. The member can mark places on the page
+(**Mark**: click an element or drag a box), write what should change at each,
+and send them to the assistant: the composer gets each mark's element and
+note, with a picture of the app with the marks' numbers, to read over before
+sending. The pages of a tried app get a helper script
+(`internal/apps/sdk/dev.js`) that the pages of a published app never get, and
+its files are read from the folder as publishing would send them: no hidden
+files, no links (`internal/apps/folderfs.go`). The picture is taken of Spark's
+own window (`shot_windows.go`); on a Mac there is none yet.
+
 **Tasks** lists the member's tasks on the Portal, newest first, with their
 state, and reads the list again every 20 seconds while it is open. A task
 opens on the Portal, which is where tasks are started and managed. They run
@@ -833,6 +854,7 @@ skills is replaced, when no conversation is busy.
 | `internal/hosttools` | what a sign-in to the Portal brings: the sign-in itself, tools on this PC (downloads, the sandbox's `efp` script, the runner, the proxy, the call log), assistant types, and the lists of apps and tasks |
 | `tools.go`, `work.go` | what the page can call for them, and the demo's stand-in Portal |
 | `apps.go`, `internal/apps`, `frontend/src/apphost.ts` | Spark apps: download and check, the loopback server their frames load from, what they may ask for (storage, files, connectors) and the permissions; the SDK is `internal/apps/sdk`, the guide `docs/APPS.md`, an example `examples/apps/hello` |
+| `appdev.go`, `shot_windows.go`, `shot_other.go`, `internal/hosttools/builtin.go`, `internal/apps/folderfs.go`, `internal/apps/sdk/dev.js`, `frontend/src/trial.ts`, `frontend/src/components/Trial.tsx` | an app being made, tried beside its assistant's conversation: `efp app` (a command Spark answers itself), the picture of the window, the folder read as publishing sends it, the helper in its pages, the App tab with its errors and the member's marks |
 | `internal/selfupdate`, `update.go` | the app's own updates: the check, the download and what is checked of it, the swap and the restart |
 | `usage.go`, `internal/usage` | what was used, kept until the Portal has it (see "Usage on the Portal") |
 | `internal/version` | the version, in one place |
@@ -1038,6 +1060,14 @@ shell through `lor exec`: `ls` and `stty size` (which must match the panel),
 `` Ctrl+` `` closing and opening the panel with the same shell, and `exit 3`
 then **Start again**. The demo's shell is a stand-in that speaks the helper's
 lines; the helper itself runs only in a real sandbox.
+
+`-Script tools\smoke\trial.js` makes a new app in the demo assistant's
+project, writes its page as the assistant would, and drives it with
+`efp app` through the assistant's request folder, as the sandbox's command
+does: open, page, type, click (which must show the error the page logs),
+wait, logs, a picture (`efp app shot`, and the marks' picture into the
+uploads folder), then a change to the page on disk that the next command must
+see. Compare the saved pictures with the window's.
 
 An update of the built app is driven the same way. It needs a Portal that
 offers a newer build (`tools\e2e\portal.py` serves the Portal's own code
@@ -1362,5 +1392,22 @@ on that installation). It was tried in the Go tests: the same id in another
 folder, two accounts, a random id an earlier Spark kept, a computer whose id
 cannot be read, a Mac's id as ioreg prints it, and on this Windows computer.
 Not tried: a Mac.
+
+0.23.0 lets an app being made be tried beside its assistant's conversation,
+by the member and by the assistant with `efp app`, and lets the member mark
+places on it for the assistant (see "Apps and tasks"). It was tried in the Go
+tests (each `efp app` command against a stand-in page, which folder it
+opens, an app only from its assistant's project, the folder's stamp, the
+pictures kept inside the project and the old ones dropped, the command run by
+the runner and kept out of the tools' log, the helper only in a tried app's
+pages, the folder read without hidden files or links), in the browser against
+the stand-ins (Try, the assistant opening, reading, typing and clicking, an
+error caught with its stack, a connector call held back, the errors bar, marks
+by click and by drag with their notes and picture into the composer) and in
+the built app with `tools\smoke\trial.js` (each command through the real
+runner, the error a click caused, the picture cropped to the app and the
+marks' picture, a change on disk loaded again; on a screen at 100% scale).
+Not tried: a screen scaled above 100%, a real sandbox and a Mac, where
+`efp app shot` and the marks' picture are not available yet.
 
 The app starts no task.

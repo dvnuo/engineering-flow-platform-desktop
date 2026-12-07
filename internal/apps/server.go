@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"io/fs"
 	"net"
@@ -18,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // The server hands an app's pages to its frame from an address of its own,
@@ -38,7 +40,7 @@ import (
 // lets frames load from this server only. (Spark's own asset server cannot
 // serve the frame: WebView2 hands it the frame's page, not what the page loads.)
 
-//go:embed sdk/spark-app.js sdk/spark-app.css
+//go:embed sdk/spark-app.js sdk/spark-app.css sdk/dev.js
 var sdkFiles embed.FS
 
 // reserved is the part of an app's address that is Spark's: the SDK and file links.
@@ -54,6 +56,11 @@ type Session struct {
 	Entry  string
 	Ctx    context.Context // ends when the app is closed
 	cancel context.CancelFunc
+
+	// Dev is set for an app tried beside the conversation of the assistant
+	// that makes it: its pages get Spark's helper (sdk/dev.js), which tells
+	// Spark what they log and carries out what the assistant asks of them.
+	Dev bool
 
 	allowed map[string]bool // what the member allowed and the app still asks for
 
@@ -147,9 +154,19 @@ func (s *Server) base(sess *Session) string { return s.FramePrefix() + sess.ID +
 
 // Open starts a session for an app's files, with what it may use; its address is URL(session).
 func (s *Server) Open(app, name, owner string, files fs.FS, entry string, allowed []string) *Session {
+	return s.open(app, name, owner, files, entry, allowed, false)
+}
+
+// OpenDev is Open for an app being made, tried beside its assistant's
+// conversation: its pages get Spark's helper.
+func (s *Server) OpenDev(app, name, owner string, files fs.FS, entry string, allowed []string) *Session {
+	return s.open(app, name, owner, files, entry, allowed, true)
+}
+
+func (s *Server) open(app, name, owner string, files fs.FS, entry string, allowed []string, dev bool) *Session {
 	ctx, cancel := context.WithCancel(context.Background())
 	sess := &Session{
-		ID: randomID(16), App: app, Name: name, Owner: owner, Files: files, Entry: entry, Ctx: ctx, cancel: cancel,
+		ID: randomID(16), App: app, Name: name, Owner: owner, Files: files, Entry: entry, Ctx: ctx, cancel: cancel, Dev: dev,
 		allowed: map[string]bool{}, links: map[string]link{}, picks: map[string]string{},
 	}
 	for _, p := range allowed {
@@ -315,14 +332,95 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if sess.Dev && strings.HasPrefix(mimeOf(file), "text/html") {
+		data = withHelper(data, s.base(sess)+reserved+devScript)
+	}
 	h.Set("Content-Type", mimeOf(file))
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 }
 
+// devScript is the helper put into the pages of an app being tried.
+const devScript = "dev.js"
+
+// withHelper puts the helper's script into a page as its first script: in
+// its head, or before anything else when it has none, so that it hears what
+// the page's own scripts log from their first line.
+func withHelper(page []byte, src string) []byte {
+	tag := []byte(`<script src="` + html.EscapeString(src) + `"></script>`)
+	at := 0
+	lower := asciiLower(page)
+	for _, name := range []string{"head", "html"} {
+		if i := openTag(lower, name); i >= 0 {
+			if end := bytes.IndexByte(lower[i:], '>'); end >= 0 {
+				at = i + end + 1
+				break
+			}
+		}
+	}
+	if at == 0 {
+		// A page with neither: after its doctype, if it has one.
+		if trimmed := bytes.TrimLeftFunc(lower, isSpace); bytes.HasPrefix(trimmed, []byte("<!doctype")) {
+			start := len(lower) - len(trimmed)
+			if end := bytes.IndexByte(lower[start:], '>'); end >= 0 {
+				at = start + end + 1
+			}
+		}
+	}
+	out := make([]byte, 0, len(page)+len(tag))
+	out = append(out, page[:at]...)
+	out = append(out, tag...)
+	return append(out, page[at:]...)
+}
+
+// isSpace says whether a character is space between parts of a page: what
+// may stand before its doctype, a byte-order mark too.
+func isSpace(r rune) bool { return unicode.IsSpace(r) || r == 0xFEFF }
+
+// asciiLower lowers A to Z alone, so that every byte stays where it was.
+func asciiLower(page []byte) []byte {
+	out := make([]byte, len(page))
+	for i, c := range page {
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		out[i] = c
+	}
+	return out
+}
+
+// openTag finds the first <name ...> tag in a page written in lower case:
+// <head> or <head lang=..>, not <header>.
+func openTag(lower []byte, name string) int {
+	from := 0
+	for {
+		i := bytes.Index(lower[from:], []byte("<"+name))
+		if i < 0 {
+			return -1
+		}
+		i += from
+		next := i + 1 + len(name)
+		if next >= len(lower) {
+			return -1
+		}
+		switch lower[next] {
+		case '>', '/':
+			return i
+		}
+		if isSpace(rune(lower[next])) {
+			return i
+		}
+		from = next
+	}
+}
+
 // serveSpark answers the addresses that are Spark's: the SDK, and the member's files the app was given links to.
 func (s *Server) serveSpark(w http.ResponseWriter, r *http.Request, sess *Session, rest string) {
+	if rest == devScript && !sess.Dev {
+		http.NotFound(w, r)
+		return
+	}
 	switch rest {
-	case "spark-app.js", "spark-app.css":
+	case "spark-app.js", "spark-app.css", devScript:
 		data, err := sdkFiles.ReadFile("sdk/" + rest)
 		if err != nil {
 			http.NotFound(w, r)

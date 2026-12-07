@@ -66,6 +66,8 @@ type App struct {
 	apps      *appHost            // Spark apps, once one was listed or opened; see apps.go
 	localApps map[string]localApp // apps opened from a folder, by id (under apps.mu)
 
+	trial trialState // the app being made, tried beside its assistant's conversation; see appdev.go
+
 	termMu    sync.Mutex
 	terms     map[string]*openTerminal // the terminals, by assistant; see terminal.go
 	termCount int                      // terminals started, for their ids
@@ -371,6 +373,7 @@ func (a *App) hub(name string) (*chat.Hub, error) {
 	}
 	h := chat.New(agent.Name, agent.Workspace, lor, st, a.emit)
 	h.Tools = tools
+	h.Builtins = []hosttools.Builtin{a.appBuiltin(agent.Name)}
 	h.Kit = a.kitSource(agent.Name)
 	h.Usage = a.recordCall
 	a.hubs[name] = h

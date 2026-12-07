@@ -11,6 +11,8 @@ import { AgentsPane } from './components/Sidebar';
 import { ConnectorsPane, ConnectorsView } from './components/Connectors';
 import { TasksPane, TasksView } from './components/Portal';
 import { AppHost, AppsPane, AppsView } from './components/Apps';
+import { TrialHost } from './components/Trial';
+import { listenTrial } from './trial';
 import { ChatView, Header } from './components/Chat';
 import { DialogHost, Welcome } from './components/Dialogs';
 import { Toasts } from './components/Common';
@@ -77,6 +79,12 @@ export default function App() {
     boot().catch((e) => setError(errorText(e)));
   }, []);
 
+  // An app being made is tried in the main window, and the assistant's efp app reaches it there.
+  useEffect(() => {
+    if (!booted || single) return;
+    return listenTrial();
+  }, [booted, single]);
+
   // Files dropped anywhere on the window go to the message being written;
   // while they are dragged over it, the conversation says so.
   useEffect(() => {
@@ -142,6 +150,7 @@ export default function App() {
           </>
         ) : page}
         {!needsLor && <AppHost />}
+        {!needsLor && <TrialHost />}
         <DropHint />
       </main>
       <DialogHost />

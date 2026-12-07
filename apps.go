@@ -277,11 +277,15 @@ func (a *App) AppOpen(id string) (AppOpening, error) {
 	}
 	grant, _ := d.Store.Grant(app.ID)
 	a.recordOpen(app.ID)
-	return a.openSession(h, d, card, files, entry, apps.InForce(card.Permissions, grant.Permissions)), nil
+	return a.openSession(h, d, card, files, entry, apps.InForce(card.Permissions, grant.Permissions), false), nil
 }
 
-func (a *App) openSession(h *appHost, d *apps.Dispatcher, card AppCard, files fs.FS, entry string, allowed []string) AppOpening {
-	sess := h.server.Open(card.ID, card.Name, card.Owner, files, entry, allowed)
+func (a *App) openSession(h *appHost, d *apps.Dispatcher, card AppCard, files fs.FS, entry string, allowed []string, dev bool) AppOpening {
+	open := h.server.Open
+	if dev {
+		open = h.server.OpenDev
+	}
+	sess := open(card.ID, card.Name, card.Owner, files, entry, allowed)
 	h.mu.Lock()
 	h.sessions[sess.ID] = d
 	h.mu.Unlock()
@@ -417,7 +421,12 @@ func (a *App) AppOpenFolder(folder string) (AppOpening, error) {
 		}
 	}
 	folder = filepath.Clean(folder)
-	files := os.DirFS(folder)
+	return a.openLocal(h, folder, os.DirFS(folder), false)
+}
+
+// openLocal opens the app of a folder on this computer, whose files are files;
+// dev puts Spark's helper into its pages.
+func (a *App) openLocal(h *appHost, folder string, files fs.FS, dev bool) (AppOpening, error) {
 	manifest, err := apps.ReadManifest(files)
 	if err != nil {
 		return AppOpening{}, err
@@ -437,8 +446,13 @@ func (a *App) AppOpenFolder(folder string) (AppOpening, error) {
 		Version: "local", Permissions: manifest.Permissions, Local: true, Folder: folder,
 		Allowed: !apps.MustAsk(grant, ok, localOwner, manifest.Permissions),
 	}
+	// An app tried beside its assistant's conversation is the member's own
+	// work: there is nothing to allow while it asks for nothing.
+	if dev && len(manifest.Permissions) == 0 {
+		card.Allowed = true
+	}
 	if !card.Allowed {
 		return AppOpening{Ask: true, App: card}, nil
 	}
-	return a.openSession(h, d, card, files, manifest.Entry, apps.InForce(manifest.Permissions, grant.Permissions)), nil
+	return a.openSession(h, d, card, files, manifest.Entry, apps.InForce(manifest.Permissions, grant.Permissions), dev), nil
 }
