@@ -6,10 +6,10 @@
 // to allow, and what the page asks.
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { api, appWindow, type AgentView, type BrowserAsk, type BrowserBox, type BrowserDialog, type BrowserState } from '../api';
+import { api, appWindow, type AgentView, type BrowserAsk, type BrowserBox, type BrowserDialog, type BrowserState, type BrowserTabInfo } from '../api';
 import { fail, getState, putBrowser, useStore, useT } from '../store';
 import type { Key } from '../i18n';
-import { IconAlert, IconBack, IconForward, IconGlobe, IconPointer, IconPower, IconRefresh, IconStop, IconWindow } from '../icons';
+import { IconAlert, IconBack, IconForward, IconGlobe, IconPlus, IconPointer, IconPower, IconRefresh, IconStop, IconWindow, IconX } from '../icons';
 
 // The page is placed in order: a hide must not land after the place that follows it.
 let placing: Promise<unknown> = Promise.resolve();
@@ -87,7 +87,7 @@ function usePlacement(agent: string, slot: React.RefObject<HTMLDivElement | null
 }
 
 const blank = (agent: string): BrowserState => ({
-  agent, open: false, url: '', title: '', loading: false, canBack: false, canForward: false, held: false, driving: false, ask: null, dialog: null, problem: '',
+  agent, tabs: [], active: 0, open: false, url: '', title: '', loading: false, canBack: false, canForward: false, held: false, driving: false, ask: null, dialog: null, problem: '',
 });
 
 export function BrowserTab({ agent }: { agent: AgentView }) {
@@ -106,6 +106,8 @@ export function BrowserTab({ agent }: { agent: AgentView }) {
   useEffect(() => {
     if (!editing) setAddress(b.url === 'about:blank' ? '' : b.url);
   }, [b.url, editing]);
+  // Another tab: what was typed for the one before is let go.
+  useEffect(() => setEditing(false), [b.active]);
   usePlacement(name, slot);
 
   const go = (how: 'back' | 'forward' | 'reload' | 'stop') => void api.BrowserGo(name, how).catch(fail);
@@ -118,8 +120,13 @@ export function BrowserTab({ agent }: { agent: AgentView }) {
     void api.BrowserNavigate(name, typed).catch(fail);
   };
 
+  const newTab = () => void api.BrowserNewTab(name).then(() => {
+    requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[data-field="browser-address"]')?.focus());
+  }).catch(fail);
+
   return (
     <div className="browser" data-browser={name}>
+      {b.tabs.length > 1 && <TabStrip agent={name} tabs={b.tabs} active={b.active} asked={b.ask?.tab ?? 0} />}
       <form className="preview-head browser-bar" onSubmit={submit}>
         <button type="button" className="icon-btn sm" title={t('browserBack')} aria-label={t('browserBack')} data-action="browser-back" disabled={!b.canBack} onClick={() => go('back')}>
           <IconBack size={15} />
@@ -154,6 +161,9 @@ export function BrowserTab({ agent }: { agent: AgentView }) {
             }
           }}
         />
+        <button type="button" className="icon-btn sm" title={t('browserNewTab')} aria-label={t('browserNewTab')} data-action="browser-new-tab" disabled={off} onClick={newTab}>
+          <IconPlus size={15} />
+        </button>
         {b.driving && !b.held && <span className="browser-driving" title={t('browserDriving')} aria-label={t('browserDriving')} data-note="driving" />}
         <button
           type="button" className={`icon-btn sm${b.held ? ' on' : ''}`} title={b.held ? t('browserGiveBack') : t('browserTake')} aria-pressed={b.held}
@@ -164,7 +174,7 @@ export function BrowserTab({ agent }: { agent: AgentView }) {
         <button type="button" className="icon-btn sm" title={t('browserOutside')} aria-label={t('browserOutside')} data-action="browser-outside" disabled={!b.open} onClick={() => void api.BrowserOutside(name).catch(fail)}>
           <IconWindow size={14} />
         </button>
-        <button type="button" className="icon-btn sm" title={t('browserClose')} aria-label={t('browserClose')} data-action="browser-close" disabled={!b.open} onClick={() => void api.BrowserClose(name).catch(fail)}>
+        <button type="button" className="icon-btn sm" title={t('browserClose')} aria-label={t('browserClose')} data-action="browser-close" disabled={b.tabs.length === 0} onClick={() => void api.BrowserClose(name).catch(fail)}>
           <IconPower size={14} />
         </button>
       </form>
@@ -176,7 +186,8 @@ export function BrowserTab({ agent }: { agent: AgentView }) {
           <button type="button" className="btn small" data-action="browser-give-back" onClick={() => void api.BrowserHold(name, false).catch(fail)}>{t('browserGiveBack')}</button>
         </div>
       )}
-      {b.ask && <AskBar agent={name} ask={b.ask} />}
+      {/* The question shows over its own tab; elsewhere the strip marks that tab. */}
+      {b.ask && (b.ask.tab === b.active || b.tabs.length < 2) && <AskBar agent={name} ask={b.ask} />}
       {b.dialog && <DialogBar key={b.dialog.message + b.dialog.kind} agent={name} dialog={b.dialog} />}
       {b.problem && <div className="notice bad browser-note" data-note="problem"><IconAlert size={13} /> <span>{b.problem}</span></div>}
       <div ref={slot} className="browser-slot">
@@ -194,6 +205,48 @@ export function BrowserTab({ agent }: { agent: AgentView }) {
       </div>
     </div>
   );
+}
+
+/** The browser's tabs, when it has more than one: pick one, close one (or middle-click it). */
+function TabStrip({ agent, tabs, active, asked }: { agent: string; tabs: BrowserTabInfo[]; active: number; asked: number }) {
+  const t = useT();
+  const pick = (id: number) => void api.BrowserSelectTab(agent, id).catch(fail);
+  const close = (id: number) => void api.BrowserCloseTab(agent, id).catch(fail);
+  return (
+    <div className="browser-tabs" role="tablist" aria-label={t('browserTabs')}>
+      {tabs.map((tab) => {
+        const label = tab.title || hostOf(tab.url) || t('browserNewTab');
+        // Its page, or the assistant about it, waits for the member.
+        const asking = tab.asking || tab.id === asked;
+        return (
+          <div
+            key={tab.id} className={`browser-tab${tab.id === active ? ' on' : ''}`} data-tab={tab.id}
+            onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); close(tab.id); } }}
+          >
+            <button
+              type="button" role="tab" aria-selected={tab.id === active} className="browser-tab-pick" data-action="browser-tab"
+              title={[tab.title, tab.url, asking ? t('browserTabAsks') : ''].filter(Boolean).join('\n')}
+              onClick={() => pick(tab.id)}
+            >
+              {(asking || tab.loading) && <span className={`browser-tab-dot${asking ? ' asks' : ''}`} aria-label={asking ? t('browserTabAsks') : undefined} />}
+              <span className="browser-tab-title">{label}</span>
+            </button>
+            <button type="button" className="browser-tab-close" title={t('browserCloseTab')} aria-label={t('browserCloseTab')} data-action="browser-close-tab" onClick={() => close(tab.id)}>
+              <IconX size={11} />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function hostOf(address: string): string {
+  try {
+    return new URL(address).hostname;
+  } catch {
+    return '';
+  }
 }
 
 const whyKeys: Record<string, Key> = {

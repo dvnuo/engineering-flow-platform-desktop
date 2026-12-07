@@ -256,9 +256,18 @@ func TestTheBrowserDrivesARealPage(t *testing.T) {
 	h.m.AnswerDialog("a", true, "")
 	contains(t, h.must("wait", "confirmed"), "waited")
 
-	// A page that would open a window opens in this one.
-	contains(t, h.must("click", "#pop"), `"Popup"`)
-	h.must("back")
+	// A page that would open a window opens a tab beside it, which comes into use.
+	contains(t, h.must("click", "#pop"), "opened a new tab, [2], which is now the one in use", `"Popup"`)
+	contains(t, h.must("page"), "popped")
+	contains(t, h.must("tabs"), ` [1] "Spark test"`, `*[2] "Popup"`)
+	contains(t, h.must("open", srv.URL+"/next?q=tabs", "--new"), `"Next page"`, "(tab [3]; 3 tabs are open)")
+	contains(t, h.must("tab", "1"), `"Spark test"`)
+	contains(t, h.must("page"), "Hello from the test")
+	contains(t, h.must("close", "2"), "Closed tab [2]")
+	contains(t, h.must("close", "3"), "Closed tab [3]")
+	if s := h.m.State("a"); len(s.Tabs) != 1 || s.Active != 1 {
+		t.Fatalf("tabs left: %+v", s)
+	}
 
 	// Scrolling, and a picture.
 	contains(t, h.must("scroll", "down"), "scrolled to")

@@ -149,6 +149,27 @@
     await sleep(1500);
     await placed('restored');
 
+    // Tabs: a page in a new tab comes into use; the strip shows both, and the
+    // page shown is always the tab in use, the one the commands act on.
+    const second = await efp('open', url + 'sent?body=second%20tab', '--new');
+    expect(/^exit 0/.test(second) && /"Sent"/.test(second) && /tab \[2\]; 2 tabs are open/.test(second), 'open --new opened a second tab');
+    await until('the tab strip', () => all('.browser-tab').length === 2 && one('.browser-tab.on').dataset.tab === '2');
+    await sleep(1000);
+    await placed('second tab');
+    await shot('b7-second-tab');
+    const listed = await efp('tabs');
+    expect(/ \[1\] "Smoke mail"/.test(listed) && /\*\[2\] "Sent"/.test(listed), 'efp browser tabs lists both');
+    one('.browser-tab[data-tab="1"] .browser-tab-pick').click();
+    await until('tab 1 in use', () => one('.browser-tab.on').dataset.tab === '1');
+    const where = await efp('where');
+    expect(/Smoke mail/.test(where) && /tab \[1\]/.test(where), 'the commands act on the tab the member picked');
+    await sleep(1000);
+    await placed('first tab again');
+    await shot('b8-first-tab-again');
+    const closed = await efp('close', '2');
+    expect(/^exit 0/.test(closed) && /Closed tab \[2\]/.test(closed), 'efp browser close 2 closed the second tab');
+    await until('the strip gone', () => !one('.browser-tabs'));
+
     await efp('close');
     await report('PASSED');
   } catch (e) {

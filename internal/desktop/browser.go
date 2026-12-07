@@ -1,6 +1,6 @@
 package desktop
 
-// The browser beside a conversation (internal/browser): a page for each
+// The browser beside a conversation (internal/browser): a browser with tabs for each
 // assistant on the member's computer, which the member sees and uses in the
 // panel's Browser tab and the assistant drives with `efp browser`. The page
 // is in the main window alone, laid over the tab where the page asks
@@ -128,7 +128,34 @@ func (a *App) BrowserDialog(agent string, accept bool, text string) {
 	}
 }
 
-// BrowserClose closes agent's page.
+// BrowserNewTab opens an empty tab beside the one in use and shows it.
+func (a *App) BrowserNewTab(agent string) error {
+	if a.browserOff() {
+		return errors.New("the browser is switched off in Settings")
+	}
+	if _, ok := a.data().Agent(agent); !ok {
+		return errors.New("no assistant named " + agent)
+	}
+	return a.browsers().NewTab(agent)
+}
+
+// BrowserSelectTab shows the tab numbered id; the assistant's commands act on it.
+func (a *App) BrowserSelectTab(agent string, id int) error {
+	if !browserSupported() {
+		return nil
+	}
+	return a.browsers().SelectTab(agent, id)
+}
+
+// BrowserCloseTab closes the tab numbered id; the last one closes the browser.
+func (a *App) BrowserCloseTab(agent string, id int) error {
+	if !browserSupported() {
+		return nil
+	}
+	return a.browsers().CloseTab(agent, id)
+}
+
+// BrowserClose closes agent's browser, every tab of it.
 func (a *App) BrowserClose(agent string) {
 	if browserSupported() {
 		a.browsers().Close(agent)
@@ -230,7 +257,7 @@ func (a *App) browserBuiltin(agent string) hosttools.Builtin {
 	return hosttools.Builtin{
 		Command: hosttools.Command{
 			Name: "browser", ViaEntry: true,
-			About: "use the web browser in the panel beside the conversation, on the member's computer: open pages, read them, " +
+			About: "use the web browser in the panel beside the conversation, on the member's computer: open pages in tabs, read them, " +
 				"click and type, take pictures (`efp browser --help`)",
 		},
 		Off: a.browserOff,

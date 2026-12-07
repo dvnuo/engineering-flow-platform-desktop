@@ -51,6 +51,14 @@ func sparkPageDialog(page C.uint64_t, kind C.int, message, def *C.char) {
 	pageDialog(uint64(page), int(kind), C.GoString(message), C.GoString(def))
 }
 
+//export sparkPagePopup
+func sparkPagePopup(page C.uint64_t, address *C.char) C.int {
+	if pagePopup(uint64(page), C.GoString(address)) {
+		return 1
+	}
+	return 0
+}
+
 //export sparkPageCrashed
 func sparkPageCrashed(page C.uint64_t) {
 	pageCrashed(uint64(page))

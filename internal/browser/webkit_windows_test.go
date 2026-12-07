@@ -157,7 +157,7 @@ func TestTheMacsWayDrivesARealPage(t *testing.T) {
 
 	eval := func(expr string, out any) {
 		t.Helper()
-		tab := h.m.existing("a")
+		tab := h.m.active("a")
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		if err := tab.eval(ctx, tab.current(), expr, out); err != nil {
@@ -202,7 +202,7 @@ func TestTheMacsWayDrivesARealPage(t *testing.T) {
 	// Spark never types a password: not by the command, and not by the keys.
 	h.fails("password", "type", "#pw", "secret")
 	eval("(document.getElementById('pw').focus(), true)", nil)
-	tab := h.m.existing("a")
+	tab := h.m.active("a")
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	if _, err := tab.current().cdp(ctx, "Input.insertText", map[string]any{"text": "hunter2"}); !errors.Is(err, errSecret) {

@@ -279,6 +279,13 @@ func pageDialog(id uint64, kind int, message, def string) {
 	}
 }
 
+// pagePopup says whether Spark opened address, which the page would open in
+// a window of its own, in a new tab; when it did not, the page goes there.
+func pagePopup(id uint64, address string) bool {
+	v := pageOf(id)
+	return v != nil && !v.closed.Load() && v.t.popup(address)
+}
+
 func pageCrashed(id uint64) {
 	if v := pageOf(id); v != nil && !v.closed.Load() {
 		v.t.crashed()
@@ -334,10 +341,10 @@ func downloadEnded(part string, ok bool, why string) {
 		}
 		why = err.Error()
 	}
-	t.mu.Lock()
-	name := t.waiting[final]
-	delete(t.waiting, final)
-	t.mu.Unlock()
+	t.b.mu.Lock()
+	name := t.b.waiting[final]
+	delete(t.b.waiting, final)
+	t.b.mu.Unlock()
 	if name == "" {
 		name = filepath.Base(final)
 	}

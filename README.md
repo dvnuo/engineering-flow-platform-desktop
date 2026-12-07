@@ -637,18 +637,19 @@ schedules nothing itself.
 The **Browser** tab of the side panel (or the globe in the conversation's top
 bar) holds a web browser of the assistant's own, on this computer
 (`internal/desktop/browser.go`, `internal/browser`, `components/Browser.tsx`). The member uses
-it as any browser: an address bar, back, forward, reload. The assistant
-drives the same page with `efp browser` in its sandbox, a command Spark
+it as any browser: tabs, an address bar, back, forward, reload. The assistant
+drives the same pages with `efp browser` in its sandbox, a command Spark
 answers itself, as it answers `efp app`:
 
 ```
-efp browser open <address>         efp browser page         efp browser where
+efp browser open <address> [--new] efp browser page         efp browser where
+efp browser tabs                   efp browser tab <n>      efp browser close [<n>] [--all]
 efp browser click <n|selector> [--force]
 efp browser type <n|selector> <text> [--enter]
 efp browser press <key>            efp browser scroll <down|up|top|bottom|n|selector>
 efp browser wait <text> [--gone] [--timeout <seconds>]
 efp browser wait --selector <css> [--gone] [--timeout <seconds>]
-efp browser back | forward | reload | close
+efp browser back | forward | reload
 efp browser shot [<file.png>] [--full]
 ```
 
@@ -656,9 +657,29 @@ efp browser shot [<file.png>] [--full]
 clicked or typed into; the numbers are what `click` and `type` take. Clicks
 and keys are the engine's own input, as a person's are (on a Mac a key is
 pressed by a script in the page: see "On a Mac"), and the page is read in a
-script world of Spark's own that the page's scripts cannot see. A page
-that would open a window opens in this one, and a download lands in the
-project's `downloads` folder (`/workspace/downloads/`).
+script world of Spark's own that the page's scripts cannot see. A download
+lands in the project's `downloads` folder (`/workspace/downloads/`).
+
+The browser keeps up to eight tabs, numbered `[1]`, `[2]` and so on; a
+number stays with its tab while it is open. One tab is in use at a time:
+the panel shows it, and every command but `open --new`, `tabs`, `tab` and
+`close <n>` acts on it. `open` goes to an address in the tab in use;
+`open --new` opens a tab beside it, which comes into use, so a page the
+assistant still needs stays where it was and `tab <n>` goes back to it. A
+page that would open a window (a link to a new window, a script's
+`window.open`) opens a tab beside its own, and when that page is the one in
+use the new tab comes into use; with eight tabs open it opens in its own tab
+instead. `close` closes the tab in use (the next one comes into use),
+`close <n>` another, and `close --all` the browser. `where` names the tab
+in use when more than one is open, and `tabs` lists them with the one in
+use marked `*`. When more than one tab is open the panel shows a strip of
+them above the address bar: a click brings a tab into use (the assistant is
+told so with its next command), the cross or the middle button closes one,
+a dot marks a tab still loading or asking the member something, and `+`
+opens a new one at the address bar. What happens in a tab that is not in
+use (its page does not load, asks the member something, opens a tab, or its
+process ends) is told to the assistant with its next command, with the
+tab's number.
 
 What the browser holds back:
 
@@ -671,7 +692,7 @@ What the browser holds back:
   shortcut (a key with Control, Alt or the Windows key, Command on a Mac,
   other than select all, copy, cut, paste, undo and redo) show a bar in the tab
   with what the assistant would do. **Allow once**, **Allow on <site>**
-  (while the browser stays on that site) or **Don't allow**; with no answer
+  (while the tab stays on that site) or **Don't allow**; with no answer
   in five minutes it is not done. The taskbar button flashes while it waits,
   and a note says so when the member looks at another assistant.
 - **The member can take it over**: the pointer button in the tab's bar.
@@ -696,8 +717,8 @@ own on Windows, a view beside Spark's page in its window on a Mac): it shows
 in the main window only (not in a conversation's own window), and hides
 while a menu or a dialog of Spark's lies over it. On Windows it stops a few
 pixels short of the window's edges, which Spark's page watches for the
-pointer to resize the window by. Each assistant has one
-page. It needs no Portal sign-in. On a Mac it needs macOS 11 or later; below
+pointer to resize the window by. Each assistant has tabs of its own, and
+only the tab in use is shown. It needs no Portal sign-in. On a Mac it needs macOS 11 or later; below
 that the tab is not shown and `efp browser` says it is not available.
 
 ## Usage on the Portal
@@ -1295,7 +1316,9 @@ it with `efp browser`: open (the Browser tab must come forward with the page
 over it), page, a password refused, type, a click on **Send** that waits for
 **Allow once** in the tab, then Settings over the page (which must hide it),
 the member taking it over (the assistant's click must wait), a picture, and
-the Files tab and back, the window maximised and restored; each time the page is placed it asks Windows whose
+the Files tab and back, the window maximised and restored, a second tab
+(`open --new`, the strip, `tabs`, a click on the first tab in the strip,
+`close 2`); each time the page is placed it asks Windows whose
 window lies under the window's right and bottom edges, which must be Spark's
 page, not the browser's, or the window could not be resized from them. The
 browser's own tests drive a real WebView2 page in
@@ -1852,5 +1875,23 @@ the start screen no longer centres its text. The welcome and the cards grow with
 the conversation's text size; a card's dialog keeps the usual size. Tried with the Go tests
 on Windows, `go vet` for Windows and a Mac, and in the built app with
 `tools\smoke\starters.js`; not tried on a Mac or with a real Portal.
+
+0.29.0 gives the browser tabs. The assistant went from site to site in its
+one page and lost the page it was on each time: now `open --new` opens a
+tab beside the one in use, `tabs` lists them, `tab <n>` goes back to one
+and `close <n>` closes one, up to eight at a time. A page that would open a
+window opens a tab beside its own instead of going there itself (on
+Windows WebView2's new window, on a Mac WebKit's), and the command that
+clicked says so. The panel shows a strip of the tabs when more than one is
+open. What the member allowed on a site, a page's question and a page that
+stopped working belong to their tab; the member's hold, a question about
+sending and downloads still belong to the assistant's browser as a whole,
+and the panel's close button still closes it all. Tried with the Go tests on
+Windows (tabs against a stand-in engine, and a real WebView2 page: a link to
+a new window becoming tab 2, `open --new`, `tab`, `close`), `go vet` for
+Windows and a Mac (without cgo), and the panel in the browser against the
+stand-ins (the strip, a page asking in a tab not in use, `+`, closing).
+Not tried: the Objective-C that hands a new window to Spark on a Mac
+(never compiled), and the strip in the built app.
 
 The app starts no task.
