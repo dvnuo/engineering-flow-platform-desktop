@@ -189,7 +189,8 @@ func (s Suggestions) tidy(source string) Suggestions {
 		}
 		group := SuggestionGroup{ID: clip(g.ID, 64), Items: []SuggestionItem{}}
 		for _, item := range g.Items {
-			if item.Value = clip(strings.TrimSpace(item.Value), maxSuggestText); item.Value == "" {
+			// A value goes into the prompt as it is: one too long to keep whole is no row.
+			if item.Value = strings.TrimSpace(item.Value); item.Value == "" || utf8.RuneCountInString(item.Value) > maxSuggestText {
 				continue
 			}
 			if len(group.Items) == maxSuggestItems {

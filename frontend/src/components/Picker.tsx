@@ -127,7 +127,9 @@ export const flatItems = (groups: StarterGroup[]) => groups.flatMap((g) => g.ite
 
 // --- asking the Portal ---
 
-let sources: { signin: string; promise: Promise<Map<string, StarterSource>> } | null = null;
+let sources: { signin: string; at: number; none: boolean; promise: Promise<Map<string, StarterSource>> } | null = null;
+// A Portal that offered no list (one from before it had them) is asked again after a while: it may have been upgraded.
+const NONE_OFFERED_MS = 5 * 60000;
 const memo = new Map<string, { at: number; promise: Promise<StarterList> }>();
 
 /** Who is signed in to which Portal: the lists are theirs, and asked again for another. '' while nobody is. */
@@ -138,13 +140,18 @@ export function useSignin(): string {
 /** The lists the Portal offers, by id. Without a sign-in none: every field is a plain text box. */
 function loadSources(signin: string): Promise<Map<string, StarterSource>> {
   if (!signin) return Promise.resolve(new Map());
-  if (sources?.signin !== signin) {
+  if (sources?.signin !== signin || (sources.none && Date.now() - sources.at > NONE_OFFERED_MS)) {
     memo.clear();
-    const mine = {
+    const mine: NonNullable<typeof sources> = {
       signin,
+      at: Date.now(),
+      none: false,
       promise: api
         .StarterSources()
-        .then((list) => new Map((list ?? []).map((s) => [s.id, s] as const)))
+        .then((list) => {
+          mine.none = !list?.length;
+          return new Map((list ?? []).map((s) => [s.id, s] as const));
+        })
         .catch(() => {
           // Asked again next time: one failure must not leave every card a plain box.
           if (sources === mine) sources = null;

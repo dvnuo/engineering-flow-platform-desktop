@@ -143,6 +143,7 @@ func TestAListIsWhatThePageShows(t *testing.T) {
 					"badge": "#7", "status": "open", "count": 2, "url": "https://github.example/o/r/pull/7",
 					"fields": map[string]any{"repo": "o/r", "Bad-Name": "x"}},
 				map[string]any{"value": "  ", "title": "No value"},
+				map[string]any{"value": "https://github.example/" + strings.Repeat("x", 600), "title": "Too long to send whole"},
 			}},
 			map[string]any{"id": "mine", "items": rows},
 			map[string]any{"id": "empty", "items": []any{}},
