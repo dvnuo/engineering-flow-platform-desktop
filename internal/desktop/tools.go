@@ -14,6 +14,7 @@ import (
 	"engineering-flow-platform-spark/internal/demo/fakegithub"
 	"engineering-flow-platform-spark/internal/demo/fakeportal"
 	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/portalapi"
 	"engineering-flow-platform-spark/internal/sysproxy"
 )
 
@@ -34,7 +35,7 @@ func (a *App) portalAddress() string {
 	if set := a.main.Settings().PortalURL; set != "" {
 		return set
 	}
-	address, _ := hosttools.NormalizePortal(PortalURL)
+	address, _ := portalapi.Normalize(PortalURL)
 	return address
 }
 
@@ -194,12 +195,12 @@ func (a *App) RefreshTools() (hosttools.Status, error) {
 func (a *App) ConnectorForm(id string) (json.RawMessage, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	return a.toolbox().ConnectorForm(ctx, id)
+	return a.toolbox().Portal().ConnectorForm(ctx, id)
 }
 
 // SaveConnector stores a connector's form on the Portal as the member's own
 // settings, the way the Portal's Connectors page does.
-func (a *App) SaveConnector(id string, body map[string]any) (hosttools.ConnectorSaved, error) {
+func (a *App) SaveConnector(id string, body map[string]any) (portalapi.ConnectorSaved, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	return a.toolbox().SaveConnector(ctx, id, body)
@@ -207,7 +208,7 @@ func (a *App) SaveConnector(id string, body map[string]any) (hosttools.Connector
 
 // SetConnectorMode makes a connector follow the member's group's Default
 // connectors ("system") or the member's own ("custom").
-func (a *App) SetConnectorMode(id, mode string) (hosttools.ConnectorSaved, error) {
+func (a *App) SetConnectorMode(id, mode string) (portalapi.ConnectorSaved, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	return a.toolbox().SetConnectorMode(ctx, id, mode)

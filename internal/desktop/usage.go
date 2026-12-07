@@ -9,6 +9,7 @@ import (
 
 	"engineering-flow-platform-spark/internal/hosttools"
 	"engineering-flow-platform-spark/internal/opencode"
+	"engineering-flow-platform-spark/internal/portalapi"
 	"engineering-flow-platform-spark/internal/usage"
 )
 
@@ -101,7 +102,7 @@ func (a *App) sendUsage(ctx context.Context) {
 	defer cancel()
 	_ = a.used.Flush(ask, func(ctx context.Context, report usage.Report, member bool) error {
 		err := m.PostUsage(ctx, report, member)
-		var refused *hosttools.Refusal
+		var refused *portalapi.Refusal
 		if errors.As(err, &refused) && (refused.Code == http.StatusBadRequest || refused.Code == http.StatusRequestEntityTooLarge || refused.Code == http.StatusUnprocessableEntity) {
 			return fmt.Errorf("%w: %v", usage.ErrRefused, err)
 		}

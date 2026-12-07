@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"engineering-flow-platform-spark/internal/chat"
-	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/portalapi"
 	"engineering-flow-platform-spark/internal/store"
 )
 
@@ -133,8 +133,8 @@ func (a *App) SetAgentKit(name string, choice store.KitChoice) (AgentKitView, er
 }
 
 // PortalTasks lists the member's own tasks on the Portal.
-func (a *App) PortalTasks() (hosttools.PortalTasks, error) {
+func (a *App) PortalTasks() (portalapi.PortalTasks, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	return a.toolbox().Tasks(ctx)
+	return a.toolbox().Portal().Tasks(ctx)
 }

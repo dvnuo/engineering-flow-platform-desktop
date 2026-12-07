@@ -1012,7 +1012,8 @@ skills is replaced, when no conversation is busy.
 | `internal/chat` | one hub per agent: connect, sessions, messages, permissions, questions, the agent's instructions and skills, recovery |
 | `internal/kit` | copies instructions and skills from a folder into the project folder, as OpenCode reads them |
 | `internal/store` | settings, the agent list (with each agent's source of instructions and skills) and cached transcripts |
-| `internal/hosttools` | what a sign-in to the Portal brings: the sign-in itself, tools on this PC (downloads, the sandbox's `efp` script, the runner, the call log), assistant types, and the lists of apps and tasks |
+| `internal/hosttools` | what a sign-in to the Portal brings: the sign-in as this computer keeps it, tools on this PC (downloads, the sandbox's `efp` script, the runner, the call log), and the instructions and skills of assistant types |
+| `internal/portalapi` | the calls to the Portal's desktop side, with what their answers and errors mean: signing in, the member's profile, shared conversations, connector forms, Spark apps and publishing them, assistant types' files, tasks and usage; `hosttools` holds the sign-in and hands out a client for it |
 | `internal/sysproxy` | the proxy the tools and the app's own requests go through: the app's proxy variables, or else the system's setting (WinHTTP on Windows, `scutil --proxy` on a Mac) |
 | `internal/secret` | what is kept of the member's sign-in and connectors, sealed for this account of this computer (DPAPI on Windows, a key in the login keychain on a Mac) |
 | `internal/desktop/tools.go`, `internal/desktop/work.go` | what the page can call for them, and the demo's stand-in Portal |
@@ -1163,9 +1164,11 @@ installed), the runner (time limit, cancelling, a caller that went away,
 paths under `/workspace`), the whole of signing in,
 switching on, downloading and handing a tool its settings, an assistant
 type's download (fetched once, again when it changes, kept when the Portal
-cannot be asked) and the lists of apps and tasks, against the stand-in
-Portal. The `sysproxy` tests cover the Windows proxy rules and the `secret`
-tests sealing with a key.
+cannot be asked), shared conversations, connector forms, the usage report and
+the lists of apps and tasks, against the stand-in Portal. The `portalapi`
+tests cover what an address typed in may be and that the sign-in is sent to
+the Portal alone. The `sysproxy` tests cover the Windows proxy rules and the
+`secret` tests sealing with a key.
 The `selfupdate` tests cover the version rules and what the Portal's
 description of a build must hold, every refusal (an older build, a build for
 another kind of computer, a download that was changed, a build that says it
@@ -1793,5 +1796,13 @@ header and the panel do not. The choice is kept on this computer; a
 conversation's own window hears of a change through the page's storage
 event, which was not tried in the built app. Tried in the browser view of
 the page (`npm run dev`).
+
+0.27.8 changes no behaviour: the calls to the Portal left `internal/hosttools`
+for `internal/portalapi`, a client the tools' manager hands out with the
+sign-in as it stands. The manager keeps the sign-in, the switches, the
+downloads and the tools; shares, apps, publishing, tasks and connector forms
+are called through the client. Tried with the Go tests on Windows, `go vet`
+for Windows and a Mac, and in the built app with `tools\smoke\window.js`,
+`tools\smoke\apps.js` and `tools\smoke\drive.js`.
 
 The app starts no task.

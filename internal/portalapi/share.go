@@ -1,14 +1,10 @@
-package hosttools
+package portalapi
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/url"
-	"time"
 )
 
 // ShareState is how a conversation is shared on the Portal, as it last said.
@@ -50,85 +46,50 @@ var ErrNoShares = errors.New("this EFP Portal cannot keep shared conversations y
 
 func sharePath(key string) string { return "/api/desktop/shares/" + url.PathEscape(key) }
 
-// send makes one call about a share. A copy can be megabytes, so it has
-// longer than a read to get there.
-func (m *Manager) send(ctx context.Context, method, path string, body any, out any) (string, error) {
-	m.mu.Lock()
-	s := m.sess
-	m.mu.Unlock()
-	if s.Token == "" {
-		return "", errors.New("sign in to the EFP Portal first")
-	}
-	var payload io.Reader
-	if body != nil {
-		data, err := json.Marshal(body)
-		if err != nil {
-			return "", err
-		}
-		payload = bytes.NewReader(data)
-	}
-	ask, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	defer cancel()
-	req, err := portalRequest(ask, s, method, path, payload)
-	if err != nil {
-		return "", err
-	}
-	if m.Lang != nil {
-		if lang := m.Lang(); lang != "" {
-			req.Header.Set("Accept-Language", lang)
-		}
-	}
-	err = call(m.client(), req, out)
-	if errors.Is(err, ErrSignedOut) || errors.Is(err, ErrTooOld) {
-		_ = m.Refresh(ctx) // the same answer there, which is where the app takes note of it
-	}
-	return s.Portal, err
-}
-
 // ShareState asks the Portal whether a conversation is shared, and with whom
 // it may be.
-func (m *Manager) ShareState(ctx context.Context, key string) (ShareState, error) {
+func (c Client) ShareState(ctx context.Context, key string) (ShareState, error) {
 	var answer shareAnswer
-	portal, err := m.send(ctx, http.MethodGet, sharePath(key), nil, &answer)
+	err := c.write(ctx, http.MethodGet, sharePath(key), nil, &answer)
 	if errors.Is(err, ErrNoSupport) {
 		return ShareState{}, ErrNoShares
 	}
 	if err != nil {
 		return ShareState{}, err
 	}
-	return answer.state(portal), nil
+	return answer.state(c.Portal), nil
 }
 
 // Share sends the Portal the copy of a conversation, which replaces the one
 // sent before under the same link.
-func (m *Manager) Share(ctx context.Context, key string, body any) (ShareState, error) {
+func (c Client) Share(ctx context.Context, key string, body any) (ShareState, error) {
 	var answer shareAnswer
-	portal, err := m.send(ctx, http.MethodPut, sharePath(key), body, &answer)
+	err := c.write(ctx, http.MethodPut, sharePath(key), body, &answer)
 	if errors.Is(err, ErrNoSupport) {
 		return ShareState{}, ErrNoShares
 	}
 	if err != nil {
 		return ShareState{}, err
 	}
-	return answer.state(portal), nil
+	return answer.state(c.Portal), nil
 }
 
 // SetShareScope changes who may open a conversation's link.
-func (m *Manager) SetShareScope(ctx context.Context, key, scope string) (ShareState, error) {
+func (c Client) SetShareScope(ctx context.Context, key, scope string) (ShareState, error) {
 	var answer shareAnswer
-	portal, err := m.send(ctx, http.MethodPatch, sharePath(key), map[string]string{"scope": scope}, &answer)
+	err := c.write(ctx, http.MethodPatch, sharePath(key), map[string]string{"scope": scope}, &answer)
 	if errors.Is(err, ErrNoSupport) {
 		return ShareState{}, errors.New("this conversation is no longer shared")
 	}
 	if err != nil {
 		return ShareState{}, err
 	}
-	return answer.state(portal), nil
+	return answer.state(c.Portal), nil
 }
 
 // Unshare takes a conversation's link away. One that was not shared is not an error.
-func (m *Manager) Unshare(ctx context.Context, key string) error {
-	_, err := m.send(ctx, http.MethodDelete, sharePath(key), nil, nil)
+func (c Client) Unshare(ctx context.Context, key string) error {
+	err := c.write(ctx, http.MethodDelete, sharePath(key), nil, nil)
 	if errors.Is(err, ErrNoSupport) {
 		return nil
 	}

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/portalapi"
 	"engineering-flow-platform-spark/internal/share"
 )
 
@@ -16,35 +16,35 @@ import (
 // sign-in to the Portal; the conversation's id is the share's name there.
 
 // ShareState says whether a conversation is shared, and with whom it may be.
-func (a *App) ShareState(agent, session string) (hosttools.ShareState, error) {
+func (a *App) ShareState(agent, session string) (portalapi.ShareState, error) {
 	if _, ok := a.data().Agent(agent); !ok {
-		return hosttools.ShareState{}, fmt.Errorf("no assistant named %q", agent)
+		return portalapi.ShareState{}, fmt.Errorf("no assistant named %q", agent)
 	}
 	if session == "" {
-		return hosttools.ShareState{}, errors.New("no conversation is open")
+		return portalapi.ShareState{}, errors.New("no conversation is open")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	return a.toolbox().ShareState(ctx, session)
+	return a.toolbox().Portal().ShareState(ctx, session)
 }
 
 // ShareSession sends the Portal a copy of the conversation as it is now, for
 // scope; a conversation shared before keeps its link and gets the new copy.
-func (a *App) ShareSession(agent, session, scope string) (hosttools.ShareState, error) {
+func (a *App) ShareSession(agent, session, scope string) (portalapi.ShareState, error) {
 	info, ok := a.data().Agent(agent)
 	if !ok {
-		return hosttools.ShareState{}, fmt.Errorf("no assistant named %q", agent)
+		return portalapi.ShareState{}, fmt.Errorf("no assistant named %q", agent)
 	}
 	if session == "" {
-		return hosttools.ShareState{}, errors.New("no conversation is open")
+		return portalapi.ShareState{}, errors.New("no conversation is open")
 	}
 	h, err := a.hub(agent)
 	if err != nil {
-		return hosttools.ShareState{}, err
+		return portalapi.ShareState{}, err
 	}
 	transcript, err := h.Transcript(session)
 	if err != nil {
-		return hosttools.ShareState{}, err
+		return portalapi.ShareState{}, err
 	}
 	title, revert := "", ""
 	list, _ := h.Sessions()
@@ -65,24 +65,24 @@ func (a *App) ShareSession(agent, session, scope string) (hosttools.ShareState, 
 		},
 	})
 	if err != nil {
-		return hosttools.ShareState{}, err
+		return portalapi.ShareState{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
-	return a.toolbox().Share(ctx, session, shared)
+	return a.toolbox().Portal().Share(ctx, session, shared)
 }
 
 // SetShareScope changes who may open a shared conversation's link; the copy stays as it was.
-func (a *App) SetShareScope(agent, session, scope string) (hosttools.ShareState, error) {
+func (a *App) SetShareScope(agent, session, scope string) (portalapi.ShareState, error) {
 	if _, ok := a.data().Agent(agent); !ok {
-		return hosttools.ShareState{}, fmt.Errorf("no assistant named %q", agent)
+		return portalapi.ShareState{}, fmt.Errorf("no assistant named %q", agent)
 	}
 	if !share.ValidScope(scope) {
-		return hosttools.ShareState{}, fmt.Errorf("%q is not someone a conversation can be shared with", scope)
+		return portalapi.ShareState{}, fmt.Errorf("%q is not someone a conversation can be shared with", scope)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	return a.toolbox().SetShareScope(ctx, session, scope)
+	return a.toolbox().Portal().SetShareScope(ctx, session, scope)
 }
 
 // Unshare takes a conversation's link away; its copy on the Portal is deleted.
@@ -92,5 +92,5 @@ func (a *App) Unshare(agent, session string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	return a.toolbox().Unshare(ctx, session)
+	return a.toolbox().Portal().Unshare(ctx, session)
 }

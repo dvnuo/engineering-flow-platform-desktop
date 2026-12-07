@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/portalapi"
 )
 
 type formJSON struct {
@@ -47,12 +48,12 @@ func sourceOf(m *hosttools.Manager, id string) string {
 func TestAConnectorIsChangedFromTheApp(t *testing.T) {
 	d := newDesk(t)
 	ctx := context.Background()
-	if _, err := d.m.ConnectorForm(ctx, "jira"); err == nil {
+	if _, err := d.m.Portal().ConnectorForm(ctx, "jira"); err == nil {
 		t.Fatal("a form without a sign-in")
 	}
 	d.signIn()
 
-	raw, err := d.m.ConnectorForm(ctx, "jira")
+	raw, err := d.m.Portal().ConnectorForm(ctx, "jira")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +93,7 @@ func TestAConnectorOfTheGroupIsCustomizedFirst(t *testing.T) {
 	if err := d.m.Refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := d.m.ConnectorForm(ctx, "confluence")
+	raw, err := d.m.Portal().ConnectorForm(ctx, "confluence")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +124,7 @@ func TestAConnectorOfTheGroupIsCustomizedFirst(t *testing.T) {
 func TestAConnectorWithoutAFormGoesToThePortal(t *testing.T) {
 	d := newDesk(t)
 	d.signIn()
-	if _, err := d.m.ConnectorForm(context.Background(), "aws"); !errors.Is(err, hosttools.ErrNoConnectorForms) {
+	if _, err := d.m.Portal().ConnectorForm(context.Background(), "aws"); !errors.Is(err, portalapi.ErrNoConnectorForms) {
 		t.Fatalf("got %v", err)
 	}
 }

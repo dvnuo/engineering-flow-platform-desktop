@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/portalapi"
 )
 
 // A report of what Spark used goes with the sign-in when it asks for one and
@@ -38,7 +39,7 @@ func TestAUsageReportGoesWithTheSignInOrWithout(t *testing.T) {
 
 	// A sign-in the Portal ended is noticed here too, and the next report goes without it.
 	d.portal.RevokeAll()
-	if err := d.m.PostUsage(ctx, report, true); !errors.Is(err, hosttools.ErrSignedOut) {
+	if err := d.m.PostUsage(ctx, report, true); !errors.Is(err, portalapi.ErrSignedOut) {
 		t.Fatalf("with an ended sign-in: %v", err)
 	}
 	if d.m.SignedIn() {

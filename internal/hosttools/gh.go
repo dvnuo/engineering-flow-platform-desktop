@@ -17,12 +17,15 @@ package hosttools
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
+
+	"engineering-flow-platform-spark/internal/portalapi"
 )
 
 const ghTool = "gh"
@@ -200,6 +203,25 @@ func ghSignIn(c Connector) (host, token string, err error) {
 		return "", "", fmt.Errorf("the EFP Portal sent no GitHub token for %s. The member can check the connector there", c.Title)
 	}
 	return host, token, nil
+}
+
+// GitHubAccount is the host and token of the member's GitHub connector, for
+// Spark's own use: an app made in Spark is published with them. The token
+// stays in Spark: it is never given to a sandbox or a page.
+func (m *Manager) GitHubAccount() (host, token string, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch {
+	case m.sess.Token == "":
+		return "", "", errors.New("sign in to the EFP Portal first, under Connectors")
+	case m.outdated:
+		return "", "", portalapi.ErrTooOld
+	}
+	c, ok := m.connector("github")
+	if !ok || !c.Configured || !c.hasConfig() {
+		return "", "", errors.New("the GitHub connector is not set up for you on the EFP Portal; an app is published with it. Set it up under Connectors")
+	}
+	return ghSignIn(c)
 }
 
 // ghRuns is the folder, in the app's own, that holds a folder for each run of

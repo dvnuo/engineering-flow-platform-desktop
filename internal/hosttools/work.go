@@ -2,25 +2,20 @@ package hosttools
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 
 	"engineering-flow-platform-spark/internal/archive"
 )
 
-// What a signed-in member gets from the Portal besides connectors and tools:
-// the assistant types with their instructions and skills, the Spark apps they
-// may open (apps.go), and a look at their tasks, which the app opens in the
-// browser; it starts nothing on the Portal.
+// The assistant types a signed-in member gets from the Portal, and the copy
+// of their instructions and skills kept on this computer. The Portal's side
+// of them is internal/portalapi.
 
 // AssistantType is a preset the Portal's administrators keep for one kind of
 // work: instructions and skills an agent is started with.
@@ -65,20 +60,6 @@ func (m *Manager) AssistantType(id string) (AssistantType, bool) {
 	return AssistantType{}, false
 }
 
-// problemOf reads why the Portal refused, in its own words when it gave any.
-func problemOf(resp *http.Response) error {
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	var problem struct {
-		Detail any `json:"detail"`
-	}
-	if json.Unmarshal(data, &problem) == nil {
-		if text, ok := problem.Detail.(string); ok && text != "" {
-			return errors.New(text)
-		}
-	}
-	return fmt.Errorf("the EFP Portal answered %s", resp.Status)
-}
-
 // KitFolder returns a folder on this machine that holds the instructions and
 // skills of an assistant type, laid out as the Portal hands them out. It asks
 // the Portal whether it has a newer set and fetches that. When the Portal
@@ -106,60 +87,34 @@ func (m *Manager) KitFolder(ctx context.Context, id string) (string, error) {
 		return "", reason
 	}
 
-	m.mu.Lock()
-	s := m.sess
-	m.mu.Unlock()
-	if s.Token == "" {
-		return have(errors.New("Spark is not signed in to the EFP Portal, which is where an assistant type's instructions and skills come from"))
-	}
-	ask, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
-	req, err := portalRequest(ask, s, http.MethodGet, "/api/desktop/kits/"+url.PathEscape(id), nil)
-	if err != nil {
-		return have(err)
-	}
-	req.Header.Set("Accept", "application/zip, application/json")
-	if known != "" {
-		req.Header.Set("If-None-Match", known)
-	}
-	resp, err := m.client().Do(req)
-	if err != nil {
-		return have(fmt.Errorf("the EFP Portal cannot be reached: %w", err))
-	}
-	defer resp.Body.Close()
-	switch resp.StatusCode {
-	case http.StatusNotModified:
-		return files, nil
-	case http.StatusOK:
-	case http.StatusUnauthorized:
-		return have(ErrSignedOut)
-	case http.StatusUpgradeRequired:
-		return have(ErrTooOld)
-	case http.StatusNotFound:
-		return have(errors.New("the EFP Portal no longer offers this assistant type"))
-	default:
-		return have(problemOf(resp))
-	}
-
-	if err := os.MkdirAll(base, 0o700); err != nil {
-		return have(err)
-	}
 	packed := filepath.Join(base, "kit.zip.part")
 	defer os.Remove(packed)
-	out, err := os.Create(packed)
+	etag, changed, err := m.Portal().Kit(ctx, id, known, func(zip io.Reader) error {
+		if err := os.MkdirAll(base, 0o700); err != nil {
+			return err
+		}
+		out, err := os.Create(packed)
+		if err != nil {
+			return err
+		}
+		// One byte more than allowed is read, so that a larger file is noticed.
+		n, err := io.Copy(out, io.LimitReader(zip, maxKitDownload+1))
+		if closeErr := out.Close(); err == nil {
+			err = closeErr
+		}
+		switch {
+		case err != nil:
+			return fmt.Errorf("the download from the EFP Portal broke off: %w", err)
+		case n > maxKitDownload:
+			return errors.New("the EFP Portal's download for this assistant type is too large")
+		}
+		return nil
+	})
 	if err != nil {
 		return have(err)
 	}
-	// One byte more than allowed is read, so that a larger file is noticed.
-	n, err := io.Copy(out, io.LimitReader(resp.Body, maxKitDownload+1))
-	if closeErr := out.Close(); err == nil {
-		err = closeErr
-	}
-	switch {
-	case err != nil:
-		return have(fmt.Errorf("the download from the EFP Portal broke off: %w", err))
-	case n > maxKitDownload:
-		return have(errors.New("the EFP Portal's download for this assistant type is too large"))
+	if !changed {
+		return files, nil
 	}
 	fresh := files + ".new"
 	_ = os.RemoveAll(fresh)
@@ -182,82 +137,8 @@ func (m *Manager) KitFolder(ctx context.Context, id string) (string, error) {
 		known = ""
 		return "", err
 	}
-	if etag := strings.TrimSpace(resp.Header.Get("ETag")); etag != "" {
+	if etag != "" {
 		_ = writeFile(filepath.Join(base, "etag"), []byte(etag+"\n"), 0o600)
 	}
 	return files, nil
-}
-
-// PortalTask is one of the member's tasks on the Portal.
-type PortalTask struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Status    string `json:"status"`
-	Assistant string `json:"assistant"`
-	Created   string `json:"created"` // UTC, as the Portal writes a time
-	Updated   string `json:"updated"`
-	Page      string `json:"page"`
-}
-
-// PortalTasks is the member's own tasks, newest first.
-type PortalTasks struct {
-	Page  string       `json:"page"`
-	Tasks []PortalTask `json:"tasks"`
-}
-
-// onPortal makes an address the Portal gave one a browser can open: a path is
-// on the Portal, and anything else has to be a web address.
-func onPortal(portal, address string) string {
-	switch {
-	case strings.HasPrefix(address, "/"):
-		return portal + address
-	case strings.HasPrefix(address, "https://"), strings.HasPrefix(address, "http://"):
-		return address
-	}
-	return ""
-}
-
-func (m *Manager) read(ctx context.Context, path string, out any) (portal string, err error) {
-	m.mu.Lock()
-	s := m.sess
-	m.mu.Unlock()
-	if s.Token == "" {
-		return "", errors.New("sign in to the EFP Portal first")
-	}
-	ask, cancel := context.WithTimeout(ctx, 45*time.Second)
-	defer cancel()
-	req, err := portalRequest(ask, s, http.MethodGet, path, nil)
-	if err != nil {
-		return "", err
-	}
-	if m.Lang != nil {
-		if lang := m.Lang(); lang != "" {
-			req.Header.Set("Accept-Language", lang)
-		}
-	}
-	err = call(m.client(), req, out)
-	switch {
-	case errors.Is(err, ErrSignedOut), errors.Is(err, ErrTooOld):
-		_ = m.Refresh(ctx) // the same answer there, which is where the app takes note of it
-	case errors.Is(err, ErrNoSupport):
-		err = errors.New("this EFP Portal does not offer that to Spark yet (it answered 404)")
-	}
-	return s.Portal, err
-}
-
-// Tasks asks the Portal for the member's tasks.
-func (m *Manager) Tasks(ctx context.Context) (PortalTasks, error) {
-	list := PortalTasks{Tasks: []PortalTask{}}
-	portal, err := m.read(ctx, "/api/desktop/tasks", &list)
-	if err != nil {
-		return PortalTasks{Tasks: []PortalTask{}}, err
-	}
-	if list.Tasks == nil {
-		list.Tasks = []PortalTask{}
-	}
-	list.Page = onPortal(portal, list.Page)
-	for i := range list.Tasks {
-		list.Tasks[i].Page = onPortal(portal, list.Tasks[i].Page)
-	}
-	return list, nil
 }

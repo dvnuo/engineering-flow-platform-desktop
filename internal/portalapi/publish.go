@@ -1,4 +1,4 @@
-package hosttools
+package portalapi
 
 import (
 	"context"
@@ -15,25 +15,6 @@ import (
 // ErrNoPublishing says the Portal has no address for publishing from Spark:
 // it is older than this Spark, or its apps are off.
 var ErrNoPublishing = errors.New("this EFP Portal does not take apps from Spark: its apps are off, or it needs a newer version")
-
-// GitHubAccount is the host and token of the member's GitHub connector, for
-// Spark's own use: an app made in Spark is published with them. The token
-// stays in Spark: it is never given to a sandbox or a page.
-func (m *Manager) GitHubAccount() (host, token string, err error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	switch {
-	case m.sess.Token == "":
-		return "", "", errors.New("sign in to the EFP Portal first, under Connectors")
-	case m.outdated:
-		return "", "", ErrTooOld
-	}
-	c, ok := m.connector("github")
-	if !ok || !c.Configured || !c.hasConfig() {
-		return "", "", errors.New("the GitHub connector is not set up for you on the EFP Portal; an app is published with it. Set it up under Connectors")
-	}
-	return ghSignIn(c)
-}
 
 // PublishInfo is what Spark needs before it pushes an app.
 type PublishInfo struct {
@@ -120,8 +101,8 @@ func appPath(id string) string { return "/api/desktop/apps/" + url.PathEscape(id
 
 // publishing makes one call about publishing; a 404 is the Portal's own
 // meaning of it: no publishing at all, or no such app of the member's.
-func (m *Manager) publishing(ctx context.Context, method, path string, body, out any, app bool) error {
-	_, err := m.send(ctx, method, path, body, out)
+func (c Client) publishing(ctx context.Context, method, path string, body, out any, app bool) error {
+	err := c.write(ctx, method, path, body, out)
 	if errors.Is(err, ErrNoSupport) {
 		if app {
 			return ErrAppGone
@@ -132,14 +113,14 @@ func (m *Manager) publishing(ctx context.Context, method, path string, body, out
 }
 
 // PublishInfo asks the Portal where apps go and who reads them.
-func (m *Manager) PublishInfo(ctx context.Context) (PublishInfo, error) {
+func (c Client) PublishInfo(ctx context.Context) (PublishInfo, error) {
 	var answer struct {
 		GitHubHost     string   `json:"github_host"`
 		ServiceAccount string   `json:"service_account"`
 		Owner          string   `json:"owner"`
 		Visibilities   []string `json:"visibilities"`
 	}
-	if err := m.publishing(ctx, http.MethodGet, "/api/desktop/apps/publishing", nil, &answer, false); err != nil {
+	if err := c.publishing(ctx, http.MethodGet, "/api/desktop/apps/publishing", nil, &answer, false); err != nil {
 		return PublishInfo{}, err
 	}
 	if answer.Visibilities == nil {
@@ -150,24 +131,24 @@ func (m *Manager) PublishInfo(ctx context.Context) (PublishInfo, error) {
 
 // PublishApp registers a directory of a repository as the member's Spark
 // app, or finds the one it is already, and starts its deployment.
-func (m *Manager) PublishApp(ctx context.Context, repoURL, ref, visibility string) (ManagedApp, AppRelease, error) {
+func (c Client) PublishApp(ctx context.Context, repoURL, ref, visibility string) (ManagedApp, AppRelease, error) {
 	var answer struct {
 		App     managedAnswer `json:"app"`
 		Release AppRelease    `json:"release"`
 	}
 	body := map[string]string{"repo_url": repoURL, "ref": ref, "entry_dir": "", "visibility": visibility}
-	if err := m.publishing(ctx, http.MethodPost, "/api/desktop/apps", body, &answer, false); err != nil {
+	if err := c.publishing(ctx, http.MethodPost, "/api/desktop/apps", body, &answer, false); err != nil {
 		return ManagedApp{}, AppRelease{}, err
 	}
 	return answer.App.app(), answer.Release.tidy(), nil
 }
 
 // MyApps lists the member's own Spark apps, deployed or not, newest first.
-func (m *Manager) MyApps(ctx context.Context) ([]ManagedApp, error) {
+func (c Client) MyApps(ctx context.Context) ([]ManagedApp, error) {
 	var answer struct {
 		Apps []managedAnswer `json:"apps"`
 	}
-	if err := m.publishing(ctx, http.MethodGet, "/api/desktop/apps/mine", nil, &answer, false); err != nil {
+	if err := c.publishing(ctx, http.MethodGet, "/api/desktop/apps/mine", nil, &answer, false); err != nil {
 		return nil, err
 	}
 	out := []ManagedApp{}
@@ -178,12 +159,12 @@ func (m *Manager) MyApps(ctx context.Context) ([]ManagedApp, error) {
 }
 
 // ManageApp reads one of the member's apps with its latest releases.
-func (m *Manager) ManageApp(ctx context.Context, id string) (ManagedView, error) {
+func (c Client) ManageApp(ctx context.Context, id string) (ManagedView, error) {
 	var answer struct {
 		App      managedAnswer `json:"app"`
 		Releases []AppRelease  `json:"releases"`
 	}
-	if err := m.publishing(ctx, http.MethodGet, appPath(id)+"/manage", nil, &answer, true); err != nil {
+	if err := c.publishing(ctx, http.MethodGet, appPath(id)+"/manage", nil, &answer, true); err != nil {
 		return ManagedView{}, err
 	}
 	view := ManagedView{App: answer.App.app(), Releases: []AppRelease{}}
@@ -194,51 +175,51 @@ func (m *Manager) ManageApp(ctx context.Context, id string) (ManagedView, error)
 }
 
 // SetAppVisibility changes who may open the app.
-func (m *Manager) SetAppVisibility(ctx context.Context, id, visibility string) (ManagedApp, error) {
+func (c Client) SetAppVisibility(ctx context.Context, id, visibility string) (ManagedApp, error) {
 	var answer struct {
 		App managedAnswer `json:"app"`
 	}
-	if err := m.publishing(ctx, http.MethodPatch, appPath(id), map[string]string{"visibility": visibility}, &answer, true); err != nil {
+	if err := c.publishing(ctx, http.MethodPatch, appPath(id), map[string]string{"visibility": visibility}, &answer, true); err != nil {
 		return ManagedApp{}, err
 	}
 	return answer.App.app(), nil
 }
 
 // DeployApp deploys what was pushed last to the branch the app follows.
-func (m *Manager) DeployApp(ctx context.Context, id string) (AppRelease, error) {
+func (c Client) DeployApp(ctx context.Context, id string) (AppRelease, error) {
 	var answer struct {
 		Release AppRelease `json:"release"`
 	}
-	if err := m.publishing(ctx, http.MethodPost, appPath(id)+"/deploy", nil, &answer, true); err != nil {
+	if err := c.publishing(ctx, http.MethodPost, appPath(id)+"/deploy", nil, &answer, true); err != nil {
 		return AppRelease{}, err
 	}
 	return answer.Release.tidy(), nil
 }
 
 // RollBackApp returns the app to the release before the current one.
-func (m *Manager) RollBackApp(ctx context.Context, id string) (AppRelease, error) {
+func (c Client) RollBackApp(ctx context.Context, id string) (AppRelease, error) {
 	var answer struct {
 		Release AppRelease `json:"release"`
 	}
-	if err := m.publishing(ctx, http.MethodPost, appPath(id)+"/rollback", nil, &answer, true); err != nil {
+	if err := c.publishing(ctx, http.MethodPost, appPath(id)+"/rollback", nil, &answer, true); err != nil {
 		return AppRelease{}, err
 	}
 	return answer.Release.tidy(), nil
 }
 
 // ReleaseOf reads a release as it goes, with the app as it is meanwhile.
-func (m *Manager) ReleaseOf(ctx context.Context, id, release string) (ManagedApp, AppRelease, error) {
+func (c Client) ReleaseOf(ctx context.Context, id, release string) (ManagedApp, AppRelease, error) {
 	var answer struct {
 		App     managedAnswer `json:"app"`
 		Release AppRelease    `json:"release"`
 	}
-	if err := m.publishing(ctx, http.MethodGet, appPath(id)+"/releases/"+url.PathEscape(release), nil, &answer, true); err != nil {
+	if err := c.publishing(ctx, http.MethodGet, appPath(id)+"/releases/"+url.PathEscape(release), nil, &answer, true); err != nil {
 		return ManagedApp{}, AppRelease{}, err
 	}
 	return answer.App.app(), answer.Release.tidy(), nil
 }
 
 // DeleteApp deletes the app on the Portal; its repository stays.
-func (m *Manager) DeleteApp(ctx context.Context, id string) error {
-	return m.publishing(ctx, http.MethodDelete, appPath(id), nil, nil, true)
+func (c Client) DeleteApp(ctx context.Context, id string) error {
+	return c.publishing(ctx, http.MethodDelete, appPath(id), nil, nil, true)
 }

@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"engineering-flow-platform-spark/internal/platform"
+	"engineering-flow-platform-spark/internal/portalapi"
 	"engineering-flow-platform-spark/internal/secret"
 	"engineering-flow-platform-spark/internal/sysproxy"
 )
@@ -93,7 +93,7 @@ type Manager struct {
 	StandEnv func(tool string) []string
 
 	mu        sync.Mutex
-	sess      session
+	sess      portalapi.Session
 	portal    string
 	profile   *Profile
 	on        map[string]bool
@@ -121,6 +121,28 @@ func (m *Manager) client() *http.Client {
 	return http.DefaultClient
 }
 
+// Portal is a client of the EFP Portal with the sign-in as it stands. A call
+// of it that hears the sign-in has ended, or that this Spark is too old for
+// the Portal, tells ended.
+func (m *Manager) Portal() portalapi.Client {
+	m.mu.Lock()
+	s := m.sess
+	m.mu.Unlock()
+	c := m.portalFor(s)
+	c.Ended = m.ended
+	return c
+}
+
+// ended has Refresh ask again, which is where the app takes note of a
+// sign-in that has ended or of a Spark too old for the Portal.
+func (m *Manager) ended(ctx context.Context) { _ = m.Refresh(ctx) }
+
+// portalFor is a client of the EFP Portal with the given sign-in, one that
+// tells nobody of the sign-in's end.
+func (m *Manager) portalFor(s portalapi.Session) portalapi.Client {
+	return portalapi.Client{Session: s, HTTP: m.client(), Lang: m.Lang}
+}
+
 func (m *Manager) dir(parts ...string) string {
 	return filepath.Join(append([]string{m.DataDir, "tools"}, parts...)...)
 }
@@ -145,7 +167,7 @@ func (m *Manager) Open(portal string) {
 			m.on[id] = true
 		}
 	}
-	var s session
+	var s portalapi.Session
 	if m.unsealInto("session.bin", &s) && s.Portal == portal && s.Token != "" {
 		m.sess = s
 		var p Profile
@@ -229,7 +251,7 @@ func (m *Manager) forgetLocked() {
 	for _, j := range m.jobs {
 		j.cancel()
 	}
-	m.sess, m.profile, m.problem, m.checked = session{}, nil, "", time.Time{}
+	m.sess, m.profile, m.problem, m.checked = portalapi.Session{}, nil, "", time.Time{}
 	m.outdated = false
 	m.jobs, m.failed = map[string]*job{}, map[string]string{}
 	_ = os.Remove(m.dir("session.bin"))
@@ -258,7 +280,7 @@ func (m *Manager) SignIn() error {
 	m.mu.Unlock()
 	m.notify(false)
 
-	s, err := signIn(ctx, m.client(), portal, lang, m.OpenBrowser)
+	s, err := portalapi.SignIn(ctx, m.client(), portal, lang, m.OpenBrowser)
 
 	m.mu.Lock()
 	current := ctx.Err() == nil
@@ -299,13 +321,7 @@ func (m *Manager) SignOut() {
 	m.forgetLocked()
 	m.mu.Unlock()
 	m.notify(true)
-	if s.Token != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		if req, err := portalRequest(ctx, s, http.MethodDelete, "/api/desktop/token", nil); err == nil {
-			_ = call(m.client(), req, nil) // best effort: the copy on this machine is gone either way
-		}
-	}
+	m.portalFor(s).SignOut(context.Background())
 }
 
 // Refresh asks the Portal for the member's connectors and the tools on offer,
@@ -317,34 +333,22 @@ func (m *Manager) Refresh(ctx context.Context) error {
 	if s.Token == "" {
 		return nil
 	}
-	ask, cancel := context.WithTimeout(ctx, 45*time.Second)
-	defer cancel()
 	var p Profile
-	// The tools differ by platform: the Portal is told which this computer is.
-	req, err := portalRequest(ask, s, http.MethodGet, platform.WithQuery("/api/desktop/profile", platform.Name()), nil)
-	if err == nil {
-		// The connectors' names and descriptions come in the app's language.
-		if m.Lang != nil {
-			if lang := m.Lang(); lang != "" {
-				req.Header.Set("Accept-Language", lang)
-			}
-		}
-		err = call(m.client(), req, &p)
-	}
+	err := m.portalFor(s).Profile(ctx, &p)
 
 	m.mu.Lock()
 	if m.sess != s { // signed out, or the Portal changed, while asking
 		m.mu.Unlock()
 		return nil
 	}
-	if errors.Is(err, ErrSignedOut) {
+	if errors.Is(err, portalapi.ErrSignedOut) {
 		m.forgetLocked()
 		m.problem = "The sign-in to the EFP Portal has ended. Sign in again."
 		m.mu.Unlock()
 		m.notify(true)
 		return err
 	}
-	if errors.Is(err, ErrTooOld) {
+	if errors.Is(err, portalapi.ErrTooOld) {
 		// The sign-in is kept, for the updated app; until then no tool runs:
 		// a Portal sets a minimum when an older app must not go on.
 		changed := !m.outdated
@@ -535,8 +539,9 @@ func (m *Manager) download(id string) {
 
 	go func() {
 		defer cancel()
+		portal := m.portalFor(s)
 		request := func(ctx context.Context, url string) (*http.Request, error) {
-			return portalRequest(ctx, s, http.MethodGet, url, nil)
+			return portal.Request(ctx, http.MethodGet, url, nil)
 		}
 		var failure error
 		lastShown := time.Now()
