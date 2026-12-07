@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
 import { openDialog, setView, togglePane, useStore, useT, type View } from '../../store';
-import { IconChat, IconDownload, IconGrid, IconList, IconPlug, IconSettings, IconSidebar } from '../../icons';
+import { IconChat, IconClock, IconDownload, IconGrid, IconList, IconPlug, IconSettings, IconSidebar } from '../../icons';
 
 /**
  * The first column: what the window shows. Picking the view that is already
  * open folds the list column away, and picking it again brings it back. Apps
  * and tasks are the EFP Portal's: they are offered to a member who signed in.
+ * Scheduled conversations run on this computer and are there for everyone.
  * As on the Portal, what one works with is at the top, and the connectors sit
  * at the foot with the settings. Help (keys and commands) is in the settings
  * and behind /help.
@@ -36,6 +37,7 @@ export function Rail() {
       {item('agents', <IconChat size={18} />, t('agents'))}
       {member && item('apps', <IconGrid size={18} />, t('apps'))}
       {member && item('tasks', <IconList size={18} />, t('tasks'))}
+      {item('schedules', <IconClock size={18} />, t('schedules'))}
       <span className="grow" />
       {item('connectors', <IconPlug size={18} />, t('connectors'))}
       {update && (update.available || update.required) && (

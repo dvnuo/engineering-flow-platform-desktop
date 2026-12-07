@@ -13,6 +13,7 @@ import (
 	"engineering-flow-platform-spark/internal/browser"
 	"engineering-flow-platform-spark/internal/chat"
 	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/nativewin"
 	"engineering-flow-platform-spark/internal/platform"
 	"engineering-flow-platform-spark/internal/selfupdate"
 	"engineering-flow-platform-spark/internal/store"
@@ -64,6 +65,16 @@ type App struct {
 	used *usage.Recorder // what was used, until the Portal has it; see usage.go
 
 	web *browser.Manager // the browser beside each conversation, once one was asked for (under browserMu); see browser.go
+
+	schedMu  sync.Mutex
+	liveRuns map[string]bool // the scheduled runs this process follows, by id (under schedMu); see schedules.go
+	runGen   atomic.Int64    // goes up when the hubs are dropped: runs started before stop with them
+
+	quitting       atomic.Bool // Spark is being ended on purpose: closing does not hide it (background.go)
+	toldBackground atomic.Bool // the member was told Spark went on in the background
+	notifyOnce     sync.Once
+	notifyReady    bool                   // the system's notifications can be sent (set in notifyOnce)
+	lang           atomic.Pointer[string] // the page's language, for what Spark says outside it (words.go)
 }
 
 // NewApp opens the app's data folder.
@@ -81,9 +92,13 @@ func (a *App) startup(ctx context.Context) {
 	go a.watchTools(ctx)
 	go a.watchUpdates(ctx)
 	go a.watchUsage(ctx)
+	go a.watchSchedules(ctx)
 }
 
 func (a *App) shutdown(context.Context) {
+	// Scheduled runs end with the hubs they follow (schedules.go).
+	a.runGen.Add(1)
+	nativewin.HideTray()
 	a.appsMu.Lock()
 	if a.apps != nil {
 		// Open apps end, and their tools with them; the server stays for the

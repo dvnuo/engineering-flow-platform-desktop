@@ -3,7 +3,8 @@ param(
   [string]$Run = "$env:TEMP\efp-smoke",
   [string]$Script = "$PSScriptRoot\drive.js",
   [string]$WindowScript = "",
-  [string]$Pick = ""
+  [string]$Pick = "",
+  [switch]$Leave
 )
 # Runs the smoke build of the app (go tool wails build -tags smoke -o efp-smoke.exe)
 # in demo mode with its own data folder, lets drive.js use the window as a
@@ -17,6 +18,8 @@ param(
 # reports into the same file: -Script effort.js -WindowScript effort-window.js
 # changes the thinking level in each kind of window and checks the other.
 # -Pick answers every folder dialog with that folder: -Script apps.js -Pick probe-app.
+# -Leave leaves the app running at the end, to be tried on by hand: -Script
+# schedules.js -Leave ends with Spark in the notification area.
 # Every run starts as a first run: what the last one left in its data folder is dropped.
 foreach ($old in "$Run\appdata", "$Run\shots") {
   if (Test-Path $old) { Remove-Item $old -Recurse -Force -Confirm:$false }
@@ -47,6 +50,12 @@ while (-not $done -and (Get-Date) -lt $deadline) {
     if ($line -eq 'DONE') { $done = $true }
   }
   $seen = $lines.Count
+}
+if ($Leave) {
+  if (Test-Path $report) { Get-Content $report -Encoding UTF8 } else { 'no report was written' }
+  "left running: process $($proc.Id)"
+  "pictures: $Run\shots"
+  return
 }
 # The main window is closed as a person closes it; the windows of one
 # conversation end with it.

@@ -14,3 +14,4 @@ export type { BrowserAsk, BrowserBox, BrowserDialog, BrowserState, BrowserTabInf
 export type { ConnectorBody, ConnectorForm, ConnectorSaved, FormField, FormItem, FormRows, FormValue, HostTool, McpServer, ToolConnector, ToolsStatus } from './connectors';
 export type { AppAnswer, AppCard, AppDraft, AppError, AppFolder, AppGrant, AppList, AppOpening, AppRelease, AppVisibility, ManagedApp, ManagedView, PublishReady, PublishStep, Published } from './apps';
 export type { PortalTask, PortalTasks, ShareScope, ShareState } from './portal';
+export type { PresenceView, RunOutcome, ScheduleInput, ScheduleKind, ScheduleList, ScheduleRule, ScheduleRun, ScheduleView, ScheduleWhen } from './schedules';

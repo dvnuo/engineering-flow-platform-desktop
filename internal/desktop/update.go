@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/wailsapp/wails/v2/pkg/runtime"
-
 	"engineering-flow-platform-spark/internal/hosttools"
 	"engineering-flow-platform-spark/internal/selfupdate"
 )
@@ -38,11 +36,7 @@ func (a *App) updater() *selfupdate.Updater {
 		Portal:  a.portalAddress,
 		HTTP:    portalClient(),
 		Emit:    func(st selfupdate.State) { a.emit(evUpdate, st) },
-		Quit: func() {
-			if a.ctx != nil {
-				runtime.Quit(a.ctx)
-			}
-		},
+		Quit:    a.quitNow, // a new build replaces this one: not to the background
 	}
 	return a.update
 }

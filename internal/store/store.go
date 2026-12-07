@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"sync"
+
+	"engineering-flow-platform-spark/internal/schedule"
 )
 
 // Settings are the few things the user can change.
@@ -191,6 +193,76 @@ func (s *Store) RemoveAgent(name string) error {
 		}
 	}
 	return s.write("agents.json", kept)
+}
+
+// Schedules returns the scheduled conversations in the order they were made.
+func (s *Store) Schedules() []schedule.Schedule {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.schedulesLocked()
+}
+
+func (s *Store) schedulesLocked() []schedule.Schedule {
+	list := []schedule.Schedule{}
+	_ = s.read("schedules.json", &list)
+	return list
+}
+
+// Schedule finds one scheduled conversation.
+func (s *Store) Schedule(id string) (schedule.Schedule, bool) {
+	for _, one := range s.Schedules() {
+		if one.ID == id {
+			return one, true
+		}
+	}
+	return schedule.Schedule{}, false
+}
+
+// PutSchedule adds a scheduled conversation or replaces the one with the same id.
+func (s *Store) PutSchedule(one schedule.Schedule) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := s.schedulesLocked()
+	for i := range list {
+		if list[i].ID == one.ID {
+			list[i] = one
+			return s.write("schedules.json", list)
+		}
+	}
+	return s.write("schedules.json", append(list, one))
+}
+
+// UpdateSchedule changes one scheduled conversation in place, in one step
+// with reading it, and returns it as stored; ok is false when there is none.
+// change may say it changed nothing, and nothing is written.
+func (s *Store) UpdateSchedule(id string, change func(*schedule.Schedule) bool) (one schedule.Schedule, ok bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := s.schedulesLocked()
+	for i := range list {
+		if list[i].ID == id {
+			if !change(&list[i]) {
+				return list[i], true, nil
+			}
+			return list[i], true, s.write("schedules.json", list)
+		}
+	}
+	return schedule.Schedule{}, false, nil
+}
+
+// RemoveSchedule forgets a scheduled conversation; the conversations of its
+// runs stay with their assistant.
+func (s *Store) RemoveSchedule(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := s.schedulesLocked()
+	kept := list[:0]
+	for _, one := range list {
+		if one.ID != id {
+			kept = append(kept, one)
+		}
+	}
+	return s.write("schedules.json", kept)
 }
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9_-]`)

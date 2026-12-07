@@ -11,6 +11,7 @@ import type { ConnectorBody, ConnectorForm, ConnectorSaved, McpServer, ToolsStat
 import type { KitChoice, StarterAsk, StarterList, StarterSource } from './kit';
 import type { FileList, Preview, TerminalView } from './panel';
 import type { PortalTasks, ShareScope, ShareState } from './portal';
+import type { PresenceView, ScheduleInput, ScheduleList, ScheduleView } from './schedules';
 
 export interface Api {
   Environment(): Promise<Environment>;
@@ -202,6 +203,17 @@ export interface Api {
   BrowserOutside(agent: string): Promise<void>;
   /** Closes every page and forgets the browser's sign-ins, cookies and what pages stored. */
   BrowserClear(): Promise<void>;
+  /** The scheduled conversations, in the order they were made. */
+  ListSchedules(): Promise<ScheduleList>;
+  /** Adds a schedule (no id) or changes one; a watch saved switched on starts at once. */
+  SaveSchedule(s: ScheduleInput): Promise<ScheduleView>;
+  RemoveSchedule(id: string): Promise<void>;
+  /** Starts a run at once, whatever the condition says; refuses while its run before goes on. */
+  RunScheduleNow(id: string): Promise<void>;
+  /** What a schedule's condition would read now. */
+  ComputerPresence(): Promise<PresenceView>;
+  /** The language the page shows, for what Spark says outside it (notifications, the notification-area icon). */
+  UseLanguage(lang: string): Promise<void>;
 }
 
 /**

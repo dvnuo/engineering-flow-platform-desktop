@@ -3,8 +3,8 @@ import { api, errorText, type AppGrant, type KitChoice, type Settings } from '..
 import { isMac } from '../../platform';
 import { MAX_CHAT_ZOOM, MIN_CHAT_ZOOM, resetChatLook, setChatLook, useChatLook, zoomChat } from '../../chatlook';
 import {
-  addAgent, allowApp, checkForUpdate, fail, forgetApp, deleteSession, installUpdate, openDialog, removeAgent, saveSettings, sessionTitle, toast, updating, useStore, useT,
-  type Dialog,
+  addAgent, allowApp, checkForUpdate, fail, forgetApp, deleteSession, installUpdate, openDialog, removeAgent, removeSchedule, saveSettings, sessionTitle, toast,
+  updating, useStore, useT, type Dialog,
 } from '../../store';
 import { builtIns } from '../../commands';
 import { langForTag, languages } from '../../i18n';
@@ -26,6 +26,7 @@ export function DialogHost() {
     case 'remove-agent': return <RemoveAgent dialog={dialog} />;
     case 'kit': return <KitDialog dialog={dialog} />;
     case 'delete-session': return <DeleteSession dialog={dialog} />;
+    case 'remove-schedule': return <RemoveSchedule dialog={dialog} />;
     case 'settings': return <SettingsDialog />;
     case 'help': return <Help />;
     case 'update': return <UpdateDialog />;
@@ -290,6 +291,31 @@ function DeleteSession({ dialog }: { dialog: Extract<Dialog, { kind: 'delete-ses
       }
     >
       <p className="lead">{t('deleteSessionBody', { title: sessionTitle(dialog.session, t('untitled')) })}</p>
+    </Modal>
+  );
+}
+
+/** Deletes a scheduled conversation; the conversations of its runs stay with the assistant. */
+function RemoveSchedule({ dialog }: { dialog: Extract<Dialog, { kind: 'remove-schedule' }> }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    if (await removeSchedule(dialog.id)) close();
+    else setBusy(false);
+  };
+  return (
+    <Modal
+      title={t('scheduleRemoveTitle')} onClose={close} busy={busy}
+      footer={
+        <>
+          <span className="grow" />
+          <button type="button" className="btn" onClick={close} disabled={busy} data-autofocus>{t('cancel')}</button>
+          <button type="button" className="btn danger" data-action="schedule-remove-confirm" onClick={() => void run()} disabled={busy}>{t('delete')}</button>
+        </>
+      }
+    >
+      <p className="lead">{t('scheduleRemoveBody', { name: dialog.name })}</p>
     </Modal>
   );
 }

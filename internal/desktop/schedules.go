@@ -1,0 +1,604 @@
+package desktop
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"reflect"
+	"time"
+
+	"engineering-flow-platform-spark/internal/chat"
+	"engineering-flow-platform-spark/internal/computer"
+	"engineering-flow-platform-spark/internal/platform"
+	"engineering-flow-platform-spark/internal/schedule"
+	"engineering-flow-platform-spark/internal/store"
+)
+
+// Scheduled conversations: a prompt Spark sends to an assistant by itself,
+// in a new conversation, at the times the member set (internal/schedule).
+// A check every half minute starts what is due; each run is followed until
+// its turn ends, and the member is told when it failed, waits for them, or,
+// if they asked, when it is done. Runs need Spark to be running: on Windows
+// closing the window leaves it in the notification area while a schedule is
+// on (background.go).
+
+const (
+	evSchedules    = "schedules:changed" // a ScheduleList
+	evScheduleOpen = "schedules:open"    // {agent, session}: the member clicked a notification of a run
+)
+
+// How often due schedules are looked for, and a run followed.
+const (
+	scheduleEvery = 30 * time.Second
+	followEvery   = 2 * time.Second
+	startWait     = 5 * time.Minute // for the assistant to start
+)
+
+// ScheduleView is a scheduled conversation as the page shows it.
+type ScheduleView struct {
+	schedule.Schedule
+	Next time.Time `json:"next,omitzero"` // when it is due next; zero when it is off or done
+}
+
+// ScheduleList is the scheduled conversations, and whether closing the
+// window leaves Spark running for them (Windows).
+type ScheduleList struct {
+	Schedules  []ScheduleView `json:"schedules"`
+	Background bool           `json:"background"`
+}
+
+// PresenceView is what Spark reads of the member's presence now.
+type PresenceView struct {
+	Known  bool `json:"known"`
+	Locked bool `json:"locked"`
+	Idle   int  `json:"idleSeconds"`
+}
+
+func newScheduleID() string {
+	raw := make([]byte, 8)
+	_, _ = rand.Read(raw)
+	return hex.EncodeToString(raw)
+}
+
+// ListSchedules returns the scheduled conversations in the order they were made.
+func (a *App) ListSchedules() ScheduleList {
+	st := a.data()
+	a.closeLeftRuns(st)
+	now := time.Now()
+	out := ScheduleList{Schedules: []ScheduleView{}, Background: platform.IsWindows(platform.Name())}
+	for _, s := range st.Schedules() {
+		out.Schedules = append(out.Schedules, ScheduleView{Schedule: s, Next: schedule.Upcoming(s, now)})
+	}
+	return out
+}
+
+func (a *App) emitSchedules() { a.emit(evSchedules, a.ListSchedules()) }
+
+// SaveSchedule adds a scheduled conversation (no id) or changes one. A change
+// of when it is due, or switching it on, counts from now: times that passed
+// before are not run.
+func (a *App) SaveSchedule(s schedule.Schedule) (ScheduleView, error) {
+	st := a.data()
+	s, err := schedule.Clean(s)
+	if err != nil {
+		return ScheduleView{}, err
+	}
+	if _, ok := st.Agent(s.Agent); !ok {
+		return ScheduleView{}, fmt.Errorf("no assistant named %q", s.Agent)
+	}
+	now := time.Now()
+	watch := s.Rule.Kind == schedule.Watch
+	passed := errors.New("that time has passed")
+	startWatch := false
+	if s.ID == "" {
+		s.ID, s.Created, s.Last, s.Runs = newScheduleID(), now, now, []schedule.Run{}
+		if s.On && !watch && schedule.Next(s.Rule, now).IsZero() {
+			return ScheduleView{}, passed
+		}
+		if err := st.PutSchedule(s); err != nil {
+			return ScheduleView{}, err
+		}
+		startWatch = watch && s.On
+	} else {
+		var refused error
+		saved, ok, err := st.UpdateSchedule(s.ID, func(old *schedule.Schedule) bool {
+			s.Created, s.Runs, s.Last = old.Created, old.Runs, old.Last
+			if !reflect.DeepEqual(old.Rule, s.Rule) || (s.On && !old.On) {
+				s.Last = now
+				if s.On && !watch && schedule.Next(s.Rule, now).IsZero() {
+					refused = passed
+					return false
+				}
+			}
+			// A watch switched on starts, unless it goes on already.
+			startWatch = watch && s.On && !old.Busy()
+			*old = s
+			return true
+		})
+		switch {
+		case err != nil:
+			return ScheduleView{}, err
+		case !ok:
+			return ScheduleView{}, errors.New("this schedule is no longer there")
+		case refused != nil:
+			return ScheduleView{}, refused
+		}
+		s = saved
+	}
+	if startWatch {
+		if err := a.RunScheduleNow(s.ID); err != nil {
+			return ScheduleView{}, err
+		}
+		if one, ok := st.Schedule(s.ID); ok {
+			s = one
+		}
+	} else {
+		a.emitSchedules()
+	}
+	return ScheduleView{Schedule: s, Next: schedule.Upcoming(s, now)}, nil
+}
+
+// RemoveSchedule deletes a scheduled conversation. A run that goes on ends as
+// it would; the conversations of its runs stay with the assistant.
+func (a *App) RemoveSchedule(id string) error {
+	if err := a.data().RemoveSchedule(id); err != nil {
+		return err
+	}
+	a.emitSchedules()
+	return nil
+}
+
+// RunScheduleNow starts a run at once, whatever the condition says: to try
+// a schedule out, or to start a watch (which switches it on). It refuses
+// while the schedule's last run goes on.
+func (a *App) RunScheduleNow(id string) error {
+	st := a.data()
+	a.closeLeftRuns(st)
+	run := schedule.Run{ID: newScheduleID(), Started: time.Now(), Outcome: schedule.Running}
+	started := false
+	one, ok, err := st.UpdateSchedule(id, func(s *schedule.Schedule) bool {
+		if s.Busy() {
+			return false
+		}
+		if s.Rule.Kind == schedule.Watch {
+			s.On = true
+		}
+		s.Add(run)
+		a.markLive(run.ID)
+		started = true
+		return true
+	})
+	switch {
+	case err != nil:
+		a.unmarkLive(run.ID)
+		return err
+	case !ok:
+		return errors.New("this schedule is no longer there")
+	case !started:
+		return errors.New("its run before is still going")
+	}
+	go a.runSchedule(st, one, run.ID)
+	a.emitSchedules()
+	return nil
+}
+
+// ComputerPresence says what a condition would read now.
+func (a *App) ComputerPresence() PresenceView {
+	p := computer.Presence()
+	return PresenceView{Known: p.Known, Locked: p.Locked, Idle: int(p.Idle / time.Second)}
+}
+
+// --- running ---
+
+func (a *App) markLive(run string) {
+	a.schedMu.Lock()
+	defer a.schedMu.Unlock()
+	if a.liveRuns == nil {
+		a.liveRuns = map[string]bool{}
+	}
+	a.liveRuns[run] = true
+}
+
+func (a *App) unmarkLive(run string) {
+	a.schedMu.Lock()
+	defer a.schedMu.Unlock()
+	delete(a.liveRuns, run)
+}
+
+func (a *App) isLive(run string) bool {
+	a.schedMu.Lock()
+	defer a.schedMu.Unlock()
+	return a.liveRuns[run]
+}
+
+// closeLeftRuns ends the runs nothing follows any more: Spark ended while
+// they went on, or left that mode. A run is marked live in the same step it
+// is stored in, so a new one is never taken for a left one.
+func (a *App) closeLeftRuns(st *store.Store) {
+	now := time.Now()
+	for _, s := range st.Schedules() {
+		if !s.Busy() || a.isLive(s.Runs[0].ID) {
+			continue
+		}
+		_, _, _ = st.UpdateSchedule(s.ID, func(s *schedule.Schedule) bool {
+			changed := false
+			for i := range s.Runs {
+				if r := &s.Runs[i]; !r.Over() && !a.isLive(r.ID) {
+					r.Outcome, r.Why, r.Ended, r.NextCheck = schedule.Stopped, schedule.WhyClosed, now, time.Time{}
+					changed = true
+				}
+			}
+			if changed && s.Rule.Kind == schedule.Watch {
+				s.On = false // started again by hand: what it watched may be over by now
+			}
+			return changed
+		})
+	}
+}
+
+// watchSchedules starts what is due, every half minute while Spark runs.
+func (a *App) watchSchedules(ctx context.Context) {
+	a.closeLeftRuns(a.data())
+	tick := time.NewTicker(scheduleEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			a.checkSchedules(time.Now())
+		}
+	}
+}
+
+// checkSchedules deals with each schedule that is due: a run starts, or is
+// skipped or let go with the reason, and the schedule is due next after it.
+// The member's presence is read once, and only when a condition needs it.
+func (a *App) checkSchedules(now time.Time) {
+	st := a.data()
+	a.closeLeftRuns(st)
+	var presence *schedule.Presence
+	changed := false
+	for _, s := range st.Schedules() {
+		if _, _, due := schedule.Due(s, now); !due {
+			continue
+		}
+		run := schedule.Run{ID: newScheduleID(), Started: now, Ended: now}
+		start := false
+		one, ok, err := st.UpdateSchedule(s.ID, func(s *schedule.Schedule) bool {
+			at, late, due := schedule.Due(*s, now)
+			if !due {
+				return false
+			}
+			s.Last, run.Due = at, at
+			switch {
+			case late && s.Missed == schedule.MissedSkip:
+				run.Outcome = schedule.Missed
+			case s.Busy():
+				run.Outcome, run.Why = schedule.Skipped, schedule.WhyBusy
+			default:
+				if presence == nil && s.When != schedule.Anytime {
+					p := computer.Presence()
+					presence = &p
+				}
+				allowed, why := true, ""
+				if presence != nil {
+					allowed, why = schedule.Allowed(*s, *presence)
+				}
+				if allowed {
+					run.Outcome, run.Ended = schedule.Running, time.Time{}
+					a.markLive(run.ID)
+					start = true
+				} else {
+					run.Outcome, run.Why = schedule.Skipped, why
+				}
+			}
+			s.Add(run)
+			if s.Rule.Kind == schedule.Once {
+				s.On = false // its one time was dealt with: nothing is to come
+			}
+			return true
+		})
+		if !ok || err != nil {
+			if start {
+				a.unmarkLive(run.ID)
+			}
+			continue
+		}
+		changed = true
+		if start {
+			go a.runSchedule(st, one, run.ID)
+		}
+	}
+	if changed {
+		a.emitSchedules()
+	}
+}
+
+// scheduleRun is one run as it goes.
+type scheduleRun struct {
+	a       *App
+	st      *store.Store
+	s       schedule.Schedule
+	id      string
+	gen     int64  // the hubs it was started with: a newer one means Spark dropped them
+	release func() // ends the keep-awake request while one is held
+}
+
+// wake keeps the computer from sleeping while the assistant works on a turn.
+func (r *scheduleRun) wake() {
+	if r.release == nil {
+		r.release = computer.KeepAwake("Spark is running a scheduled conversation")
+	}
+}
+
+// rest lets the computer sleep again: between a watch's checks, and while the
+// run waits for the member, which may be hours.
+func (r *scheduleRun) rest() {
+	if r.release != nil {
+		r.release()
+		r.release = nil
+	}
+}
+
+// runSchedule starts the assistant, opens a conversation, sends the prompt
+// and follows the turn to its end; a watch asks again in the same
+// conversation until it is over. The computer stays awake while a turn goes
+// on.
+func (a *App) runSchedule(st *store.Store, s schedule.Schedule, runID string) {
+	defer a.unmarkLive(runID)
+	r := &scheduleRun{a: a, st: st, s: s, id: runID, gen: a.runGen.Load()}
+	defer r.rest()
+	r.wake()
+	w := a.words()
+	watch := s.Rule.Kind == schedule.Watch
+	prompt := s.Prompt
+	if watch {
+		prompt += fmt.Sprintf(schedule.WatchBrief, s.Rule.Every)
+	}
+	began := time.Now()
+	h, session, err := r.start(prompt)
+	for {
+		if err != nil {
+			r.fail(err, session)
+			return
+		}
+		stand, ok := r.follow(h, session)
+		if !ok {
+			return // it ended there, and the member was told
+		}
+		if !watch {
+			r.end(schedule.Done, "", "")
+			if s.Notify {
+				r.tell(w.runDone, session)
+			}
+			return
+		}
+		over, line := schedule.Verdict(stand.Reply)
+		every := time.Duration(s.Rule.Every) * time.Minute
+		next := time.Now().Add(every)
+		r.change(func(run *schedule.Run) {
+			run.Checks++
+			run.Status = line
+			if !over {
+				run.NextCheck = next
+			}
+		})
+		switch {
+		case over:
+			r.end(schedule.Done, "", "")
+			if line == "" {
+				line = w.runDone
+			}
+			r.tell(line, session)
+			return
+		case next.Sub(began) > time.Duration(s.Rule.For)*time.Hour:
+			r.end(schedule.Stopped, schedule.WhyGaveUp, "")
+			r.tell(fmt.Sprintf(w.runGaveUp, s.Rule.For), session)
+			return
+		}
+		r.rest()
+		if !r.wait(next) {
+			return
+		}
+		r.wake()
+		r.change(func(run *schedule.Run) { run.NextCheck = time.Time{} })
+		err = r.again(h, session)
+	}
+}
+
+func (r *scheduleRun) dropped() bool { return r.a.runGen.Load() != r.gen }
+
+// fail ends the run on an error and tells the member.
+func (r *scheduleRun) fail(err error, session string) {
+	if r.dropped() {
+		r.end(schedule.Stopped, schedule.WhyClosed, "")
+		return
+	}
+	r.end(schedule.Failed, "", err.Error())
+	r.tell(fmt.Sprintf(r.a.words().runFailed, err.Error()), session)
+}
+
+// ready connects the assistant, or waits for the start under way.
+func (r *scheduleRun) ready(h *chat.Hub) error {
+	if err := h.Connect(); err != nil { // returns at once when a start is under way
+		return err
+	}
+	deadline := time.Now().Add(startWait)
+	for {
+		status := h.Status()
+		switch status.State {
+		case chat.StateReady:
+			return nil
+		case chat.StateError:
+			if status.Detail == "" {
+				status.Detail = "the assistant could not start"
+			}
+			return errors.New(status.Detail)
+		case chat.StateStopped:
+			return errors.New("the assistant was stopped")
+		}
+		if time.Now().After(deadline) {
+			return errors.New("the assistant did not start within 5 minutes")
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// errDropped ends a run whose assistants Spark dropped (fail records it as closed).
+var errDropped = errors.New("Spark dropped its assistants")
+
+func (r *scheduleRun) start(prompt string) (*chat.Hub, string, error) {
+	// A run that was starting as Spark switched modes must not reach the
+	// assistants of the new mode.
+	if r.dropped() {
+		return nil, "", errDropped
+	}
+	h, err := r.a.hub(r.s.Agent)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := r.ready(h); err != nil {
+		return nil, "", err
+	}
+	if r.dropped() {
+		return nil, "", errDropped
+	}
+	session, err := h.CreateSession()
+	if err != nil {
+		return nil, "", err
+	}
+	// Named before the first message, so OpenCode keeps the name.
+	title := fmt.Sprintf("%s · %s", r.s.Name, time.Now().In(schedule.Zone).Format("01-02 15:04"))
+	_ = h.RenameSession(session.ID, title)
+	r.change(func(run *schedule.Run) { run.Session = session.ID })
+	return h, session.ID, r.send(h, session.ID, prompt)
+}
+
+// again asks a watch's question once more, starting the assistant again if
+// it was stopped meanwhile.
+func (r *scheduleRun) again(h *chat.Hub, session string) error {
+	if err := r.ready(h); err != nil {
+		return err
+	}
+	return r.send(h, session, schedule.WatchAgain)
+}
+
+// send uses the assistant's model and thinking level as they are now.
+func (r *scheduleRun) send(h *chat.Hub, session, text string) error {
+	agent, _ := r.st.Agent(r.s.Agent)
+	return h.Send(session, text, agent.Model, agent.Effort)
+}
+
+// wait waits for a watch's next check. It says false when the watch ended
+// meanwhile: Spark dropped its assistants, or the member switched it off or
+// deleted it.
+func (r *scheduleRun) wait(until time.Time) bool {
+	for time.Now().Before(until) {
+		time.Sleep(followEvery)
+		if r.dropped() {
+			r.end(schedule.Stopped, schedule.WhyClosed, "")
+			return false
+		}
+		if s, ok := r.st.Schedule(r.s.ID); !ok || !s.On {
+			r.end(schedule.Stopped, schedule.WhyOff, "")
+			return false
+		}
+	}
+	return true
+}
+
+// follow watches the turn until it ends. Time spent waiting for the member
+// does not count towards the limit. It says false when the run ended there:
+// it failed, ran too long, or Spark dropped the assistant; the run is then
+// recorded and the member told.
+func (r *scheduleRun) follow(h *chat.Hub, session string) (chat.Standing, bool) {
+	w := r.a.words()
+	limit := time.Duration(r.s.Limit) * time.Minute
+	var worked time.Duration
+	last := time.Now()
+	waiting, told := false, false
+	for {
+		time.Sleep(followEvery)
+		now := time.Now()
+		if !waiting {
+			worked += now.Sub(last)
+		}
+		last = now
+		if r.dropped() {
+			r.end(schedule.Stopped, schedule.WhyClosed, "")
+			return chat.Standing{}, false
+		}
+		stand := h.Standing(session)
+		if !stand.Connected {
+			r.fail(errors.New("the assistant stopped before the reply was done"), session)
+			return chat.Standing{}, false
+		}
+		if stand.Waiting() {
+			if r.s.Asks == schedule.AsksRefuse {
+				for _, id := range stand.Permissions {
+					_ = h.ReplyPermission(id, "reject")
+				}
+				for _, id := range stand.Questions {
+					_ = h.RejectQuestion(id)
+				}
+				continue
+			}
+			if !waiting {
+				waiting = true
+				r.rest()
+				r.change(func(run *schedule.Run) { run.Outcome = schedule.Waiting })
+				if !told {
+					told = true
+					r.tell(w.runWaiting, session)
+				}
+			}
+			continue
+		}
+		if waiting {
+			waiting = false
+			r.wake()
+			r.change(func(run *schedule.Run) { run.Outcome = schedule.Running })
+		}
+		if !stand.Busy {
+			if stand.Error != "" {
+				r.fail(errors.New(stand.Error), session)
+				return chat.Standing{}, false
+			}
+			return stand, true
+		}
+		if worked > limit {
+			_ = h.Abort(session)
+			r.end(schedule.Stopped, schedule.WhyLimit, "")
+			r.tell(fmt.Sprintf(w.runStopped, r.s.Limit), session)
+			return chat.Standing{}, false
+		}
+	}
+}
+
+// change applies a change to the run as stored and tells the page.
+func (r *scheduleRun) change(change func(*schedule.Run)) {
+	_, _, _ = r.st.UpdateSchedule(r.s.ID, func(s *schedule.Schedule) bool { return s.Change(r.id, change) })
+	r.a.emitSchedules()
+}
+
+// end records how the run ended. A watch switches off with it: it has
+// nothing more to watch, or the member has to look at why not.
+func (r *scheduleRun) end(outcome, why, problem string) {
+	_, _, _ = r.st.UpdateSchedule(r.s.ID, func(s *schedule.Schedule) bool {
+		if s.Rule.Kind == schedule.Watch {
+			s.On = false
+		}
+		return s.Change(r.id, func(run *schedule.Run) {
+			run.Outcome, run.Why, run.Error, run.Ended, run.NextCheck = outcome, why, problem, time.Now(), time.Time{}
+		})
+	})
+	r.a.emitSchedules()
+}
+
+// tell lets the member know, with a notification that opens the conversation.
+func (r *scheduleRun) tell(body, session string) {
+	r.a.notify(fmt.Sprintf(r.a.words().runTitle, r.s.Name), body, r.s.Agent, session)
+}

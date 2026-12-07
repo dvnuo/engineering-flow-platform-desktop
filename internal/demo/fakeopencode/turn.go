@@ -313,7 +313,9 @@ func (s *Server) turn(sessionID string, parts []obj, text string, model obj, var
 		next := sess.steer
 		sess.steer = nil
 		if ctx.Err() != nil || failure != "" || len(next) == 0 {
-			if first {
+			// As OpenCode does: only a conversation still called by its default
+			// name is named after it; one named beforehand (a scheduled run) keeps its name.
+			if old, _ := sess.Info["title"].(string); first && strings.HasPrefix(old, "New session - ") {
 				sess.Info["title"] = short(title, 36)
 			}
 			sess.Info["time"].(obj)["updated"] = now()
