@@ -1245,7 +1245,7 @@ it with `efp browser`: open (the Browser tab must come forward with the page
 over it), page, a password refused, type, a click on **Send** that waits for
 **Allow once** in the tab, then Settings over the page (which must hide it),
 the member taking it over (the assistant's click must wait), a picture, and
-the Files tab and back; each time the page is placed it asks Windows whose
+the Files tab and back, the window maximised and restored; each time the page is placed it asks Windows whose
 window lies under the window's right and bottom edges, which must be Spark's
 page, not the browser's, or the window could not be resized from them. The
 browser's own tests drive a real WebView2 page in
@@ -1716,10 +1716,12 @@ is open. The window has no frame on Windows: Spark's page resizes it when
 the pointer comes within a few pixels of an edge, and the browser's page, a
 window of its own over the tab, took the pointer there, so the window could
 not be resized from those edges and the pointer did not change. The page
-now keeps clear of that strip. `tools\smoke\browser.js` asks Windows which
-window lies under the page, the right and bottom edges and the corner: the
-page in the middle, Spark's page along the edges. It failed at the right
-edge before the change and passes after it, on Windows at 100% scale; a
-screen scaled above 100% and a maximised window were not tried.
+now keeps clear of that strip, except in a maximised window, which is not
+resized from its edges. `tools\smoke\browser.js` asks Windows which window
+lies under the page, the right and bottom edges and the corner: the page in
+the middle, Spark's page along the edges, and the page at the edge once the
+window is maximised. It failed at the right edge before the change and
+passes after it, on Windows at 100% scale; a screen scaled above 100% was
+not tried.
 
 The app starts no task.
