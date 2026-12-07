@@ -40,7 +40,7 @@ let settings: Settings = {
   portalUrl: '', noBrowser: false,
 };
 
-let appVersion = '0.27.4';
+let appVersion = '0.27.5';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -307,8 +307,20 @@ function transcript(agent: string, c: Conversation): Transcript {
 
 const assistantTypes: AssistantType[] = [
   { id: 'type-developer', name: 'Developer', description: 'Code, reviews and pull requests', icon: 'code' },
-  { id: 'type-analyst', name: 'Business analyst', description: 'Requirements, stories and roadmaps', icon: 'briefcase' },
+  {
+    id: 'type-analyst', name: 'Business analyst', icon: 'briefcase',
+    description: 'Requirements, stories and roadmaps: turns interview notes and meeting transcripts into product requirements, '
+      + 'breaks them down into user stories with acceptance criteria, and keeps the roadmap page on Confluence up to date with what Jira says.',
+  },
 ];
+
+// What a skill says it is for is written for the model, to pick it by, and can run long.
+const pptxSkill = {
+  name: 'pptx',
+  description: 'Use this skill any time a .pptx file is involved in any way: as input, output, or both. This includes creating slide decks, '
+    + 'pitch decks, or presentations; reading, parsing, or extracting text from any .pptx file; editing, modifying, or updating existing '
+    + 'presentations; combining or splitting slide files; working with templates, layouts, speaker notes, or comments. Reply in the member’s language.',
+};
 
 function kitStatus(name: string): KitStatus {
   const choice = agents.find((a) => a.name === name)?.kit ?? none;
@@ -319,6 +331,7 @@ function kitStatus(name: string): KitStatus {
       skills: [
         { name: 'review-pull-request', description: 'Review a pull request and list what should change before it is merged' },
         { name: 'write-tests', description: 'Write unit tests for the code the member points at' },
+        pptxSkill,
       ],
       skipped: ['old-notes: it does not start with front matter (a block between --- lines)'],
     });
@@ -336,6 +349,7 @@ function kitStatus(name: string): KitStatus {
       skills: [
         { name: 'review-pull-request', description: 'Review a pull request and list what should change before it is merged' },
         { name: 'write-tests', description: 'Write unit tests for the code the member points at' },
+        pptxSkill,
       ],
     });
   }

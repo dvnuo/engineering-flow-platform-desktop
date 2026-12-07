@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent, type ReactNode } from 'react';
 import { dismissToast, useStore } from '../store';
 import { IconAlert, IconChevron, IconX } from '../icons';
 
@@ -211,6 +211,55 @@ export function Menu(props: {
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * Text that can run long, such as what a skill is for, kept to two lines.
+ * When it is cut, a click (or Enter or Space) shows all of it and another puts it
+ * back; text that fits is plain text.
+ */
+export function Clamp({ text }: { text: string }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const [openFor, setOpenFor] = useState<string | null>(null); // the text that was opened: other text starts closed
+  const [cut, setCut] = useState(false);
+  const open = openFor === text;
+
+  // Whether the text is cut changes with the width it is given, so it is
+  // measured again when that changes; it can be told only while closed.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || open) return;
+    const measure = () => setCut(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [text, open]);
+
+  const toggle = () => setOpenFor(open ? null : text);
+  const can = cut || open;
+  return (
+    <span
+      ref={box} className={`clamp${open ? ' open' : ''}${can ? ' can-open' : ''}`}
+      {...(can && {
+        role: 'button', tabIndex: 0, 'aria-expanded': open,
+        onClick: () => {
+          // Letting go after picking out some of the text is not a click on it.
+          const picked = window.getSelection();
+          if (picked && !picked.isCollapsed && (box.current?.contains(picked.anchorNode) || box.current?.contains(picked.focusNode))) return;
+          toggle();
+        },
+        onKeyDown: (e: KeyEvent) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            if (!e.repeat) toggle(); // held down, it would open and shut again and again
+          }
+        },
+      })}
+    >
+      {text}
+    </span>
   );
 }
 

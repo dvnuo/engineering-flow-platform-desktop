@@ -1764,4 +1764,14 @@ the stand-ins of demo mode and the tests went into `internal/demo`, under
 the names they had. Tried with the Go tests on Windows, `go vet` for Windows
 and a Mac, and in the built app with `tools\smoke\window.js`.
 
+0.27.5 keeps the instructions and skills of an assistant much shorter. What
+a skill says it is for is written for the model to pick it by and can run to
+a paragraph, and the dialog scrolled as a whole once a few such skills were
+in it. Each skill now shows its name over what it is for, at the dialog's
+whole width, and two lines of it; when there is more, a click (or Enter)
+shows all of it and another puts it back. The description of an assistant
+type under the source is kept to two lines the same way. A usual set of
+skills now fits without scrolling; eight long ones still scroll a little.
+Tried in the browser view of the page (`npm run dev`), light and dark.
+
 The app starts no task.
