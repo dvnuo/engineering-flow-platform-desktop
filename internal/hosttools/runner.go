@@ -204,6 +204,9 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 		return refuse(req, why)
 	}
 	if b, ok := r.Builtins[tool]; ok {
+		if !b.Listed() {
+			return refuse(req, "efp "+tool+" is switched off in Spark's settings")
+		}
 		return r.runBuiltin(ctx, req, rec, b, args)
 	}
 	launch, err := r.Lookup(tool)

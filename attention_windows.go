@@ -56,6 +56,9 @@ func ownWindow() windows.HWND {
 	return ownWindowSeen
 }
 
+// windowHandle is this process's window, for the browser's pages to go in; 0 when there is none.
+func windowHandle() uintptr { return uintptr(ownWindow()) }
+
 // attention flashes the window's taskbar button until the window comes forward.
 func attention() {
 	h := ownWindow()

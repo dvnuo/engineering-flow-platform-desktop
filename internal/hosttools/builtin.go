@@ -16,7 +16,13 @@ import (
 type Builtin struct {
 	Command Command
 	Run     func(ctx context.Context, call BuiltinCall) int // the exit code
+	// Off, when set and true, takes the command away: it is not listed, and
+	// a run of it is refused (efp browser, switched off in Spark's settings).
+	Off func() bool
 }
+
+// Listed says whether the command is there now.
+func (b Builtin) Listed() bool { return b.Off == nil || !b.Off() }
 
 // BuiltinCall is one run of a built-in command.
 type BuiltinCall struct {

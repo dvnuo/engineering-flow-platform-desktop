@@ -254,6 +254,35 @@ func TestRefusesToolThatIsNotOn(t *testing.T) {
 	}
 }
 
+func TestABuiltinSwitchedOffIsRefused(t *testing.T) {
+	g := newRig(t)
+	off := true
+	var mu sync.Mutex
+	g.runner.Builtins = map[string]Builtin{"browser": {
+		Command: Command{Name: "browser"},
+		Off: func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return off
+		},
+		Run: func(_ context.Context, c BuiltinCall) int {
+			_, _ = c.Stdout.Write([]byte("ran"))
+			return 0
+		},
+	}}
+	g.start()
+	got := g.call(context.Background(), "/workspace", nil, "browser", "page")
+	if got.Exit != ExitRefused || !strings.Contains(got.Err, "switched off in Spark's settings") {
+		t.Fatalf("switched off: exit %d, out %q, stderr %q", got.Exit, got.Out, got.Err)
+	}
+	mu.Lock()
+	off = false
+	mu.Unlock()
+	if got := g.call(context.Background(), "/workspace", nil, "browser", "page"); got.Exit != 0 || got.Out != "ran" {
+		t.Fatalf("switched on: exit %d, out %q, stderr %q", got.Exit, got.Out, got.Err)
+	}
+}
+
 func TestInterruptStopsTheToolAndWhatItStarted(t *testing.T) {
 	g := newRig(t)
 	g.start()

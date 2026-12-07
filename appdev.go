@@ -615,11 +615,26 @@ func (a *App) trialShot(ctx context.Context, agent string, c hosttools.BuiltinCa
 	if err != nil {
 		return "", err
 	}
-	dir, name := filepath.Join(c.Workspace, ".spark", "shots"), "app-"+time.Now().Format("20060102-150405.000")+".png"
+	name := ""
 	if len(words) == 1 {
-		path, ok := c.Host(words[0])
+		name = words[0]
+	}
+	path, err := saveShot(c, name, "app-", data)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s (%d×%d pixels). Read the file to look at it.", path, part.Dx(), part.Dy()), nil
+}
+
+// saveShot puts a picture an assistant asked for into its project: into the
+// file it named (a .png in /workspace), or else into .spark/shots/ under prefix
+// and the time, where the older ones go. It says the path the sandbox sees.
+func saveShot(c hosttools.BuiltinCall, named, prefix string, data []byte) (string, error) {
+	dir, name := filepath.Join(c.Workspace, ".spark", "shots"), prefix+time.Now().Format("20060102-150405.000")+".png"
+	if named != "" {
+		path, ok := c.Host(named)
 		if !ok {
-			return "", fmt.Errorf("%s is not in /workspace", words[0])
+			return "", fmt.Errorf("%s is not in /workspace", named)
 		}
 		if !strings.EqualFold(filepath.Ext(path), ".png") {
 			return "", errors.New("the picture is a PNG: name a file that ends in .png")
@@ -640,10 +655,10 @@ func (a *App) trialShot(ctx context.Context, agent string, c hosttools.BuiltinCa
 		_ = os.Remove(filepath.Join(dir, saved))
 		return "", err
 	}
-	if len(words) == 0 {
-		pruneShots(dir, keptShots)
+	if named == "" {
+		pruneShots(dir, prefix, keptShots)
 	}
-	return fmt.Sprintf("%s (%d×%d pixels). Read the file to look at it.", c.Guest(path), part.Dx(), part.Dy()), nil
+	return c.Guest(path), nil
 }
 
 // makeWithin makes dir, a folder in project, with no link or junction on the
@@ -676,15 +691,15 @@ func makeWithin(project, dir string) error {
 	return nil
 }
 
-// pruneShots keeps the newest pictures in dir and removes the rest.
-func pruneShots(dir string, keep int) {
+// pruneShots keeps the newest pictures named with prefix in dir and removes the rest.
+func pruneShots(dir, prefix string, keep int) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
 	var shots []os.DirEntry
 	for _, e := range entries {
-		if e.Type().IsRegular() && strings.HasPrefix(e.Name(), "app-") && strings.HasSuffix(e.Name(), ".png") {
+		if e.Type().IsRegular() && strings.HasPrefix(e.Name(), prefix) && strings.HasSuffix(e.Name(), ".png") {
 			shots = append(shots, e)
 		}
 	}

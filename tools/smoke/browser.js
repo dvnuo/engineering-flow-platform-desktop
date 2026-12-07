@@ -1,0 +1,128 @@
+// The browser beside a conversation, in the built app: run with -Script browser.js.
+// Serves a page on this computer, opens the Browser tab, and drives the page
+// with `efp browser` through the demo assistant's request folder: open, page,
+// type, a click that sends (answered with the tab's "Allow once"), shot. The
+// pictures show the page laid over the tab, hidden under a dialog of Spark's,
+// and taken over by the member.
+(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  while (!(window.go && window.go.main && window.go.main.Smoke)) await sleep(100);
+  const smoke = window.go.main.Smoke;
+  const report = (line) => smoke.Report(String(line));
+  const until = async (what, test, timeout = 90000) => {
+    const start = Date.now();
+    while (Date.now() - start < timeout) {
+      try { const v = test(); if (v) return v; } catch (e) {}
+      await sleep(200);
+    }
+    throw new Error('timed out waiting for ' + what + ' | page: ' + document.body.innerText.slice(0, 600).replace(/\n/g, ' / '));
+  };
+  const shot = async (name) => { await report('SHOT ' + name); await sleep(4500); };
+  const one = (sel) => document.querySelector(sel);
+  const all = (sel) => [...document.querySelectorAll(sel)];
+  const click = (pattern) => { const b = all('button').find((b) => pattern.test(b.textContent) && !b.disabled); if (!b) throw new Error('no button ' + pattern); b.click(); };
+  const expect = (ok, what) => { if (!ok) throw new Error('not as expected: ' + what); };
+  const page = `<!doctype html>
+<html><head><meta charset="utf-8"><title>Smoke mail</title>
+<style>body{font:15px system-ui;margin:24px;background:#f4f7fb}form{display:grid;gap:10px;max-width:420px}textarea{height:90px}</style>
+</head><body>
+<h1>Smoke mail</h1>
+<form action="/sent" method="get">
+  <label>To <input name="to" value="team@example.com"></label>
+  <textarea name="body" aria-label="Message"></textarea>
+  <button id="send">Send</button>
+</form>
+<label>Password <input type="password" id="pw"></label>
+<p style="height:1200px">A long page.</p>
+</body></html>`;
+  let workspace = '';
+  const efp = async (...args) => {
+    const out = await smoke.EfpBrowser(workspace, args);
+    await report('efp browser ' + args.join(' ') + ' -> ' + out.replace(/\r?\n/g, ' | ').slice(0, 900));
+    return out;
+  };
+  const placed = async (label) => {
+    const r = one('.browser-slot').getBoundingClientRect();
+    await report(label + ': window ' + window.innerWidth + 'x' + window.innerHeight + ' at ratio ' + window.devicePixelRatio
+      + ' | slot ' + [r.left, r.top, r.width, r.height].map(Math.round).join(','));
+  };
+  try {
+    await until('the page', () => one('.app'));
+    click(/演示|示範|demo/i);
+    await until('the agent to connect', () => one('.pill.ready'));
+    const list = await window.go.main.App.ListAgents();
+    const agent = list.agents.find((a) => a.state === 'ready') || list.agents[0];
+    workspace = agent.workspace;
+    await report('assistant: ' + agent.name + ' at ' + agent.workspace);
+    const env = await window.go.main.App.Environment();
+    expect(env.browser, 'this computer has the browser engine');
+
+    const url = await smoke.ServePage(page);
+    expect(/^http:/.test(url), 'the test page is served: ' + url);
+    await report('page at ' + url);
+
+    // The assistant opens a page: the tab comes forward by itself.
+    const opened = await efp('open', url);
+    expect(/^exit 0/.test(opened) && /Smoke mail/.test(opened), 'efp browser open opened the page');
+    await until('the Browser tab', () => one('.browser .browser-slot'));
+    await until('the address in the bar', () => one('.browser-address').value.startsWith(url));
+    await sleep(1200);
+    await placed('opened');
+    await shot('b1-opened');
+
+    const text = await efp('page');
+    expect(/textbox "Message"/.test(text) && /button "Send"/.test(text), 'the page shows the form');
+    expect(/secret/.test(text), 'the password field is marked secret');
+    const refused = await efp('type', '#pw', 'hunter2');
+    expect(/^exit 1/.test(refused) && /password/i.test(refused), 'a password is never typed');
+    await efp('type', 'textarea', 'Hello from the smoke run');
+
+    // Sending waits for the member: the ask bar, answered with "Allow once".
+    const sending = efp('click', '#send');
+    await until('the ask bar', () => one('[data-note=ask]'));
+    await sleep(600);
+    await shot('b2-ask');
+    one('[data-action=browser-allow-once]').click();
+    const sent = await sending;
+    expect(/^exit 0/.test(sent) && /"Sent"/.test(sent), 'the click went through once allowed');
+
+    // A dialog of Spark's hides the page while it is open.
+    one('[data-nav=settings]').click();
+    await until('the settings', () => one('[data-setting=browser]'));
+    await sleep(800);
+    await shot('b3-settings-over-page');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await until('the settings to close', () => !one('[data-setting=browser]'));
+
+    // The member takes it over; the assistant waits.
+    await efp('back');
+    one('[data-action=browser-hold]').click();
+    await until('the held note', () => one('[data-note=held]'));
+    const held = await efp('click', '#send');
+    expect(/^exit 1/.test(held) && /took the browser over/.test(held), 'the assistant waits while the member has it');
+    await sleep(600);
+    await shot('b4-held');
+    one('[data-action=browser-give-back]').click();
+    await until('the browser given back', () => !one('[data-note=held]'));
+
+    const pictured = await efp('shot');
+    const saved = (pictured.match(/\/workspace\/(\.spark\/shots\/browser-[0-9.-]+\.png)/) || [])[1];
+    expect(saved, 'efp browser shot saved a picture');
+    await report('PICTURE ' + workspace + '\\' + saved.replace(/\//g, '\\'));
+
+    // Another tab of the panel hides the page; the Browser tab shows it again.
+    one('[data-panel=files]').click();
+    await sleep(1000);
+    await shot('b5-files-tab');
+    one('[data-panel=browser]').click();
+    await sleep(1000);
+    await placed('back');
+    await shot('b6-browser-again');
+
+    await efp('close');
+    await report('PASSED');
+  } catch (e) {
+    await report('FAILED ' + (e && e.stack ? e.stack : e));
+  }
+  await report('DONE');
+})();

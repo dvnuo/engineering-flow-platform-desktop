@@ -851,7 +851,9 @@ func (h *Hub) writeTools() error {
 	if h.Tools != nil {
 		commands = h.Tools.Commands()
 		for _, b := range h.Builtins {
-			commands = append(commands, b.Command)
+			if b.Listed() {
+				commands = append(commands, b.Command)
+			}
 		}
 	}
 	return hosttools.WriteCommands(filepath.Join(h.workspace, FolderName), commands)

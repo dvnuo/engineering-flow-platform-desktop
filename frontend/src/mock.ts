@@ -17,7 +17,7 @@
 import type {
   AgentChoice, AgentKitView, AgentView, Api, AssistantType, Attachment, Environment, KitChoice, KitStatus, McpServer, Message, Part, Permission,
   AppCard, AppDraft, AppList, AppOpening, AppRelease, AppVisibility, ManagedApp, ManagedView, PortalTasks, Published, PublishReady, PublishStep, QuestionRequest, SearchHit, SearchResult, Session, Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState,
-  WindowTarget, ConnectorBody, ConnectorForm, FormField, FormItem, FormRows, FormValue,
+  WindowTarget, BrowserBox, BrowserState, ConnectorBody, ConnectorForm, FormField, FormItem, FormRows, FormValue,
 } from './api';
 import { demoFolder, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './mockfiles';
 import { demoTerminals } from './mockterm';
@@ -37,15 +37,16 @@ const id = (prefix: string) => `${prefix}_${Date.now().toString(16).padStart(12,
 let settings: Settings = {
   lorPath: query.get('lor') === 'missing' ? '' : lorAt,
   workspaceRoot: 'C:\\workspace', demo: false, language: query.get('lang') ?? '', theme: query.get('theme') ?? '',
-  portalUrl: '',
+  portalUrl: '', noBrowser: false,
 };
 
-let appVersion = '0.25.0';
+let appVersion = '0.26.0';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
   lorVersion: settings.lorPath || settings.demo ? 'lor 0.28.0 (mock)' : '', lorError: settings.lorPath || settings.demo ? '' : 'lor was not found',
   workspaceRoot: settings.demo ? 'C:\\Users\\me\\AppData\\Roaming\\Spark\\demo\\workspace' : settings.workspaceRoot,
+  browser: query.get('browser') !== 'none',
 });
 
 const none: KitChoice = { kind: '' };
@@ -1032,7 +1033,7 @@ async function mockDownload(id: string) {
 
 const offered = query.get('update');
 let update: UpdateState = {
-  version: appVersion, available: offered ? '0.25.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
+  version: appVersion, available: offered ? '0.27.0' : '', size: offered ? 16.4 * (1 << 20) : 0, required: offered === 'must',
   blocked: offered === 'manual' ? 'folder' : '', page: 'https://portal.demo.example/desktop/download', phase: '', progress: 0, error: '',
   checked: Math.floor(Date.now() / 1000),
 };
@@ -1605,7 +1606,132 @@ const mock: Api = {
     windowsOpen.push({ target: { agent, session: sessionId }, tab });
     tellWindows();
   },
+  ...demoBrowser(),
 };
+
+// The browser beside a conversation. Its page is a window of the app's own,
+// laid over the tab; here a box of this page stands in for it.
+function demoBrowser(): Pick<Api, 'BrowserPlace' | 'BrowserState' | 'BrowserNavigate' | 'BrowserGo' | 'BrowserHold' | 'BrowserAnswer' | 'BrowserDialog' | 'BrowserClose' | 'BrowserOutside' | 'BrowserClear'> {
+  type Page = BrowserState & { history: string[]; at: number };
+  const pages = new Map<string, Page>();
+  let shown: { agent: string; box: BrowserBox } | null = null;
+  const blank = (agent: string): Page => ({
+    agent, open: false, url: '', title: '', loading: false, canBack: false, canForward: false, held: false, driving: false, ask: null, dialog: null, problem: '',
+    history: [], at: -1,
+  });
+  const of = (agent: string) => {
+    let p = pages.get(agent);
+    if (!p) pages.set(agent, (p = blank(agent)));
+    return p;
+  };
+  const view = (p: Page): BrowserState => {
+    const { history, at, ...state } = p;
+    return { ...state, canBack: at > 0, canForward: at < history.length - 1 };
+  };
+  const draw = () => {
+    let el = document.getElementById('demo-browser-page');
+    const p = shown ? pages.get(shown.agent) : undefined;
+    if (!shown || !p?.open) {
+      el?.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'demo-browser-page';
+      el.style.cssText = 'position:fixed;z-index:5;background:#fff;color:#222;font:14px system-ui;padding:24px;overflow:hidden;box-sizing:border-box;';
+      document.body.append(el);
+    }
+    const { box } = shown;
+    Object.assign(el.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` });
+    el.innerHTML = '';
+    const h = document.createElement('h2');
+    h.textContent = p.title;
+    const u = document.createElement('p');
+    u.textContent = `${p.url} (a stand-in for the page)`;
+    el.append(h, u);
+  };
+  const tell = (agent: string) => {
+    emit('browser:state', view(of(agent)));
+    draw();
+  };
+  const go = async (agent: string, url: string, push = true) => {
+    const p = of(agent);
+    if (push) {
+      p.history = [...p.history.slice(0, p.at + 1), url];
+      p.at = p.history.length - 1;
+    }
+    Object.assign(p, { open: true, url, title: '', loading: true, problem: '' });
+    tell(agent);
+    await sleep(400);
+    p.loading = false;
+    p.title = new URL(url).hostname;
+    tell(agent);
+  };
+  // ?browser=ask opens a page with the assistant waiting for an OK; ?browser=dialog, with the page asking.
+  const demo = query.get('browser');
+  if ((demo === 'ask' || demo === 'dialog') && agents[0]) {
+    const p = of(agents[0].name);
+    Object.assign(p, { open: true, url: 'https://mail.example.com/compose', title: 'New message', history: ['https://mail.example.com/compose'], at: 0, driving: demo === 'ask' });
+    if (demo === 'ask') p.ask = { id: 'ask1', action: 'click [12] button "Send"', site: 'mail.example.com', why: 'it submits a form' };
+    else p.dialog = { kind: 'prompt', message: 'Name the new folder', default: 'Untitled' };
+  }
+  return {
+    async BrowserPlace(agent, box) {
+      shown = box ? { agent, box } : null;
+      draw();
+    },
+    async BrowserState(agent) {
+      return view(of(agent));
+    },
+    async BrowserNavigate(agent, address) {
+      if (settings.noBrowser) throw 'the browser is switched off in Settings';
+      const url = /^[a-z]+:/i.test(address) ? address : `https://${address}`;
+      if (!/^https?:/i.test(url)) throw "Spark's browser opens web pages only";
+      void go(agent, url);
+    },
+    async BrowserGo(agent, how) {
+      const p = of(agent);
+      if (how === 'back' && p.at > 0) void go(agent, p.history[--p.at], false);
+      if (how === 'forward' && p.at < p.history.length - 1) void go(agent, p.history[++p.at], false);
+      if (how === 'reload' && p.open) void go(agent, p.url, false);
+      if (how === 'stop') {
+        p.loading = false;
+        tell(agent);
+      }
+    },
+    async BrowserHold(agent, held) {
+      of(agent).held = held;
+      tell(agent);
+    },
+    async BrowserAnswer(agent, askId, choice) {
+      const p = of(agent);
+      if (p.ask?.id !== askId) return;
+      p.ask = null;
+      p.driving = false;
+      tell(agent);
+      console.info(`[mock] the member answered ${choice}`);
+    },
+    async BrowserDialog(agent, accept, text) {
+      of(agent).dialog = null;
+      tell(agent);
+      console.info(`[mock] the page's question: ${accept ? `OK ${text}` : 'cancelled'}`);
+    },
+    async BrowserClose(agent) {
+      pages.set(agent, blank(agent));
+      tell(agent);
+    },
+    async BrowserOutside(agent) {
+      const url = of(agent).url;
+      if (url) window.open(url, '_blank', 'noreferrer');
+    },
+    async BrowserClear() {
+      for (const agent of [...pages.keys()]) {
+        pages.set(agent, blank(agent));
+        tell(agent);
+      }
+    },
+  };
+}
 
 // A model or thinking level picked is told to every page, as the app's main
 // process tells the main window and the windows of one conversation. Here the

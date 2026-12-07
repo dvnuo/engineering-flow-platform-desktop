@@ -1,0 +1,225 @@
+// The Browser tab of the panel beside a conversation: the assistant's browser
+// (browser.go). Its page is not part of this page: it is a window of its own
+// that Spark lays over the tab's slot, so the slot is followed every frame,
+// and the page is hidden while something of Spark's (a menu, a dialog) lies
+// over it. Above the page: its bar, what the assistant waits for the member
+// to allow, and what the page asks.
+
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { api, type AgentView, type BrowserAsk, type BrowserBox, type BrowserDialog, type BrowserState } from '../api';
+import { fail, getState, putBrowser, useStore, useT } from '../store';
+import type { Key } from '../i18n';
+import { IconAlert, IconBack, IconForward, IconGlobe, IconPointer, IconPower, IconRefresh, IconStop, IconWindow } from '../icons';
+
+// The page is placed in order: a hide must not land after the place that follows it.
+let placing: Promise<unknown> = Promise.resolve();
+function place(agent: string, box: BrowserBox | null) {
+  placing = placing.then(() => api.BrowserPlace(agent, box)).catch(() => undefined);
+}
+
+/** Something of Spark's that lies over r: the page would hide it. */
+function covered(r: DOMRect): boolean {
+  if (getState().dialog) return true;
+  for (const el of document.querySelectorAll('.menu, .overlay, .lightbox, .drop-hint')) {
+    const o = el.getBoundingClientRect();
+    if (o.right > r.left && o.left < r.right && o.bottom > r.top && o.top < r.bottom) return true;
+  }
+  return false;
+}
+
+/** Keeps the page over the slot while the tab is shown; notes go to its left meanwhile. */
+function usePlacement(agent: string, slot: React.RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    let raf = 0;
+    let last = '-';
+    const root = document.documentElement;
+    const follow = () => {
+      const el = slot.current;
+      let box: BrowserBox | null = null;
+      if (el?.isConnected) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 1 && r.height > 1 && !covered(r)) {
+          box = { x: r.left, y: r.top, width: r.width, height: r.height, scale: window.devicePixelRatio || 1 };
+        }
+      }
+      const at = box ? `${box.x},${box.y},${box.width},${box.height},${box.scale}` : '';
+      if (at !== last) {
+        last = at;
+        place(agent, box);
+        if (box) root.style.setProperty('--toasts-right', `${Math.max(16, window.innerWidth - box.x + 16)}px`);
+        else root.style.removeProperty('--toasts-right');
+      }
+      raf = requestAnimationFrame(follow);
+    };
+    raf = requestAnimationFrame(follow);
+    return () => {
+      cancelAnimationFrame(raf);
+      place(agent, null);
+      root.style.removeProperty('--toasts-right');
+    };
+  }, [agent, slot]);
+}
+
+const blank = (agent: string): BrowserState => ({
+  agent, open: false, url: '', title: '', loading: false, canBack: false, canForward: false, held: false, driving: false, ask: null, dialog: null, problem: '',
+});
+
+export function BrowserTab({ agent }: { agent: AgentView }) {
+  const t = useT();
+  const name = agent.name;
+  const kept = useStore((s) => s.browsers[name]);
+  const off = useStore((s) => s.env?.settings.noBrowser === true);
+  const b = kept ?? blank(name);
+  const slot = useRef<HTMLDivElement>(null);
+  const [address, setAddress] = useState(b.url);
+  const [editing, setEditing] = useState(false);
+
+  useEffect(() => {
+    void api.BrowserState(name).then(putBrowser).catch(() => undefined);
+  }, [name]);
+  useEffect(() => {
+    if (!editing) setAddress(b.url === 'about:blank' ? '' : b.url);
+  }, [b.url, editing]);
+  usePlacement(name, slot);
+
+  const go = (how: 'back' | 'forward' | 'reload' | 'stop') => void api.BrowserGo(name, how).catch(fail);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const typed = address.trim();
+    if (!typed) return;
+    setEditing(false);
+    (document.activeElement as HTMLElement | null)?.blur();
+    void api.BrowserNavigate(name, typed).catch(fail);
+  };
+
+  return (
+    <div className="browser" data-browser={name}>
+      <form className="preview-head browser-bar" onSubmit={submit}>
+        <button type="button" className="icon-btn sm" title={t('browserBack')} aria-label={t('browserBack')} data-action="browser-back" disabled={!b.canBack} onClick={() => go('back')}>
+          <IconBack size={15} />
+        </button>
+        <button
+          type="button" className="icon-btn sm" title={t('browserForward')} aria-label={t('browserForward')} data-action="browser-forward" disabled={!b.canForward}
+          onClick={() => go('forward')}
+        >
+          <IconForward size={15} />
+        </button>
+        {b.loading ? (
+          <button type="button" className="icon-btn sm" title={t('browserStop')} aria-label={t('browserStop')} data-action="browser-stop" onClick={() => go('stop')}>
+            <IconStop size={14} />
+          </button>
+        ) : (
+          <button type="button" className="icon-btn sm" title={t('browserReload')} aria-label={t('browserReload')} data-action="browser-reload" disabled={!b.open} onClick={() => go('reload')}>
+            <IconRefresh size={14} />
+          </button>
+        )}
+        <input
+          className="browser-address" value={address} placeholder={t('browserAddress')} aria-label={t('browserAddress')} spellCheck={false} disabled={off}
+          title={b.title ? `${b.title}\n${b.url}` : b.url} data-field="browser-address"
+          onChange={(e) => { setEditing(true); setAddress(e.target.value); }}
+          onFocus={(e) => e.target.select()}
+          onBlur={() => setEditing(false)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              setEditing(false);
+              setAddress(b.url);
+              e.currentTarget.blur();
+            }
+          }}
+        />
+        {b.driving && !b.held && <span className="browser-driving" title={t('browserDriving')} aria-label={t('browserDriving')} data-note="driving" />}
+        <button
+          type="button" className={`icon-btn sm${b.held ? ' on' : ''}`} title={b.held ? t('browserGiveBack') : t('browserTake')} aria-pressed={b.held}
+          data-action="browser-hold" disabled={!b.open} onClick={() => void api.BrowserHold(name, !b.held).catch(fail)}
+        >
+          <IconPointer size={15} />
+        </button>
+        <button type="button" className="icon-btn sm" title={t('browserOutside')} aria-label={t('browserOutside')} data-action="browser-outside" disabled={!b.open} onClick={() => void api.BrowserOutside(name).catch(fail)}>
+          <IconWindow size={14} />
+        </button>
+        <button type="button" className="icon-btn sm" title={t('browserClose')} aria-label={t('browserClose')} data-action="browser-close" disabled={!b.open} onClick={() => void api.BrowserClose(name).catch(fail)}>
+          <IconPower size={14} />
+        </button>
+      </form>
+      {b.held && (
+        <div className="notice browser-note" data-note="held">
+          <IconPointer size={13} />
+          <span>{t('browserHeld')}</span>
+          <span className="grow" />
+          <button type="button" className="btn small" data-action="browser-give-back" onClick={() => void api.BrowserHold(name, false).catch(fail)}>{t('browserGiveBack')}</button>
+        </div>
+      )}
+      {b.ask && <AskBar agent={name} ask={b.ask} />}
+      {b.dialog && <DialogBar key={b.dialog.message + b.dialog.kind} agent={name} dialog={b.dialog} />}
+      {b.problem && <div className="notice bad browser-note" data-note="problem"><IconAlert size={13} /> <span>{b.problem}</span></div>}
+      <div ref={slot} className="browser-slot">
+        {!b.open && (
+          <div className="browser-empty">
+            <IconGlobe size={28} />
+            {off ? <p>{t('browserIsOff')}</p> : (
+              <>
+                <p>{t('browserEmpty')}</p>
+                <small>{t('browserEmptyNote')}</small>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const whyKeys: Record<string, Key> = {
+  'it submits a form': 'browserWhyForm',
+  'Enter submits the form': 'browserWhyForm',
+  'it looks like it sends, submits or changes something': 'browserWhySends',
+  'Enter may send what was typed': 'browserWhyEnter',
+};
+
+/** What the assistant would do, until the member allows it or not. */
+function AskBar({ agent, ask }: { agent: string; ask: BrowserAsk }) {
+  const t = useT();
+  const answer = (choice: 'once' | 'site' | 'no') => void api.BrowserAnswer(agent, ask.id, choice).catch(fail);
+  const why = whyKeys[ask.why] ? t(whyKeys[ask.why]) : ask.why;
+  return (
+    <div className="browser-ask" role="alertdialog" aria-label={t('browserAsks')} data-note="ask">
+      <div className="browser-ask-text">
+        <span>{t('browserAsks')}</span>
+        <code>{ask.action}</code>
+        {why && <small>{why}{ask.site ? ` · ${ask.site}` : ''}</small>}
+      </div>
+      <div className="browser-ask-actions">
+        <button type="button" className="btn small primary" data-action="browser-allow-once" onClick={() => answer('once')}>{t('browserAllowOnce')}</button>
+        {ask.site && <button type="button" className="btn small" data-action="browser-allow-site" onClick={() => answer('site')}>{t('browserAllowSite', { site: ask.site })}</button>}
+        <button type="button" className="btn small" data-action="browser-deny" onClick={() => answer('no')}>{t('browserDeny')}</button>
+      </div>
+    </div>
+  );
+}
+
+/** What the page asks the member: a confirm, a prompt, or whether to leave it. */
+function DialogBar({ agent, dialog }: { agent: string; dialog: BrowserDialog }) {
+  const t = useT();
+  const [text, setText] = useState(dialog.default);
+  const answer = (accept: boolean) => void api.BrowserDialog(agent, accept, accept ? text : '').catch(fail);
+  const leave = dialog.kind === 'leave';
+  return (
+    <div className="browser-ask page" role="alertdialog" aria-label={t('browserPageAsks')} data-note="dialog">
+      <div className="browser-ask-text">
+        <span>{t('browserPageAsks')}</span>
+        <p>{leave ? t('browserLeave') : dialog.message}</p>
+        {dialog.kind === 'prompt' && (
+          <input
+            value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} data-field="browser-prompt" autoFocus
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); answer(true); } }}
+          />
+        )}
+      </div>
+      <div className="browser-ask-actions">
+        <button type="button" className="btn small primary" data-action="browser-dialog-ok" onClick={() => answer(true)}>{leave ? t('browserLeaveYes') : t('browserOk')}</button>
+        <button type="button" className="btn small" data-action="browser-dialog-cancel" onClick={() => answer(false)}>{leave ? t('browserLeaveNo') : t('cancel')}</button>
+      </div>
+    </div>
+  );
+}

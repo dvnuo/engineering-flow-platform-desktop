@@ -27,6 +27,7 @@ import (
 	"engineering-flow-platform-spark/internal/opencode"
 	"engineering-flow-platform-spark/internal/platform"
 	"engineering-flow-platform-spark/internal/selfupdate"
+	"engineering-flow-platform-spark/internal/browser"
 	"engineering-flow-platform-spark/internal/store"
 	"engineering-flow-platform-spark/internal/usage"
 	"engineering-flow-platform-spark/internal/version"
@@ -73,6 +74,8 @@ type App struct {
 	termCount int                      // terminals started, for their ids
 
 	used *usage.Recorder // what was used, until the Portal has it; see usage.go
+
+	web *browser.Manager // the browser beside each conversation, once one was asked for (under browserMu); see browser.go
 }
 
 // NewApp opens the app's data folder.
@@ -107,6 +110,12 @@ func (a *App) shutdown(context.Context) {
 		b.close() // its windows end with it
 	}
 	a.endTerminals()
+	browserMu.Lock()
+	web := a.web
+	browserMu.Unlock()
+	if web != nil {
+		web.CloseAll() // the assistants they were for belong to the mode that ends
+	}
 	a.mu.Lock()
 	hubs := a.hubs
 	a.hubs = map[string]*chat.Hub{}
@@ -143,6 +152,7 @@ type Environment struct {
 	LorError      string         `json:"lorError"`
 	WorkspaceRoot string         `json:"workspaceRoot"` // where new project folders go
 	PortalDefault string         `json:"portalDefault"` // the Portal this build uses when the settings name none
+	Browser       bool           `json:"browser"`       // this computer has the engine the browser beside a conversation needs
 }
 
 func (a *App) demoDir() string { return filepath.Join(a.main.Dir(), "demo") }
@@ -197,7 +207,7 @@ func (a *App) workspaceRoot() string {
 // Environment reports the settings and whether lor works.
 func (a *App) Environment() Environment {
 	s := a.main.Settings()
-	env := Environment{Version: Version, Settings: s, WorkspaceRoot: a.workspaceRoot()}
+	env := Environment{Version: Version, Settings: s, WorkspaceRoot: a.workspaceRoot(), Browser: browserSupported()}
 	env.PortalDefault, _ = hosttools.NormalizePortal(PortalURL)
 	lor := a.lor()
 	if lor.Path == "" {
@@ -244,6 +254,9 @@ func (a *App) SaveSettings(s store.Settings) (Environment, error) {
 	}
 	if before.PortalURL != s.PortalURL {
 		go a.checkForUpdate() // another Portal may offer another build
+	}
+	if before.NoBrowser != s.NoBrowser {
+		a.browserSwitched(s.NoBrowser)
 	}
 	if s.Demo {
 		a.seedDemo()
@@ -373,7 +386,7 @@ func (a *App) hub(name string) (*chat.Hub, error) {
 	}
 	h := chat.New(agent.Name, agent.Workspace, lor, st, a.emit)
 	h.Tools = tools
-	h.Builtins = []hosttools.Builtin{a.appBuiltin(agent.Name)}
+	h.Builtins = []hosttools.Builtin{a.appBuiltin(agent.Name), a.browserBuiltin(agent.Name)}
 	h.Kit = a.kitSource(agent.Name)
 	h.Usage = a.recordCall
 	a.hubs[name] = h
@@ -594,6 +607,12 @@ func (a *App) RemoveAgent(name string, deleteSandbox bool) error {
 		h.Disconnect()
 	}
 	a.endTerminal(name)
+	browserMu.Lock()
+	web := a.web
+	browserMu.Unlock()
+	if web != nil {
+		web.Close(name)
+	}
 	if deleteSandbox {
 		lor := a.lor()
 		if lor.Path == "" {
