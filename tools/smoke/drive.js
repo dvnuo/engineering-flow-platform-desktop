@@ -154,8 +154,13 @@
     const searchKeys = document.activeElement === search;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, 'smoke');
     search.dispatchEvent(new Event('input', { bubbles: true }));
-    await until('the matching conversation', () => all('.session').length === 1);
-    await report('search: keys=' + searchKeys + ' | found: ' + all('.session-title').map((e) => e.textContent).join(','));
+    // While there are words in the box, the list shows what was found in place of the conversations.
+    const found = () => !one('.session') && all('.hit').length === 1 && /Smoke check/.test(one('.hit-title').textContent);
+    await until('the matching conversation', found);
+    // The titles are matched at once, what was said a moment later: the second must agree.
+    await sleep(1500);
+    expect(found(), 'one conversation found, the renamed one, once what was said has been searched too');
+    await report('search: keys=' + searchKeys + ' | found: ' + all('.hit-title').map((e) => e.textContent).join(','));
     search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await until('the whole list again', () => all('.session').length > 1 && search.value === '');
 
@@ -259,7 +264,10 @@
     await shot('5b-connectors');
     one('.panel .toggle').click();
     await until('the switch to go on', () => one('.panel .toggle').getAttribute('aria-checked') === 'true' && !one('.panel .toggle').disabled);
-    nav('help');
+    // Help (the commands and the keys) is opened from the settings.
+    nav('settings');
+    await until('the help link in the settings', () => one('.modal [data-action="help"]'));
+    one('.modal [data-action="help"]').click();
     await until('the help dialog', () => one('.modal .help'));
     await report('help lists: ' + all('.modal .help:not(.keys) dt code:first-child').map((e) => e.textContent).join(' '));
     click(/关闭|關閉|Close/);
@@ -333,6 +341,7 @@
     await until('the Traditional reply', () => all('.msg.assistant .md').length > 0 && idle());
     await report('reply in Traditional: ' + /我做了甚麼/.test(one('.msg.assistant').innerText));
     await shot('7-traditional');
+    await report('PASSED');
     await report('DONE');
   } catch (e) {
     await report('FAILED ' + (e && e.message ? e.message : e));

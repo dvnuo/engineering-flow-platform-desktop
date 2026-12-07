@@ -1207,7 +1207,8 @@ powershell -File tools\smoke\run.ps1
 ```
 
 The `smoke` tag adds a hook that runs `tools/smoke/drive.js` in the page and
-writes a report; it is never part of a normal build.
+writes a report, which ends in PASSED or a FAILED line; it is never part of
+a normal build.
 
 `-Script tools\smoke\apps.js -Pick tools\smoke\probe-app` opens Spark apps
 in the built window: Hello Spark from the stand-in Portal (the allow dialog,
@@ -1740,5 +1741,14 @@ and in the built app with `tools\smoke\window.js`, `browser.js`, `trial.js`,
 `apps.js` and `effort.js`; `drive.js` stops at steps written before 0.20.0
 and 0.24.0 moved Help into Settings and gave the search its own list, as it
 does on 0.27.1.
+
+0.27.3 changes no behaviour: `tools\smoke\drive.js` passes again. Two of
+its steps had not followed the page: since 0.24.0 the search shows what it
+found as a list of its own (`.hit`) in place of the conversations, and
+since 0.20.0 Help is opened from the settings, not from the rail. The search
+step now also checks, a moment after the titles are matched, that the
+search of what was said finds the same one conversation. Like the newer
+scripts, `drive.js` ends with PASSED. Tried in the built app on Windows with
+`drive.js`, twice.
 
 The app starts no task.
