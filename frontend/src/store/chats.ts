@@ -1,0 +1,270 @@
+// Conversations: their lists and messages, what is sent, and the find bar's requests.
+
+import {
+  api, errorText, type Attachment, type Message, type MessageUpdate, type Part, type SearchHit, type SearchIndexed,
+  type Session, type SessionStatus, type Transcript,
+} from '../api';
+import { ensureReady, openSession } from './agents';
+import { withAttachments } from './composer';
+import { agentOf, chatKey, chatOf, emptyChat, fail, set, state, updateChat, type Pending } from './core';
+import { effortOf } from './models';
+import { dropFromOrder } from './order';
+import { turnEnded } from './windows';
+
+let findNonce = 0;
+
+/** Opens a conversation a search found, with its find bar on the words, at the message that has them. */
+export function openFound(agent: string, hit: SearchHit, query: string) {
+  openSession(agent, hit.sessionId);
+  set({ find: { agent, session: hit.sessionId, query: query.trim(), message: hit.messageId ?? '', nonce: ++findNonce } });
+}
+
+/** The find bar of the conversation took the request; it is not taken again. */
+export function clearFind() {
+  if (state.find) set({ find: null });
+}
+
+export function onIndexed(e: SearchIndexed) {
+  set({ indexed: { ...state.indexed, [e.agent]: (state.indexed[e.agent] ?? 0) + 1 } });
+}
+
+export async function loadSessions(agent: string) {
+  try {
+    const r = await api.ListSessions(agent);
+    set({ sessions: { ...state.sessions, [agent]: { list: r.sessions, live: r.live, loaded: true } } });
+  } catch {
+    set({ sessions: { ...state.sessions, [agent]: { list: state.sessions[agent]?.list ?? [], live: false, loaded: true } } });
+  }
+}
+
+export function putSession(agent: string, session: Session, removed = false) {
+  const current = state.sessions[agent] ?? { list: [], live: true, loaded: true };
+  let list = current.list.filter((s) => s.id !== session.id);
+  if (!removed) list = [session, ...list].sort((a, b) => b.updated - a.updated || (a.id < b.id ? 1 : -1));
+  set({ sessions: { ...state.sessions, [agent]: { ...current, list } } });
+}
+
+export async function loadTranscript(agent: string, session: string) {
+  try {
+    applyTranscript(await api.GetTranscript(agent, session));
+  } catch (e) {
+    updateChat(agent, session, (c) => ({ ...c, loaded: true, error: errorText(e) }));
+  }
+}
+
+export function applyTranscript(tr: Transcript) {
+  const was = state.chats[chatKey(tr.agent, tr.sessionId)]?.busy ?? false;
+  updateChat(tr.agent, tr.sessionId, (c) => ({
+    ...c,
+    messages: tr.messages,
+    pending: settle(c.pending, tr.messages),
+    permissions: tr.live ? tr.permissions : [],
+    questions: tr.live ? tr.questions ?? [] : [],
+    busy: tr.live ? tr.busy || c.pending.some((p) => !p.error && !echoed(p, tr.messages)) : false,
+    loaded: true,
+    live: tr.live,
+  }));
+  // The whole conversation can say a turn has ended before its status does.
+  if (was && tr.live && !state.chats[chatKey(tr.agent, tr.sessionId)]?.busy) turnEnded(tr.agent, tr.sessionId);
+}
+
+const echoed = (p: Pending, messages: Message[]) => messages.some((m) => m.role === 'user' && m.id > p.afterId);
+
+/** Drops the placeholders the server has echoed back as real messages. */
+function settle(pending: Pending[], messages: Message[]): Pending[] {
+  if (pending.length === 0) return pending;
+  const left = pending.filter((p) => p.error || !echoed(p, messages));
+  return left.length === pending.length ? pending : left;
+}
+
+export function onMessage(u: MessageUpdate) {
+  updateChat(u.agent, u.sessionId, (c) => {
+    const index = c.messages.findIndex((m) => m.id === u.message.id);
+    const before = index >= 0 ? c.messages[index] : undefined;
+    const known = new Map<string, Part>((before?.parts ?? []).map((p) => [p.id, p]));
+    for (const p of u.message.parts) known.set(p.id, p);
+    const merged: Message = { ...u.message, parts: u.order.map((id) => known.get(id)).filter((p): p is Part => !!p) };
+    let messages: Message[];
+    if (index >= 0) {
+      messages = c.messages.slice();
+      messages[index] = merged;
+    } else {
+      messages = [...c.messages, merged].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    }
+    return { ...c, messages, pending: settle(c.pending, messages) };
+  });
+}
+
+export function onStatus(s: SessionStatus) {
+  const was = state.chats[chatKey(s.agent, s.sessionId)]?.busy ?? false;
+  // A turn that has ended waits for nothing: what it asked goes with it.
+  updateChat(s.agent, s.sessionId, (c) => ({
+    ...c, busy: s.busy, retry: s.retry ?? '', ...(s.busy ? {} : { permissions: [], questions: [] }),
+  }));
+  if (was && !s.busy) turnEnded(s.agent, s.sessionId);
+}
+
+let localId = 0;
+
+/** The new conversations being made, by the draft they come from, to the id they get. */
+const creating = new Map<string, Promise<string>>();
+
+/** Sends the user's message in the open conversation, creating the conversation when it is new. */
+export function send(text: string, attachments: Attachment[] = []) {
+  return sendTo(state.agent, state.session, text, attachments);
+}
+
+async function sendTo(agent: string, session: string, text: string, attachments: Attachment[]) {
+  if (!agent || (!text.trim() && attachments.length === 0)) return;
+  const full = withAttachments(text, attachments);
+  const draft = session;
+  const chat = chatOf(state, agent, session);
+  // Sent while a turn runs, the message joins it (OpenCode answers it at the
+  // turn's next step); a send that fails then leaves the turn running.
+  const running = chat.busy;
+  const pending: Pending = {
+    id: `local-${++localId}`, text: full, error: '',
+    afterId: chat.messages.length ? chat.messages[chat.messages.length - 1].id : '',
+  };
+  updateChat(agent, session, (c) => ({ ...c, pending: [...c.pending, pending], busy: true, error: '', loaded: true }));
+
+  try {
+    await ensureReady(agent);
+    if (!session) {
+      // A message sent while the new conversation is still being made goes to
+      // that conversation, not to one more.
+      const at = chatKey(agent, draft);
+      let made = creating.get(at);
+      if (!made) {
+        made = (async () => {
+          const created = await api.CreateSession(agent);
+          const id = created.id;
+          putSession(agent, created);
+          // Move what the user sees from the unnamed draft to the real conversation,
+          // with what was written meanwhile.
+          const chats = { ...state.chats };
+          chats[chatKey(agent, id)] = { ...(chats[at] ?? emptyChat), live: true };
+          delete chats[at];
+          const drafts = { ...state.drafts };
+          if (drafts[at]) {
+            drafts[chatKey(agent, id)] = drafts[at];
+            delete drafts[at];
+          }
+          set({ chats, drafts, ...(state.agent === agent && state.session === draft ? { session: id } : {}) });
+          return id;
+        })();
+        creating.set(at, made);
+        const done = () => creating.delete(at);
+        made.then(done, done);
+      }
+      session = await made;
+    }
+    await api.SendMessage(agent, session, full, agentOf(state, agent)?.model ?? '', effortOf(state, agent));
+  } catch (e) {
+    updateChat(agent, session, (c) => ({
+      ...c,
+      busy: running && c.busy,
+      pending: c.pending.map((p) => (p.id === pending.id ? { ...p, error: errorText(e) } : p)),
+    }));
+  }
+}
+
+export function dropPending(id: string) {
+  updateChat(state.agent, state.session, (c) => ({ ...c, pending: c.pending.filter((p) => p.id !== id) }));
+}
+
+export async function resend(p: Pending) {
+  dropPending(p.id);
+  await send(p.text);
+}
+
+/**
+ * Takes back a message of the user and what followed it, and sends text in
+ * its place: editing a message, or, with the same text, asking for another
+ * reply. Changes to files made since then are taken back too.
+ */
+export async function resendFrom(messageId: string, text: string, files: Attachment[]): Promise<boolean> {
+  const { agent, session } = state;
+  if (!agent || !session || (!text.trim() && files.length === 0)) return false;
+  try {
+    await ensureReady(agent);
+    await api.RewindSession(agent, session, messageId);
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+  if (state.agent === agent && state.session === session) await sendTo(agent, session, text, files);
+  return true;
+}
+
+export async function abort() {
+  const { agent, session } = state;
+  if (!session) return; // nothing was sent yet: the agent is still starting
+  try {
+    await api.Abort(agent, session);
+    // A stopped turn takes what it asked along.
+    updateChat(agent, session, (c) => ({ ...c, permissions: [], questions: [] }));
+  } catch (e) {
+    fail(e);
+  }
+}
+
+export async function replyPermission(id: string, response: 'once' | 'always' | 'reject') {
+  const { agent, session } = state;
+  try {
+    await api.ReplyPermission(agent, id, response);
+    updateChat(agent, session, (c) => ({ ...c, permissions: c.permissions.filter((p) => p.id !== id) }));
+  } catch (e) {
+    fail(e);
+    void loadTranscript(agent, session);
+  }
+}
+
+/** Answers what the agent asked: one list of answers per question. */
+export async function replyQuestion(id: string, answers: string[][]) {
+  const { agent, session } = state;
+  try {
+    await api.ReplyQuestion(agent, id, answers);
+    updateChat(agent, session, (c) => ({ ...c, questions: c.questions.filter((q) => q.id !== id) }));
+  } catch (e) {
+    fail(e);
+    void loadTranscript(agent, session);
+  }
+}
+
+/** Dismisses what the agent asked, which ends the turn. */
+export async function rejectQuestion(id: string) {
+  const { agent, session } = state;
+  try {
+    await api.RejectQuestion(agent, id);
+    updateChat(agent, session, (c) => ({ ...c, questions: c.questions.filter((q) => q.id !== id) }));
+  } catch (e) {
+    fail(e);
+    void loadTranscript(agent, session);
+  }
+}
+
+export async function renameSession(agent: string, session: Session, title: string) {
+  title = title.trim();
+  if (!title || title === session.title) return;
+  try {
+    await api.RenameSession(agent, session.id, title);
+    putSession(agent, { ...session, title });
+  } catch (e) {
+    fail(e);
+  }
+}
+
+export async function deleteSession(agent: string, id: string): Promise<boolean> {
+  try {
+    await api.DeleteSession(agent, id);
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+  const current = state.sessions[agent];
+  if (current) set({ sessions: { ...state.sessions, [agent]: { ...current, list: current.list.filter((s) => s.id !== id) } } });
+  if (state.agent === agent && state.session === id) set({ session: '' });
+  dropFromOrder(agent, id);
+  return true;
+}

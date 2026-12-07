@@ -1,0 +1,16 @@
+// The Go side of the app, as the page sees it. In the built app Wails puts the
+// bound methods on window.go.desktop.App and the event functions on
+// window.runtime; in `npm run dev` without Wails, mock/ stands in for both.
+// The types are kept by what they are about; bridge.ts holds the calls.
+
+export { api, appWindow, errorText, on, onFileDrop, windowShows, windowTarget } from './bridge';
+export type { Api } from './bridge';
+export type { Environment, Settings, UpdateState, WindowTarget, WindowsOpen } from './app';
+export type { AgentChoice, AgentKitView, AgentList, AgentStatus, AgentView, Command, ConnState, Model, Models } from './agents';
+export type { Attachment, ChatError, Message, MessageUpdate, Part, Permission, PermissionRequest, PermissionResolved, Question, QuestionAsked, QuestionOption, QuestionRequest, QuestionResolved, SearchHit, SearchIndexed, SearchResult, Session, SessionList, SessionStatus, SessionUpdate, Step, Todo, Transcript } from './chat';
+export type { AssistantType, KitChoice, KitSkill, KitStatus, StarterAsk, StarterCard, StarterField, StarterGroup, StarterInput, StarterItem, StarterList, StarterSource } from './kit';
+export type { FileEntry, FileList, Preview, PreviewKind, Sheet, TerminalExit, TerminalOutput, TerminalView } from './panel';
+export type { BrowserAsk, BrowserBox, BrowserDialog, BrowserState, BrowserTabInfo } from './browser';
+export type { ConnectorBody, ConnectorForm, ConnectorSaved, FormField, FormItem, FormRows, FormValue, HostTool, McpServer, ToolConnector, ToolsStatus } from './connectors';
+export type { AppAnswer, AppCard, AppDraft, AppError, AppFolder, AppGrant, AppList, AppOpening, AppRelease, AppVisibility, ManagedApp, ManagedView, PublishReady, PublishStep, Published } from './apps';
+export type { PortalTask, PortalTasks, ShareScope, ShareState } from './portal';

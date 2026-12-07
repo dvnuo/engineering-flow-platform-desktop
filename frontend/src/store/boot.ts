@@ -1,0 +1,54 @@
+// The start of the page, and the settings saved.
+
+import { api, windowTarget, type Settings } from '../api';
+import { refreshAgents, selectAgent } from './agents';
+import { applyAppearance } from './appearance';
+import { putTools } from './connectors';
+import { fail, set, state } from './core';
+import { wire } from './events';
+import { readOrder } from './order';
+import { loadUpdate } from './update';
+
+export async function boot() {
+  wire();
+  const single = await windowTarget().catch(() => null);
+  if (single) set({ single, pane: false });
+  else set({ order: readOrder() });
+  const env = await api.Environment();
+  set({ env });
+  applyAppearance(env.settings);
+  if (!single) void loadUpdate();
+  // Whether a member is signed in to the Portal decides what the rail offers.
+  void api.ToolsStatus().then(putTools).catch(() => undefined);
+  await refreshAgents();
+  if (single) {
+    set({ booted: true });
+    selectAgent(single.agent, single.session);
+    return;
+  }
+  const managed = state.agents.filter((a) => a.managed);
+  const last = localStorage.getItem('efp.agent');
+  const pick = managed.find((a) => a.name === last) ?? managed[0];
+  set({ booted: true });
+  if (pick) selectAgent(pick.name);
+}
+
+export async function saveSettings(settings: Settings): Promise<boolean> {
+  try {
+    const before = state.env?.settings;
+    const env = await api.SaveSettings(settings);
+    set({ env });
+    applyAppearance(env.settings);
+    if (!before || before.demo !== env.settings.demo || before.lorPath !== env.settings.lorPath) {
+      // Another lor: everything that came from the old one is stale.
+      set({ agent: '', session: '', sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, kits: {}, connector: '' });
+      await refreshAgents();
+      const first = state.agents.find((a) => a.managed);
+      if (first) selectAgent(first.name);
+    }
+    return true;
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+}
