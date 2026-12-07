@@ -54,7 +54,7 @@ func TestScriptProxyIsAskedPerAddress(t *testing.T) {
 	}
 }
 
-func TestSystemProxyAnswers(t *testing.T) {
+func TestForAnswers(t *testing.T) {
 	// Whatever this machine has set: the call must come back, twice the same.
 	first := For([]string{"https://example.com/"})
 	second := For([]string{"https://example.com/"})
@@ -64,7 +64,7 @@ func TestSystemProxyAnswers(t *testing.T) {
 	t.Logf("this machine: %+v", first)
 }
 
-func TestProxyEnvKeepsWhatTheMemberSet(t *testing.T) {
+func TestEnvKeepsWhatTheMemberSet(t *testing.T) {
 	for _, name := range proxyEnvNames {
 		t.Setenv(name, "")
 	}
