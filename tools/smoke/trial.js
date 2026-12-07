@@ -91,7 +91,7 @@
     await shot('t2-tried');
 
     const pictured = await efp('shot');
-    const saved = (pictured.match(/\/workspace\/(\.spark\/shots\/app-[0-9-]+\.png)/) || [])[1];
+    const saved = (pictured.match(/\/workspace\/(\.spark\/shots\/app-[0-9.-]+\.png)/) || [])[1];
     expect(saved, 'efp app shot saved a picture');
     await report('PICTURE ' + workspace + '\\' + saved.replace(/\//g, '\\'));
     const r = one('.trial-host iframe.app-frame').getBoundingClientRect();

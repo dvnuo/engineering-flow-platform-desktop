@@ -232,17 +232,20 @@ func TestTheStampOfAFolderChangesWithItsFiles(t *testing.T) {
 	if written, _ := folderStamp(dir); written == added {
 		t.Fatal("a file written anew did not change the stamp")
 	}
-	// What a tool keeps beside the app is not the app.
-	for _, skip := range []string{".git", "node_modules"} {
-		if err := os.MkdirAll(filepath.Join(dir, skip), 0o755); err != nil {
+	// A hidden folder is not served, so it is not the app; node_modules is.
+	for _, sub := range []string{".git", "node_modules"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	base, _ := folderStamp(dir)
 	_ = os.WriteFile(filepath.Join(dir, ".git", "index"), []byte("x"), 0o644)
-	_ = os.WriteFile(filepath.Join(dir, "node_modules", "a.js"), []byte("x"), 0o644)
 	if after, _ := folderStamp(dir); after != base {
-		t.Fatal(".git or node_modules changed the stamp")
+		t.Fatal(".git changed the stamp")
+	}
+	_ = os.WriteFile(filepath.Join(dir, "node_modules", "a.js"), []byte("x"), 0o644)
+	if after, _ := folderStamp(dir); after == base {
+		t.Fatal("a file the app may load, in node_modules, did not change the stamp")
 	}
 	if _, err := folderStamp(filepath.Join(dir, "gone")); err == nil {
 		t.Fatal("a folder that is gone has a stamp")
@@ -294,15 +297,19 @@ func TestPicturesGoOnlyIntoTheProjectAndOldOnesGo(t *testing.T) {
 }
 
 func TestEfpAppArgumentsAreRead(t *testing.T) {
-	p, err := parseAppArgs([]string{"--selector", ".done", "--gone", "--timeout=5", "--", "--literal"}, "selector", "timeout")
+	p, err := parseAppArgs([]string{"--selector", ".done", "--gone", "--timeout=5", "--", "--literal"}, "selector=", "timeout=", "gone")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if p.flags["selector"] != ".done" || !p.has("gone") || p.flags["timeout"] != "5" || len(p.words) != 1 || p.words[0] != "--literal" {
 		t.Fatalf("parsed: %+v", p)
 	}
-	if _, err := parseAppArgs([]string{"--selector"}, "selector"); err == nil {
+	if _, err := parseAppArgs([]string{"--selector"}, "selector="); err == nil {
 		t.Fatal("an option with no value was taken")
+	}
+	// A mistyped option is refused, not taken for done.
+	if _, err := parseAppArgs([]string{"2", "x", "--entr"}, "enter"); err == nil || !strings.Contains(err.Error(), "no option --entr") {
+		t.Fatalf("a mistyped option: %v", err)
 	}
 	// A single dash is text: a negative number, or a field's value.
 	p, _ = parseAppArgs([]string{"type", "-5"})

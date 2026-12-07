@@ -47,7 +47,7 @@ func (c BuiltinCall) Host(guest string) (string, bool) {
 // Guest is the path the sandbox sees for a place in the project folder.
 func (c BuiltinCall) Guest(host string) string {
 	rel, err := filepath.Rel(c.Workspace, host)
-	if err != nil || strings.HasPrefix(rel, "..") {
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 		return host
 	}
 	if rel == "." {

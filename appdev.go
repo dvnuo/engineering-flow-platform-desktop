@@ -111,7 +111,7 @@ func folderStamp(folder string) (string, error) {
 		if err != nil {
 			return nil // a file that went away while it was read
 		}
-		if d.IsDir() && path != folder && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules") {
+		if d.IsDir() && path != folder && strings.HasPrefix(d.Name(), ".") {
 			return filepath.SkipDir
 		}
 		info, err := d.Info()
@@ -277,13 +277,15 @@ type appArgs struct {
 	flags map[string]string
 }
 
-// parseAppArgs reads the arguments; takes names the options that are
-// followed by a value.
-func parseAppArgs(args []string, takes ...string) (appArgs, error) {
+// parseAppArgs reads the arguments. options names the options the command
+// takes, "name=" for one followed by a value; any other is refused, so that a
+// mistyped one is not taken for done.
+func parseAppArgs(args []string, options ...string) (appArgs, error) {
 	out := appArgs{flags: map[string]string{}}
-	valued := map[string]bool{}
-	for _, t := range takes {
-		valued[t] = true
+	valued, known := map[string]bool{}, map[string]bool{}
+	for _, o := range options {
+		name, takes := strings.CutSuffix(o, "=")
+		known[name], valued[name] = true, takes
 	}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -296,6 +298,9 @@ func parseAppArgs(args []string, takes ...string) (appArgs, error) {
 			continue
 		}
 		name, value, has := strings.Cut(arg[2:], "=")
+		if !known[name] {
+			return out, fmt.Errorf("there is no option --%s here; efp app --help lists them", name)
+		}
 		if valued[name] && !has {
 			if i+1 >= len(args) {
 				return out, fmt.Errorf("--%s needs a value", name)
@@ -310,10 +315,13 @@ func parseAppArgs(args []string, takes ...string) (appArgs, error) {
 
 func (p appArgs) has(name string) bool { _, ok := p.flags[name]; return ok }
 
-// pageCommands are the commands that act on the page, and how long each may take.
-var pageCommands = map[string]time.Duration{
-	"click": 20 * time.Second, "type": 20 * time.Second, "press": 20 * time.Second, "scroll": 20 * time.Second,
-}
+// pageWait is how long a command that reads or acts on the page may take:
+// the page first loads the app again when its files changed (up to 15 s for
+// it to load), then the helper has 15 s.
+const pageWait = 50 * time.Second
+
+// commandOptions are the options of the commands that act on the page.
+var commandOptions = map[string][]string{"click": {"force"}, "type": {"enter"}}
 
 func (a *App) appSub(ctx context.Context, agent string, c hosttools.BuiltinCall, sub string, args []string) (string, error) {
 	switch sub {
@@ -338,7 +346,7 @@ func (a *App) appSub(ctx context.Context, agent string, c hosttools.BuiltinCall,
 		}
 		return describeOpened(answer, ""), nil
 	case "logs":
-		p, err := parseAppArgs(args)
+		p, err := parseAppArgs(args, "clear")
 		if err != nil {
 			return "", err
 		}
@@ -355,7 +363,7 @@ func (a *App) appSub(ctx context.Context, agent string, c hosttools.BuiltinCall,
 		}
 		return formatLogs(got.Logs), nil
 	case "page":
-		answer, err := a.askTrial(ctx, agent, "page", nil, 20*time.Second)
+		answer, err := a.askTrial(ctx, agent, "page", nil, pageWait)
 		if err != nil {
 			return "", err
 		}
@@ -366,7 +374,7 @@ func (a *App) appSub(ctx context.Context, agent string, c hosttools.BuiltinCall,
 		_ = json.Unmarshal(answer, &got)
 		return got.Text + afterwards(got.Logs), nil
 	case "click", "type", "press", "scroll":
-		p, err := parseAppArgs(args)
+		p, err := parseAppArgs(args, commandOptions[sub]...)
 		if err != nil {
 			return "", err
 		}
@@ -393,13 +401,13 @@ func (a *App) appSub(ctx context.Context, agent string, c hosttools.BuiltinCall,
 			}
 			send["target"] = p.words[0]
 		}
-		answer, err := a.askTrial(ctx, agent, sub, send, pageCommands[sub])
+		answer, err := a.askTrial(ctx, agent, sub, send, pageWait)
 		if err != nil {
 			return "", err
 		}
 		return describeDone(answer), nil
 	case "wait":
-		p, err := parseAppArgs(args, "selector", "timeout")
+		p, err := parseAppArgs(args, "selector=", "timeout=", "gone")
 		if err != nil {
 			return "", err
 		}
@@ -420,7 +428,7 @@ func (a *App) appSub(ctx context.Context, agent string, c hosttools.BuiltinCall,
 		default:
 			return "", errors.New(`wait for a text or an element: efp app wait "<text>" or efp app wait --selector "<css>"`)
 		}
-		answer, err := a.askTrial(ctx, agent, "wait", send, time.Duration(timeout*float64(time.Second))+15*time.Second)
+		answer, err := a.askTrial(ctx, agent, "wait", send, time.Duration(timeout*float64(time.Second))+pageWait)
 		if err != nil {
 			return "", err
 		}
@@ -607,7 +615,7 @@ func (a *App) trialShot(ctx context.Context, agent string, c hosttools.BuiltinCa
 	if err != nil {
 		return "", err
 	}
-	dir, name := filepath.Join(c.Workspace, ".spark", "shots"), "app-"+time.Now().Format("20060102-150405")+".png"
+	dir, name := filepath.Join(c.Workspace, ".spark", "shots"), "app-"+time.Now().Format("20060102-150405.000")+".png"
 	if len(words) == 1 {
 		path, ok := c.Host(words[0])
 		if !ok {

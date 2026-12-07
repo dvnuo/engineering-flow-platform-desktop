@@ -230,7 +230,11 @@ export function tryApp(agent: string, folder: string, path: string, by: Opener):
       throw e;
     }
     const now = getState().trial;
-    if (!now || now.agent !== agent || now.folder !== folder) return 'open';
+    if (!now || now.agent !== agent || now.folder !== folder) {
+      // Closed, or another app tried, meanwhile: this session is nobody's.
+      if (!opened.ask) void api.AppClose(opened.session).catch(() => undefined);
+      throw new Error('the app was closed beside the conversation meanwhile');
+    }
     if (now.opening) void api.AppClose(now.opening.session).catch(() => undefined);
     if (opened.ask) {
       patchTrial({ busy: false, opening: null, asking: opened.app, name: opened.app.name });
@@ -248,13 +252,18 @@ export function tryApp(agent: string, folder: string, path: string, by: Opener):
   return next;
 }
 
-/** The member opens the app of a draft beside its assistant's conversation. */
+/**
+ * The member opens the app of a draft beside its assistant's conversation. One
+ * open there already is shown as it is, its marks with it: Reload loads it again.
+ */
 export async function tryDraft(agent: string, folder: string, path: string) {
   const s = getState();
   const a = agentOf(s, agent);
   if (!a) return;
   if (s.view !== 'agents' || s.agent !== agent) selectAgent(agent, s.agent === agent ? s.session : '');
   openPanel('app');
+  const trial = getState().trial;
+  if (trial && trial.agent === agent && trial.folder === folder && (trial.opening || trial.asking || trial.busy)) return;
   await tryApp(agent, folder, path, 'member').catch(() => undefined);
 }
 
@@ -396,7 +405,8 @@ function showFor(agent: string) {
 
 async function opened(by: Promise<'open' | 'asks'>, agent: string) {
   const result = await by;
-  const trial = getState().trial!;
+  const trial = getState().trial;
+  if (!trial) throw new Error('the app was closed beside the conversation meanwhile');
   if (result === 'asks') {
     showFor(agent);
     throw new Error(`the app asks the member for ${trial.asking?.permissions.join(', ') || 'what it uses'} first: they are asked in the panel beside ` +
