@@ -521,9 +521,19 @@ form, a few steps, a report), with no chat box. Open runs it here, full-page
 in the main window: the first time, Spark names what it asks to use (folders
 the member picks, a connector as them) and the member allows it or not. The
 app reaches past its page only by asking Spark, which checks each request
-(`apps.go`, `internal/apps`). Publishing and sharing are on the Portal, one
-click away; **Open an app from a folder…** runs one from this computer, for
-its author. How to write one: `docs/APPS.md`; a whole example:
+(`apps.go`, `internal/apps`).
+
+Apps are made and published here too (`appmake.go`, `internal/apppublish`).
+**New app** makes the app's folder in an assistant's project, with a first
+page and the guide (`.spark/spark-apps.md` and `.spark/example-app` in the
+project), and hands it to that assistant to write. **Publish** sends the
+folder to a private repository of the member's on GitHub through their
+GitHub connector, invites the Portal's service account to read it, registers
+the app on the Portal and deploys it (the Portal's
+`docs/DESKTOP_CONTRACT.md`, section 11.3); **Manage** changes who may open
+it, rolls it back or deletes it. The GitHub token stays in Spark's own
+process. **Open an app from a folder…** runs one from this computer, for its
+author. How to write one: `docs/APPS.md`; a whole example:
 `examples/apps/hello`.
 
 **Tasks** lists the member's tasks on the Portal, newest first, with their
@@ -1324,4 +1334,15 @@ stand-in Portal outside the demo mode and recording nothing in it. Not tried:
 a real sandbox's OpenCode (whether its messages carry the same token fields),
 a deployed Portal and a Mac.
 
-The app starts no task and publishes no app.
+0.22.0 makes and publishes Spark apps from Spark (see "Apps and tasks";
+Portal: `/api/desktop/apps`, which accepts the service account's invitation
+itself). It was tried in the Go tests against a stand-in GitHub and the
+stand-in Portal (a new app, the first publication and one with nothing
+changed, a change, rollback, redeploy, who may open it, a second app of the
+same name, a deleted app published again, an app that cannot be published,
+a folder that is gone) and in the browser against the stand-ins (the cards,
+New app handing the app to the assistant, each step of a publication,
+Manage, a GitHub connector not set up). Not tried: a real GitHub
+Enterprise, a deployed Portal, a real sandbox and a Mac.
+
+The app starts no task.

@@ -577,6 +577,92 @@ export interface Attachment {
   preview?: string;
 }
 
+/** An app being made on this computer, in a folder of an assistant's project. */
+export interface AppDraft {
+  id: string;
+  agent: string;
+  folder: string;
+  /** In the assistant's sandbox: /workspace/apps/... */
+  path: string;
+  /** What its efp-app.json says now. */
+  name: string;
+  description: string;
+  /** Why it does not open as it is; empty when it does. */
+  problem: string;
+  missing: boolean;
+  /** owner/name, once published. */
+  repo: string;
+  /** Its app on the Portal, once published. */
+  appId: string;
+  created: number;
+  published: number;
+}
+
+/** Who may open a Spark app: the member only, their group, or every member of the Portal. */
+export type AppVisibility = 'private' | 'public' | 'platform';
+
+/** Whether an app can be published now, and where it goes. */
+export interface PublishReady {
+  ready: boolean;
+  problem: string;
+  githubHost: string;
+  /** The member's account on that GitHub, which owns the repositories. */
+  account: string;
+  /** The account the Portal reads app repositories with: it is invited to each. */
+  serviceAccount: string;
+  visibilities: AppVisibility[];
+}
+
+/** How one step of a publication goes. */
+export interface PublishStep {
+  draft: string;
+  step: 'check' | 'repository' | 'push' | 'invite' | 'register' | 'deploy';
+  state: 'running' | 'done' | 'failed';
+  note: string;
+}
+
+/** One of the member's own Spark apps, as its owner manages it. */
+export interface ManagedApp {
+  id: string;
+  name: string;
+  description: string;
+  visibility: AppVisibility;
+  /** The repository's page. */
+  repo: string;
+  ref: string;
+  enabled: boolean;
+  deployed: boolean;
+  commit: string;
+  /** A release still running; empty for none. */
+  deploying: string;
+  canRollBack: boolean;
+}
+
+/** One deployment or rollback of an app. */
+export interface AppRelease {
+  id: string;
+  kind: 'deploy' | 'rollback';
+  status: 'queued' | 'running' | 'succeeded' | 'failed';
+  commit: string;
+  message: string;
+  by: string;
+  started: string;
+  finished: string;
+  current: boolean;
+  error: string;
+  steps: Array<{ name: string; status: string }>;
+}
+
+export interface ManagedView {
+  app: ManagedApp;
+  releases: AppRelease[];
+}
+
+export interface Published {
+  app: ManagedApp;
+  release: AppRelease;
+}
+
 /** Who may open a shared conversation's link: the member's group, every member signed in to the Portal, or anyone. */
 export type ShareScope = 'group' | 'members' | 'anyone';
 
@@ -674,6 +760,26 @@ export interface Api {
   AppGrants(id: string): Promise<AppGrant>;
   /** Takes back what the member allowed the app; it asks again next time. */
   AppForget(id: string): Promise<void>;
+  /** The apps being made on this computer, newest first. */
+  AppDrafts(): Promise<AppDraft[]>;
+  /** Makes a new app in an assistant's project, under apps/, with Spark's guide beside it. */
+  AppNew(agent: string, name: string, description: string): Promise<AppDraft>;
+  /** Takes an app off the list of those being made; its folder, repository and app on the Portal stay. */
+  AppDraftForget(id: string): Promise<void>;
+  /** Whether an app can be published now (the GitHub connector, the Portal), and where it goes. */
+  AppPublishReady(): Promise<PublishReady>;
+  /** Pushes the app's folder to its repository and has the Portal deploy it; the steps come as apps:publish. */
+  AppPublish(id: string, visibility: AppVisibility | ''): Promise<Published>;
+  /** The member's own Spark apps on the Portal, deployed or not. */
+  AppMine(): Promise<ManagedApp[]>;
+  AppManage(id: string): Promise<ManagedView>;
+  AppSetVisibility(id: string, visibility: AppVisibility): Promise<ManagedApp>;
+  /** Deploys what was pushed last, and settles when it ended. */
+  AppDeploy(id: string): Promise<ManagedView>;
+  /** Returns to the version before the current one, and settles when it ended. */
+  AppRollBack(id: string): Promise<ManagedView>;
+  /** Deletes the app on the Portal; its repository stays. */
+  AppDelete(id: string): Promise<void>;
   /** The member's own tasks on the Portal; needs the sign-in. */
   PortalTasks(): Promise<PortalTasks>;
   UpdateState(): Promise<UpdateState>;

@@ -11,6 +11,7 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"engineering-flow-platform-spark/internal/fakegithub"
 	"engineering-flow-platform-spark/internal/fakeportal"
 	"engineering-flow-platform-spark/internal/hosttools"
 )
@@ -134,8 +135,17 @@ func (a *App) demoPortal() string {
 	portal := fakeportal.New()
 	portal.Keep = true // a sign-in from an earlier run of the demo still counts
 	portal.Pace = 70 * time.Millisecond
-	go func() { _ = http.Serve(listener, portal) }()
+	// The GitHub the demo publishes apps to, under the same address: its
+	// token is the demo's GitHub connector's.
+	github := fakegithub.New("made-up-github-token")
+	github.Login = "demo-member"
+	portal.UseGitHub(github)
+	mux := http.NewServeMux()
+	mux.Handle("/github-api/", http.StripPrefix("/github-api", github.API()))
+	mux.Handle("/", portal)
+	go func() { _ = http.Serve(listener, mux) }()
 	a.demoPortalURL = "http://" + listener.Addr().String()
+	a.demoGitHubAPI = a.demoPortalURL + "/github-api"
 	return a.demoPortalURL
 }
 

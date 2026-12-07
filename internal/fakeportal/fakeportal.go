@@ -29,6 +29,7 @@ import (
 	"time"
 
 	exampleapps "engineering-flow-platform-spark/examples/apps"
+	"engineering-flow-platform-spark/internal/fakegithub"
 	"engineering-flow-platform-spark/internal/platform"
 )
 
@@ -83,6 +84,8 @@ type Server struct {
 	// Old makes this a Portal from before assistant types, apps and tasks
 	// were offered to the app: it sends no types and has none of the addresses.
 	Old bool
+	// FailDeploy makes the deployments of apps published from Spark fail.
+	FailDeploy bool
 
 	mu         sync.Mutex
 	builds     map[string]*build // the app's own builds, by platform; "" is Windows
@@ -97,6 +100,11 @@ type Server struct {
 	forms      map[string]*connectorForm // the connectors the member may change from the app
 	reports    []UsageReport
 	mux        *http.ServeMux
+	// The apps published from Spark (publish.go), read from this GitHub.
+	github      *fakegithub.GitHub
+	published   []*publishedApp
+	nextApp     int
+	nextRelease int
 }
 
 // New returns a Portal whose member has Image analysis, Jira, Confluence,
@@ -204,6 +212,7 @@ func New() *Server {
 	mux.HandleFunc("PUT /api/desktop/connectors/{id}", s.saveConnector)
 	mux.HandleFunc("POST /api/desktop/connectors/{id}/mode", s.connectorMode)
 	mux.HandleFunc("POST /api/desktop/usage", s.usage)
+	s.publishRoutes(mux)
 	mux.HandleFunc("GET /", s.page)
 	s.mux = mux
 	return s
@@ -334,14 +343,14 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	list := []obj{}
-	for _, app := range sparkApps() {
+	for _, app := range s.listed() {
 		if app.id == s.HideApp {
 			continue
 		}
 		sum := sha256.Sum256(app.bundle)
 		list = append(list, obj{
 			"id": app.id, "name": app.name, "description": app.description, "owner": app.owner, "mine": app.mine,
-			"version": "1a2b3c4d5e6f", "entry": "index.html", "permissions": app.permissions,
+			"version": app.version, "entry": app.entry, "permissions": app.permissions,
 			"bundle": obj{"size": len(app.bundle), "sha256": hex.EncodeToString(sum[:]), "url": "/api/desktop/apps/" + app.id + "/bundle"},
 			"icon":   "/api/desktop/apps/" + app.id + "/icon?v=1", "page": "/app#/apps/" + app.id,
 		})
@@ -356,6 +365,12 @@ type sparkApp struct {
 	mine                         bool
 	permissions                  []string
 	bundle, icon                 []byte
+	version, entry               string
+}
+
+// listed are the apps the list holds: the examples, and those published from Spark.
+func (s *Server) listed() []sparkApp {
+	return append(append([]sparkApp(nil), sparkApps()...), s.publishedApps()...)
 }
 
 var (
@@ -370,12 +385,31 @@ func sparkApps() []sparkApp {
 		icon, _ := fs.ReadFile(hello, "icon.png")
 		sparkList = []sparkApp{
 			{id: "app-1", name: "Hello Spark", description: "A note, a folder and a Jira issue", owner: "Demo Member",
-				mine: true, permissions: []string{"files", "connector:jira"}, bundle: bundle, icon: icon},
+				mine: true, permissions: []string{"files", "connector:jira"}, bundle: bundle, icon: icon, version: "1a2b3c4d5e6f", entry: "index.html"},
 			{id: "app-3", name: "Team checklist", description: "The same example, shared by a colleague", owner: "Chan Tai Man",
-				permissions: []string{}, bundle: bundle, icon: icon},
+				permissions: []string{}, bundle: bundle, icon: icon, version: "1a2b3c4d5e6f", entry: "index.html"},
 		}
 	})
 	return sparkList
+}
+
+// zipOfFiles packs files by their paths, as zipOf does.
+func zipOfFiles(files map[string][]byte) []byte {
+	names := make([]string, 0, len(files))
+	for name := range files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var buf bytes.Buffer
+	out := zip.NewWriter(&buf)
+	for _, name := range names {
+		f, err := out.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)})
+		if err == nil {
+			_, _ = f.Write(files[name])
+		}
+	}
+	_ = out.Close()
+	return buf.Bytes()
 }
 
 // zipOf packs an app's files as the Portal does: plain files, one fixed time.
@@ -407,7 +441,7 @@ func (s *Server) sparkApp(w http.ResponseWriter, r *http.Request) (sparkApp, boo
 		return sparkApp{}, false
 	}
 	id := r.PathValue("id")
-	for _, app := range sparkApps() {
+	for _, app := range s.listed() {
 		if app.id == id && id != s.HideApp && !s.NoApps {
 			return app, true
 		}

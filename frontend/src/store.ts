@@ -6,7 +6,7 @@ import {
   api, on, errorText, windowShows, windowTarget,
   type AgentChoice, type AgentKitView, type AgentStatus, type AgentView, type Attachment, type ChatError, type Command, type Environment,
   type KitChoice, type KitStatus, type McpServer, type Message, type MessageUpdate, type Model, type Models, type Part, type Permission,
-  type AppCard, type AppList, type AppOpening, type PermissionRequest, type PermissionResolved, type PortalTasks, type QuestionAsked, type QuestionRequest,
+  type AppCard, type AppDraft, type AppList, type AppOpening, type AppVisibility, type PermissionRequest, type Published, type PublishStep, type PermissionResolved, type PortalTasks, type QuestionAsked, type QuestionRequest,
   type QuestionResolved, type Session, type SessionStatus, type SessionUpdate, type Settings, type ToolsStatus, type Transcript,
   type UpdateState, type WindowsOpen, type WindowTarget, type Preview,
 } from './api';
@@ -57,7 +57,10 @@ export type Dialog =
   | { kind: 'share'; agent: string; session: Session }
   | { kind: 'app-allow'; app: AppCard }
   | { kind: 'app-link'; app: string; url: string; answer: (open: boolean) => void }
-  | { kind: 'app-grants'; app: AppCard };
+  | { kind: 'app-grants'; app: AppCard }
+  | { kind: 'app-new' }
+  | { kind: 'app-publish'; draft: AppDraft }
+  | { kind: 'app-manage'; id: string; name: string };
 
 /**
  * What the rail switches between: the agents with their conversations, the
@@ -109,6 +112,8 @@ export interface State {
   running: AppOpening | null; // the app open full-page in the Apps view
   opening: string; // the app being opened: its files may be on their way
   icons: Record<string, string>; // app id -> its icon as a data: address
+  making: AppDraft[]; // the apps being made on this computer
+  publish: PublishRun | null; // the publication the Publish dialog shows
   tasks: Listing<PortalTasks>;
   view: View;
   connector: string; // what is open in the Connectors view: "portal", "tool:<id>" or "mcp:<name>"; '' for the first there is
@@ -128,6 +133,15 @@ export interface State {
   order: Record<string, string[]>; // by agent: the order the member dragged its conversations into; none is by latest activity
   panel: Panel | null; // the tab the panel beside the conversation shows; null when it is closed
   preview: PreviewState | null; // what its Preview tab shows
+}
+
+/** A publication of an app being made, as it goes. */
+export interface PublishRun {
+  draft: string;
+  steps: Partial<Record<PublishStep['step'], { state: PublishStep['state']; note: string }>>;
+  busy: boolean;
+  error: string;
+  done: Published | null;
 }
 
 /** The tabs of the panel beside the conversation. */
@@ -160,7 +174,7 @@ let state: State = {
   booted: false, env: null, lang: systemLang(), dark: false,
   agents: [], agentsError: '', agent: '', session: '',
   sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, tools: null, toolsBusy: '', update: null,
-  kits: {}, apps: noListing, running: null, opening: '', icons: {}, tasks: noListing,
+  kits: {}, apps: noListing, running: null, opening: '', icons: {}, making: [], publish: null, tasks: noListing,
   view: 'agents', connector: '', app: '', task: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,
   dialog: null, toasts: [], pane: true, single: null, elsewhere: {}, order: {}, panel: null, preview: null,
 };
@@ -339,12 +353,12 @@ export async function runApp(card: AppCard) {
   }
 }
 
-/** Opens an app from a folder on this computer, for its author to try. */
-export async function runAppFolder() {
+/** Opens an app from a folder on this computer, for its author to try; '' asks for the folder. */
+export async function runAppFolder(folder = '') {
   if (state.opening) return;
-  set({ opening: 'folder' });
+  set({ opening: folder ? `folder:${folder}` : 'folder' });
   try {
-    const opened = await api.AppOpenFolder('');
+    const opened = await api.AppOpenFolder(folder);
     if (!opened.app.id) return; // the member cancelled
     if (opened.ask) {
       set({ dialog: { kind: 'app-allow', app: opened.app } });
@@ -398,6 +412,70 @@ export async function forgetApp(card: AppCard) {
   }
   set({ dialog: null });
   void loadApps();
+}
+
+// --- apps made here: in an assistant's project, then published from Spark (appmake.go) ---
+
+export async function loadMaking() {
+  try {
+    set({ making: await api.AppDrafts() });
+  } catch (e) {
+    fail(e);
+  }
+}
+
+/** Opens a new conversation of an assistant with text waiting in its message box. */
+function handTo(agent: string, text: string) {
+  setDraft(chatKey(agent, ''), { text, files: [] });
+  selectAgent(agent, '');
+  set({ seed: { nonce: state.seed.nonce + 1 } });
+}
+
+/** Makes a new app in an assistant's project and hands it to the assistant to write. */
+export async function makeApp(agent: string, name: string, what: string) {
+  const made = await api.AppNew(agent, name, what);
+  set({ making: [made, ...state.making.filter((d) => d.id !== made.id)], dialog: null });
+  handTo(agent, t('appNewPrompt', { path: made.path, what: what.trim() || name.trim() }));
+  toast(t('appNewMade', { name: made.name, agent }));
+}
+
+/** Goes back to the assistant an app is made with, to change it. */
+export function keepMaking(draft: AppDraft) {
+  handTo(draft.agent, t('appContinuePrompt', { path: draft.path, name: draft.name }));
+}
+
+export async function forgetDraft(draft: AppDraft) {
+  try {
+    await api.AppDraftForget(draft.id);
+    set({ making: state.making.filter((d) => d.id !== draft.id) });
+    toast(t('appDraftForgotten'));
+  } catch (e) {
+    fail(e);
+  }
+}
+
+function onPublishStep(step: PublishStep) {
+  const run = state.publish;
+  if (!run || run.draft !== step.draft) return;
+  set({ publish: { ...run, steps: { ...run.steps, [step.step]: { state: step.state, note: step.note } } } });
+}
+
+/** Publishes an app being made; the Publish dialog shows each step. */
+export async function publishApp(draft: AppDraft, visibility: AppVisibility | '') {
+  if (state.publish?.busy) return;
+  set({ publish: { draft: draft.id, steps: {}, busy: true, error: '', done: null } });
+  try {
+    const done = await api.AppPublish(draft.id, visibility);
+    if (state.publish?.draft === draft.id) set({ publish: { ...state.publish, busy: false, done } });
+    void loadApps();
+  } catch (e) {
+    if (state.publish?.draft === draft.id) set({ publish: { ...state.publish, busy: false, error: errorText(e) } });
+  }
+  void loadMaking();
+}
+
+export function endPublish() {
+  if (!state.publish?.busy) set({ publish: null });
 }
 
 /** Fetches the icons of the listed apps that have one, once each. */
@@ -1180,6 +1258,7 @@ function wire() {
   on<ToolsStatus>('tools:status', putTools);
   on<UpdateState>('update:state', onUpdate);
   on<WindowsOpen>('windows:changed', onWindows);
+  on<PublishStep>('apps:publish', onPublishStep);
 }
 
 let localId = 0;
@@ -1439,6 +1518,7 @@ const asked = { apps: 0, tasks: 0 };
 export async function loadApps() {
   const mine = ++asked.apps;
   set({ apps: { ...state.apps, loading: true } });
+  if (!state.single) void loadMaking();
   try {
     const data = await api.AppList();
     if (mine !== asked.apps) return;
