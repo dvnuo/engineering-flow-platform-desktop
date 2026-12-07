@@ -15,8 +15,8 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"engineering-flow-platform-spark/internal/bridge"
-	"engineering-flow-platform-spark/internal/mocklor"
-	"engineering-flow-platform-spark/internal/mocktool"
+	"engineering-flow-platform-spark/internal/demo/mocklor"
+	"engineering-flow-platform-spark/internal/demo/mocktool"
 	"engineering-flow-platform-spark/internal/platform"
 	"engineering-flow-platform-spark/internal/selfupdate"
 )

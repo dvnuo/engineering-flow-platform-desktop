@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"engineering-flow-platform-spark/internal/platform"
+	"engineering-flow-platform-spark/internal/secret"
+	"engineering-flow-platform-spark/internal/sysproxy"
 )
 
 // States of a connector, as the UI shows them.
@@ -159,7 +161,7 @@ func (m *Manager) unsealInto(name string, out any) bool {
 	if err != nil {
 		return false
 	}
-	plain, err := unseal(data)
+	plain, err := secret.Unseal(data)
 	if err != nil {
 		return false // sealed by another account of this computer, or damaged: as good as absent
 	}
@@ -171,7 +173,7 @@ func (m *Manager) sealFrom(name string, value any) {
 	if err != nil {
 		return
 	}
-	sealed, err := seal(plain)
+	sealed, err := secret.Seal(plain)
 	if err != nil {
 		return
 	}
@@ -775,7 +777,7 @@ func (m *Manager) environmentLocked(c Connector, t Tool) []string {
 	}
 	path = append(path, os.Getenv("PATH"))
 	env = append(env, "PATH="+strings.Join(unique(path), string(os.PathListSeparator)))
-	env = append(env, proxyEnv(c.Hosts)...)
+	env = append(env, sysproxy.Env(c.Hosts)...)
 
 	// Sign-ins the tools make are kept apart from the member's own: an agent
 	// uses what the Portal gave it, not whatever this PC is signed in to.
@@ -837,4 +839,16 @@ func (m *Manager) Close() {
 		j.cancel()
 	}
 	m.jobs = map[string]*job{}
+}
+
+func unique(list []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, item := range list {
+		if item != "" && !seen[item] {
+			seen[item] = true
+			out = append(out, item)
+		}
+	}
+	return out
 }

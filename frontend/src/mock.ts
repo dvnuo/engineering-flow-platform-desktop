@@ -40,7 +40,7 @@ let settings: Settings = {
   portalUrl: '', noBrowser: false,
 };
 
-let appVersion = '0.27.3';
+let appVersion = '0.27.4';
 
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
@@ -195,7 +195,7 @@ function snippetOf(text: string, words: string[]): string {
 }
 
 // The thinking levels are OpenCode's variants of each model, as the stand-in
-// OpenCode in internal/fakeopencode lists them.
+// OpenCode in internal/demo/fakeopencode lists them.
 const models = {
   default: 'google-vertex/gemini-3.7-flash',
   // latest: the newest of its family, which Spark works out from OpenCode's family and release_date.

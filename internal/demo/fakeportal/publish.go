@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"engineering-flow-platform-spark/internal/fakegithub"
+	"engineering-flow-platform-spark/internal/demo/fakegithub"
 )
 
 const (

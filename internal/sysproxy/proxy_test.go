@@ -1,4 +1,4 @@
-package hosttools
+package sysproxy
 
 import (
 	"strings"
@@ -54,23 +54,23 @@ func TestScriptProxyIsAskedPerAddress(t *testing.T) {
 	}
 }
 
-func TestSystemProxyAnswers(t *testing.T) {
+func TestForAnswers(t *testing.T) {
 	// Whatever this machine has set: the call must come back, twice the same.
-	first := SystemProxy([]string{"https://example.com/"})
-	second := SystemProxy([]string{"https://example.com/"})
+	first := For([]string{"https://example.com/"})
+	second := For([]string{"https://example.com/"})
 	if first != second {
 		t.Fatalf("%+v then %+v", first, second)
 	}
 	t.Logf("this machine: %+v", first)
 }
 
-func TestProxyEnvKeepsWhatTheMemberSet(t *testing.T) {
+func TestEnvKeepsWhatTheMemberSet(t *testing.T) {
 	for _, name := range proxyEnvNames {
 		t.Setenv(name, "")
 	}
 	t.Setenv("HTTPS_PROXY", "http://mine:3128")
 	t.Setenv("NO_PROXY", ".local")
-	got := strings.Join(proxyEnv([]string{"https://jira.example"}), " ")
+	got := strings.Join(Env([]string{"https://jira.example"}), " ")
 	if got != "HTTPS_PROXY=http://mine:3128 NO_PROXY=.local" {
 		t.Fatalf("%q", got)
 	}

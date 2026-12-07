@@ -1,4 +1,8 @@
-package hosttools
+// Package secret keeps what the app stores of the member readable by this
+// account of this computer only: sealed with the Windows account (DPAPI) on
+// Windows, and on a Mac with a key of its own that the login keychain keeps.
+// Elsewhere it is stored as it is.
+package secret
 
 import (
 	"crypto/aes"

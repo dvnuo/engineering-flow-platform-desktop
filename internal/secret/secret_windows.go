@@ -1,6 +1,6 @@
 //go:build windows
 
-package hosttools
+package secret
 
 import (
 	"unsafe"
@@ -8,9 +8,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// seal encrypts data with the Windows account of the signed-in user (DPAPI):
+// Seal encrypts data with the Windows account of the signed-in user (DPAPI):
 // another account on this PC, or the file copied to another PC, cannot read it.
-func seal(data []byte) ([]byte, error) {
+func Seal(data []byte) ([]byte, error) {
 	if len(data) == 0 {
 		return nil, nil
 	}
@@ -23,7 +23,8 @@ func seal(data []byte) ([]byte, error) {
 	return append([]byte(nil), unsafe.Slice(out.Data, out.Size)...), nil
 }
 
-func unseal(data []byte) ([]byte, error) {
+// Unseal opens what Seal sealed for this account.
+func Unseal(data []byte) ([]byte, error) {
 	if len(data) == 0 {
 		return nil, nil
 	}

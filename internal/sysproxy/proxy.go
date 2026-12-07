@@ -1,4 +1,9 @@
-package hosttools
+// Package sysproxy finds the proxy this computer uses for an address: the
+// variables the app was started with, or else the system's own setting
+// (Windows' Internet Options through WinHTTP, a Mac's network settings as
+// `scutil --proxy` prints them). The tools Spark runs and its own requests to
+// the Portal go the same way.
+package sysproxy
 
 import (
 	"net/http"
@@ -54,7 +59,7 @@ type cachedProxy struct {
 	at    time.Time
 }
 
-// SystemProxy is the proxy the system would use for the given addresses,
+// For is the proxy the system would use for the given addresses,
 // which are the ones a tool talks to. With a fixed proxy the answer is the
 // same for every address. With a script it is asked per address: the first
 // proxy named is used, and the addresses the script wants reached directly are
@@ -63,7 +68,7 @@ type cachedProxy struct {
 //
 // A Mac's fixed proxy and its exceptions are read; a configuration script on
 // a Mac is not run, and the addresses are then reached directly.
-func SystemProxy(targets []string) Proxy {
+func For(targets []string) Proxy {
 	key := strings.Join(targets, "\n")
 	proxyCache.Lock()
 	if hit, ok := proxyCache.found[key]; ok && time.Since(hit.at) < 5*time.Minute {
@@ -232,12 +237,14 @@ func unique(list []string) []string {
 	return out
 }
 
-// proxyEnv is the proxy part of a tool's environment.
-func proxyEnv(targets []string) []string {
+// Env is the proxy part of a tool's environment: the app's own proxy
+// variables when it was started with any, the system's proxy for targets
+// otherwise.
+func Env(targets []string) []string {
 	if own := ownProxyEnv(); len(own) > 0 {
 		return own
 	}
-	proxy := SystemProxy(targets)
+	proxy := For(targets)
 	if proxy.URL == "" {
 		return nil
 	}
@@ -248,9 +255,9 @@ func proxyEnv(targets []string) []string {
 	return env
 }
 
-// ClientProxy is the proxy choice of the app's own requests to the Portal:
+// ForRequest is the proxy choice of the app's own requests to the Portal:
 // the app's environment when it names one, the system's setting otherwise.
-func ClientProxy(req *http.Request) (*url.URL, error) {
+func ForRequest(req *http.Request) (*url.URL, error) {
 	if len(ownProxyEnv()) > 0 {
 		return http.ProxyFromEnvironment(req)
 	}
@@ -258,7 +265,7 @@ func ClientProxy(req *http.Request) (*url.URL, error) {
 	if host == "localhost" || host == "127.0.0.1" || host == "::1" {
 		return nil, nil
 	}
-	proxy := SystemProxy([]string{req.URL.Scheme + "://" + req.URL.Host + "/"})
+	proxy := For([]string{req.URL.Scheme + "://" + req.URL.Host + "/"})
 	if proxy.URL == "" {
 		return nil, nil
 	}

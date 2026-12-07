@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"engineering-flow-platform-spark/internal/fakeportal"
+	"engineering-flow-platform-spark/internal/demo/fakeportal"
 	"engineering-flow-platform-spark/internal/hosttools"
 )
 

@@ -11,9 +11,10 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
-	"engineering-flow-platform-spark/internal/fakegithub"
-	"engineering-flow-platform-spark/internal/fakeportal"
+	"engineering-flow-platform-spark/internal/demo/fakegithub"
+	"engineering-flow-platform-spark/internal/demo/fakeportal"
 	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/sysproxy"
 )
 
 // PortalURL is the EFP Portal this build talks to until the member names
@@ -114,7 +115,7 @@ func (n named) RoundTrip(req *http.Request) (*http.Response, error) {
 // the client itself sets no time limit; each request carries its own.
 func portalClient() *http.Client {
 	return &http.Client{Transport: named{&http.Transport{
-		Proxy:                 hosttools.ClientProxy,
+		Proxy:                 sysproxy.ForRequest,
 		DialContext:           (&net.Dialer{Timeout: 20 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		TLSHandshakeTimeout:   20 * time.Second,
 		ResponseHeaderTimeout: 60 * time.Second,

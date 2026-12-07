@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"engineering-flow-platform-spark/internal/chat"
-	"engineering-flow-platform-spark/internal/mocklor"
+	"engineering-flow-platform-spark/internal/demo/mocklor"
 	"engineering-flow-platform-spark/internal/store"
 	"engineering-flow-platform-spark/internal/terminal"
 )
