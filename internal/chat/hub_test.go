@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"engineering-flow-platform-spark/internal/demo/mocklor"
+	"engineering-flow-platform-spark/internal/demo/mocktool"
 	"engineering-flow-platform-spark/internal/lorica"
-	"engineering-flow-platform-spark/internal/mocklor"
-	"engineering-flow-platform-spark/internal/mocktool"
 	"engineering-flow-platform-spark/internal/opencode"
 	"engineering-flow-platform-spark/internal/store"
 )

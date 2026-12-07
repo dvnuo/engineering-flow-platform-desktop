@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"engineering-flow-platform-spark/internal/fakegithub"
+	"engineering-flow-platform-spark/internal/demo/fakegithub"
 	"engineering-flow-platform-spark/internal/platform"
 	"engineering-flow-platform-spark/internal/selfupdate"
 	"engineering-flow-platform-spark/internal/version"

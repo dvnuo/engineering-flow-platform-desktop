@@ -1009,7 +1009,9 @@ skills is replaced, when no conversation is busy.
 | `internal/chat` | one hub per agent: connect, sessions, messages, permissions, questions, the agent's instructions and skills, recovery |
 | `internal/kit` | copies instructions and skills from a folder into the project folder, as OpenCode reads them |
 | `internal/store` | settings, the agent list (with each agent's source of instructions and skills) and cached transcripts |
-| `internal/hosttools` | what a sign-in to the Portal brings: the sign-in itself, tools on this PC (downloads, the sandbox's `efp` script, the runner, the proxy, the call log), assistant types, and the lists of apps and tasks |
+| `internal/hosttools` | what a sign-in to the Portal brings: the sign-in itself, tools on this PC (downloads, the sandbox's `efp` script, the runner, the call log), assistant types, and the lists of apps and tasks |
+| `internal/sysproxy` | the proxy the tools and the app's own requests go through: the app's proxy variables, or else the system's setting (WinHTTP on Windows, `scutil --proxy` on a Mac) |
+| `internal/secret` | what is kept of the member's sign-in and connectors, sealed for this account of this computer (DPAPI on Windows, a key in the login keychain on a Mac) |
 | `internal/desktop/tools.go`, `internal/desktop/work.go` | what the page can call for them, and the demo's stand-in Portal |
 | `internal/desktop/apps.go`, `internal/desktop/appmake.go`, `internal/apps`, `internal/apppublish`, `frontend/src/apphost.ts` | Spark apps: download and check, the loopback server their frames load from, what they may ask for (storage, files, connectors) and the permissions; the SDK is `internal/apps/sdk`, the guide `docs/APPS.md` (given to an assistant that makes an app, through `docs/embed.go`), an example `examples/apps/hello` |
 | `internal/appdev`, `internal/desktop/appdev.go`, `internal/hosttools/builtin.go`, `internal/hosttools/shot.go`, `internal/apps/folderfs.go`, `internal/apps/sdk/dev.js`, `frontend/src/trial.ts`, `frontend/src/components/Trial.tsx` | an app being made, tried beside its assistant's conversation: `efp app` (a command Spark answers itself), the picture of the window, the folder read as publishing sends it, the helper in its pages, the App tab with its errors and the member's marks |
@@ -1021,11 +1023,11 @@ skills is replaced, when no conversation is busy.
 | `internal/archive` | unpacking a download and packing a Mac's app, with nothing let out of its folder |
 | `tools/release` | describes a build and publishes it as a GitHub release |
 | `internal/ghrelease` | the calls to GitHub's API that publishing needs, with the standard library alone |
-| `internal/mocklor`, `internal/fakeopencode`, `internal/fakeportal`, `internal/mocktool` | the stand-ins behind demo mode and the tests |
+| `internal/demo` | the stand-ins behind demo mode and the tests: `mocklor` (lor), `fakeopencode` (OpenCode in a sandbox), `fakeportal` (the EFP Portal), `fakegithub` (GitHub), `mocktool` (the connectors' tools) |
 | `frontend/src` | the interface: `store.ts` (state), `commands.ts` (the app's slash commands), `components/`, `brand.tsx`, `styles.css` |
 | `brand/Spark` | where the app's icons, flame and wordmark come from, in the Spark A08 brand package |
 | `tools/smoke`, `internal/desktop/smoke*.go` | the end-to-end check of the built app |
-| `tools/e2e` | a script that serves the EFP Portal's own code for `TestAgainstARealPortal`, and a stand-in GitHub (`internal/fakegithub`) on two local ports, to try a release from publishing to the update |
+| `tools/e2e` | a script that serves the EFP Portal's own code for `TestAgainstARealPortal`, and a stand-in GitHub (`internal/demo/fakegithub`) on two local ports, to try a release from publishing to the update |
 
 Settings, the agent list and cached history are in `%APPDATA%\Spark`
 (demo data in its `demo` folder); the downloaded tools are in
@@ -1033,7 +1035,7 @@ Settings, the agent list and cached history are in `%APPDATA%\Spark`
 Removing an agent from the app does not delete its sandbox unless asked to.
 
 What the app expects of the EFP Portal is written down in the Portal's
-repository, `docs/DESKTOP_CONTRACT.md`; `internal/fakeportal` is the same
+repository, `docs/DESKTOP_CONTRACT.md`; `internal/demo/fakeportal` is the same
 contract as a stand-in.
 
 ## Look
@@ -1153,11 +1155,12 @@ and started again when they change) against the stand-ins. The `kit` tests
 cover the layouts a folder may have and every refusal. The `hosttools` tests
 cover the sandbox's script (run by a real `sh` when Git for Windows is
 installed), the runner (time limit, cancelling, a caller that went away,
-paths under `/workspace`), the Windows proxy rules, the whole of signing in,
+paths under `/workspace`), the whole of signing in,
 switching on, downloading and handing a tool its settings, an assistant
 type's download (fetched once, again when it changes, kept when the Portal
 cannot be asked) and the lists of apps and tasks, against the stand-in
-Portal.
+Portal. The `sysproxy` tests cover the Windows proxy rules and the `secret`
+tests sealing with a key.
 The `selfupdate` tests cover the version rules and what the Portal's
 description of a build must hold, every refusal (an older build, a build for
 another kind of computer, a download that was changed, a build that says it
@@ -1754,5 +1757,11 @@ step now also checks that the search of what was said, once every
 conversation can be read on this computer, finds the same one conversation
 as the titles. Like the newer scripts, `drive.js` ends with PASSED. Tried in
 the built app on Windows with `drive.js`.
+
+0.27.4 changes no behaviour either: the proxy left `internal/hosttools` for
+`internal/sysproxy`, the sealing of what is kept for `internal/secret`, and
+the stand-ins of demo mode and the tests went into `internal/demo`, under
+the names they had. Tried with the Go tests on Windows, `go vet` for Windows
+and a Mac, and in the built app with `tools\smoke\window.js`.
 
 The app starts no task.

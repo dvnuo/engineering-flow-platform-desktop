@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"engineering-flow-platform-spark/internal/chat"
-	"engineering-flow-platform-spark/internal/fakeportal"
+	"engineering-flow-platform-spark/internal/demo/fakeportal"
 	"engineering-flow-platform-spark/internal/hosttools"
 	"engineering-flow-platform-spark/internal/opencode"
 	"engineering-flow-platform-spark/internal/store"

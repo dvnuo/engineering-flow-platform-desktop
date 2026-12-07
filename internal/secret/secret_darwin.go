@@ -1,6 +1,6 @@
 //go:build darwin
 
-package hosttools
+package secret
 
 import (
 	"context"
@@ -30,7 +30,9 @@ var dataKey struct {
 	key []byte
 }
 
-func seal(data []byte) ([]byte, error) {
+// Seal encrypts data with the key the keychain keeps, making the key the
+// first time.
+func Seal(data []byte) ([]byte, error) {
 	if len(data) == 0 {
 		return nil, nil
 	}
@@ -41,7 +43,8 @@ func seal(data []byte) ([]byte, error) {
 	return sealWith(key, data)
 }
 
-func unseal(data []byte) ([]byte, error) {
+// Unseal opens what Seal sealed, with the key the keychain keeps.
+func Unseal(data []byte) ([]byte, error) {
 	if len(data) == 0 {
 		return nil, nil
 	}

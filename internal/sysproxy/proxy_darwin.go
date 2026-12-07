@@ -1,6 +1,6 @@
 //go:build darwin
 
-package hosttools
+package sysproxy
 
 import (
 	"context"

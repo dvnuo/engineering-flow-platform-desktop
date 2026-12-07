@@ -29,7 +29,7 @@ import (
 	"time"
 
 	exampleapps "engineering-flow-platform-spark/examples/apps"
-	"engineering-flow-platform-spark/internal/fakegithub"
+	"engineering-flow-platform-spark/internal/demo/fakegithub"
 	"engineering-flow-platform-spark/internal/platform"
 )
 

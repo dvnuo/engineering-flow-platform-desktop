@@ -1,4 +1,4 @@
-// Command github serves a stand-in GitHub (internal/fakegithub) on two local
+// Command github serves a stand-in GitHub (internal/demo/fakegithub) on two local
 // ports, to try a release from end to end without the real one: the build
 // publishes to it (tools/release publish, with GITHUB_API_URL set to the API's
 // address), and a Portal pulls from it (APPS_GITHUB_API_URL).
@@ -14,7 +14,7 @@ import (
 	"net/http"
 	"os"
 
-	"engineering-flow-platform-spark/internal/fakegithub"
+	"engineering-flow-platform-spark/internal/demo/fakegithub"
 )
 
 func main() {

@@ -1,4 +1,4 @@
-package hosttools
+package sysproxy
 
 import (
 	"strconv"
