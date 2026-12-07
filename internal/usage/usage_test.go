@@ -38,12 +38,21 @@ func open(t *testing.T, dir string, now time.Time) *Recorder {
 	return r
 }
 
+// onComputer makes the computer's and the account's ids those given, for one test.
+func onComputer(t *testing.T, computer, account string) {
+	t.Helper()
+	real := machine
+	machine = func() (string, string) { return computer, account }
+	t.Cleanup(func() { machine = real })
+}
+
 func TestAnInstallationKeepsItsIDAndWhatWaits(t *testing.T) {
+	onComputer(t, "", "S-1-5-21-1") // the computer's id cannot be read: a random id, kept
 	dir := t.TempDir()
 	now := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	r := open(t, dir, now)
 	id := r.Installation()
-	if !uuidRule.MatchString(id) {
+	if !uuidRule.MatchString(id) || id[14] != '4' {
 		t.Fatalf("installation %q is not a random UUID", id)
 	}
 	if !r.AddCall(Call{ID: "msg_1", Turn: "msg_u", At: at(now, time.Minute), Model: "copilot/gpt-6-sol", Input: 10}, true) {
@@ -74,6 +83,65 @@ func TestAnInstallationKeepsItsIDAndWhatWaits(t *testing.T) {
 	}
 	if fresh := open(t, dir, now); fresh.Installation() == id || !uuidRule.MatchString(fresh.Installation()) {
 		t.Errorf("a damaged file starts a new installation: %q", fresh.Installation())
+	}
+}
+
+func TestTheInstallationIsTheComputerAndTheAccount(t *testing.T) {
+	const computer = "4C4C4544-0042-3510-8051-B4C04F4B3933"
+	onComputer(t, computer, "S-1-5-21-1")
+	now := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	first := open(t, dir, now)
+	id := first.Installation()
+	if !uuidRule.MatchString(id) || id[14] != '8' {
+		t.Fatalf("installation %q is not a derived UUID", id)
+	}
+	if strings.Contains(strings.ToLower(id), "4c4c4544") {
+		t.Errorf("the computer's id can be read in %s", id)
+	}
+	// Installed again, or its folder emptied: the same person.
+	if again := open(t, t.TempDir(), now).Installation(); again != id {
+		t.Errorf("another folder on the same computer and account: %s, not %s", again, id)
+	}
+	// A random id an earlier Spark kept gives way, and what waited stays.
+	if !first.AddCall(Call{ID: "msg_1", At: at(now, time.Minute)}, false) {
+		t.Fatal("a new request is recorded")
+	}
+	first.st.Installation = newInstallation()
+	if err := first.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if reopened := open(t, dir, now); reopened.Installation() != id {
+		t.Errorf("a kept random id stays: %s", reopened.Installation())
+	} else if calls, _ := reopened.Waiting(); calls != 1 {
+		t.Errorf("waiting: %d calls", calls)
+	}
+
+	onComputer(t, computer, "S-1-5-21-2")
+	if other := open(t, t.TempDir(), now).Installation(); other == id {
+		t.Error("two accounts on one computer are two people")
+	}
+	onComputer(t, strings.ToLower(computer), "S-1-5-21-1")
+	if same := open(t, t.TempDir(), now).Installation(); same != id {
+		t.Error("the computer's id is read without regard to case")
+	}
+	onComputer(t, computer, "")
+	if alone := open(t, t.TempDir(), now).Installation(); alone == id || alone[14] != '4' {
+		t.Errorf("without the account the id is random, not %s", alone)
+	}
+}
+
+func TestAMacsOwnIDIsReadFromIoreg(t *testing.T) {
+	out := `+-o Mac16,10  <class IOPlatformExpertDevice, id 0x100000254, registered, matched, active, busy 0 (0 ms), retain 39>
+    {
+      "IOPlatformSerialNumber" = "XYZ123"
+      "IOPlatformUUID" = "1A2B3C4D-5E6F-7081-92A3-B4C5D6E7F809"
+    }`
+	if got := platformUUID(out); got != "1A2B3C4D-5E6F-7081-92A3-B4C5D6E7F809" {
+		t.Errorf("read %q", got)
+	}
+	if got := platformUUID("nothing here"); got != "" {
+		t.Errorf("read %q from nothing", got)
 	}
 }
 
