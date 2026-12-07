@@ -83,27 +83,32 @@ const minLead = 40
 
 // leadOf is how a message OpenCode makes of a template begins whatever the
 // user's words: the template up to its first placeholder or shell command,
-// trimmed as OpenCode trims the message, at most 300 bytes.
-func leadOf(template string) string {
+// trimmed as OpenCode trims the message, at most 300 bytes. words says that
+// the rest of such a message is the user's words: the template takes them
+// last ($ARGUMENTS at its end, or nothing, so that they are added after it).
+func leadOf(template string) (lead string, words bool) {
 	cut := len(template)
 	for _, re := range []*regexp.Regexp{placeholder, shellRef} {
 		if at := re.FindStringIndex(template); at != nil && at[0] < cut {
 			cut = at[0]
 		}
 	}
-	if at := strings.Index(template, "$ARGUMENTS"); at >= 0 && at < cut {
-		cut = at
+	all := strings.Index(template, "$ARGUMENTS")
+	if all >= 0 && all < cut {
+		cut = all
 	}
+	words = !placeholder.MatchString(template) && !shellRef.MatchString(template) &&
+		(all < 0 || (strings.Count(template, "$ARGUMENTS") == 1 && strings.TrimSpace(template[all+len("$ARGUMENTS"):]) == ""))
 	// Trimmed at its end too: with no words, the message ends where it does.
-	lead := strings.TrimSpace(template[:cut])
+	lead = strings.TrimSpace(template[:cut])
 	if len(lead) > 300 {
-		lead = lead[:300]
+		lead, words = lead[:300], false
 		for !utf8.ValidString(lead) {
 			lead = lead[:len(lead)-1]
 		}
 	}
 	if utf8.RuneCountInString(lead) < minLead {
-		return ""
+		return "", false
 	}
-	return lead
+	return lead, words
 }

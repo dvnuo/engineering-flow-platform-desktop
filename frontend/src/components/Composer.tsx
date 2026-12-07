@@ -301,36 +301,42 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
   };
 
   // One button for the model and its thinking level, as in Claude Code: the
-  // menu lists the newest model of each family, the older ones under "More
-  // models", and the level in a submenu of its own when the model has levels.
+  // menu lists the newest model of each family under its provider's name, the
+  // older ones under "More models", and the level in a submenu of its own when
+  // the model has levels.
   const menu: MenuItem[] = [];
   let modelLabel = t('model');
+  let modelTitle = t('modelMenu');
   if (models) {
     const { fallback, shown, more } = modelChoices(models, agent.model);
     const current = models.items.find((m) => m.id === agent.model);
-    modelLabel = current?.name ?? fallback?.name ?? t('defaultModel');
-    // Two providers may offer a model of one name: the provider tells them apart.
-    const named = (m: Model) => models.items.some((o) => o !== m && o.name === m.name);
+    const using = current ?? fallback;
+    modelLabel = using?.name ?? t('defaultModel');
+    if (using) modelTitle = `${t('modelMenu')}: ${using.name} · ${using.providerName}`;
     menu.push({
-      label: fallback?.name ?? t('defaultModel'), hint: fallback ? t('modelDefault') : undefined, name: 'model-default',
+      label: fallback?.name ?? t('defaultModel'), hint: fallback ? `${t('modelDefault')} · ${fallback.providerName}` : undefined, name: 'model-default',
       checked: !current || current === fallback, onSelect: () => void setModel(agent.name, ''),
     });
-    for (const m of shown) {
-      menu.push({
-        label: m.name, hint: named(m) ? m.providerName : undefined, checked: m === current,
-        onSelect: () => void setModel(agent.name, m.id),
-      });
-    }
-    if (more.length > 0) {
-      const others: MenuItem[] = [];
+    // Under the provider's name, as two providers may offer models of one name.
+    const grouped = (list: Model[], item: (m: Model) => MenuItem) => {
+      const out: MenuItem[] = [];
       let provider = '';
-      for (const m of more) {
+      for (const m of list) {
         if (m.provider !== provider) {
           provider = m.provider;
-          others.push({ label: m.providerName, heading: true });
+          out.push({ label: m.providerName, heading: true });
         }
-        others.push({ label: m.name, onSelect: () => void setModel(agent.name, m.id) });
+        out.push(item(m));
       }
+      return out;
+    };
+    // One provider may list a model twice under one name (a dated id beside
+    // the plain one): the id tells them apart.
+    const twin = (m: Model) => models.items.some((o) => o !== m && o.provider === m.provider && o.name === m.name);
+    const hint = (m: Model) => (twin(m) ? m.id.slice(m.provider.length + 1) : undefined);
+    menu.push(...grouped(shown, (m) => ({ label: m.name, hint: hint(m), checked: m === current, onSelect: () => void setModel(agent.name, m.id) })));
+    if (more.length > 0) {
+      const others = grouped(more, (m) => ({ label: m.name, hint: hint(m), onSelect: () => void setModel(agent.name, m.id) }));
       menu.push({ label: t('moreModels'), submenu: others, name: 'more-models' });
     }
   }
@@ -411,7 +417,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
         <span className="grow" />
         {/* The level shows beside the model once one is picked; the model's default goes unsaid. */}
         <Menu
-          items={menu} className="model-btn" up align="right" title={t('modelMenu')} disabled={menu.length === 0}
+          items={menu} className="model-btn" up align="right" title={modelTitle} disabled={menu.length === 0}
           data={{ 'data-effort': levels.length > 0 ? effort : '' }}
         >
           <span className="model-name">{modelLabel}</span>

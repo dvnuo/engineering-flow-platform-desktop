@@ -175,6 +175,9 @@ type Command struct {
 	// first place the user's words go in: a message that begins so is shown as
 	// the command, not as the whole text. Empty when too short to tell.
 	Lead string `json:"lead,omitempty"`
+	// Words says that what follows the lead in such a message is the user's
+	// words: the template ends where they go in, or takes them at its end.
+	Words bool `json:"words,omitempty"`
 	// Template is the command's text before the user's words go in, as the
 	// server lists it; empty when it does not (an MCP prompt is made on use).
 	Template string `json:"-"`
@@ -572,7 +575,11 @@ func ParsePermission(p obj) Permission {
 // are offered; fallback is the configured default model, "" when unknown.
 func ParseModels(raw any, fallback string) Models {
 	models := Models{Default: fallback, Items: []Model{}}
-	seen := []release{}        // by the index of the item
+	type entry struct {
+		family string // the provider and the family
+		rel    release
+	}
+	seen := []entry{}          // by the index of the item
 	newest := map[string]int{} // provider and family -> the index of its newest model
 	m := asObj(raw)
 	all, _ := m["all"].([]any)
@@ -606,24 +613,46 @@ func ParseModels(raw any, fallback string) Models {
 			// The newest of each family so far, by the provider.
 			this := release{id: mid, date: str(model, "release_date"), beta: str(model, "status") == "beta"}
 			key := pid + "\x00" + familyOf(mid, str(model, "family"))
-			if at, ok := newest[key]; !ok || this.after(seen[at]) {
+			if at, ok := newest[key]; !ok || this.after(seen[at].rel) {
 				newest[key] = len(models.Items)
 			}
-			seen = append(seen, this)
+			seen = append(seen, entry{family: key, rel: this})
 			models.Items = append(models.Items, Model{ID: pid + "/" + mid, Name: name, Provider: pid, ProviderName: pname,
 				Variants: variantsOf(model), Context: int64(num(asObj(model["limit"]), "context"))})
 		}
 	}
-	for _, at := range newest {
+	// Grouped by provider, as the menu shows them under its name; in it the
+	// families in the order of their newest model's name, each newest first.
+	head := map[string]string{} // provider and family -> its newest model's name, as it sorts
+	for key, at := range newest {
 		models.Items[at].Latest = true
+		head[key] = strings.ToLower(models.Items[at].Name)
 	}
-	sort.Slice(models.Items, func(i, j int) bool {
-		a, b := models.Items[i], models.Items[j]
-		if a.Provider != b.Provider {
+	order := make([]int, len(models.Items))
+	for i := range order {
+		order[i] = i
+	}
+	sort.Slice(order, func(i, j int) bool {
+		a, b := models.Items[order[i]], models.Items[order[j]]
+		ea, eb := seen[order[i]], seen[order[j]]
+		switch {
+		case a.Provider != b.Provider:
 			return a.Provider < b.Provider
+		case ea.family != eb.family:
+			if ha, hb := head[ea.family], head[eb.family]; ha != hb {
+				return naturalLess(ha, hb) || (!naturalLess(hb, ha) && ha < hb)
+			}
+			return ea.family < eb.family
+		case ea.rel.after(eb.rel) != eb.rel.after(ea.rel):
+			return ea.rel.after(eb.rel)
 		}
-		return a.Name < b.Name
+		return a.ID < b.ID
 	})
+	items := make([]Model, len(order))
+	for i, at := range order {
+		items[i] = models.Items[at]
+	}
+	models.Items = items
 	return models
 }
 
@@ -747,8 +776,9 @@ func ParseCommands(raw any) []Command {
 		if name := str(c, "name"); name != "" {
 			// A template the server makes on use (an MCP prompt) comes as no text.
 			template, _ := c["template"].(string)
+			lead, words := leadOf(template)
 			list = append(list, Command{Name: name, Description: str(c, "description"), Source: str(c, "source"),
-				Template: template, Lead: leadOf(template)})
+				Template: template, Lead: lead, Words: words})
 		}
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })

@@ -192,6 +192,31 @@ func TestParseModelsLatestOfEachFamily(t *testing.T) {
 	}
 }
 
+func TestModelsComeByProviderThenFamilyNewestFirst(t *testing.T) {
+	m := ParseModels(decode(t, `{"all":[
+	  {"id":"google-vertex","name":"Google Vertex AI","models":{
+	    "gemini-3.5-pro":{"name":"Gemini 3.5 Pro","family":"gemini-pro","release_date":"2026-03-10"},
+	    "gemini-3.7-flash":{"name":"Gemini 3.7 Flash","family":"gemini-flash","release_date":"2026-09-16"},
+	    "gemini-3.7-pro":{"name":"Gemini 3.7 Pro","family":"gemini-pro","release_date":"2026-09-16"},
+	    "gemini-3.5-flash":{"name":"Gemini 3.5 Flash","family":"gemini-flash","release_date":"2026-03-10"}}},
+	  {"id":"github-copilot","name":"GitHub Copilot","models":{
+	    "gpt-5.10":{"name":"GPT-5.10","family":"gpt","release_date":"2026-10-01"},
+	    "gpt-5.9":{"name":"GPT-5.9","family":"gpt","release_date":"2026-08-01"},
+	    "gemini-3.7-pro":{"name":"Gemini 3.7 Pro","family":"gemini-pro","release_date":"2026-09-20"},
+	    "claude-opus-5":{"name":"claude Opus 5","family":"claude-opus","release_date":"2026-07-01"}}}]}`), "")
+	ids := []string{}
+	for _, item := range m.Items {
+		ids = append(ids, item.ID)
+	}
+	// A provider's models stay together, whatever their names; in it the
+	// families come by their newest model's name, any case, numbers as numbers.
+	want := "github-copilot/claude-opus-5,github-copilot/gemini-3.7-pro,github-copilot/gpt-5.10,github-copilot/gpt-5.9," +
+		"google-vertex/gemini-3.7-flash,google-vertex/gemini-3.5-flash,google-vertex/gemini-3.7-pro,google-vertex/gemini-3.5-pro"
+	if got := strings.Join(ids, ","); got != want {
+		t.Fatalf("order:\n got %s\nwant %s", got, want)
+	}
+}
+
 func TestNaturalLess(t *testing.T) {
 	for _, c := range []struct {
 		a, b string

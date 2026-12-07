@@ -140,6 +140,11 @@ var providers = obj{
 				"variants": levels("none", "low", "medium", "high", "xhigh")},
 			"gpt-5.2": obj{"name": "GPT-5.2", "family": "gpt", "release_date": "2025-12-11", "limit": obj{"context": 128000, "output": 65536},
 				"variants": levels("none", "low", "medium", "high")},
+			// Names another provider or this one uses too, as GitHub Copilot's list has.
+			"gpt-5.2-2025-12-11": obj{"name": "GPT-5.2", "family": "gpt", "release_date": "2025-12-11", "limit": obj{"context": 128000, "output": 65536},
+				"variants": levels("none", "low", "medium", "high")},
+			"gemini-3.7-pro": obj{"name": "Gemini 3.7 Pro", "family": "gemini-pro", "release_date": "2026-09-20", "limit": obj{"context": 128000, "output": 64000},
+				"variants": obj{}},
 		}},
 		{"id": "not-connected", "name": "Not connected", "models": obj{"x": obj{"name": "X"}}},
 	},
