@@ -43,8 +43,26 @@
   };
   const placed = async (label) => {
     const r = one('.browser-slot').getBoundingClientRect();
-    await report(label + ': window ' + window.innerWidth + 'x' + window.innerHeight + ' at ratio ' + window.devicePixelRatio
-      + ' | slot ' + [r.left, r.top, r.width, r.height].map(Math.round).join(','));
+    const flags = (window.wails && window.wails.flags) || {};
+    await report(label + ': window ' + window.innerWidth + 'x' + window.innerHeight + ' (outer ' + window.outerWidth + 'x' + window.outerHeight
+      + ') at ratio ' + window.devicePixelRatio + ' | slot ' + [r.left, r.top, r.width, r.height].map(Math.round).join(',')
+      + ' | edge resizing ' + flags.enableResize + ', border ' + flags.borderThickness);
+    // The window is resized by this page from a strip along its edges: the
+    // browser's page, a window of its own, must leave that strip to Spark's.
+    const at = async (what, x, y) => {
+      const who = await smoke.WindowAt(x, y, window.devicePixelRatio || 1);
+      await report(label + ': ' + what + ' (' + Math.round(x) + ',' + Math.round(y) + ') -> ' + who);
+      return who;
+    };
+    const midY = r.top + r.height / 2;
+    const midX = r.left + r.width / 2;
+    // The page is shown a moment after the tab comes back.
+    for (let tries = 0; tries < 25 && !/^page /.test(await smoke.WindowAt(midX, midY, window.devicePixelRatio || 1)); tries++) await sleep(200);
+    expect(/^page /.test(await at('the page', midX, midY)), 'the page lies over the slot');
+    expect(/^spark /.test(await at('right edge', window.innerWidth - 2, midY)), 'the right edge is Spark\'s');
+    expect(/^spark /.test(await at('bottom edge', midX, window.innerHeight - 2)), 'the bottom edge is Spark\'s');
+    expect(/^spark /.test(await at('bottom right corner', window.innerWidth - 2, window.innerHeight - 2)), 'the corner is Spark\'s');
+    expect(/^spark /.test(await at('inside the strip', window.innerWidth - (flags.borderThickness || 6) + 1, midY)), 'the whole strip is Spark\'s');
   };
   try {
     await until('the page', () => one('.app'));
@@ -118,6 +136,18 @@
     await sleep(1000);
     await placed('back');
     await shot('b6-browser-again');
+
+    // Maximised, the window is not resized from its edges: the page fills them.
+    window.runtime.WindowToggleMaximise();
+    await until('the window maximised', () => window.innerWidth > 1300);
+    await sleep(1500);
+    const filled = await smoke.WindowAt(window.innerWidth - 2, one('.browser-slot').getBoundingClientRect().top + 100, window.devicePixelRatio || 1);
+    await report('maximised: window ' + window.innerWidth + 'x' + window.innerHeight + ' | right edge -> ' + filled);
+    expect(/^page /.test(filled), 'the page reaches the edge of a maximised window');
+    window.runtime.WindowToggleMaximise();
+    await until('the window restored', () => window.innerWidth < 1300);
+    await sleep(1500);
+    await placed('restored');
 
     await efp('close');
     await report('PASSED');
