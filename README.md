@@ -509,7 +509,7 @@ it, not through a link, and what it collects goes to `.spark\mobile-auto\artifac
 where a link anywhere stops it.
 What it observes stays on this PC; the agent takes a screenshot into the
 project to look at the screen, as `.spark\TOOLS.md` says. A Portal offers
-BrowserStack to Spark 0.29.0 and later.
+BrowserStack to Spark 0.30.0 and later.
 
 **Network.** The tools use this PC's proxy settings (Windows' own, a proxy
 script included), turned into `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` for
@@ -1401,7 +1401,7 @@ needs Linux and so was only compiled here, not run. A quick check on a real
 sandbox: open the terminal, run `tty` (it should print `/dev/pts/...`) and
 `stty size`, then resize the panel and run `stty size` again.
 
-BrowserStack (0.29.0) ran in the Go tests, with a real build of mobile-auto
+BrowserStack (0.30.0) ran in the Go tests, with a real build of mobile-auto
 that reached nothing; on Windows a stand-in helper outlived its command and
 ended with the connector's settings. Not tried: a real BrowserStack account
 and device, the real keeper and BrowserStack Local, a Mac, a real sandbox, a
@@ -1940,9 +1940,9 @@ stand-ins (the strip, a page asking in a tab not in use, `+`, closing).
 Not tried: the Objective-C that hands a new window to Spark on a Mac
 (never compiled), and the strip in the built app.
 
-0.29.0 adds BrowserStack: `mobile-auto` drives real mobile devices in
+0.30.0 adds BrowserStack: `mobile-auto` drives real mobile devices in
 BrowserStack's cloud with the account of the member's BrowserStack connector
-(Portal: the connector offered to 0.29.0 and later; tools: mobile-auto in the
+(Portal: the connector offered to 0.30.0 and later; tools: mobile-auto in the
 desktop package). It leaves a helper holding the device, and BrowserStack
 Local, running after its command; they are kept, with its configuration (the
 account in it) and its state, until the connector's settings change, it is
