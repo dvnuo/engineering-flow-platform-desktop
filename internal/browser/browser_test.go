@@ -285,3 +285,40 @@ func TestClearRemovesTheProfile(t *testing.T) {
 		t.Fatal("the marked profile was kept")
 	}
 }
+
+func TestShortcutsThatOnlyEditNeedNoAnswer(t *testing.T) {
+	for spec, harmless := range map[string]bool{
+		"Control+A": true, "Control+c": true, "Control+V": true, "Control+Shift+Z": true,
+		"Control+Enter": false, "Alt+S": false, "Control+S": false, "Meta+A": false, "Enter": false, "a": false,
+	} {
+		p, err := parseKey(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := harmlessShortcut(p); got != harmless {
+			t.Errorf("harmlessShortcut(%s) = %v", spec, got)
+		}
+	}
+}
+
+func TestClosingEndsAQuestionThatWaits(t *testing.T) {
+	m := testManager(t, nil)
+	tab := m.tab("a")
+	done := make(chan error, 1)
+	go func() { done <- tab.permit(context.Background(), "click", "why") }()
+	for range 100 {
+		if s := m.State("a"); s.Ask != nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	m.Close("a")
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "did not allow") {
+			t.Fatalf("closed while asked: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the question outlived the page")
+	}
+}

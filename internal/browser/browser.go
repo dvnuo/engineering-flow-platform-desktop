@@ -335,7 +335,10 @@ func (m *Manager) Close(agent string) {
 	m.mu.Unlock()
 	if t != nil {
 		t.drop("")
-		m.out <- State{Agent: agent}
+		select {
+		case m.out <- State{Agent: agent}:
+		case <-m.stopped:
+		}
 	}
 }
 
@@ -507,6 +510,13 @@ func (t *Tab) drop(problem string) {
 	t.view, t.nav, t.loading, t.world, t.dialog = nil, navState{}, false, world{}, nil
 	t.problem = problem
 	t.release()
+	if t.answer != nil {
+		// What waited for the member's answer ends with the page: not allowed.
+		select {
+		case t.answer <- "no":
+		default:
+		}
+	}
 	t.mu.Unlock()
 	if v != nil {
 		v.close()

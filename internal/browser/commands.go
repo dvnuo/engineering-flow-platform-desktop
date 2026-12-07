@@ -294,9 +294,14 @@ func (t *Tab) click(ctx context.Context, v view, target string, force bool) (str
 		if err := t.mayAct(); err != nil {
 			return "", err
 		}
-		// The page may have moved while the member was asked.
+		// The page may have moved while the member was asked; what was
+		// allowed is that element, not another the target names now.
+		allowed := p.Line
 		if err := t.eval(ctx, v, fmt.Sprintf("__spark.point(%s, %t)", js(target), force), &p); err != nil {
 			return "", err
+		}
+		if p.Line != allowed {
+			return "", fmt.Errorf("the page changed while the member was asked: %s is now %s. Read the page again", target, p.Line)
 		}
 	}
 	before := t.navNow()
@@ -364,11 +369,15 @@ func (t *Tab) typeInto(ctx context.Context, v view, target, text string, enter b
 		if err := t.mayAct(); err != nil {
 			return "", err
 		}
+		allowed := f.Line
 		if err := t.eval(ctx, v, "__spark.prepare("+js(target)+")", &f); err != nil {
 			return "", err
 		}
 		if f.Secret {
 			return "", errSecret
+		}
+		if f.Line != allowed {
+			return "", fmt.Errorf("the page changed while the member was asked: %s is now %s. Read the page again", target, f.Line)
 		}
 	}
 	switch {
@@ -432,6 +441,9 @@ func (t *Tab) press(ctx context.Context, v view, spec string) (string, error) {
 	}
 	risk := ""
 	switch {
+	case key.modifiers&(modCtrl|modAlt|modMeta) != 0 && !harmlessShortcut(key):
+		// A page's shortcut may send or delete (Alt+S, Control+Enter): the member says.
+		risk = "a page's keyboard shortcut may send, submit or delete something"
 	case key.def.key == "Enter" && at.Field != "":
 		risk = at.EnterRisk
 	case (key.def.key == "Enter" || key.def.key == " ") && at.Field == "":
@@ -607,6 +619,19 @@ func (t *Tab) shot(ctx context.Context, v view, name string, full bool, save Sav
 		return "", err
 	}
 	return path + ". Read the file to look at it." + t.after(navState{}, false), nil
+}
+
+// harmlessShortcut is a shortcut that edits only what is typed: select all,
+// copy, cut, paste, undo, redo.
+func harmlessShortcut(p press) bool {
+	if p.modifiers&(modAlt|modMeta) != 0 || p.modifiers&modCtrl == 0 {
+		return false
+	}
+	switch strings.ToLower(p.def.key) {
+	case "a", "c", "x", "v", "z", "y":
+		return true
+	}
+	return false
 }
 
 // ---- after a command ----

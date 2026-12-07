@@ -19,7 +19,8 @@ function place(agent: string, box: BrowserBox | null) {
 
 /** Something of Spark's that lies over r: the page would hide it. */
 function covered(r: DOMRect): boolean {
-  if (getState().dialog) return true;
+  // While the panel is resized the pointer crosses the page, whose window would take the drag.
+  if (getState().dialog || document.body.classList.contains('resizing')) return true;
   for (const el of document.querySelectorAll('.menu, .overlay, .lightbox, .drop-hint')) {
     const o = el.getBoundingClientRect();
     if (o.right > r.left && o.left < r.right && o.bottom > r.top && o.top < r.bottom) return true;

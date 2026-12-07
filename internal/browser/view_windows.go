@@ -580,11 +580,18 @@ func (v *winView) setup() error {
 			_ = failed(comCall(args, 7, permissionDenied)) // put_State: camera, place, notices... no
 		}},
 		{wvAddProcessFailed, func(args unsafe.Pointer) {
-			kind := getInt(args, 3)
-			if kind == 0 { // the engine's own process: every page went with it
+			// COREWEBVIEW2_PROCESS_FAILED_KIND: only the engine's own process (0)
+			// and the page's renderer (1) take the page with them; a frame's
+			// renderer, the GPU's and the others' the engine makes anew.
+			switch getInt(args, 3) {
+			case 0: // the engine's own process: every page went with it
 				v.e.browserGone()
+				t.crashed()
+			case 1:
+				t.crashed()
+			case 2:
+				t.note("The page stopped answering for a while.")
 			}
-			t.crashed()
 		}},
 		{wvAddNewWindow, func(args unsafe.Pointer) {
 			// A page that would open another window opens in this one.

@@ -635,7 +635,9 @@ What the browser holds back:
   `type` and `press` refuse it. The member types it in the panel.
 - **What sends, submits or deletes** waits for the member: a click on a
   submit button or on one whose words say send, submit, delete, pay and the
-  like, and Enter in a field that is not a search, show a bar in the tab
+  like, Enter in a field that is not a search, and a page's keyboard
+  shortcut (a key with Control, Alt or the Windows key, other than select
+  all, copy, cut, paste, undo and redo) show a bar in the tab
   with what the assistant would do. **Allow once**, **Allow on <site>**
   (while the browser stays on that site) or **Don't allow**; with no answer
   in five minutes it is not done. The taskbar button flashes while it waits,
