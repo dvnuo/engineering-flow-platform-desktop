@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, errorText, type KitChoice } from '../api';
 import { agentOf, fail, getState, loadKit, openDialog, saveKit, useStore, useT, type Dialog } from '../store';
 import { IconAlert } from '../icons';
-import { Modal, Spinner } from './Common';
+import { Clamp, Modal, Spinner } from './Common';
 import { stateLabel } from './Sidebar';
 
 export const noKit: KitChoice = { kind: '' };
@@ -86,7 +86,7 @@ export function KitPicker({ value, onChange, disabled, saved, problem }: {
           <button type="button" className="btn" onClick={() => void browse()} disabled={disabled}>{t('browse')}</button>
         </div>
       )}
-      <small>{hint}</small>
+      <small><Clamp text={hint} /></small>
       {(problem || error) && <small className="bad selectable" data-kit-problem>{problem || error}</small>}
     </div>
   );
@@ -182,7 +182,7 @@ export function KitDialog({ dialog }: { dialog: Extract<Dialog, { kind: 'kit' }>
                   <dt>{t('skills')}</dt>
                   <dd>
                     <ul className="kit-skills">
-                      {status.skills.map((s) => <li key={s.name}><code>/{s.name}</code><span>{s.description}</span></li>)}
+                      {status.skills.map((s) => <li key={s.name}><code>/{s.name}</code>{s.description && <Clamp text={s.description} />}</li>)}
                     </ul>
                   </dd>
                 </>
