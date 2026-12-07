@@ -553,9 +553,26 @@ needs: one value put in place of `{{input}}`, or a small form whose fields
 `template`; an optional field left empty takes its line of the template
 with it. The rules are the hosted runtime's (its
 `gateway/personalization.py`): at most 12 entries, a card needs a title and
-a prompt or a whole form, a form with one bad field is dropped. A field or
-an input that names a `source` (a list of the member's Jira issues, pull
-requests...) is a plain text box for now. The two files are not copied into
+a prompt or a whole form, a form with one bad field is dropped, and of a
+source's `params` the first eight are kept in the order the file has them.
+
+A field or an input that names a `source` (the member's Jira issues, pull
+requests, branches, failed builds, AWS accounts...) picks from that list, as
+the Portal's chat does. Spark asks the Portal for it with the sign-in (its
+`/api/desktop/suggestions`, section 15 of the Portal's
+`docs/DESKTOP_CONTRACT.md`), and the Portal reads it with the member's own
+connector settings: Spark repeats none of that. A card of one value shows
+the list under its box as the dialog opens and sends a pick at once; a
+form's field opens its list when the box is clicked or reached, and a pick
+fills the field and, from the row, the empty fields it knows (a branch
+fills the branch it merges into). Typing two letters or more searches the
+Portal; what is typed can be sent all the same. A `{{field}}` in `params`
+is the value of that field, so a list of paths follows the repository
+picked. What the member picked or typed before for that card's field comes
+first, kept on this computer as the Portal keeps it in the browser. A
+connector not set up says so, with a way to its settings. Not signed in, a
+Portal that does not offer the list, and the one list Spark cannot use (the
+Portal's hosted mobile test runs) leave a plain text box. The two files are not copied into
 the project and the agent never reads them, so changing them starts no
 OpenCode again. A `cards.yaml` that is not YAML is listed in the dialog
 under what was left out; the kit is used all the same.
@@ -1320,9 +1337,12 @@ folder, a file link), and the run fails on any wrong answer.
 `-Script tools\smoke\starters.js` drives the start of a conversation: the
 app's three suggestions without a kit, then, with the stand-in Portal's
 Developer type, its welcome and cards (the dialog must name them, six shown
-and the seventh a click away), and a card's form, which must mark its two
-empty required fields and send its template filled in, without the line of
-the optional field left empty.
+and the rest a click away), the lists the stand-in Portal gives (a card's
+pull requests under its box and searched, a branch that fills the field it
+merges into, the paths of the repository picked in another field), and a
+card's form, which must mark its two empty required fields and send its
+template filled in, the environment picked from the AWS accounts with the
+keys, without the line of the optional field left empty.
 
 `-Script tools\smoke\window.js` drives a conversation forked and opened in a
 window of its own: it checks that the window starts, hears the main window's
@@ -1954,5 +1974,23 @@ the refusals, links, helpers that outlive a command and end with the
 settings) and with a real build of mobile-auto that reached nothing. Not
 tried: a real BrowserStack account and device, a real sandbox, a deployed
 Portal and a Mac.
+
+0.31.0 gives a starter card's `source` its list. A field or a card's one
+value that names a source of the member's work (Jira issues, pull requests,
+branches, repositories, paths, Confluence pages, failed builds, AWS
+accounts) was a plain text box; now it picks from what the Portal lists for
+the member, with the member's own connectors, through two new desktop
+routes (`GET /api/desktop/suggestions` and `/suggestions/{source}`, Portal
+§15). Search, recent picks first, a row's details filling other empty
+fields and a list that follows another field are the Portal's chat's, and
+free text still goes. A list the Portal does not offer stays a text box. A
+card's `params` are now cut to eight in the file's order, as the runtime
+does, not by name: `cards.yaml` is read keeping its order, with YAML merge
+keys, and a key written twice is refused as the runtime refuses it. Tried
+with the Go tests on Windows (the request, the answer as the page gets it,
+the order of `params`, the stand-in Portal's lists), `go vet` for Windows
+and a Mac, the page in the browser against the stand-ins, and in the built
+app with `tools\smoke\starters.js`. Not tried: a real Portal with real
+connectors, and a Mac.
 
 The app starts no task.

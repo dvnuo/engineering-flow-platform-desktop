@@ -9,7 +9,7 @@ import (
 // Every card of the demo is one Spark can use, a form with its form.
 func TestTheDemoCardsAreAllUsable(t *testing.T) {
 	cards, err := kit.ParseCards([]byte(demoCards))
-	if err != nil || len(cards) != 7 {
+	if err != nil || len(cards) != 9 {
 		t.Fatalf("%d cards, %v", len(cards), err)
 	}
 	forms := 0
@@ -18,7 +18,8 @@ func TestTheDemoCardsAreAllUsable(t *testing.T) {
 			forms++
 		}
 	}
-	if forms != 3 || cards[0].Input == nil || cards[0].Input.Source != "github.pull_requests" || cards[6].Input != nil {
+	if forms != 5 || cards[0].Input == nil || cards[0].Input.Source != "github.pull_requests" || cards[8].Input != nil ||
+		cards[7].Fields[1].Params["repo"] != "{{repo}}" {
 		t.Errorf("forms %d, cards %+v", forms, cards)
 	}
 }

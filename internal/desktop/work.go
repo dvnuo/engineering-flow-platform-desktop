@@ -138,3 +138,20 @@ func (a *App) PortalTasks() (portalapi.PortalTasks, error) {
 	defer cancel()
 	return a.toolbox().Portal().Tasks(ctx)
 }
+
+// StarterSources is the lists a starter card's field may pick from: those the
+// Portal offers Spark, none while Spark is not signed in to it. A field that
+// names any other is a plain text box.
+func (a *App) StarterSources() ([]portalapi.SuggestionSource, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	return a.toolbox().Portal().SuggestionSources(ctx)
+}
+
+// StarterSuggestions is one such list, the member's recent work, which the
+// Portal reads with their own connector settings.
+func (a *App) StarterSuggestions(source string, ask portalapi.SuggestionAsk) (portalapi.Suggestions, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	return a.toolbox().Portal().Suggestions(ctx, source, ask)
+}

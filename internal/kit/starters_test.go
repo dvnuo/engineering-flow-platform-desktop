@@ -201,6 +201,88 @@ func TestParamsKeepWellFormedEntries(t *testing.T) {
 	}
 }
 
+// Of more than eight params the first eight usable ones the file writes are
+// kept, as the runtime keeps them (input_sources.clean_params), not the first
+// eight by name; one that is not usable takes no place.
+func TestParamsKeepTheFilesOrder(t *testing.T) {
+	cards := cardsOf(t, `
+cards:
+  - title: T
+    prompt: Do {{input}}.
+    input:
+      source: jira.issues
+      params:
+        zulu: 1
+        yankee: 2
+        Bad-Key: 3
+        xray: 4
+        whiskey: 5
+        ratio: 1.5
+        victor: 6
+        uniform: 7
+        tango: 8
+        sierra: 9
+        alpha: 10
+        bravo: 11
+`)
+	got := cards[0].Input.Params
+	same(t, "params", got, `{"zulu": 1, "yankee": 2, "xray": 4, "whiskey": 5, "victor": 6, "uniform": 7, "tango": 8, "sierra": 9}`)
+
+	f, _ := field(t, map[string]any{"name": "a", "source": "github.branches", "params": map[string]any{"repo": "{{repo}}"}})
+	same(t, "a field's params", f.Params, `{"repo": "{{repo}}"}`)
+}
+
+// The file is read as the runtime's YAML reader reads it: a key written twice
+// in one mapping makes it no YAML to use, and "<<" merges a mapping in under
+// the keys a card does not write itself.
+func TestTheYAMLIsReadAsTheRuntimeReadsIt(t *testing.T) {
+	if _, err := ParseCards([]byte("cards:\n  - title: A\n    title: B\n    prompt: P\n")); err == nil || !strings.Contains(err.Error(), "twice") {
+		t.Errorf("a key written twice: %v", err)
+	}
+	cards := cardsOf(t, `
+base: &base
+  description: Shared words.
+  prompt: Do it.
+  icon: bug
+picker: &picker
+  source: jira.issues
+  params: {types: [Epic]}
+cards:
+  - <<: *base
+    title: Own title
+    icon: rocket
+  - <<: [*base]
+    title: Second
+    prompt: Do {{input}}.
+    input:
+      <<: *picker
+      label: Issue
+`)
+	same(t, "merged", cards, `[
+	  {"title": "Own title", "description": "Shared words.", "icon": "rocket", "prompt": "Do it."},
+	  {"title": "Second", "description": "Shared words.", "icon": "bug", "prompt": "Do {{input}}.",
+	   "input": {"label": "Issue", "placeholder": "", "source": "jira.issues", "params": {"types": ["Epic"]}}}]`)
+	if _, err := ParseCards([]byte("cards:\n  - <<: 5\n    title: T\n")); err == nil {
+		t.Error("a merge of what is not a mapping")
+	}
+
+	// Aliases of aliases stand for far more than the file holds.
+	bomb := "a: &a [x, x, x, x, x, x, x, x, x, x]\n"
+	for i, name := range []string{"b", "c", "d", "e", "f", "g"} {
+		prev := "*" + string(rune('a'+i))
+		bomb += name + ": &" + name + " [" + strings.Repeat(prev+", ", 9) + prev + "]\n"
+	}
+	if _, err := ParseCards([]byte(bomb + "cards: *g\n")); err == nil {
+		t.Error("an alias bomb")
+	}
+
+	for _, text := range []string{"", "# only a comment\n", "---\n"} {
+		if cards, err := ParseCards([]byte(text)); err != nil || len(cards) != 0 {
+			t.Errorf("%q: %v %v", text, cards, err)
+		}
+	}
+}
+
 func TestTheContractsExampleForm(t *testing.T) {
 	cards := cardsOf(t, `
 cards:

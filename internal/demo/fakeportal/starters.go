@@ -3,7 +3,8 @@ package fakeportal
 // What the Developer type's kit says a conversation starts with: its
 // portal/welcome.md and portal/cards.yaml, in the agent settings repository's
 // format (every kind of card is here: plain, one value, a form with a choice,
-// a file and an optional field).
+// a file and an optional field, and fields that pick from a list: one whose
+// pick fills another field, and one whose list depends on another field).
 
 const demoWelcome = `👋 I work with code, pull requests, and tests.
 
@@ -101,6 +102,39 @@ cards:
       placeholder: The release process
       multiline: true
     prompt: Draw {{input}} as a Mermaid diagram.
+
+  - title: Open a pull request
+    description: Raise a PR from one of your recent branches.
+    icon: git-branch
+    fields:
+      - name: branch
+        label: Branch
+        placeholder: org/repo and branch
+        source: github.branches
+      # Filled with the repository's default branch when a branch is picked.
+      - name: base
+        label: Merge into
+        placeholder: The repository's default branch
+        required: false
+    template: |
+      Open a pull request for {{branch}}.
+      Merge it into {{base}}.
+
+  - title: Explain unfamiliar code
+    description: How a file or subsystem actually works.
+    icon: search
+    fields:
+      - name: repo
+        label: Repository
+        placeholder: org/repo
+        source: github.repos
+      - name: path
+        label: File or folder
+        placeholder: src/payments/client.py
+        source: github.paths
+        params:
+          repo: "{{repo}}"
+    template: Explain how {{path}} in the repository {{repo}} works.
 
   - title: What changed this week
     description: The commits and pull requests of the last seven days, in a few lines.

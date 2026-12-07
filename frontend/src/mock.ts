@@ -17,7 +17,8 @@
 import type {
   AgentChoice, AgentKitView, AgentView, Api, AssistantType, Attachment, Environment, KitChoice, KitStatus, McpServer, Message, Part, Permission,
   AppCard, AppDraft, AppList, AppOpening, AppRelease, AppVisibility, ManagedApp, ManagedView, PortalTasks, Published, PublishReady, PublishStep, QuestionRequest, SearchHit, SearchResult, Session, Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState,
-  WindowTarget, BrowserBox, BrowserState, ConnectorBody, ConnectorForm, FormField, FormItem, FormRows, FormValue, StarterCard,
+  WindowTarget, BrowserBox, BrowserState, ConnectorBody, ConnectorForm, FormField, FormItem, FormRows, FormValue, StarterAsk, StarterCard,
+  StarterGroup, StarterItem, StarterList, StarterSource,
 } from './api';
 import { demoFolder, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './mockfiles';
 import { demoTerminals } from './mockterm';
@@ -375,6 +376,22 @@ const starterCards: StarterCard[] = [
       { name: 'csv', label: 'CSV file', type: 'file', placeholder: '', required: false, accept: ['.csv'] },
     ],
     template: 'Run the mobile scenarios of {{story}} on {{platforms}}.',
+  },
+  {
+    title: 'Open a pull request', description: 'Raise a PR from one of your recent branches.', icon: 'git-branch', prompt: '',
+    fields: [
+      { name: 'branch', label: 'Branch', type: 'text', placeholder: 'org/repo and branch', required: true, source: 'github.branches' },
+      { name: 'base', label: 'Merge into', type: 'text', placeholder: "The repository's default branch", required: false },
+    ],
+    template: 'Open a pull request for {{branch}}.\nMerge it into {{base}}.',
+  },
+  {
+    title: 'Explain unfamiliar code', description: 'How a file or subsystem actually works.', icon: 'search', prompt: '',
+    fields: [
+      { name: 'repo', label: 'Repository', type: 'text', placeholder: 'org/repo', required: true, source: 'github.repos' },
+      { name: 'path', label: 'File or folder', type: 'text', placeholder: 'src/payments/client.py', required: true, source: 'github.paths', params: { repo: '{{repo}}' } },
+    ],
+    template: 'Explain how {{path}} in the repository {{repo}} works.',
   },
   {
     title: 'Ask the knowledge sources', description: 'Answer from the current Confluence, Jira, and repository sources on the knowledge map.', icon: 'book-open',
@@ -1006,6 +1023,84 @@ async function publishMock(draftId: string, visibility: AppVisibility | ''): Pro
   return copy({ app: m.app, release: r });
 }
 
+// The lists a starter card's field picks from, as the stand-in Portal gives
+// them (internal/demo/fakeportal/suggestions.go). ?lists=slow makes them slow,
+// ?lists=fail makes them fail; Confluence is not set up.
+const mockSources: StarterSource[] = [
+  { id: 'jira.issues', connector: 'jira', searchable: true },
+  { id: 'mobile.stories', connector: 'jira', searchable: true },
+  { id: 'github.pull_requests', connector: 'github', searchable: true },
+  { id: 'github.branches', connector: 'github', searchable: true },
+  { id: 'github.repos', connector: 'github', searchable: true },
+  { id: 'github.paths', connector: 'github', searchable: true },
+  { id: 'confluence.pages', connector: 'confluence', searchable: true },
+  { id: 'ci.failed_builds', connector: 'jenkins', searchable: true },
+  { id: 'aws.accounts', connector: 'aws', searchable: false },
+];
+
+function mockList(source: string, ask: StarterAsk): StarterList {
+  if (!portalSignedIn) throw 'sign in to the EFP Portal first';
+  if (query.get('lists') === 'fail') return { source, state: 'unavailable', groups: [], connector: source.split('.')[0], reason: 'timeout', identity: '' };
+  const ago = (hours: number) => new Date(Date.now() - hours * 3600000).toISOString().replace(/\.\d+Z$/, 'Z');
+  const item = (value: string, title: string, subtitle = '', more: Partial<StarterItem> = {}): StarterItem => ({ value, title, subtitle, ...more });
+  const words = ask.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const find = (items: StarterItem[]) => items.filter((i) => words.every((w) => `${i.value} ${i.title} ${i.subtitle}`.toLowerCase().includes(w)));
+  const answer = (...groups: StarterGroup[]): StarterList => ({ source, state: 'ok', groups: groups.filter((g) => g.items.length), connector: source.split('.')[0], reason: '', identity: 'personal' });
+  const listed = (groups: StarterGroup[]) => (ask.q.trim().length >= 2 ? answer({ id: 'results', items: find(groups.flatMap((g) => g.items)) }) : answer(...groups));
+  switch (source) {
+    case 'jira.issues':
+    case 'mobile.stories':
+      return listed([
+        { id: 'viewed', items: [
+          item('PAY-412', 'PAY-412', 'Payments API returns 502 after the 4.2 release', { meta: ago(2), badge: 'In Progress', fields: { key: 'PAY-412' } }),
+          item('FX-12', 'FX-12', 'Pay a bill from the home screen', { meta: ago(30), badge: 'To Do', fields: { key: 'FX-12' } }),
+        ] },
+        { id: 'assigned', items: [item('WEB-77', 'WEB-77', 'The login page forgets the language', { meta: ago(72), badge: 'To Do', fields: { key: 'WEB-77' } })] },
+      ]);
+    case 'github.pull_requests':
+      return listed([
+        { id: 'review_requested', items: [
+          item('https://github.example/example/payments/pull/7', 'Retry the card authorisation once', 'example/payments', { meta: ago(0.7), badge: '#7', status: 'open' }),
+          item('https://github.example/example/web/pull/31', 'Keep the language on the login page', 'example/web', { meta: ago(5), badge: '#31', status: 'open' }),
+        ] },
+        { id: 'mine', items: [item('https://github.example/example/payments/pull/9', 'Log the gateway\'s answer on a 502', 'example/payments', { meta: ago(26), badge: '#9', status: 'draft' })] },
+      ]);
+    case 'github.branches':
+      return listed([
+        { id: 'no_pr', items: [item('branch feat/retry-timeout of example/payments (default branch main)', 'feat/retry-timeout', 'example/payments',
+          { meta: ago(3), status: 'ahead', count: 2, fields: { repo: 'example/payments', branch: 'feat/retry-timeout', base: 'main' } })] },
+        { id: 'has_pr', items: [item('branch fix/login-language of example/web (default branch develop)', 'fix/login-language', 'example/web',
+          { meta: ago(5), badge: '#31', status: 'open', fields: { repo: 'example/web', branch: 'fix/login-language', base: 'develop' } })] },
+      ]);
+    case 'github.repos':
+      return listed([{ id: 'recent', items: [
+        item('example/payments', 'example/payments', 'The payments service', { meta: ago(3), fields: { repo: 'example/payments', base: 'main' } }),
+        item('example/web', 'example/web', 'The member-facing web app', { meta: ago(5), fields: { repo: 'example/web', base: 'develop' } }),
+      ] }]);
+    case 'github.paths': {
+      const trees: Record<string, StarterItem[]> = {
+        'example/payments': [item('src/payments/client.py', 'src/payments/client.py'), item('src/payments/retry.py', 'src/payments/retry.py'), item('src/payments', 'src/payments', '', { status: 'folder' })],
+        'example/web': [item('src/login/LoginPage.tsx', 'src/login/LoginPage.tsx'), item('src/i18n', 'src/i18n', '', { status: 'folder' })],
+      };
+      return answer({ id: 'all', items: find(trees[ask.params.repo?.[0] ?? ''] ?? []) });
+    }
+    case 'ci.failed_builds':
+      return listed([
+        { id: 'pr_checks', items: [item('https://github.example/example/payments/pull/7/checks', 'unit-tests on #7', 'example/payments', { meta: ago(0.6), status: 'failed', count: 3 })] },
+        { id: 'jenkins', items: ask.recent.some((v) => v.startsWith('https://jenkins.example/job/'))
+          ? [item('https://jenkins.example/job/payments-deploy/42/', 'payments-deploy #42', 'Jenkins', { meta: ago(2), status: 'failed' })] : [] },
+      ]);
+    case 'aws.accounts':
+      return answer({ id: 'accounts', items: find([
+        item('cps-dev', 'cps-dev', '111111111111 ap-east-1', { fields: { account: 'cps-dev', account_id: '111111111111', region: 'ap-east-1' } }),
+        item('cps-prod', 'cps-prod', '222222222222 ap-east-1', { fields: { account: 'cps-prod', account_id: '222222222222', region: 'ap-east-1' } }),
+      ]) });
+    case 'confluence.pages':
+      return { source, state: 'not_configured', groups: [], connector: 'confluence', reason: '', identity: '' };
+  }
+  throw 'this EFP Portal does not offer that to Spark yet (it answered 404)';
+}
+
 function portalTasks(): PortalTasks {
   if (!portalSignedIn) throw 'sign in to the EFP Portal first';
   const kind = query.get('tasks');
@@ -1394,6 +1489,14 @@ const mock: Api = {
   async PortalTasks() {
     await sleep(350);
     return portalTasks();
+  },
+  async StarterSources() {
+    await sleep(150);
+    return portalSignedIn ? mockSources : [];
+  },
+  async StarterSuggestions(source, ask) {
+    await sleep(query.get('lists') === 'slow' ? 2500 : 300);
+    return mockList(source, ask);
   },
   async AdoptAgent(name, workspace) {
     await sleep(900);

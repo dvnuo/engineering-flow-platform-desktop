@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type JSX, type KeyboardEvent as KeyEvent, type MouseEvent } from 'react';
-import { api, errorText, type AgentView, type Attachment, type StarterCard, type StarterField } from '../api';
-import { getState, loadKit, send, useStore, useT } from '../store';
+import { api, errorText, type AgentView, type Attachment, type StarterCard, type StarterField, type StarterItem } from '../api';
+import { getState, loadKit, openConnector, send, setView, useStore, useT } from '../store';
 import {
   IconAlert, IconBook, IconBookText, IconBox, IconBranch, IconBrain, IconBug, IconBuilding, IconChat, IconClipboard, IconClipboardList, IconCode,
   IconCompass, IconEdit, IconEye, IconFile, IconFileText, IconFolder, IconFork, IconGauge, IconGlobe, IconGrid, IconLayers, IconList, IconPackageSearch,
@@ -8,6 +8,7 @@ import {
   IconStethoscope, IconTerminal, IconTool, IconUsers, IconWorkflow, IconX,
 } from '../icons';
 import { Modal } from './Common';
+import { historyKeyFor, mayFill, PickNote, PickPop, PickRows, prefetchCard, resolveParams, useListing, usedBefore, useSignin } from './Picker';
 import { previewClick } from './Preview';
 import { Markdown } from './Tools';
 
@@ -71,6 +72,7 @@ export function Starters({ agent, cards }: { agent: AgentView; cards: StarterCar
   const t = useT();
   const [all, setAll] = useState(false);
   const [asking, setAsking] = useState<StarterCard | null>(null);
+  const signin = useSignin();
   const off = agent.sandbox === 'missing';
 
   if (cards.length === 0) {
@@ -99,7 +101,10 @@ export function Starters({ agent, cards }: { agent: AgentView; cards: StarterCar
     <>
       <div className="starters" data-starters={cards.length}>
         {shown.map((card, at) => (
-          <button key={at} type="button" className="starter" disabled={off} onClick={() => start(card)} data-starter={at}>
+          <button
+            key={at} type="button" className="starter" disabled={off} onClick={() => start(card)} data-starter={at}
+            onMouseEnter={() => void prefetchCard(signin, card)} onFocus={() => void prefetchCard(signin, card)}
+          >
             <span className="starter-icon"><StarterIcon name={card.icon} /></span>
             <span className="starter-text">
               <strong>{card.title}</strong>
@@ -138,33 +143,49 @@ export function composeTemplate(template: string, values: Record<string, string>
   return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/** The one value a card with an input asks for, as a field of the form. */
+/**
+ * The one value a card with an input asks for, as a field of the form. A list
+ * to pick from wins over a long answer: it is one line with the list under it.
+ */
 function inputField(card: StarterCard): StarterField {
   const input = card.input!;
-  return { name: 'input', label: input.label || 'Details', type: input.multiline ? 'textarea' : 'text', placeholder: input.placeholder, required: true };
+  return {
+    name: 'input', label: input.label || 'Details', type: input.multiline && !input.source ? 'textarea' : 'text', placeholder: input.placeholder,
+    required: true, source: input.source, params: input.params,
+  };
 }
 
 const firstOf = (value: StarterField['default']) => (Array.isArray(value) ? value[0] ?? '' : value ?? '');
 
 /**
- * Asks for what a card needs. A list to pick from (a field's source) is not
- * offered yet: such a field is a plain text box.
+ * Asks for what a card needs. A text field picks from a list when it names one
+ * the Portal offers (Picker.tsx), and from the values used with it before.
  */
 function CardForm({ agent, card, onClose }: { agent: string; card: StarterCard; onClose: () => void }) {
   const t = useT();
   const id = useId();
   const box = useRef<HTMLFormElement>(null);
+  const signin = useSignin();
   const form = isForm(card);
   const fields = form ? card.fields! : [inputField(card)];
+  // The one value of a card that names a list: the list is the dialog, and a pick answers.
+  const single = !form && Boolean(card.input?.source) && fields[0].type === 'text';
   const [text, setText] = useState<Record<string, string>>(() =>
     Object.fromEntries(fields.filter((f) => f.type === 'text' || f.type === 'textarea').map((f) => [f.name, firstOf(f.default)])),
   );
+  // What the lists' params read: a field's value once the member has left it or picked in it.
+  const [settled, setSettled] = useState<Record<string, string>>(text);
   const [chosen, setChosen] = useState<Record<string, string[]>>(() =>
     Object.fromEntries(fields.filter((f) => f.type === 'choice').map((f) => [f.name, f.default === undefined ? [] : ([] as string[]).concat(f.default)])),
   );
   const [files, setFiles] = useState<Record<string, Attachment>>({});
   const [problems, setProblems] = useState<Record<string, string>>({});
   const [picking, setPicking] = useState(false);
+  // The field whose list is open: one asked for by a click, typing or an arrow key, never by the focus alone.
+  const [open, setOpen] = useState('');
+  // Fields the member typed in, and what a pick in another field put in each.
+  const touched = useRef<Record<string, boolean>>({});
+  const filled = useRef<Record<string, string>>({});
 
   const problem = (name: string, why: string) => setProblems((p) => ({ ...p, [name]: why }));
   const valueOf = (f: StarterField): string => {
@@ -192,6 +213,17 @@ function CardForm({ agent, card, onClose }: { agent: string; card: StarterCard; 
     }
   };
 
+  const finish = (values: Record<string, string>) => {
+    const prompt = form ? composeTemplate(card.template!, values) : card.prompt.split('{{input}}').join(values.input).trim();
+    const attached = fields.flatMap((f) => (f.type === 'file' && files[f.name] ? [files[f.name]] : []));
+    for (const f of fields) {
+      if (f.type === 'text' || f.type === 'textarea') usedBefore.add(historyKeyFor(card, f.name), values[f.name] ?? '');
+    }
+    onClose();
+    // Nothing is sent to an agent the member has moved away from meanwhile.
+    if (prompt && getState().agent === agent) void send(prompt, attached);
+  };
+
   const submit = () => {
     const values = Object.fromEntries(fields.map((f) => [f.name, valueOf(f)]));
     const missing = fields.filter((f) => f.required !== false && !values[f.name]);
@@ -200,11 +232,51 @@ function CardForm({ agent, card, onClose }: { agent: string; card: StarterCard; 
       box.current?.querySelector<HTMLElement>(`[data-starter-field="${missing[0].name}"] input, [data-starter-field="${missing[0].name}"] textarea, [data-starter-field="${missing[0].name}"] button`)?.focus();
       return;
     }
-    const prompt = form ? composeTemplate(card.template!, values) : card.prompt.split('{{input}}').join(values.input).trim();
-    const attached = fields.flatMap((f) => (f.type === 'file' && files[f.name] ? [files[f.name]] : []));
+    finish(values);
+  };
+
+  /** The next field still empty takes the focus after a pick, or the Send button when none is. */
+  const focusNext = (name: string, values: Record<string, string>) => {
+    const after = fields.slice(fields.findIndex((f) => f.name === name) + 1);
+    const next = after.find((f) => !(f.type === 'text' || f.type === 'textarea' ? (values[f.name] ?? '').trim() : valueOf(f)));
+    const target = next
+      ? box.current?.querySelector<HTMLElement>(`[data-starter-field="${next.name}"] input, [data-starter-field="${next.name}"] textarea, [data-starter-field="${next.name}"] button`)
+      : document.querySelector<HTMLElement>(`button[form="${CSS.escape(id)}"]`);
+    requestAnimationFrame(() => target?.focus());
+  };
+
+  /**
+   * A picked row answers its field, and the fields it has a value for that the
+   * member left alone: a branch knows the branch its repository merges into.
+   */
+  const picked = (f: StarterField, item: StarterItem) => {
+    const value = String(item.value);
+    if (single) {
+      finish({ input: value });
+      return;
+    }
+    const next = { ...text, [f.name]: value };
+    touched.current[f.name] = true;
+    const cleared: Record<string, string> = { [f.name]: '' };
+    for (const other of fields) {
+      if (other.name === f.name || !(other.type === 'text' || other.type === 'textarea')) continue;
+      const offered = item.fields?.[other.name];
+      if (!mayFill({ touched: Boolean(touched.current[other.name]), current: next[other.name] ?? '', filled: filled.current[other.name] ?? '' }, offered)) continue;
+      next[other.name] = offered!;
+      filled.current[other.name] = offered!;
+      cleared[other.name] = '';
+    }
+    setText(next);
+    setSettled(next);
+    setProblems((p) => ({ ...p, ...cleared }));
+    setOpen('');
+    focusNext(f.name, next);
+  };
+
+  const setUp = (connector: string) => {
     onClose();
-    // Nothing is sent to an agent the member has moved away from meanwhile.
-    if (prompt && getState().agent === agent) void send(prompt, attached);
+    setView('connectors');
+    openConnector(`tool:${connector}`);
   };
 
   // A long answer has the Enter key for its lines: Ctrl+Enter (Cmd on a Mac) sends it.
@@ -217,7 +289,7 @@ function CardForm({ agent, card, onClose }: { agent: string; card: StarterCard; 
 
   return (
     <Modal
-      title={card.title} onClose={onClose} busy={picking}
+      title={card.title} onClose={onClose} busy={picking} wide={single && Boolean(signin)}
       footer={
         <>
           <span className="grow" />
@@ -284,19 +356,27 @@ function CardForm({ agent, card, onClose }: { agent: string; card: StarterCard; 
               <textarea
                 id={inputId} rows={3} value={text[f.name] ?? ''} placeholder={f.placeholder} spellCheck={false} onKeyDown={onKeyDown}
                 onChange={(e) => {
+                  touched.current[f.name] = true;
                   setText((all) => ({ ...all, [f.name]: e.target.value }));
                   problem(f.name, '');
                 }}
+                onBlur={() => setSettled((all) => ({ ...all, [f.name]: text[f.name] ?? '' }))}
               />
             );
           } else {
             control = (
-              <input
-                id={inputId} type="text" value={text[f.name] ?? ''} placeholder={f.placeholder} spellCheck={false} autoComplete="off"
-                onChange={(e) => {
-                  setText((all) => ({ ...all, [f.name]: e.target.value }));
+              <PickField
+                inputId={inputId} field={f} value={text[f.name] ?? ''} inline={single} open={open === f.name} signin={signin}
+                params={resolveParams(f.params, settled)} historyKey={historyKeyFor(card, form ? f.name : 'input')}
+                onOpen={(on) => setOpen(on ? f.name : open === f.name ? '' : open)}
+                onChange={(value) => {
+                  touched.current[f.name] = true;
+                  setText((all) => ({ ...all, [f.name]: value }));
                   problem(f.name, '');
                 }}
+                onLeave={() => setSettled((all) => ({ ...all, [f.name]: text[f.name] ?? '' }))}
+                onPick={(item) => picked(f, item)}
+                onSetUp={setUp}
               />
             );
           }
@@ -310,5 +390,102 @@ function CardForm({ agent, card, onClose }: { agent: string; card: StarterCard; 
         })}
       </form>
     </Modal>
+  );
+}
+
+/**
+ * A one-line field with its list: under the input in a dialog of one value,
+ * where the list is what the dialog is for, and over the form otherwise,
+ * opened by a click, typing or an arrow key. Whatever is typed is the value
+ * until a row is picked.
+ */
+function PickField(props: {
+  inputId: string; field: StarterField; value: string; inline: boolean; open: boolean; signin: string;
+  params: Record<string, string[]>; historyKey: string;
+  onOpen: (on: boolean) => void; onChange: (value: string) => void; onLeave: () => void; onPick: (item: StarterItem) => void;
+  onSetUp: (connector: string) => void;
+}) {
+  const t = useT();
+  const { inputId, field, value, inline, open } = props;
+  const input = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
+  const [active, setActive] = useState(-1);
+  const listing = useListing(props.signin, field.source ?? '', props.params, query, props.historyKey);
+  const listId = `${inputId}-list`;
+  const count = listing.rows.length;
+  useEffect(() => setActive(-1), [listing.groups]);
+  const showing = inline || (open && (count > 0 || listing.loading || Boolean(listing.note)));
+  // A list with nothing in it says so, unless its note says why.
+  const empty = inline && listing.offered && !listing.note ? t(query.trim() ? 'pickNoMatch' : 'pickNothing') : '';
+
+  const move = (by: number) => {
+    if (!count) return;
+    const next = active + by;
+    setActive(next < 0 ? count - 1 : next >= count ? 0 : next);
+  };
+
+  const onKeyDown = (e: KeyEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!inline && !open) props.onOpen(true);
+      move(e.key === 'ArrowDown' ? 1 : -1);
+    } else if (e.key === 'Enter' && !e.nativeEvent.isComposing && active >= 0 && showing && listing.rows[active]) {
+      e.preventDefault();
+      props.onPick(listing.rows[active]);
+      setActive(-1);
+    } else if (e.key === 'Escape' && !inline && open) {
+      // An open list closes first, like any list under a field; the next Escape closes the dialog.
+      e.preventDefault();
+      e.nativeEvent.stopPropagation();
+      props.onOpen(false);
+      setActive(-1);
+    }
+  };
+
+  const rows = (
+    <PickRows
+      id={listId} listing={listing} active={showing ? active : -1} onActive={setActive} empty={empty}
+      onPick={(item) => {
+        props.onPick(item);
+        setActive(-1);
+      }}
+    />
+  );
+  // A list with no place of its own (no source, nothing used before) takes no room.
+  const framed = inline && (listing.offered || listing.loading);
+  return (
+    <>
+      <input
+        ref={input} id={inputId} type="text" value={value} placeholder={field.placeholder} spellCheck={false} autoComplete="off"
+        role="combobox" aria-autocomplete="list" aria-controls={listId} aria-expanded={showing}
+        aria-activedescendant={showing && active >= 0 ? `${listId}-row-${active}` : undefined}
+        onChange={(e) => {
+          props.onChange(e.target.value);
+          setQuery(e.target.value);
+          if (!inline) props.onOpen(true);
+        }}
+        onClick={() => !inline && props.onOpen(true)}
+        onKeyDown={onKeyDown}
+        onBlur={() => {
+          if (!inline) props.onOpen(false);
+          props.onLeave();
+        }}
+      />
+      {inline ? (
+        (framed || count > 0) && (
+          <div className={`pick-inline${framed ? ' framed' : ''}`} data-pick-inline>
+            {rows}
+            <PickNote listing={listing} onSetUp={props.onSetUp} />
+          </div>
+        )
+      ) : (
+        showing && (
+          <PickPop anchor={input.current}>
+            {(count > 0 || listing.loading) && rows}
+            <PickNote listing={listing} onSetUp={props.onSetUp} />
+          </PickPop>
+        )
+      )}
+    </>
   );
 }
