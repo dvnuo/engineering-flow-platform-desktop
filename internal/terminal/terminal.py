@@ -77,6 +77,7 @@ class Inbox:
     def __init__(self, path):
         self.path = path
         self.next = 1
+        self.failed = 0  # looks at the next message that could not read it
 
     def take(self):
         """What came since the last look, in order."""
@@ -89,7 +90,15 @@ class Inbox:
             except FileNotFoundError:
                 return got
             except OSError:
-                return got  # there but not readable yet: the next look
+                # There but not readable: perhaps a moment later. One that
+                # stays so is passed over, not left to hold up the rest.
+                self.failed += 1
+                if self.failed < 50:
+                    return got
+                self.failed = 0
+                self.next += 1
+                continue
+            self.failed = 0
             try:
                 os.unlink(name)
             except OSError:
@@ -134,6 +143,11 @@ def end(pid, fd):
 def main():
     args = sys.argv[1:] + ["80", "24", ""][len(sys.argv) - 1:]
     inbox = Inbox(args[2])
+    # Spark makes the folder just before it starts this; the sandbox may see
+    # it a moment later.
+    deadline = time.monotonic() + 5
+    while args[2] and not inbox.there() and time.monotonic() < deadline:
+        time.sleep(0.05)
     if not args[2] or not inbox.there():
         tell(b"e the terminal's folder " + args[2].encode() + b" was not found in the sandbox")
         return 1

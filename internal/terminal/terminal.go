@@ -174,7 +174,7 @@ func Start(cmd *exec.Cmd, inbox string, events Events) (*Session, error) {
 		return nil, fmt.Errorf("start the terminal: %w", err)
 	}
 	s := &Session{cmd: cmd, inbox: inbox, code: -1, wake: make(chan struct{}, 1), done: make(chan struct{}), events: events}
-	go s.beat()
+	go s.beat(beat)
 	read := make(chan struct{})
 	go func() {
 		defer close(read)
@@ -353,8 +353,8 @@ func (s *Session) send(line []byte) error {
 
 // beat tells the helper now and then that Spark is still there, until the
 // shell ends.
-func (s *Session) beat() {
-	tick := time.NewTicker(beat)
+func (s *Session) beat(every time.Duration) {
+	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
 		select {
