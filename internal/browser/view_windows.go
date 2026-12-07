@@ -594,10 +594,12 @@ func (v *winView) setup() error {
 			}
 		}},
 		{wvAddNewWindow, func(args unsafe.Pointer) {
-			// A page that would open another window opens in this one.
+			// A page that would open another window opens in a new tab (made
+			// apart from this page, off this thread), or in this page when no
+			// more tabs open.
 			address, _ := getString(args, 3)
 			_ = putBool(args, 6, true) // put_Handled
-			if address != "" {
+			if address != "" && !t.popup(address) {
 				_ = putString(v.webview, wvNavigate, address)
 			}
 		}},

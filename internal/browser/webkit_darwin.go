@@ -26,6 +26,7 @@ extern int sparkPageStarting(uint64_t page, char *address);
 extern void sparkPageChanged(uint64_t page, char *address, char *title, int back, int forward);
 extern void sparkPageLoaded(uint64_t page, int ok, int domain, long code);
 extern void sparkPageDialog(uint64_t page, int kind, char *message, char *def);
+extern int sparkPagePopup(uint64_t page, char *address);
 extern void sparkPageCrashed(uint64_t page);
 extern void sparkPageNote(uint64_t page, char *text);
 extern char *sparkDownloadStarting(uint64_t page, char *name);
@@ -280,8 +281,8 @@ static BOOL sparkSameDocument(NSURL *from, WKNavigationAction *action) {
 		return;
 	}
 	// A frame of the page goes where the page sends it, as on Windows; a new
-	// window opens in this page (createWebViewWithConfiguration), and is asked
-	// about there.
+	// window opens in a new tab, or in this page when no more tabs open
+	// (createWebViewWithConfiguration), and is asked about there.
 	if (!action.targetFrame.isMainFrame || sparkSameDocument(webView.URL, action)) {
 		decisionHandler(WKNavigationActionPolicyAllow);
 		return;
@@ -415,8 +416,10 @@ static BOOL sparkSameDocument(NSURL *from, WKNavigationAction *action) {
 // ---- what the page asks ----
 
 - (WKWebView *)webView:(WKWebView *)webView createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration forNavigationAction:(WKNavigationAction *)navigationAction windowFeatures:(WKWindowFeatures *)windowFeatures {
-	// A page that would open another window opens in this one.
-	if (!self.closed && navigationAction.request.URL) {
+	// A page that would open another window opens in a new tab (Spark makes
+	// it, apart from this page), or in this one when no more tabs open.
+	NSURL *url = navigationAction.request.URL;
+	if (!self.closed && url && !sparkPagePopup(self.pageID, sparkC(url.absoluteString))) {
 		[webView loadRequest:navigationAction.request];
 	}
 	return nil;

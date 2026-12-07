@@ -361,7 +361,9 @@ function onBrowserState(s: BrowserState) {
   const before = state.browsers[s.agent];
   putBrowser(s);
   const asks = !!s.ask && s.ask.id !== before?.ask?.id;
-  const dialog = !!s.dialog && !before?.dialog;
+  // A page's question, in the tab in use or another.
+  const dialog = (!!s.dialog && !before?.dialog)
+    || s.tabs.some((tab) => tab.asking && !before?.tabs.find((was) => was.id === tab.id)?.asking);
   if (asks || dialog) revealBrowser(s.agent, true);
 }
 

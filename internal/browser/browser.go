@@ -1,9 +1,10 @@
-// Package browser is the web browser beside a conversation: a page of its own
-// for each assistant, on the member's computer and network, which the member
-// sees in the panel beside the conversation and uses as any browser, and which
-// the assistant drives from its sandbox with `efp browser` (Command).
+// Package browser is the web browser beside a conversation: a browser of its
+// own for each assistant, with tabs, on the member's computer and network,
+// which the member sees in the panel beside the conversation and uses as any
+// browser, and which the assistant drives from its sandbox with `efp browser`
+// (Command).
 //
-// The page is a web view of the system's own engine laid over the panel
+// Each tab's page is a web view of the system's own engine laid over the panel
 // (WebView2 on Windows, see view_windows.go; WKWebView on a Mac, see
 // view_darwin.go), with a profile of its own: what the member signs in to
 // there stays there, never in the sandbox. Spark reads and drives it through
@@ -11,6 +12,10 @@
 // made with WebKit's own: webkit.go), from a script world of its own in the
 // page (helper.js), so the page's scripts cannot see Spark's helper or change
 // what it does.
+//
+// One tab is in use at a time: the one the panel shows, and the one the
+// assistant's commands act on. A page that opens a window opens a tab beside
+// its own, which comes into use.
 //
 // What the assistant may do is held in three ways. It never types into a field
 // for a password or a one-time code. A click or a key that looks like it sends,
@@ -24,9 +29,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -76,21 +83,37 @@ type Dialog struct {
 	Default string `json:"default"`
 }
 
-// State is what the panel shows of an assistant's browser.
+// State is what the panel shows of an assistant's browser: its tabs, and the
+// tab in use.
 type State struct {
-	Agent      string  `json:"agent"`
-	Open       bool    `json:"open"` // it has a page
-	URL        string  `json:"url"`
-	Title      string  `json:"title"`
-	Loading    bool    `json:"loading"`
-	CanBack    bool    `json:"canBack"`
-	CanForward bool    `json:"canForward"`
-	Held       bool    `json:"held"`    // the member took it over
-	Driving    bool    `json:"driving"` // the assistant runs a command now
-	Ask        *Ask    `json:"ask"`
-	Dialog     *Dialog `json:"dialog"`
-	Problem    string  `json:"problem"` // why the last page did not open, or that it stopped working
+	Agent      string     `json:"agent"`
+	Tabs       []TabState `json:"tabs"`   // in the strip's order
+	Active     int        `json:"active"` // the number of the tab in use; 0 when there is none
+	Open       bool       `json:"open"`   // the tab in use has a page
+	URL        string     `json:"url"`
+	Title      string     `json:"title"`
+	Loading    bool       `json:"loading"`
+	CanBack    bool       `json:"canBack"`
+	CanForward bool       `json:"canForward"`
+	Held       bool       `json:"held"`    // the member took it over
+	Driving    bool       `json:"driving"` // the assistant runs a command now
+	Ask        *Ask       `json:"ask"`
+	Dialog     *Dialog    `json:"dialog"`  // what the page of the tab in use asks
+	Problem    string     `json:"problem"` // why the tab's last page did not open, or that it stopped working
 }
+
+// TabState is one tab, as the strip shows it.
+type TabState struct {
+	ID      int    `json:"id"`
+	Title   string `json:"title"`
+	URL     string `json:"url"`
+	Loading bool   `json:"loading"`
+	Asking  bool   `json:"asking"` // its page asks the member something
+}
+
+// maxTabs is how many tabs an assistant's browser keeps open: each is a page
+// of the engine's, kept in memory while hidden.
+const maxTabs = 8
 
 // Options are what the browser needs of Spark.
 type Options struct {
@@ -118,11 +141,11 @@ type Manager struct {
 	o      Options
 	engine engine
 
-	mu     sync.Mutex
-	tabs   map[string]*Tab
-	shown  string // the assistant whose page is on the window
-	box    *Box   // where, in Spark's page
-	closed bool
+	mu       sync.Mutex
+	browsers map[string]*agentBrowser
+	shown    string // the assistant whose tab in use is on the window
+	box      *Box   // where, in Spark's page
+	closed   bool
 
 	out     chan State
 	stopped chan struct{}
@@ -165,7 +188,7 @@ var errUnsupported = errors.New("the browser is not available on this computer y
 
 // New makes the manager; no page is made until one is asked for.
 func New(o Options) *Manager {
-	m := &Manager{o: o, tabs: map[string]*Tab{}, out: make(chan State, 256), stopped: make(chan struct{})}
+	m := &Manager{o: o, browsers: map[string]*agentBrowser{}, out: make(chan State, 256), stopped: make(chan struct{})}
 	m.engine = newEngine(m)
 	go m.emitLoop()
 	go m.deliverLoop()
@@ -188,22 +211,66 @@ func (m *Manager) emitLoop() {
 	}
 }
 
-// tab is the assistant's browser, made when first asked for.
-func (m *Manager) tab(agent string) *Tab {
+func (m *Manager) send(s State) {
+	select {
+	case m.out <- s:
+	case <-m.stopped:
+	}
+}
+
+// browser is the assistant's browser, made when first asked for.
+func (m *Manager) browser(agent string) *agentBrowser {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	t := m.tabs[agent]
-	if t == nil {
-		t = &Tab{m: m, agent: agent, allowed: map[string]bool{}, settled: closedChan()}
-		m.tabs[agent] = t
+	b := m.browsers[agent]
+	if b == nil {
+		b = &agentBrowser{m: m, agent: agent, next: 1}
+		m.browsers[agent] = b
+	}
+	return b
+}
+
+func (m *Manager) existing(agent string) *agentBrowser {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.browsers[agent]
+}
+
+// tab is the assistant's tab in use, made (with its browser) when there is none.
+func (m *Manager) tab(agent string) *Tab {
+	b := m.browser(agent)
+	if t := b.current(); t != nil {
+		return t
+	}
+	t, err := b.add(nil)
+	if err != nil {
+		// The browser was closed meanwhile: a tab of its own, which goes with it.
+		return &Tab{m: m, b: b, agent: agent, allowed: map[string]bool{}, settled: closedChan()}
 	}
 	return t
 }
 
-func (m *Manager) existing(agent string) *Tab {
+// active is the tab in use of agent's browser, if it has one.
+func (m *Manager) active(agent string) *Tab {
+	if b := m.existing(agent); b != nil {
+		return b.current()
+	}
+	return nil
+}
+
+// allTabs is every tab of every assistant.
+func (m *Manager) allTabs() []*Tab {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.tabs[agent]
+	browsers := make([]*agentBrowser, 0, len(m.browsers))
+	for _, b := range m.browsers {
+		browsers = append(browsers, b)
+	}
+	m.mu.Unlock()
+	var tabs []*Tab
+	for _, b := range browsers {
+		tabs = append(tabs, b.list()...)
+	}
+	return tabs
 }
 
 func closedChan() chan struct{} {
@@ -212,26 +279,34 @@ func closedChan() chan struct{} {
 	return c
 }
 
-// Place puts the page of agent's browser on the window, in box of Spark's
-// page, and hides every other; a nil box hides them all.
+// Place puts the page of the tab in use of agent's browser on the window, in
+// box of Spark's page, and hides every other; a nil box hides them all.
 func (m *Manager) Place(agent string, box *Box) {
 	m.mu.Lock()
 	m.shown, m.box = agent, box
 	if box == nil {
 		m.shown = ""
 	}
-	tabs := make([]*Tab, 0, len(m.tabs))
-	for _, t := range m.tabs {
-		tabs = append(tabs, t)
-	}
 	m.mu.Unlock()
+	// Hide first, then show: two pages never lie over each other.
+	tabs := m.allTabs()
 	for _, t := range tabs {
-		t.place()
+		if !t.b.inUse(t) {
+			t.place()
+		}
+	}
+	for _, t := range tabs {
+		if t.b.inUse(t) {
+			t.place()
+		}
 	}
 }
 
 // placement is where t's page goes now, and whether it shows.
 func (m *Manager) placement(t *Tab) (rect, bool) {
+	if !t.b.inUse(t) {
+		return rect{}, false
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.shown != t.agent || m.box == nil {
@@ -243,13 +318,17 @@ func (m *Manager) placement(t *Tab) (rect, bool) {
 
 // State is what the panel shows of agent's browser.
 func (m *Manager) State(agent string) State {
-	if t := m.existing(agent); t != nil {
-		return t.state()
+	if b := m.existing(agent); b != nil {
+		return b.state()
 	}
-	return State{Agent: agent}
+	return blankState(agent)
 }
 
-// Navigate opens an address the member typed.
+func blankState(agent string) State {
+	return State{Agent: agent, Tabs: []TabState{}}
+}
+
+// Navigate opens an address the member typed, in the tab in use.
 func (m *Manager) Navigate(ctx context.Context, agent, address string) error {
 	u, err := Address(address)
 	if err != nil {
@@ -269,7 +348,7 @@ func (m *Manager) Navigate(ctx context.Context, agent, address string) error {
 
 // Go goes back, forward, reloads or stops, as the member asks.
 func (m *Manager) Go(agent, how string) error {
-	t := m.existing(agent)
+	t := m.active(agent)
 	if t == nil {
 		return nil
 	}
@@ -291,26 +370,69 @@ func (m *Manager) Go(agent, how string) error {
 	return errors.New("no such move: " + how)
 }
 
+// NewTab opens an empty tab beside the one in use, for the member, and shows it.
+func (m *Manager) NewTab(agent string) error {
+	b := m.browser(agent)
+	t, err := b.add(b.current())
+	if err != nil {
+		return err
+	}
+	b.activate(t, "")
+	return nil
+}
+
+// SelectTab shows the tab numbered id, as the member picked it.
+func (m *Manager) SelectTab(agent string, id int) error {
+	b := m.existing(agent)
+	if b == nil {
+		return errors.New("the browser has no tabs")
+	}
+	t := b.byID(id)
+	if t == nil {
+		return fmt.Errorf("there is no tab %d", id)
+	}
+	b.activate(t, "The member switched to tab [%d]: ")
+	return nil
+}
+
+// CloseTab closes the tab numbered id; closing the last closes the browser.
+func (m *Manager) CloseTab(agent string, id int) error {
+	b := m.existing(agent)
+	if b == nil {
+		return nil
+	}
+	t := b.byID(id)
+	if t == nil {
+		return fmt.Errorf("there is no tab %d", id)
+	}
+	if b.count() <= 1 {
+		m.Close(agent)
+		return nil
+	}
+	b.remove(t)
+	return nil
+}
+
 // Hold takes the browser over for the member, or gives it back.
 func (m *Manager) Hold(agent string, held bool) {
-	t := m.tab(agent)
-	t.mu.Lock()
-	t.held = held
-	t.mu.Unlock()
-	t.emit()
+	b := m.browser(agent)
+	b.mu.Lock()
+	b.held = held
+	b.mu.Unlock()
+	b.emit()
 }
 
 // Answer is the member's answer to what the assistant asked: once, site (this
-// and what follows while the browser stays on that site) or no.
+// and what follows while the tab stays on that site) or no.
 func (m *Manager) Answer(agent, id, choice string) {
-	t := m.existing(agent)
-	if t == nil {
+	b := m.existing(agent)
+	if b == nil {
 		return
 	}
-	t.mu.Lock()
-	ch := t.answer
-	match := t.ask != nil && t.ask.ID == id
-	t.mu.Unlock()
+	b.mu.Lock()
+	ch := b.answer
+	match := b.ask != nil && b.ask.ID == id
+	b.mu.Unlock()
 	if !match || ch == nil {
 		return
 	}
@@ -320,9 +442,9 @@ func (m *Manager) Answer(agent, id, choice string) {
 	}
 }
 
-// AnswerDialog answers the question the page asked.
+// AnswerDialog answers the question the page of the tab in use asked.
 func (m *Manager) AnswerDialog(agent string, accept bool, text string) {
-	t := m.existing(agent)
+	t := m.active(agent)
 	if t == nil {
 		return
 	}
@@ -337,26 +459,23 @@ func (m *Manager) AnswerDialog(agent string, accept bool, text string) {
 	t.emit()
 }
 
-// Close closes agent's browser; its sign-ins stay in the profile.
+// Close closes agent's browser, every tab of it; its sign-ins stay in the profile.
 func (m *Manager) Close(agent string) {
 	m.mu.Lock()
-	t := m.tabs[agent]
-	delete(m.tabs, agent)
+	b := m.browsers[agent]
+	delete(m.browsers, agent)
 	m.mu.Unlock()
-	if t != nil {
-		t.drop("")
-		select {
-		case m.out <- State{Agent: agent}:
-		case <-m.stopped:
-		}
+	if b != nil {
+		b.closeAll()
+		m.send(blankState(agent))
 	}
 }
 
 // CloseAll closes every assistant's browser.
 func (m *Manager) CloseAll() {
 	m.mu.Lock()
-	agents := make([]string, 0, len(m.tabs))
-	for agent := range m.tabs {
+	agents := make([]string, 0, len(m.browsers))
+	for agent := range m.browsers {
 		agents = append(agents, agent)
 	}
 	m.mu.Unlock()
@@ -438,12 +557,240 @@ func randomID() string {
 
 // ---- one assistant's browser ----
 
-// Tab is one assistant's browser: its page, and what the member and the
-// assistant are doing with it.
-type Tab struct {
+// agentBrowser is one assistant's browser: its tabs, and what the member and
+// the assistant are doing with it.
+type agentBrowser struct {
 	m     *Manager
 	agent string
 	work  sync.Mutex // one command of the assistant at a time
+
+	mu      sync.Mutex
+	tabs    []*Tab // in the strip's order
+	active  *Tab   // the tab in use
+	next    int    // the number the next tab takes
+	gone    bool   // closed: no tab is added any more
+	held    bool
+	driving bool
+	ask     *Ask
+	askTab  *Tab // the tab the question is about
+	answer  chan string
+	popped  map[*Tab]*Tab     // a tab a page opened, by the tab of that page, until a command says it
+	notes   []string          // what happened that the assistant has not been told
+	waiting map[string]string // downloads on the way: the file -> its name
+}
+
+func (b *agentBrowser) list() []*Tab {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.tabs)
+}
+
+func (b *agentBrowser) count() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.tabs)
+}
+
+// current is the tab in use, nil when there is none.
+func (b *agentBrowser) current() *Tab {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.active
+}
+
+func (b *agentBrowser) inUse(t *Tab) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.active == t
+}
+
+func (b *agentBrowser) byID(id int) *Tab {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, t := range b.tabs {
+		if t.id == id {
+			return t
+		}
+	}
+	return nil
+}
+
+func (b *agentBrowser) isHeld() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.held
+}
+
+// add makes a tab without a page right after `after` (at the end when it is
+// not one of the browser's), not in use unless it is the only one.
+func (b *agentBrowser) add(after *Tab) (*Tab, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.addLocked(after)
+}
+
+// addLocked is add with b.mu held.
+func (b *agentBrowser) addLocked(after *Tab) (*Tab, error) {
+	if b.gone {
+		return nil, errors.New("the browser was closed")
+	}
+	if len(b.tabs) >= maxTabs {
+		return nil, fmt.Errorf("%d tabs are open, as many as the browser keeps: close one first", maxTabs)
+	}
+	t := &Tab{m: b.m, b: b, agent: b.agent, id: b.next, allowed: map[string]bool{}, settled: closedChan()}
+	b.next++
+	at := len(b.tabs)
+	if i := slices.Index(b.tabs, after); i >= 0 {
+		at = i + 1
+	}
+	b.tabs = slices.Insert(b.tabs, at, t)
+	if b.active == nil {
+		b.active = t
+	}
+	return t, nil
+}
+
+// activate puts t in use: its page shows, the others hide. note, with the
+// tab's number in it, is what the assistant is told of it ("" for nothing).
+func (b *agentBrowser) activate(t *Tab, note string) {
+	b.mu.Lock()
+	if b.active == t || !slices.Contains(b.tabs, t) {
+		b.mu.Unlock()
+		return
+	}
+	b.active = t
+	tabs := slices.Clone(b.tabs)
+	b.mu.Unlock()
+	for _, o := range tabs {
+		if o != t {
+			o.place()
+		}
+	}
+	t.place()
+	if note != "" {
+		b.note(fmt.Sprintf(note, t.id) + t.where())
+	}
+	b.emit()
+}
+
+// remove closes t, one of several tabs; the tab after it (or before, for the
+// last) comes into use when t was.
+func (b *agentBrowser) remove(t *Tab) {
+	b.mu.Lock()
+	i := slices.Index(b.tabs, t)
+	if i < 0 {
+		b.mu.Unlock()
+		return
+	}
+	b.tabs = slices.Delete(b.tabs, i, i+1)
+	delete(b.popped, t)
+	for opener, popped := range b.popped {
+		if popped == t {
+			delete(b.popped, opener)
+		}
+	}
+	var next *Tab
+	if b.active == t {
+		b.active = nil
+		if len(b.tabs) > 0 {
+			b.active = b.tabs[min(i, len(b.tabs)-1)]
+		}
+		next = b.active
+	}
+	b.mu.Unlock()
+	t.drop("")
+	if next != nil {
+		next.place()
+	}
+	b.emit()
+}
+
+// closeAll closes every tab; nothing is added to the browser after it.
+func (b *agentBrowser) closeAll() {
+	b.mu.Lock()
+	b.gone = true
+	tabs := b.tabs
+	b.tabs, b.active, b.popped = nil, nil, nil
+	b.mu.Unlock()
+	for _, t := range tabs {
+		t.drop("")
+	}
+}
+
+// refuseFor ends, unallowed, the question about t that waits for the member.
+func (b *agentBrowser) refuseFor(t *Tab) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.askTab == t && b.answer != nil {
+		select {
+		case b.answer <- "no":
+		default:
+		}
+	}
+}
+
+func (b *agentBrowser) state() State {
+	b.mu.Lock()
+	tabs, active := slices.Clone(b.tabs), b.active
+	s := State{Agent: b.agent, Held: b.held, Driving: b.driving, Ask: b.ask, Tabs: make([]TabState, 0, len(tabs))}
+	b.mu.Unlock()
+	for _, t := range tabs {
+		t.mu.Lock()
+		s.Tabs = append(s.Tabs, TabState{ID: t.id, Title: t.nav.title, URL: t.nav.url, Loading: t.loading, Asking: t.dialog != nil})
+		if t == active {
+			s.Active, s.Open, s.URL, s.Title, s.Loading = t.id, t.view != nil, t.nav.url, t.nav.title, t.loading
+			s.CanBack, s.CanForward, s.Dialog, s.Problem = t.nav.canBack, t.nav.canForward, t.dialog, t.problem
+		}
+		t.mu.Unlock()
+	}
+	return s
+}
+
+// emit tells the panel of the browser, unless it was closed (Close said so).
+func (b *agentBrowser) emit() {
+	b.m.mu.Lock()
+	live := b.m.browsers[b.agent] == b
+	b.m.mu.Unlock()
+	if live {
+		b.m.send(b.state())
+	}
+}
+
+func (b *agentBrowser) note(line string) {
+	b.mu.Lock()
+	b.notes = append(b.notes, line)
+	if len(b.notes) > 50 {
+		b.notes = b.notes[len(b.notes)-50:]
+	}
+	b.mu.Unlock()
+}
+
+// takeNotes are what happened that the assistant has not been told yet.
+func (b *agentBrowser) takeNotes() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	notes := b.notes
+	b.notes = nil
+	return notes
+}
+
+// takePopped is the tab a page of t opened since it was last asked, if any.
+func (b *agentBrowser) takePopped(t *Tab) *Tab {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	p := b.popped[t]
+	delete(b.popped, t)
+	return p
+}
+
+// ---- one tab ----
+
+// Tab is one tab of an assistant's browser: its page, and what it says of itself.
+type Tab struct {
+	m     *Manager
+	b     *agentBrowser
+	agent string
+	id    int        // its number in the browser, which stays while it is open
 	make  sync.Mutex // one page made at a time
 
 	mu      sync.Mutex
@@ -451,16 +798,10 @@ type Tab struct {
 	nav     navState
 	loading bool
 	settled chan struct{} // closed when the page has loaded
-	held    bool
-	driving bool
-	ask     *Ask
-	answer  chan string
 	dialog  *Dialog
 	problem string
 	allowed map[string]bool // sites where the member allowed what sends
-	notes   []string        // what happened that the assistant has not been told
 	world   world
-	waiting map[string]string // downloads on the way: the file -> its name
 }
 
 // navState is what the page says of itself.
@@ -504,9 +845,20 @@ func (t *Tab) ensure(ctx context.Context) (view, error) {
 	t.mu.Lock()
 	t.view, t.problem, t.world = v, "", world{}
 	t.mu.Unlock()
+	if !t.b.has(t) {
+		// The tab was closed while its page was made.
+		t.drop("")
+		return nil, errors.New("the tab was closed")
+	}
 	t.place()
 	t.emit()
 	return v, nil
+}
+
+func (b *agentBrowser) has(t *Tab) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Contains(b.tabs, t)
 }
 
 func (t *Tab) place() {
@@ -525,14 +877,9 @@ func (t *Tab) drop(problem string) {
 	t.view, t.nav, t.loading, t.world, t.dialog = nil, navState{}, false, world{}, nil
 	t.problem = problem
 	t.release()
-	if t.answer != nil {
-		// What waited for the member's answer ends with the page: not allowed.
-		select {
-		case t.answer <- "no":
-		default:
-		}
-	}
 	t.mu.Unlock()
+	// What waited for the member's answer ends with the page: not allowed.
+	t.b.refuseFor(t)
 	if v != nil {
 		v.close()
 	}
@@ -559,40 +906,25 @@ func (t *Tab) begin() {
 	t.emit()
 }
 
-func (t *Tab) state() State {
+// failed ends a load that did not start: why goes to the panel and the assistant.
+func (t *Tab) failed(why string) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	return State{
-		Agent: t.agent, Open: t.view != nil, URL: t.nav.url, Title: t.nav.title, Loading: t.loading,
-		CanBack: t.nav.canBack, CanForward: t.nav.canForward, Held: t.held, Driving: t.driving,
-		Ask: t.ask, Dialog: t.dialog, Problem: t.problem,
-	}
-}
-
-func (t *Tab) emit() {
-	s := t.state()
-	select {
-	case t.m.out <- s:
-	case <-t.m.stopped:
-	}
-}
-
-func (t *Tab) note(line string) {
-	t.mu.Lock()
-	t.notes = append(t.notes, line)
-	if len(t.notes) > 50 {
-		t.notes = t.notes[len(t.notes)-50:]
-	}
+	t.loading = false
+	t.problem = why
+	t.release()
 	t.mu.Unlock()
+	t.note(why)
+	t.emit()
 }
 
-// takeNotes are what happened that the assistant has not been told yet.
-func (t *Tab) takeNotes() []string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	notes := t.notes
-	t.notes = nil
-	return notes
+func (t *Tab) emit() { t.b.emit() }
+
+// note keeps a line for the assistant; one of a tab not in use says which.
+func (t *Tab) note(line string) {
+	if !t.b.inUse(t) && t.b.count() > 1 {
+		line = fmt.Sprintf("In tab [%d]: %s", t.id, line)
+	}
+	t.b.note(line)
 }
 
 // ---- what the page tells: called on the engine's thread, and quick ----
@@ -630,7 +962,7 @@ func (t *Tab) changed(n navState) {
 	t.emit()
 }
 
-// allowedHost keeps a site's permission only while the browser stays on it;
+// allowedHost keeps a site's permission only while the tab stays on it;
 // t.mu is held.
 func (t *Tab) allowedHost(address string) {
 	host := hostOf(address)
@@ -645,12 +977,16 @@ func (t *Tab) allowedHost(address string) {
 func (t *Tab) loaded(ok bool, status int) {
 	t.mu.Lock()
 	t.loading = false
+	problem := ""
 	if !ok && status != webErrorCanceled && t.problem == "" {
 		t.problem = "the page did not load: " + webError(status)
-		t.notes = append(t.notes, t.problem)
+		problem = t.problem
 	}
 	t.release()
 	t.mu.Unlock()
+	if problem != "" {
+		t.note(problem)
+	}
 	t.emit()
 }
 
@@ -664,6 +1000,9 @@ func (t *Tab) opened(d Dialog) {
 	t.mu.Lock()
 	t.dialog = &d
 	t.mu.Unlock()
+	if !t.b.inUse(t) {
+		t.note(fmt.Sprintf("The page asks the member %q and waits for their answer in the panel.", clipText(d.Message, 300)))
+	}
 	t.emit()
 	if t.m.o.Attention != nil {
 		go t.m.o.Attention()
@@ -680,6 +1019,68 @@ func (t *Tab) crashed() {
 	}()
 }
 
+// popup opens address, which the page would open in a window of its own, in a
+// tab beside this one: in use, when this one was. It says whether it did; at
+// the limit of tabs it did not, and the page goes there itself.
+func (t *Tab) popup(address string) bool {
+	u, err := url.Parse(address)
+	if err != nil {
+		return false
+	}
+	if why := t.m.refuse(u); why != "" {
+		t.note("Spark did not open " + clipText(address, 200) + ": " + why)
+		return true
+	}
+	b := t.b
+	b.mu.Lock()
+	p, err := b.addLocked(t)
+	if err != nil {
+		b.mu.Unlock()
+		t.note("The page opened " + clipText(address, 200) + " in this tab, as " + err.Error())
+		return false
+	}
+	show := b.active == t
+	driving := b.driving
+	if driving {
+		// What the assistant did: the command says it (after).
+		if b.popped == nil {
+			b.popped = map[*Tab]*Tab{}
+		}
+		b.popped[t] = p
+	}
+	b.mu.Unlock()
+	// The new tab waits for its page (settle), as one that loads.
+	p.mu.Lock()
+	p.loading, p.settled = true, make(chan struct{})
+	p.nav = navState{url: address}
+	p.mu.Unlock()
+	if !driving {
+		// The member, or the page itself: the assistant hears of it next time.
+		if show {
+			b.note(fmt.Sprintf("The page opened tab [%d], which is now the one in use, at %s.", p.id, clipText(address, 200)))
+		} else {
+			t.note(fmt.Sprintf("The page opened tab [%d] at %s.", p.id, clipText(address, 200)))
+		}
+	}
+	go func() {
+		if show {
+			b.activate(p, "")
+		} else {
+			b.emit()
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		v, err := p.ensure(ctx)
+		if err == nil {
+			err = v.navigate(u.String())
+		}
+		if err != nil {
+			p.failed("the new tab did not open " + clipText(address, 200) + ": " + err.Error())
+		}
+	}()
+	return true
+}
+
 // downloadTo is where a download goes first: the browser's own folder. It
 // reaches the project once it is complete (deliverLoop).
 func (t *Tab) downloadTo(name string) string {
@@ -692,12 +1093,13 @@ func (t *Tab) downloadTo(name string) string {
 		return ""
 	}
 	path := filepath.Join(dir, name)
-	t.mu.Lock()
-	if t.waiting == nil {
-		t.waiting = map[string]string{}
+	b := t.b
+	b.mu.Lock()
+	if b.waiting == nil {
+		b.waiting = map[string]string{}
 	}
-	t.waiting[path] = name
-	t.mu.Unlock()
+	b.waiting[path] = name
+	b.mu.Unlock()
 	return path
 }
 
@@ -713,18 +1115,18 @@ func (m *Manager) deliverLoop() {
 		case <-tick.C:
 		}
 		m.mu.Lock()
-		tabs := make([]*Tab, 0, len(m.tabs))
-		for _, t := range m.tabs {
-			tabs = append(tabs, t)
+		browsers := make([]*agentBrowser, 0, len(m.browsers))
+		for _, b := range m.browsers {
+			browsers = append(browsers, b)
 		}
 		m.mu.Unlock()
-		for _, t := range tabs {
-			t.mu.Lock()
-			waiting := make(map[string]string, len(t.waiting))
-			for path, name := range t.waiting {
+		for _, b := range browsers {
+			b.mu.Lock()
+			waiting := make(map[string]string, len(b.waiting))
+			for path, name := range b.waiting {
 				waiting[path] = name
 			}
-			t.mu.Unlock()
+			b.mu.Unlock()
 			for path, name := range waiting {
 				info, err := os.Stat(path)
 				if err != nil {
@@ -735,17 +1137,17 @@ func (m *Manager) deliverLoop() {
 					continue
 				}
 				delete(sizes, path)
-				t.mu.Lock()
-				delete(t.waiting, path)
-				t.mu.Unlock()
+				b.mu.Lock()
+				delete(b.waiting, path)
+				b.mu.Unlock()
 				guest, err := "", errors.New("Spark cannot put files into projects")
 				if m.o.Deliver != nil {
-					guest, err = m.o.Deliver(t.agent, name, path)
+					guest, err = m.o.Deliver(b.agent, name, path)
 				}
 				if err != nil {
-					t.note("A download, " + name + ", could not be put into the project: " + err.Error())
+					b.note("A download, " + name + ", could not be put into the project: " + err.Error())
 				} else {
-					t.note("Downloaded " + guest)
+					b.note("Downloaded " + guest)
 				}
 				_ = os.RemoveAll(filepath.Dir(path))
 			}
@@ -755,30 +1157,33 @@ func (m *Manager) deliverLoop() {
 
 // ---- the member's permission ----
 
-// permit waits for the member to allow what the assistant would do; site is
-// the page's host.
+// permit waits for the member to allow what the assistant would do in t; the
+// site is the page's host.
 func (t *Tab) permit(ctx context.Context, action, why string) error {
 	t.mu.Lock()
 	site := hostOf(t.nav.url)
-	if site != "" && t.allowed[site] {
-		t.mu.Unlock()
+	allowed := site != "" && t.allowed[site]
+	t.mu.Unlock()
+	if allowed {
 		return nil
 	}
+	b := t.b
 	ask := &Ask{ID: randomID(), Action: action, Site: site, Why: why}
 	ch := make(chan string, 1)
-	t.ask, t.answer = ask, ch
-	t.mu.Unlock()
-	t.emit()
+	b.mu.Lock()
+	b.ask, b.askTab, b.answer = ask, t, ch
+	b.mu.Unlock()
+	b.emit()
 	if t.m.o.Attention != nil {
 		go t.m.o.Attention()
 	}
 	defer func() {
-		t.mu.Lock()
-		if t.ask == ask {
-			t.ask, t.answer = nil, nil
+		b.mu.Lock()
+		if b.ask == ask {
+			b.ask, b.askTab, b.answer = nil, nil, nil
 		}
-		t.mu.Unlock()
-		t.emit()
+		b.mu.Unlock()
+		b.emit()
 	}()
 	timer := time.NewTimer(permitWait)
 	defer timer.Stop()

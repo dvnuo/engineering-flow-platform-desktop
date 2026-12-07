@@ -1113,6 +1113,17 @@ body.resizing iframe { pointer-events: none; }
    member, and the slot its page is laid over; the page is a window of its own. */
 .browser { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .browser-bar { gap: 2px; padding: 0 6px; }
+.browser-tabs { display: flex; align-items: flex-end; gap: 2px; height: 34px; padding: 0 6px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; flex: 0 0 auto; }
+.browser-tab { display: flex; align-items: center; flex: 0 1 180px; min-width: 64px; height: 28px; border-radius: 7px 7px 0 0; color: var(--muted); }
+.browser-tab:hover { background: var(--hover); color: var(--text); }
+.browser-tab.on { background: var(--sunken); color: var(--text); }
+.browser-tab-pick { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 2px 0 10px; border: none; background: none; color: inherit; font-size: 12px; }
+.browser-tab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-tab-close { flex: 0 0 auto; display: grid; place-items: center; width: 20px; height: 20px; margin-right: 4px; padding: 0; border: none; border-radius: 5px; background: none; color: var(--faint); }
+.browser-tab-close:hover { background: var(--hover); color: var(--text); }
+.browser-tab:not(.on):not(:hover) .browser-tab-close { visibility: hidden; }
+.browser-tab-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); animation: pulse 1.2s ease-in-out infinite; }
+.browser-tab-dot.asks { background: var(--warn); animation: none; }
 .browser-bar .icon-btn.sm { width: 28px; height: 28px; flex: 0 0 auto; }
 .browser-address { flex: 1 1 auto; min-width: 60px; height: 26px; margin: 0 4px; padding: 0 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--sunken); color: var(--text); font-size: 12.5px; outline: none; user-select: text; }
 .browser-address:focus { background: var(--bg); border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); }

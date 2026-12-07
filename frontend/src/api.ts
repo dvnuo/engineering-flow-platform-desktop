@@ -53,10 +53,25 @@ export interface BrowserDialog {
   default: string;
 }
 
-/** An assistant's browser, as its Browser tab shows it. */
+/** One tab of an assistant's browser, as the strip shows it. */
+export interface BrowserTabInfo {
+  /** Its number, which stays while it is open. */
+  id: number;
+  title: string;
+  url: string;
+  loading: boolean;
+  /** Its page asks the member something. */
+  asking: boolean;
+}
+
+/** An assistant's browser, as its Browser tab shows it: its tabs, and the one in use. */
 export interface BrowserState {
   agent: string;
-  /** It has a page. */
+  /** In the strip's order. */
+  tabs: BrowserTabInfo[];
+  /** The number of the tab in use (shown, and the one the assistant acts on); 0 when there is none. */
+  active: number;
+  /** The tab in use has a page. */
   open: boolean;
   url: string;
   title: string;
@@ -69,7 +84,7 @@ export interface BrowserState {
   driving: boolean;
   ask: BrowserAsk | null;
   dialog: BrowserDialog | null;
-  /** Why the last page did not open, or that it stopped working. */
+  /** Why the tab's last page did not open, or that it stopped working. */
   problem: string;
 }
 
@@ -993,6 +1008,13 @@ export interface Api {
   BrowserAnswer(agent: string, id: string, choice: 'once' | 'site' | 'no'): Promise<void>;
   /** The member's answer to the page's question. */
   BrowserDialog(agent: string, accept: boolean, text: string): Promise<void>;
+  /** Opens an empty tab beside the one in use, and shows it. */
+  BrowserNewTab(agent: string): Promise<void>;
+  /** Shows the tab numbered id; the assistant's commands act on it. */
+  BrowserSelectTab(agent: string, id: number): Promise<void>;
+  /** Closes the tab numbered id; the last one closes the browser. */
+  BrowserCloseTab(agent: string, id: number): Promise<void>;
+  /** Closes every tab. */
   BrowserClose(agent: string): Promise<void>;
   /** Opens the page in the computer's own browser. */
   BrowserOutside(agent: string): Promise<void>;
