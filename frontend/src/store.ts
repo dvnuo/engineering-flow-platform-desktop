@@ -691,6 +691,23 @@ export function splitAttachments(text: string): { body: string; files: Attachmen
   return { body: text, files: [] };
 }
 
+/**
+ * A message's text as a command OpenCode ran made it (the command's whole
+ * text, which begins with its lead), told back: `typed` is how it shows, the
+ * command and, when they go in at its end, the words typed after it; `again`
+ * is what to send again or change, the command as typed when it can be told,
+ * else the whole text. A text no command made comes back as it is.
+ */
+export function asTyped(text: string, commands: Command[]): { ran?: Command; typed: string; again: string } {
+  const ran = commands.find((c) => c.lead && text.startsWith(c.lead));
+  if (!ran?.lead) return { typed: text, again: text };
+  const typed = `/${ran.name} ${ran.words ? text.slice(ran.lead.length).trim() : ''}`.trim();
+  return { ran, typed, again: ran.words ? typed : text };
+}
+
+/** asTyped with the commands of an assistant, as the store has them. */
+export const againOf = (agent: string, text: string) => asTyped(text, state.commands[agent] ?? []).again;
+
 // --- appearance ---
 
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
@@ -1765,7 +1782,7 @@ export async function undoChat() {
     const text = await api.UndoSession(open.agent, open.session);
     const after = state.sessions[open.agent]?.list.find((s) => s.id === open.session)?.revert;
     if (!text && before === after) toast(t('nothingToUndo'));
-    else if (text) fillComposer(text);
+    else if (text) fillComposer(againOf(open.agent, text));
   } catch (e) {
     fail(e);
   }

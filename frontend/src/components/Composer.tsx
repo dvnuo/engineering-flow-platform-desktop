@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { api, type AgentView, type Attachment, type Command, type Model } from '../api';
 import {
-  abort, attachPasted, chatKey, compactChat, contextUse, effortLabel, effortOf, emptyDraft, fail, getState, modelChoices, modelOf, send,
+  abort, asTyped, attachPasted, chatKey, compactChat, contextUse, effortLabel, effortOf, emptyDraft, fail, getState, modelChoices, modelOf, send,
   setDraft, setEffort, setModel, splitAttachments, useStore, useT, type Chat,
 } from '../store';
 import { builtInFor, builtIns, type BuiltIn } from '../commands';
@@ -206,7 +206,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
       const m = chat.messages[i];
       if (m.role !== 'user') continue;
       const said = m.parts.filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n');
-      return splitAttachments(said).body;
+      return asTyped(splitAttachments(said).body, commands).again; // a command OpenCode ran, as typed
     }
     return '';
   };

@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent } from 'react';
 import { api, type AgentView, type Attachment, type Command, type Message, type Part, type Permission, type QuestionRequest, type Session } from '../api';
 import {
-  abort, agentOf, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, openDialog, openWindow, redoChat, rejectQuestion,
+  abort, againOf, agentOf, asTyped, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, openDialog, openWindow, redoChat, rejectQuestion,
   replyPermission, replyQuestion, resend, resendFrom, send, sessionTitle, shownMessages, splitAttachments, togglePanel, useStore, useT, type Chat,
   type Pending,
 } from '../store';
@@ -598,10 +598,8 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
   // The skill the message called, sent with it unseen; or a command OpenCode
   // ran, whose message is the command's whole text: either shows folded.
   const skill = message.parts.find((p) => p.type === 'skill');
-  const ran = skill ? undefined : commands.find((c) => c.lead && body.startsWith(c.lead));
-  const typed = ran ? `/${ran.name} ${ran.words && ran.lead ? body.slice(ran.lead.length).trim() : ''}`.trim() : body;
-  // What to copy, change and send again: the command as typed, when it can be told.
-  const again = ran && !ran.words ? body : typed;
+  // again is what to copy, change and send again: the command as typed, when it can be told.
+  const { ran, typed, again } = skill ? { ran: undefined, typed: body, again: body } : asTyped(body, commands);
   if (editing) {
     return (
       <EditBox
@@ -756,7 +754,8 @@ function Reply(props: { user?: Message; replies: Message[]; live: boolean; again
   const regenerate = () => {
     if (!user) return;
     const { body, files } = splitAttachments(textOf(user, '\n'));
-    void resendFrom(user.id, body, files);
+    // A command OpenCode ran goes again as the command, when it can be told.
+    void resendFrom(user.id, againOf(getState().agent, body), files);
   };
 
   return (
