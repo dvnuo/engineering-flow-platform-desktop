@@ -259,7 +259,7 @@ export function Clamp({ text, lead }: { text: string; lead?: ReactNode }) {
         },
       })}
     >
-      {lead}{text}
+      {lead}{lead && ' '}{text}
     </span>
   );
 }
