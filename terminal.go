@@ -162,8 +162,11 @@ func (a *App) startTerminal(agent string, cols, rows int) (TerminalView, error) 
 	id := agent + "#" + strconv.Itoa(a.termCount)
 	t := &openTerminal{id: id}
 	guest := "/workspace/" + chat.FolderName + "/" + terminal.HelperName
-	cmd := lor.Exec(context.Background(), agent, terminal.Argv(guest, cols, rows)...)
-	session, err := terminal.Start(cmd, terminal.Events{
+	// What is typed goes through a folder of its own beside the helper:
+	// lor exec passes the helper no standard input.
+	inbox := terminal.InboxName()
+	cmd := lor.Exec(context.Background(), agent, terminal.Argv(guest, "/workspace/"+chat.FolderName+"/"+terminal.InboxFolder+"/"+inbox, cols, rows)...)
+	session, err := terminal.Start(cmd, filepath.Join(dir, terminal.InboxFolder, inbox), terminal.Events{
 		Output: func(data []byte, from int64) {
 			a.emit(evTerminalOutput, TerminalOutput{ID: id, Data: base64.StdEncoding.EncodeToString(data), From: from})
 		},

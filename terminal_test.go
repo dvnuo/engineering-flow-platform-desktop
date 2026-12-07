@@ -159,6 +159,27 @@ func TestTerminalInTheDemoSandbox(t *testing.T) {
 	}
 }
 
+// A plain `lor exec` gives the program in the sandbox no standard input: it
+// reads the end of its input at once. A terminal that took that as Spark going
+// away hung its shell up as soon as it started ("The shell ended (exit code
+// 129)"). It has to stay open, and take what is typed, without any.
+func TestTerminalLivesWithoutStandardInput(t *testing.T) {
+	a, _ := terminalApp(t)
+	v, err := a.TerminalOpen("demo", 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitDrawn(t, a, "demo@demo")
+	time.Sleep(time.Second)
+	if now, _ := a.TerminalOpen("demo", 80, 24); !now.Running || now.ID != v.ID {
+		t.Fatalf("the shell ended on its own: exit code %d, note %q", now.Code, now.Note)
+	}
+	if err := a.TerminalWrite(v.ID, "pwd\r"); err != nil {
+		t.Fatal(err)
+	}
+	waitDrawn(t, a, "/workspace\r\n")
+}
+
 func TestTerminalNeedsAnAssistant(t *testing.T) {
 	a, _ := terminalApp(t)
 	if _, err := a.TerminalOpen("nobody", 80, 24); err == nil {

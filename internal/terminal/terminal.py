@@ -1,17 +1,26 @@
 """Spark's terminal inside the sandbox: a shell on a terminal of its own.
 
-Spark reaches the sandbox through plain pipes (lor exec), which are no
-terminal. This gives the shell a real one, in /workspace, and passes what goes
-in and out as one line of text per message each way:
+Spark reaches the sandbox through lor exec, which passes on what this program
+prints but gives it no standard input. So this gives the shell a real
+terminal, in /workspace, and passes what the terminal draws out on standard
+output, one message per line; what Spark sends comes in through a folder of
+the project instead, as files named 1, 2, 3 and so on, each holding one or
+more lines:
 
   in   d <base64>         what the member typed or pasted
        r <cols> <rows>    the terminal's new size
+       k                  Spark is still there (every few seconds)
+       q                  Spark closed the terminal
   out  o <base64>         what the terminal drew
+       e <text>           why the terminal was hung up, when Spark did not ask
        x <code>           the shell ended with this exit code
 
-When Spark goes away (its end of the input closes), the terminal is hung up,
-as closing a terminal window would. Spark writes this file into the project's
-.spark folder each time it opens a terminal; arguments: columns, rows.
+Spark writes each file under another name and then renames it, so a file that
+is there is whole. When Spark closes the terminal, the folder goes away, or
+nothing comes for a minute (Spark is gone), the terminal is hung up, as
+closing a terminal window would. Spark writes this file into the project's
+.spark folder each time it opens a terminal; arguments: columns, rows, the
+folder.
 """
 
 import base64
@@ -27,7 +36,12 @@ import struct
 import sys
 import termios
 import time
-import tty
+
+FAST = 0.02  # how often the folder is looked at while the terminal is in use
+SLOW = 0.1  # and when nothing happened for a while
+BUSY = 10  # seconds after something happened that the terminal counts as in use
+QUIET = 60  # seconds with no message after which Spark is taken to be gone
+SLEPT = 5  # a pause this long in the loop is the computer having slept
 
 
 def set_size(fd, cols, rows):
@@ -50,6 +64,54 @@ def send(line):
     out.flush()
 
 
+def tell(line):
+    try:
+        send(line)
+    except OSError:  # Spark is gone
+        pass
+
+
+class Inbox:
+    """The folder Spark's messages come through."""
+
+    def __init__(self, path):
+        self.path = path
+        self.next = 1
+
+    def take(self):
+        """What came since the last look, in order."""
+        got = b""
+        while True:
+            name = os.path.join(self.path, str(self.next))
+            try:
+                with open(name, "rb") as f:
+                    got += f.read()
+            except FileNotFoundError:
+                return got
+            except OSError:
+                return got  # there but not readable yet: the next look
+            try:
+                os.unlink(name)
+            except OSError:
+                pass
+            self.next += 1
+
+    def there(self):
+        return os.path.isdir(self.path)
+
+    def clear(self):
+        """Takes the folder away, with what is left in it."""
+        try:
+            for name in os.listdir(self.path):
+                try:
+                    os.unlink(os.path.join(self.path, name))
+                except OSError:
+                    pass
+            os.rmdir(self.path)
+        except OSError:
+            pass
+
+
 def end(pid, fd):
     """Hangs the terminal up and gives the shell a moment to go."""
     try:
@@ -70,7 +132,19 @@ def end(pid, fd):
 
 
 def main():
-    args = sys.argv[1:] + ["80", "24"]
+    args = sys.argv[1:] + ["80", "24", ""][len(sys.argv) - 1:]
+    inbox = Inbox(args[2])
+    if not args[2] or not inbox.there():
+        tell(b"e the terminal's folder " + args[2].encode() + b" was not found in the sandbox")
+        return 1
+    try:
+        code = run(args[0], args[1], inbox)
+    finally:
+        inbox.clear()
+    return code
+
+
+def run(cols, rows, inbox):
     shell = shutil.which("bash") or "/bin/sh"
     pid, fd = pty.fork()
     if pid == 0:  # the shell's side
@@ -85,19 +159,22 @@ def main():
             os._exit(127)
 
     try:
-        set_size(fd, args[0], args[1])
+        set_size(fd, cols, rows)
     except (OSError, ValueError):
         pass
-    if os.isatty(0):
-        # lor gave this program a terminal after all: no echo of the lines
-        # Spark sends, no keys read as signals there.
-        tty.setraw(0)
     fcntl.fcntl(fd, fcntl.F_SETFL, fcntl.fcntl(fd, fcntl.F_GETFL) | os.O_NONBLOCK)
     typed = b""  # what the member typed that the terminal has not taken yet
-    pending = b""  # an input line not complete yet
+    pending = b""  # a message line not complete yet
     status = None
+    now = time.monotonic()
+    heard = active = looked = checked = before = now
     while status is None:
-        readers, writers, _ = select.select([0, fd], [fd] if typed else [], [], 0.5)
+        wait = FAST if now - active < BUSY else SLOW
+        readers, writers, _ = select.select([fd], [fd] if typed else [], [], max(0.0, looked + wait - now))
+        now = time.monotonic()
+        if now - before > SLEPT:  # the computer slept: Spark could not write
+            heard = now
+        before = now
         if fd in writers:
             try:
                 typed = typed[os.write(fd, typed):]
@@ -110,6 +187,7 @@ def main():
             except OSError as e:
                 data = None if e.errno in (errno.EAGAIN, errno.EINTR) else b""
             if data:
+                active = now
                 try:
                     send(b"o " + base64.b64encode(data))
                 except OSError:  # Spark is gone
@@ -117,31 +195,44 @@ def main():
             elif data == b"":  # EIO: nothing holds the terminal any more
                 status = exit_code(os.waitpid(pid, 0)[1])
                 break
-        if 0 in readers:
-            chunk = os.read(0, 65536)
-            if not chunk:  # Spark closed the terminal
-                code = end(pid, fd)
-                try:
-                    send(b"x %d" % code)
-                except OSError:
-                    pass
-                return code
-            pending += chunk
+        if now >= looked + wait - 0.002:
+            looked = now
+            came = inbox.take()
+            if came:
+                heard = now
+                pending += came
+            why = None
             while b"\n" in pending:
                 line, pending = pending.split(b"\n", 1)
                 line = line.strip()
                 if line.startswith(b"d "):
+                    active = now
                     try:
                         typed += base64.b64decode(line[2:])
                     except (binascii.Error, ValueError):
                         pass
                 elif line.startswith(b"r "):
+                    active = now
                     size = line[2:].split()
                     if len(size) == 2:
                         try:
                             set_size(fd, size[0], size[1])
                         except (OSError, ValueError):
                             pass
+                elif line == b"q":
+                    why = b""
+            if why is None and now - checked >= 1:
+                checked = now
+                if not inbox.there():
+                    why = b"the terminal's folder in the project was taken away"
+            if why is None and now - heard > QUIET:
+                why = b"nothing came from Spark for a minute"
+            if why is not None:
+                code = end(pid, fd)
+                if why:
+                    tell(b"e " + why)
+                tell(b"x %d" % code)
+                return code
         if status is None:
             done, raw = os.waitpid(pid, os.WNOHANG)
             if done:
@@ -160,10 +251,7 @@ def main():
         os.close(fd)
     except OSError:
         pass
-    try:
-        send(b"x %d" % status)
-    except OSError:
-        pass
+    tell(b"x %d" % status)
     return status
 
 

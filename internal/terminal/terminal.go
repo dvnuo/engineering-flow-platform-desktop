@@ -1,19 +1,25 @@
 // Package terminal runs a shell inside an assistant's sandbox for the
 // terminal panel.
 //
-// The sandbox is reached through plain pipes (`lor exec`), which are no
-// terminal, and whether lor would carry one through is not known. So the
-// terminal is made inside the sandbox instead: a small Python program
-// (terminal.py, written into the project's .spark folder) gives the shell a
-// pseudo terminal there and speaks to Spark in lines of text, one message per
-// line each way. Lines get through any buffering on the way and no byte is
-// read as anything but text:
+// The sandbox is reached through `lor exec`, which passes on what the program
+// prints but gives it no standard input (only `lor exec -it` connects one,
+// and that needs a real console). So the terminal is made inside the sandbox:
+// a small Python program (terminal.py, written into the project's .spark
+// folder) gives the shell a pseudo terminal there. What it draws comes back
+// on lor's output, one message per line; what Spark sends goes through a
+// folder of the project the sandbox shares, one file per message, named 1, 2,
+// 3 and so on, each written under another name first and then renamed so the
+// helper never reads half of one. Lines get through any buffering on the way
+// and no byte is read as anything but text:
 //
 //	to the sandbox    d <base64>        what the member typed or pasted
 //	                  r <cols> <rows>   the terminal's new size
+//	                  k                 Spark is still there
+//	                  q                 Spark closed the terminal
 //	from the sandbox  o <base64>        what the terminal drew
 //	                  x <code>          the shell ended with this exit code
-//	                  e <text>          the terminal could not start (no python3)
+//	                  e <text>          why it ended, when the shell did not
+//	                                    end by itself (no python3, Spark gone)
 //
 // Any other line from the sandbox (a message of lor's) is shown as it is.
 package terminal
@@ -21,12 +27,16 @@ package terminal
 import (
 	"bufio"
 	"bytes"
+	"crypto/rand"
 	_ "embed"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,33 +51,52 @@ var Helper []byte
 // HelperName is its file name in the project's .spark folder.
 const HelperName = "terminal.py"
 
+// InboxFolder is the folder, in the project's .spark folder, that holds each
+// terminal's inbox: the folder its messages go through.
+const InboxFolder = "terminal"
+
+// InboxName is a new name for a terminal's inbox, one no other terminal has.
+func InboxName() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
 // launcher runs the helper with python3, or says that the sandbox has none.
 const launcher = `command -v python3 >/dev/null 2>&1 || { echo "e python3 is not installed in the sandbox"; exit 127; }; exec python3 "$@"`
 
 // Argv is the program run in the sandbox for a terminal of that size; helper
-// is the helper's path there.
-func Argv(helper string, cols, rows int) []string {
+// is the helper's path there and inbox the folder its messages come through,
+// both as the sandbox sees them.
+func Argv(helper, inbox string, cols, rows int) []string {
 	cols, rows = clamp(cols, rows)
-	return []string{"bash", "-c", launcher, "spark-terminal", helper, strconv.Itoa(cols), strconv.Itoa(rows)}
+	return []string{"bash", "-c", launcher, "spark-terminal", helper, strconv.Itoa(cols), strconv.Itoa(rows), inbox}
 }
 
 func clamp(cols, rows int) (int, int) {
 	return min(max(cols, 2), 1000), min(max(rows, 1), 1000)
 }
 
-// Line is one message to the sandbox: d for what was typed, r for a size.
+// Line is one message to the sandbox: d for what was typed, r for a size,
+// k and q with no payload.
 func Line(kind byte, payload []byte) []byte {
 	var b bytes.Buffer
 	b.WriteByte(kind)
-	b.WriteByte(' ')
 	if kind == 'd' {
+		b.WriteByte(' ')
 		b.WriteString(base64.StdEncoding.EncodeToString(payload))
-	} else {
+	} else if len(payload) > 0 {
+		b.WriteByte(' ')
 		b.Write(payload)
 	}
 	b.WriteByte('\n')
 	return b.Bytes()
 }
+
+// beat is how often Spark says it is still there. The helper hangs the
+// terminal up after a minute with no message, so a Spark that is gone does
+// not leave the shell running in the sandbox.
+var beat = 10 * time.Second
 
 // Keep is how much of what a terminal drew is kept, to draw it again for a
 // page that opens the terminal later.
@@ -86,8 +115,10 @@ type Events struct {
 type Session struct {
 	cmd *exec.Cmd
 
-	writeMu sync.Mutex
-	in      io.WriteCloser
+	writeMu sync.Mutex // one message at a time, numbered in order
+	inbox   string     // the folder messages go through, on this computer
+	sent    int        // the number of the last message
+	gone    bool       // the shell ended and the folder was taken away
 
 	mu      sync.Mutex
 	drawn   []byte // the last Keep bytes it drew
@@ -124,21 +155,26 @@ func (t *errTail) String() string {
 }
 
 // Start starts cmd, a `lor exec` of Argv, and keeps telling what it draws.
-func Start(cmd *exec.Cmd, events Events) (*Session, error) {
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
+// inbox is the folder of Argv's inbox as this computer sees it: Start makes
+// it, and it goes away when the shell ends. cmd gets no standard input: lor
+// would not pass it on.
+func Start(cmd *exec.Cmd, inbox string, events Events) (*Session, error) {
+	if err := os.MkdirAll(inbox, 0o755); err != nil {
+		return nil, fmt.Errorf("prepare the terminal's folder in the project: %w", err)
 	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
+		_ = os.RemoveAll(inbox)
 		return nil, err
 	}
 	stderr := &errTail{}
 	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
+		_ = os.RemoveAll(inbox)
 		return nil, fmt.Errorf("start the terminal: %w", err)
 	}
-	s := &Session{cmd: cmd, in: in, code: -1, wake: make(chan struct{}, 1), done: make(chan struct{}), events: events}
+	s := &Session{cmd: cmd, inbox: inbox, code: -1, wake: make(chan struct{}, 1), done: make(chan struct{}), events: events}
+	go s.beat()
 	read := make(chan struct{})
 	go func() {
 		defer close(read)
@@ -153,6 +189,10 @@ func Start(cmd *exec.Cmd, events Events) (*Session, error) {
 		<-read
 		err := cmd.Wait()
 		<-told
+		s.writeMu.Lock()
+		s.gone = true
+		_ = os.RemoveAll(inbox) // a helper still running hangs up when it is gone
+		s.writeMu.Unlock()
 		s.mu.Lock()
 		s.ended = true
 		if s.code < 0 {
@@ -287,10 +327,43 @@ func (s *Session) send(line []byte) error {
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	if _, err := s.in.Write(line); err != nil {
+	if s.gone {
 		return ErrEnded
 	}
-	return nil
+	// Written under another name and renamed, so that the helper, which
+	// looks for the next number, finds a whole message or none.
+	n := s.sent + 1
+	name := filepath.Join(s.inbox, strconv.Itoa(n))
+	part := name + ".part"
+	if err := os.WriteFile(part, line, 0o644); err != nil {
+		_ = os.Remove(part)
+		return fmt.Errorf("pass on to the terminal: %w", err)
+	}
+	var err error
+	for try := 0; try < 3; try++ { // a virus scanner may hold a new file for a moment
+		if err = os.Rename(part, name); err == nil {
+			s.sent = n
+			return nil
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	_ = os.Remove(part)
+	return fmt.Errorf("pass on to the terminal: %w", err)
+}
+
+// beat tells the helper now and then that Spark is still there, until the
+// shell ends.
+func (s *Session) beat() {
+	tick := time.NewTicker(beat)
+	defer tick.Stop()
+	for {
+		select {
+		case <-s.done:
+			return
+		case <-tick.C:
+			_ = s.send(Line('k', nil))
+		}
+	}
 }
 
 // Write passes what the member typed or pasted to the shell.
@@ -307,16 +380,12 @@ func (s *Session) Resize(cols, rows int) error {
 	return s.send(Line('r', []byte(strconv.Itoa(cols)+" "+strconv.Itoa(rows))))
 }
 
-// Close ends the shell: its input closes, which hangs its terminal up, and
-// what is still running a few seconds later is stopped. A write that lor does
-// not take (a sandbox that hangs) holds the input until lor is stopped, so the
-// input is closed on the side and the wait does not depend on it.
+// Close ends the shell: the helper is told to hang its terminal up, and lor
+// is stopped when it is still running a few seconds later (a sandbox that
+// hangs). The folder then goes too, which hangs up a helper that missed the
+// message.
 func (s *Session) Close() {
-	go func() {
-		s.writeMu.Lock()
-		defer s.writeMu.Unlock()
-		_ = s.in.Close()
-	}()
+	_ = s.send(Line('q', nil))
 	select {
 	case <-s.done:
 	case <-time.After(5 * time.Second):

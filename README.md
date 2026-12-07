@@ -259,12 +259,17 @@ people know:
   pastes. When the shell ends (`exit`), **Start again** opens a new one; the
   button at the top of the tab ends it and opens a new one at once. A
   sandbox that is not running shows a Start button instead. How it gets
-  there: `lor exec` is plain pipes, not a terminal, so a small Python
-  program the app writes into `.spark` (`internal/terminal/terminal.py`)
-  gives the shell a pseudo terminal inside the sandbox and passes what is
-  typed, the size and what is drawn as lines of base64 text, one message
-  per line each way. It needs `python3` in the sandbox, and says so when
-  there is none.
+  there: `lor exec` is plain pipes, not a terminal, and gives the program
+  no standard input at all, so a small Python program the app writes into
+  `.spark` (`internal/terminal/terminal.py`) gives the shell a pseudo
+  terminal inside the sandbox. What the terminal draws comes back on lor's
+  output as lines of base64 text; what is typed and the size go the other
+  way through the project folder, one small file per message in
+  `.spark/terminal/<name>/`, written whole and then renamed, and the
+  helper takes them in order. Spark says it is still there every ten
+  seconds; the helper hangs the shell up when the terminal is closed, when
+  its folder goes away, or after a minute with no word from Spark, and says
+  which. It needs `python3` in the sandbox, and says so when there is none.
 - **Preview.** The Preview tab shows a file of the project folder, opened
   from a reply, from Files, from a file attached to a message, or from the
   button of a step that wrote one: a page (HTML, with its styles,
@@ -1454,5 +1459,19 @@ conversations not on this computer yet and the results filling in once
 connected; light and dark, English and Chinese). Not tried: the built app's
 WebView2, a real sandbox and a Mac (the marks need Safari 17.2's Highlight
 API; an older one selects the place found instead).
+
+0.24.1 makes the terminal work in a real sandbox. Until now it ended as soon
+as it started, with "The shell ended (exit code 129)": a plain `lor exec`
+gives the program in the sandbox no standard input, the helper took the end
+of its input for Spark closing the terminal, and hung the shell up (129 is
+128 plus the hang-up signal). What is typed now goes through the project
+folder (see "Conversations", the panel), and a terminal that ends for any
+reason other than the shell's own says why. It was tried in the Go tests
+against a stand-in lor that, like the real one, gives the program no
+standard input (the old terminal ends there with 129; the new one stays
+open, takes typing, sizes and two hundred messages in order, says it is
+still there, and takes its folder away when it ends) and the helper's
+reading of its folder with Python on Windows. Not tried: the helper itself,
+which needs Linux, in a real sandbox, and a Mac.
 
 The app starts no task.
