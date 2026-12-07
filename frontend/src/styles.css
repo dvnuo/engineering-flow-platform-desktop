@@ -1132,6 +1132,8 @@ body.resizing iframe { pointer-events: none; }
 /* At larger reading sizes controls and question options may wrap instead of clipping. */
 .chat-col .composer-bar, .chat-col .composer-foot, .chat-col .question-option { flex-wrap: wrap; }
 .chat-col .question-label { overflow-wrap: anywhere; }
+/* The find bar is chrome: it keeps its size whatever the reading zoom. */
+.chat-col .find-bar { font-size: 13px; }
 .reading-controls { flex: 0 0 auto; }
 .reading-controls output { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
 .reading-reset { padding-top: 10px; text-align: right; }

@@ -446,7 +446,7 @@ function ChatReadingSettings() {
       <div className="setting" data-setting="chat-zoom">
         <span className="setting-main">
           <span className="setting-name">{t('chatTextSize')}</span>
-          <small className="setting-hint">{t('chatTextSizeHint')} · {isMac ? '⌘' : 'Ctrl'} + / − / 0</small>
+          <small className="setting-hint">{t('chatTextSizeHint')} · {isMac ? '⌘' : 'Ctrl'}+=, {isMac ? '⌘' : 'Ctrl'}+-, {isMac ? '⌘' : 'Ctrl'}+0</small>
         </span>
         <div className="row reading-controls">
           <button type="button" className="btn small" aria-label={t('chatZoomOut')} data-action="chat-zoom-out" disabled={look.zoom <= MIN_CHAT_ZOOM} onClick={() => zoomChat(-10)}>−</button>
@@ -592,7 +592,7 @@ function Help() {
         <div><dt><kbd>Ctrl</kbd> <kbd>`</kbd></dt><dd>{t('panelTerminal')}</dd></div>
         <div><dt><kbd>{mod}</kbd> <kbd>,</kbd></dt><dd>{t('settings')}</dd></div>
         <div><dt><kbd>{mod}</kbd> <kbd>+</kbd></dt><dd>{t('chatZoomIn')}</dd></div>
-        <div><dt><kbd>{mod}</kbd> <kbd>−</kbd></dt><dd>{t('chatZoomOut')}</dd></div>
+        <div><dt><kbd>{mod}</kbd> <kbd>-</kbd></dt><dd>{t('chatZoomOut')}</dd></div>
         <div><dt><kbd>{mod}</kbd> <kbd>0</kbd></dt><dd>{t('chatZoomReset')}</dd></div>
       </dl>
       <ul className="notes">

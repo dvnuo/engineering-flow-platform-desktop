@@ -356,8 +356,7 @@ make the conversation's text larger, smaller and its usual size.
 
 **Settings** has the language and the look, which take effect when picked,
 the size of the conversation's text (80% to 160%, in steps of 10) and its
-width (standard, wide, or the whole window), kept on this computer and
-applied to every window of the app at once,
+width (standard, wide, or the whole window), kept on this computer,
 and under Advanced, open by itself only while `lor` has not been found,
 demo mode, the Portal's address, where `lor` is and the projects folder,
 which are saved together.
@@ -1790,8 +1789,9 @@ conversation, 80% to 160%, and its width: standard, wide or the whole
 window; `Ctrl` (`⌘` on a Mac) with `+`, `-` and `0` change the size from
 anywhere but the terminal and an app beside the conversation. The messages,
 the message box, code, steps and questions grow with it; the lists, the
-header and the panel do not. The choice is kept on this computer and a
-conversation's own window follows it. Tried in the browser view of the page
-(`npm run dev`).
+header and the panel do not. The choice is kept on this computer; a
+conversation's own window hears of a change through the page's storage
+event, which was not tried in the built app. Tried in the browser view of
+the page (`npm run dev`).
 
 The app starts no task.

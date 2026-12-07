@@ -689,6 +689,20 @@ function EditBox(props: { agent: string; initial: string; files: Attachment[]; o
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 320)}px`;
   }, [text, zoom, width]);
+  // As the message box does: wrap the text again when the column's width changes.
+  useEffect(() => {
+    const el = area.current;
+    if (!el?.parentElement) return;
+    let lastWidth = -1;
+    const watch = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width === lastWidth) return;
+      lastWidth = entry.contentRect.width;
+      el.style.height = 'auto';
+      el.style.height = `${Math.min(el.scrollHeight, 320)}px`;
+    });
+    watch.observe(el.parentElement);
+    return () => watch.disconnect();
+  }, []);
 
   const canSend = (text.trim().length > 0 || props.files.length > 0) && !sending;
   const submit = async () => {
