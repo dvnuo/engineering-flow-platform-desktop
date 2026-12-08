@@ -34,6 +34,7 @@ func TestWhatIsUsedGoesToThePortalOutsideTheDemo(t *testing.T) {
 	a.recordCall(opencode.Usage{MessageID: "msg_1", Turn: "msg_u", Model: "copilot/gpt-6-sol", Input: 10, CacheRead: 300, Output: 5,
 		Created: now.Add(-2 * time.Second).UnixMilli(), Completed: now.UnixMilli()})
 	a.recordRun(hosttools.Record{Agent: "demo", Tool: "jira", Exit: 2})
+	a.recordRun(hosttools.Record{Agent: hosttools.TestAgent, Tool: "confluence", Exit: 1}) // a card's test: not counted
 	a.recordOpen("app-1")
 	a.sendUsage(context.Background())
 

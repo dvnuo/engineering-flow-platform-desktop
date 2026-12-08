@@ -5,13 +5,19 @@
 // A credential is never sent: the form says whether one is stored, the member
 // types a new one or clears it, and one left empty keeps what is stored.
 
-import { useEffect, useMemo, useState } from 'react';
-import { api, errorText, type ConnectorBody, type ConnectorForm, type FormField, type FormRows, type FormValue } from '../../api';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { api, errorText, type CardTest, type ConnectorBody, type ConnectorForm, type FormField, type FormRows, type FormValue } from '../../api';
 import { toast, useStore, useT } from '../../store';
 import { IconAlert, IconX } from '../../icons';
 import { Spinner } from '../Common';
 
 type Card = { key: Record<string, string>; values: Record<string, FormValue>; set: Record<string, boolean>; clear: string[] };
+
+/** The connectors whose cards are instances their tool can sign in to, one at a time. */
+const TESTED = new Set(['jira', 'confluence', 'jenkins', 'nexus', 'splunk', 'pgsql']);
+
+/** A card's test: running, or how it ended. */
+type Tested = { busy: boolean; result?: CardTest; error?: string };
 
 interface Draft {
   values: Record<string, FormValue>;
@@ -55,8 +61,32 @@ function blank(field: FormField): FormValue {
   return '';
 }
 
-/** The settings of one connector of the Portal, under its panel. */
-export function ConnectorSettings({ id }: { id: string }) {
+/** How a card's test ended, under its fields. */
+function TestResult({ test }: { test: Tested }) {
+  const t = useT();
+  if (test.busy) return <span className="conn-test-result">{t('connTesting')}</span>;
+  if (test.error) return <span className="conn-test-result bad selectable" data-test-result="error">{test.error}</span>;
+  const r = test.result;
+  if (!r) return null;
+  if (r.ok) {
+    return (
+      // Without a sign-in is how a card meant for anonymous reads works, so it is not an error.
+      <span className={`conn-test-result${r.anonymous ? '' : ' ok'}`} data-test-result={r.anonymous ? 'anonymous' : 'ok'}>
+        {r.anonymous ? t('connTestAnonymous') : r.who ? t('connTestOkAs', { who: r.who }) : t('connTestOk')}
+      </span>
+    );
+  }
+  return (
+    <span className="conn-test-result bad selectable" data-test-result="failed">
+      {r.message}
+      {r.hint && <small>{r.hint}</small>}
+    </span>
+  );
+}
+
+/** The settings of one connector of the Portal, under its panel. ready: its tool is on
+ * this computer and switched on, so a card can be tested here. */
+export function ConnectorSettings({ id, ready = false }: { id: string; ready?: boolean }) {
   const t = useT();
   const settingsUrl = useStore((s) => s.tools?.settingsUrl ?? '');
   const [form, setForm] = useState<ConnectorForm | null>(null);
@@ -65,11 +95,15 @@ export function ConnectorSettings({ id }: { id: string }) {
   const [none, setNone] = useState(false); // the Portal does not let the app change this one
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState('');
+  const [tests, setTests] = useState<Record<string, Tested>>({}); // by card name: they test what is saved
+  const generation = useRef(0); // counts the forms shown, so a test that ends late is dropped
 
   const show = (next: ConnectorForm) => {
+    generation.current++;
     setForm(next);
     setDraft(draftOf(next));
     setRefused('');
+    setTests({});
   };
 
   useEffect(() => {
@@ -79,6 +113,8 @@ export function ConnectorSettings({ id }: { id: string }) {
     setProblem('');
     setNone(false);
     setRefused('');
+    setTests({});
+    generation.current++;
     api.ConnectorForm(id).then(
       (f) => live && show(f),
       (e) => {
@@ -126,6 +162,52 @@ export function ConnectorSettings({ id }: { id: string }) {
     });
   const removeCard = (kind: string, index: number) =>
     setDraft({ ...draft, rows: { ...draft.rows, [kind]: draft.rows[kind].filter((_, i) => i !== index) } });
+
+  // A card is tested by its saved name, on this computer. Why it cannot be, or "";
+  // inline: said beside the button, as what is true of this card alone.
+  const testBlock = (rows: FormRows, card: Card): { why: string; inline: boolean } => {
+    if (!ready) return { why: t('connTestNotReady'), inline: false };
+    if (dirty) return { why: t('connTestSaveFirst'), inline: false };
+    if (draft.values[`${id}_enabled`] === false || card.values.enabled === false) return { why: t('connTestOff'), inline: true };
+    const name = String(card.values.name ?? '').trim().toLowerCase();
+    if (!name) return { why: t('connTestNoName'), inline: true };
+    // The tool names instances ignoring case, and the Portal renames a repeated one for it.
+    if (draft.rows[rows.name].filter((c) => String(c.values.name ?? '').trim().toLowerCase() === name).length > 1) {
+      return { why: t('connTestSameName'), inline: true };
+    }
+    // The Portal hands the tools no instance without an address.
+    if (rows.fields.some((f) => f.name === 'url') && !String(card.values.url ?? '').trim()) return { why: t('connTestNoAddress'), inline: true };
+    return { why: '', inline: false };
+  };
+  const runTest = async (name: string) => {
+    const at = generation.current;
+    setTests((all) => ({ ...all, [name]: { busy: true } }));
+    let next: Tested;
+    try {
+      next = { busy: false, result: await api.TestConnectorCard(id, name) };
+    } catch (e) {
+      next = { busy: false, error: errorText(e) };
+    }
+    // A form shown anew since (saved, another connector) has its own tests.
+    if (generation.current === at) setTests((all) => ({ ...all, [name]: next }));
+  };
+  const testRow = (rows: FormRows, card: Card) => {
+    const name = String(card.values.name ?? '').trim();
+    const block = testBlock(rows, card);
+    const test = name ? tests[name] : undefined;
+    return (
+      <div className="conn-test" data-test-card={name}>
+        <button
+          type="button" className="btn small" data-action="connector-test" disabled={!!block.why || busy || !!test?.busy}
+          title={block.why || t('connTestAbout')} onClick={() => void runTest(name)}
+        >
+          {t('connTest')}
+        </button>
+        {/* Once the tool is off or gone (switched off, signed out), what a test said no longer holds. */}
+        {test && ready ? <TestResult test={test} /> : block.inline && <span className="conn-test-result">{block.why}</span>}
+      </div>
+    );
+  };
 
   // A select fed by the cards of another kind offers the names those cards have now.
   const optionsOf = (field: FormField) => {
@@ -309,6 +391,7 @@ export function ConnectorSettings({ id }: { id: string }) {
                       set: card.set[f.name], cleared: card.clear.includes(f.name), clear: (on) => clearCard(item.name, n, f.name, on),
                     }))}
                   </div>
+                  {TESTED.has(item.name) && item.name === id && testRow(item, card)}
                 </div>
               ))}
               {form.editable && (

@@ -461,5 +461,38 @@ func (s *Server) connectorChanged(id string, f *connectorForm) {
 		if len(hosts) > 0 {
 			c["hosts"] = hosts
 		}
+		if _, cards := st.rows[id]; cards && configured {
+			c["config"], c["secrets"] = toolInstances(id, st.rows[id])
+		}
 	}
+}
+
+// toolInstances is the tools' section for a connector's cards, as the Portal
+// hands it over: switched-off cards and cards without an address left out,
+// each credential named in the file and given in a variable of its own.
+func toolInstances(id string, rows []obj) (obj, obj) {
+	instances, secrets := []obj{}, obj{}
+	for _, row := range rows {
+		address, _ := row["url"].(string)
+		if row["enabled"] == false || strings.TrimSpace(address) == "" {
+			continue
+		}
+		name, _ := row["name"].(string)
+		inst := obj{"name": strings.TrimSpace(name), "base_url": strings.TrimRight(strings.TrimSpace(address), "/"), "rest_path": "/rest/api/2"}
+		for _, field := range []string{"token", "password"} {
+			if value, _ := row[field].(string); value != "" {
+				ref := fmt.Sprintf("EFPD_S%d", len(secrets)+1)
+				secrets[ref] = value
+				user, _ := row["username"].(string)
+				inst["auth"] = obj{"type": field, "username": user, field: "${" + ref + "}"}
+				break
+			}
+		}
+		instances = append(instances, inst)
+	}
+	section := obj{"instances": instances}
+	if len(instances) > 0 {
+		section["default_instance"] = instances[0]["name"]
+	}
+	return obj{"version": 1, id: section}, secrets
 }

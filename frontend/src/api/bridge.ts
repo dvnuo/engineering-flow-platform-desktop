@@ -7,7 +7,7 @@ import type {
 } from './apps';
 import type { BrowserBox, BrowserLogin, BrowserLoginInput, BrowserProfile, BrowserState } from './browser';
 import type { Attachment, SearchResult, Session, SessionList, Transcript } from './chat';
-import type { ConnectorBody, ConnectorForm, ConnectorSaved, McpServer, ToolsStatus } from './connectors';
+import type { CardTest, ConnectorBody, ConnectorForm, ConnectorSaved, McpServer, ToolsStatus } from './connectors';
 import type { KitChoice, StarterAsk, StarterList, StarterSource } from './kit';
 import type { AppiumStatus, LocalReport, MobileAnswer, MobileItem, MobilePlatform, MobileProvider, MobileStatus } from './mobile';
 import type { FileList, Preview, TerminalView } from './panel';
@@ -68,6 +68,8 @@ export interface Api {
   /** Stores the form on the Portal as the member's own settings, then reads the connectors again. */
   SaveConnector(id: string, body: ConnectorBody): Promise<ConnectorSaved>;
   SetConnectorMode(id: string, mode: 'custom' | 'system'): Promise<ConnectorSaved>;
+  /** Tries one instance card on this computer with the connector's own tool and the saved settings. */
+  TestConnectorCard(id: string, instance: string): Promise<CardTest>;
   /** The Spark apps the member may open; needs the sign-in. */
   AppList(): Promise<AppList>;
   /** An app's icon as a data: address; "" for none. */

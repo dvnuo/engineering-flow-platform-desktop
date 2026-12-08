@@ -8,4 +8,4 @@ package version
 
 // Number is two to four numbers with dots. A release is taken by installed
 // apps only when its number is greater than theirs.
-const Number = "0.43.0"
+const Number = "0.44.0"

@@ -760,6 +760,13 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .toggle-field { display: flex; align-items: center; gap: 10px; }
 .toggle-field > span { margin-bottom: 0; }
 .conn-grid .toggle-field, .conn-grid .multi-field { grid-column: 1 / -1; }
+/* A card's test on this computer: the button, then how it ended. */
+.conn-test { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 10px; font-size: 12.5px; }
+.conn-test .btn { flex: none; }
+.conn-test-result { min-width: 0; padding-top: 3px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.conn-test-result.ok { color: var(--ok); }
+.conn-test-result.bad { color: var(--bad); }
+.conn-test-result small { display: block; margin-top: 2px; color: var(--faint); font-size: 12px; }
 .conn-choices { display: flex; flex-wrap: wrap; gap: 6px; }
 .conn-choice { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 999px; font-size: 12.5px; cursor: pointer; }
 .conn-choice.on { border-color: var(--focus); background: var(--accent-soft); }
