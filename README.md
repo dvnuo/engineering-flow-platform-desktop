@@ -176,9 +176,8 @@ to the latest first. The order is kept on this computer (the app's
 A conversation can be pinned from its row's menu (*Pin*): pinned ones stay at
 the top of their assistant's list under *Pinned*, the latest pinned first,
 over the headings or the member's order. They are not dragged; *Unpin* puts
-one back where it was. A conversation deleted takes its pin along, and so does
-one the assistant's list no longer has (deleted while Spark was not running).
-The pins are kept on this computer (`localStorage`), one list for each
+one back where it was. A conversation deleted in Spark takes its pin along;
+one deleted elsewhere just no longer shows. The pins are kept on this computer (`localStorage`), one list for each
 assistant.
 
 **Resizing.** On Windows the window has no frame: the page draws its three

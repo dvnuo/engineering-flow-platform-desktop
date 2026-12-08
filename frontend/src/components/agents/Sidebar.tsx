@@ -421,7 +421,7 @@ function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf 
           {pinned.map((s) => row(s, null))}
         </>
       )}
-      {kept && list.length > 0 && (
+      {kept && (
         <div className="session-group own">
           <span>{t('orderOwn')}</span>
           <button type="button" className="link-btn" title={t('orderByTimeHint')} onClick={() => orderByTime(agent)}>{t('orderByTime')}</button>

@@ -8,7 +8,7 @@ import { ensureReady, openSession } from './agents';
 import { withAttachments } from './composer';
 import { agentOf, chatKey, chatOf, emptyChat, fail, set, state, updateChat, type Pending } from './core';
 import { effortOf } from './models';
-import { dropFromOrder, prunePinned } from './order';
+import { dropFromOrder } from './order';
 import { turnEnded } from './windows';
 
 let findNonce = 0;
@@ -32,7 +32,6 @@ export async function loadSessions(agent: string) {
   try {
     const r = await api.ListSessions(agent);
     set({ sessions: { ...state.sessions, [agent]: { list: r.sessions, live: r.live, loaded: true } } });
-    if (r.live) prunePinned(agent, r.sessions);
   } catch {
     set({ sessions: { ...state.sessions, [agent]: { list: state.sessions[agent]?.list ?? [], live: false, loaded: true } } });
   }

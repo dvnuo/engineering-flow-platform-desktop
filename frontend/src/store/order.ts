@@ -58,24 +58,10 @@ export function unpinSession(agent: string, id: string) {
 }
 
 /**
- * Forgets the pins of conversations an agent's list, read from the agent, no
- * longer has: deleted while Spark was not running, or from elsewhere. An
- * empty list is left alone: more likely a hitch than every one deleted.
- */
-export function prunePinned(agent: string, list: Session[]) {
-  const kept = state.pinned[agent];
-  if (!kept || list.length === 0) return;
-  const have = new Set(list.map((s) => s.id));
-  const left = kept.filter((id) => have.has(id));
-  if (left.length === kept.length) return;
-  const pinned = { ...state.pinned, [agent]: left };
-  if (left.length === 0) delete pinned[agent];
-  putPinned(pinned);
-}
-
-/**
  * An agent's conversations as its list shows them: the pinned ones on top,
- * the latest pinned first, then the others in the list's order (inOrder).
+ * the latest pinned first, then the others in the list's order (inOrder). A
+ * pin of a conversation the list does not have (deleted while Spark was not
+ * running, or not listed yet) shows nothing, and stays.
  */
 export function splitPinned(list: Session[], pinned: string[] | undefined, order: string[] | undefined): { pinned: Session[]; rest: Session[] } {
   if (!pinned?.length) return { pinned: [], rest: inOrder(list, order) };
