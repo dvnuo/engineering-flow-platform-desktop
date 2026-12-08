@@ -7,7 +7,7 @@ import { putTools } from './connectors';
 import { fail, set, state } from './core';
 import { wire } from './events';
 import { readOrder } from './order';
-import { loadSchedules, tellLanguage } from './schedules';
+import { loadAppRuns, loadSchedules, tellLanguage } from './schedules';
 import { loadUpdate } from './update';
 
 export async function boot() {
@@ -21,7 +21,10 @@ export async function boot() {
   tellLanguage();
   if (!single) void loadUpdate();
   // Their runs mark conversations in the list.
-  if (!single) void loadSchedules();
+  if (!single) {
+    void loadSchedules();
+    void loadAppRuns();
+  }
   // Whether a member is signed in to the Portal decides what the rail offers.
   void api.ToolsStatus().then(putTools).catch(() => undefined);
   await refreshAgents();

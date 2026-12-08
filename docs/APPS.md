@@ -38,6 +38,8 @@ member's image model; see Permissions.)
 - `entry` is the first page, `index.html` when left out.
 - `permissions` lists what the app asks for; see below. Storage, links and
   copying need none.
+- `scheduled`, optional, lists work the app can do on a schedule with no one
+  watching; see Scheduled tasks.
 
 At most 1000 files and 20 MB in all, with plain relative names. Hidden files
 and folders (a name that starts with `.`) and links are left out. A name not
@@ -168,7 +170,7 @@ says why: `-32001` not allowed, `-32602` bad parameters, `-32002` not found,
 `-32000` failed, `-32601` no such call.
 
 ```js
-const info = await spark.ready;   // {app: {id, name, owner, version}, permissions, context}
+const info = await spark.ready;   // {app: {id, name, owner, version}, permissions, context, scheduled}
 spark.context;                     // {theme: 'light'|'dark', language: 'en'|'zh-Hans'|'zh-Hant-HK'}
 spark.onContext((ctx) => ...);     // Spark's theme or language changed
 ```
@@ -282,6 +284,57 @@ are refused (`-32001`).
 
 The app stays open while the member looks at another view of Spark, and is
 as they left it when they come back.
+
+## Scheduled tasks
+
+An app can offer work to do on a schedule: pull the new screenshots every
+evening, say, or check a page each morning. It lists its tasks in
+`efp-app.json`:
+
+```json
+"scheduled": [
+  {"id": "pull-evening", "name": "Pull today's screenshots", "description": "From every phone plugged in, into the evidence folder."}
+]
+```
+
+At most 10. An `id` is lower-case letters, digits and dashes, at most 40, and
+the app's code uses it; `name` (at most 80 characters) and `description` (at
+most 300) are what the member reads. A list Spark cannot read stops the app
+opening from a folder, and the Portal's version from being offered on a
+schedule.
+
+The member picks when, in Spark's Scheduled view (**What runs: An app's
+task**), with the same times as a scheduled chat (once, daily, weekdays, some
+days, every few hours, cron), the same condition, and the same longest run;
+an app's task has no "until done". Only an app the member has opened and
+allowed is offered: a scheduled run cannot ask them anything.
+
+When a task is due, Spark reads the Portal's list again (an app taken off it
+does not run), checks that the member still allows what the app asks for,
+and loads the app's entry page in a frame that is never shown, at
+1024 × 768, while the member does anything else or Spark waits in the
+notification area. The page learns what to do from `spark.ready`, does it,
+and ends the run:
+
+```js
+const info = await spark.ready;
+if (info.scheduled) {               // {task: 'pull-evening', name, due}; due is null for Run now
+  try {
+    const n = await pullToday();
+    await spark.schedule.done(`Pulled ${n} screenshots`); // shown with the run, and told when asked
+  } catch (err) {
+    await spark.schedule.fail(err.message);              // the run fails with this, and the member is told
+  }
+}
+```
+
+The line is at most 500 characters. A page that has not asked `spark.ready`
+within two minutes, or not ended within the longest run, fails or stops. With
+no one watching, `openLink`, `copy`, `pickFolder`, `pickFiles`, `save` and
+`device.remove` are refused (`-32001`); everything else works as in a page
+shown, the folders the member gave the app included. The page is real but
+hidden, so `document.hidden` may be true and timers may run slower: wait on
+promises, not on animation frames.
 
 ## What an app cannot do
 

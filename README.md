@@ -700,12 +700,27 @@ conversation with that assistant, named `<name> · MM-DD HH:MM` before its
 first message (OpenCode keeps a name given that early) and marked with a
 clock in the list of conversations. It runs on this computer, in the
 assistant's project folder, with its connectors and tools on this PC, and
-with its model and thinking level as they are at the time.
+with its model and thinking level as they are at the time, unless the
+schedule names its own (More options).
+
+Files can go with the prompt (**Attach files**, **Attach folder**), as with a
+message: a file from outside the project folder is copied into its `uploads`
+folder when picked, and each run's first message ends with the list of them,
+as the message box puts it. They belong to the assistant's project, so
+picking another assistant clears them; a run whose file is gone fails and
+says which.
 
 **When**: once at a date and time, every day, weekdays, some days of the
-week, or every few hours from a time of day (`internal/schedule`). Times are
-Hong Kong time, whatever the computer's zone. A schedule for once switches
-itself off when its time comes, whether it ran, was skipped or was missed.
+week, every few hours from a time of day, or a cron expression
+(`internal/schedule`). Times are Hong Kong time, whatever the computer's
+zone. A schedule for once switches itself off when its time comes, whether
+it ran, was skipped or was missed. **Cron** takes the five fields of
+cron(5), minute hour day month weekday, with `*`, lists, ranges, steps,
+`JAN`–`DEC`, `SUN`–`SAT` and 7 for Sunday; when both day fields are given, a
+day that matches either is due, as in cron. Spark reads it with its own
+parser (`cron.go`, no new module), shows the next three times as it is
+typed, and refuses one that never comes due within five years or whose runs
+are closer than five minutes.
 **Until done** is a watch: the
 prompt is asked at once and again every few minutes (5 to 120, 10 by
 default) in the same conversation, until the assistant says that what it
@@ -733,7 +748,22 @@ member, who is told, or refuse each request; a schedule never allows
 anything by itself. *Longest run*, 60 minutes by default: past it the turn
 is stopped, and time spent waiting for the member does not count. *Tell me
 when it is done* is off by default; a failure and a run waiting for the
-member are always told.
+member are always told. *Model* and *Thinking level* are the assistant's at
+the time unless one is picked here (from the assistant's model menu, when it
+is running); a level belongs to its model. *Wake the computer for it*
+(Windows) is below.
+
+**An app's task.** *What runs* can be an app's task instead of a chat: a
+Spark app lists in its `efp-app.json` the work it can do with no one
+watching (docs/APPS.md, Scheduled tasks), and the form offers the tasks of
+the apps from the Portal the member has opened and allowed. When one is due,
+Spark reads the Portal's list again, checks the member's grant, and loads the
+app's page in a frame of the main window that is never shown; the page ends
+the run with a line on what it did (shown with the run) or why it failed.
+What needs the member (links, the clipboard, picking or saving files,
+removing a phone's files) is refused, in Spark's page and in Go. A page that
+does not start within two minutes fails the run. Everything else is as for a
+chat but *Until done* and *When the assistant asks*.
 
 A run due while the schedule's run before still goes on is skipped. **Run
 now** starts one at once, whatever the condition, to try a schedule out. The
@@ -749,7 +779,19 @@ Spark with the system the way Wails does it: keys under
 CLSID that points at it) and the app's icon in the temporary folder. The
 computer is kept from sleeping while the assistant works on a run (a power
 request on Windows, `caffeinate` on a Mac), not while a watch waits for its
-next check or a run waits for the member; a sleeping computer is not woken.
+next check or a run waits for the member.
+
+**Waking the computer** (Windows). A schedule with *Wake the computer for
+it* has Spark set one waitable timer that can resume the computer
+(`SetWaitableTimer`), a minute before the earliest time such a schedule is
+due or such a watch checks next, set again whenever that changes
+(`internal/desktop/wake.go`). When it goes off Spark keeps the computer awake
+for three minutes, so the run is found due and starts, and the run keeps it
+awake from there. It needs Spark running (the notification area will do) and
+the power plan's *Allow wake timers*, which the form reads
+(`PowerReadACValueIndex`, `PowerReadDCValueIndex`) and names when it is off;
+a computer shut down or hibernated is not woken. On a Mac the choice is not
+offered: scheduling a wake needs an administrator.
 
 **In the background.** Schedules need Spark running. On Windows, while a
 schedule is on with a time to come or a run goes on, closing the window
@@ -758,6 +800,17 @@ opens Spark, and its menu opens or quits it; starting Spark again shows the
 window too. The first time, a notification says so. On a Mac closing the
 window quits Spark as before (Wails takes the red button and Cmd+Q the same
 way), so schedules run while Spark is open, minimised or not.
+
+**Start Spark when I sign in** (Settings, off by default) starts Spark with
+`--background` when the member signs in to the computer: a value `Spark`
+under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` on
+Windows, a LaunchAgent `~/Library/LaunchAgents/com.efp.spark.plist` (through
+`open -g -a`) on a Mac (`internal/autostart`). Switched off, both are taken
+away; while it is on, the path is written again at each start, so it follows
+an update or a move. Started so on Windows, Spark opens no window: it waits
+in the notification area when a schedule needs it and quits otherwise. On a
+Mac it opens minimised. Starting Spark again by hand shows the window as
+always; a second start with `--background` does not.
 
 ## The browser beside a conversation
 
@@ -2199,5 +2252,28 @@ Quit in its menu), and clicked by hand in the built app. Not tried: a toast
 while the screen is locked, a Mac (reading the computer's state through
 CoreGraphics needs cgo and was never compiled; keeping awake through
 `caffeinate` was compiled only), a real sandbox and model.
+
+0.35.0 does what 0.34.0 left out of schedules (see "Scheduled
+conversations"): a model and thinking level of a schedule's own; files sent
+with its prompt; cron expressions, read by Spark's own parser; an app's task
+in place of a chat, which a Spark app declares under `scheduled` in its
+`efp-app.json` and does in a frame never shown, ending the run with
+`spark.schedule.done` or `.fail` (docs/APPS.md; `examples/apps/hello` has
+one); waking a sleeping Windows computer for a schedule; and Start Spark when
+I sign in. No change of the Portal is needed: it lets a manifest key it does
+not know pass, and Spark reads the tasks from the bundle. Tried with the Go
+tests (cron, the new fields, a run's model, level and files, an app's task
+done, failed and refused what needs the member, the wake time), `npm run
+typecheck`, the page in the browser against the stand-ins, and the built app
+on Windows with `tools\smoke\schedules-more.js`: the switch wrote the `Run`
+value with `--background` and took it away again; a run went with its model,
+level and file; a cron too frequent was refused and one three minutes ahead
+ran by itself; Hello Spark's task ran in its hidden frame with the window open
+and closed; the wake timer was set a minute before its run. Started with
+`--background` it stayed in the notification area with no window while
+schedules were on, a second start showed none, and with no schedule it ended.
+Not tried: a Mac (the LaunchAgent and the minimised start never ran), the
+computer really asleep and woken (`powercfg /waketimers` needs an
+administrator), a real sandbox, model and Portal.
 
 The app starts no task.

@@ -11,7 +11,7 @@ import type { ConnectorBody, ConnectorForm, ConnectorSaved, McpServer, ToolsStat
 import type { KitChoice, StarterAsk, StarterList, StarterSource } from './kit';
 import type { FileList, Preview, TerminalView } from './panel';
 import type { PortalTasks, ShareScope, ShareState } from './portal';
-import type { PresenceView, ScheduleInput, ScheduleList, ScheduleView } from './schedules';
+import type { PresenceView, ScheduleApp, ScheduledAppView, ScheduleInput, ScheduleList, ScheduleRule, ScheduleView, WakeView } from './schedules';
 
 export interface Api {
   Environment(): Promise<Environment>;
@@ -212,6 +212,14 @@ export interface Api {
   RunScheduleNow(id: string): Promise<void>;
   /** What a schedule's condition would read now. */
   ComputerPresence(): Promise<PresenceView>;
+  /** Whether Spark can wake this computer for a schedule, what the power plan allows, and when it is set to. */
+  ComputerWake(): Promise<WakeView>;
+  /** The next three times a rule is due (to show beside a cron expression); refuses a rule that cannot run. */
+  ScheduleTimes(rule: ScheduleRule): Promise<string[]>;
+  /** The apps from the Portal the member allowed that offer tasks to schedule. */
+  ScheduleApps(): Promise<ScheduleApp[]>;
+  /** The scheduled app runs going now, for a page loaded while they go. */
+  ScheduledAppRuns(): Promise<ScheduledAppView[]>;
   /** The language the page shows, for what Spark says outside it (notifications, the notification-area icon). */
   UseLanguage(lang: string): Promise<void>;
 }

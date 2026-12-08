@@ -1,5 +1,7 @@
 package desktop
 
+import "engineering-flow-platform-spark/internal/share"
+
 // What Spark itself says outside its page: the icon in the notification area
 // and the system's notifications of scheduled conversations. The page tells
 // the language it shows (UseLanguage); until it has, English.
@@ -12,6 +14,8 @@ type words struct {
 	runFailed                       string // with why
 	runStopped                      string // with the minutes it may take
 	runGaveUp                       string // with the hours a watch may take
+	runTaskDone                     string // an app's task, which said nothing of itself
+	attachedFiles                   string // the composer's label of a message's files (share.AttachedLabels)
 }
 
 var wordsOf = map[string]words{
@@ -27,6 +31,8 @@ var wordsOf = map[string]words{
 		runFailed:       "It did not finish: %s",
 		runStopped:      "It ran longer than %d minutes and was stopped.",
 		runGaveUp:       "Still not over after %d hours; the watch stopped.",
+		runTaskDone:     "The task is done.",
+		attachedFiles:   share.AttachedLabels[0],
 	},
 	"zh-Hans": {
 		trayTip:         "Spark – 定时对话在后台运行",
@@ -40,6 +46,8 @@ var wordsOf = map[string]words{
 		runFailed:       "没有完成：%s",
 		runStopped:      "运行超过 %d 分钟，已停止。",
 		runGaveUp:       "盯了 %d 小时还没完成，已停止。",
+		runTaskDone:     "任务已完成。",
+		attachedFiles:   share.AttachedLabels[1],
 	},
 	"zh-Hant-HK": {
 		trayTip:         "Spark – 定時對話在背景執行",
@@ -53,6 +61,8 @@ var wordsOf = map[string]words{
 		runFailed:       "未能完成：%s",
 		runStopped:      "執行超過 %d 分鐘，已停止。",
 		runGaveUp:       "盯了 %d 小時仍未完成，已停止。",
+		runTaskDone:     "任務已完成。",
+		attachedFiles:   share.AttachedLabels[2],
 	},
 }
 

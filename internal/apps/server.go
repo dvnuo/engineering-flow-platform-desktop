@@ -62,6 +62,10 @@ type Session struct {
 	// Spark what they log and carries out what the assistant asks of them.
 	Dev bool
 
+	// Scheduled is set for a session Spark opened out of sight to do one of
+	// the app's tasks on a schedule: no one is watching it.
+	Scheduled *Scheduled
+
 	allowed map[string]bool // what the member allowed and the app still asks for
 
 	mu    sync.Mutex
@@ -72,6 +76,17 @@ type Session struct {
 type link struct {
 	path string
 	root string // the folder it must stay in, links followed; "" for a file the member picked
+}
+
+// Scheduled is what a scheduled session is for, and how its page reports.
+type Scheduled struct {
+	Task string    // the task's id, as the app declares it
+	Name string    // the task's name
+	Due  time.Time // the time it came due; zero for a run started by hand
+	// Started is told when the page has loaded and asked what to do; Finish
+	// once, when it says it is done (ok) or failed, with its own words.
+	Started func()
+	Finish  func(ok bool, text string)
 }
 
 // Allowed says whether the app may use a permission now.
@@ -154,20 +169,26 @@ func (s *Server) base(sess *Session) string { return s.FramePrefix() + sess.ID +
 
 // Open starts a session for an app's files, with what it may use; its address is URL(session).
 func (s *Server) Open(app, name, owner string, files fs.FS, entry string, allowed []string) *Session {
-	return s.open(app, name, owner, files, entry, allowed, false)
+	return s.open(app, name, owner, files, entry, allowed, false, nil)
 }
 
 // OpenDev is Open for an app being made, tried beside its assistant's
 // conversation: its pages get Spark's helper.
 func (s *Server) OpenDev(app, name, owner string, files fs.FS, entry string, allowed []string) *Session {
-	return s.open(app, name, owner, files, entry, allowed, true)
+	return s.open(app, name, owner, files, entry, allowed, true, nil)
 }
 
-func (s *Server) open(app, name, owner string, files fs.FS, entry string, allowed []string, dev bool) *Session {
+// OpenScheduled is Open for one of the app's tasks, run on a schedule with
+// no one watching: what needs the member is refused (dispatch.go).
+func (s *Server) OpenScheduled(app, name, owner string, files fs.FS, entry string, allowed []string, task *Scheduled) *Session {
+	return s.open(app, name, owner, files, entry, allowed, false, task)
+}
+
+func (s *Server) open(app, name, owner string, files fs.FS, entry string, allowed []string, dev bool, task *Scheduled) *Session {
 	ctx, cancel := context.WithCancel(context.Background())
 	sess := &Session{
 		ID: randomID(16), App: app, Name: name, Owner: owner, Files: files, Entry: entry, Ctx: ctx, cancel: cancel, Dev: dev,
-		allowed: map[string]bool{}, links: map[string]link{}, picks: map[string]string{},
+		Scheduled: task, allowed: map[string]bool{}, links: map[string]link{}, picks: map[string]string{},
 	}
 	for _, p := range allowed {
 		sess.allowed[p] = true

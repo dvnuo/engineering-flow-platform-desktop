@@ -4,5 +4,12 @@
   "icon": "icon.png",
   "type": "spark",
   "entry": "index.html",
-  "permissions": ["files", "connector:jira"]
+  "permissions": ["files", "connector:jira"],
+  "scheduled": [
+    {
+      "id": "write-hello",
+      "name": "Write hello.txt",
+      "description": "Writes hello.txt, with the time, into the first folder you gave the app, or else its own folder."
+    }
+  ]
 }

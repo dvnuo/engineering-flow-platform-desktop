@@ -243,54 +243,83 @@ type AppOpening struct {
 // stops an app at its next opening. With the member's say still missing, it
 // answers Ask and opens nothing.
 func (a *App) AppOpen(id string) (AppOpening, error) {
-	h, err := a.appsHost()
-	if err != nil {
-		return AppOpening{}, err
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	list, err := a.toolbox().Portal().Apps(ctx)
+	l, err := a.listedApp(ctx, id)
 	if err != nil {
 		return AppOpening{}, err
 	}
+	if !l.card.Allowed {
+		return AppOpening{Ask: true, App: l.card}, nil
+	}
+	files, entry, err := a.appFiles(ctx, l)
+	if err != nil {
+		return AppOpening{}, err
+	}
+	a.recordOpen(l.app.ID)
+	return a.openSession(l.h, l.d, l.card, files, entry, l.allowed(), false), nil
+}
+
+// listed is an app of the Portal's list as just read, with what Spark keeps of it.
+type listed struct {
+	h    *appHost
+	d    *apps.Dispatcher
+	app  portalapi.SparkApp
+	card AppCard
+}
+
+// allowed is what the app may use now: what it asks for and the member allowed.
+func (l listed) allowed() []string {
+	grant, _ := l.d.Store.Grant(l.app.ID)
+	return apps.InForce(l.card.Permissions, grant.Permissions)
+}
+
+// listedApp finds an app in a list it reads afresh, so that a take-down on
+// the Portal stops it at its next opening or run.
+func (a *App) listedApp(ctx context.Context, id string) (listed, error) {
+	h, err := a.appsHost()
+	if err != nil {
+		return listed{}, err
+	}
+	list, err := a.toolbox().Portal().Apps(ctx)
+	if err != nil {
+		return listed{}, err
+	}
 	h.remember(list.Apps)
-	var app *portalapi.SparkApp
-	for i := range list.Apps {
-		if list.Apps[i].ID == id {
-			app = &list.Apps[i]
+	for _, app := range list.Apps {
+		if app.ID == id {
+			d := a.dispatcher(h)
+			return listed{h: h, d: d, app: app, card: a.card(d, app)}, nil
 		}
 	}
-	if app == nil {
-		return AppOpening{}, portalapi.ErrAppGone
-	}
-	d := a.dispatcher(h)
-	card := a.card(d, *app)
-	if !card.Allowed {
-		return AppOpening{Ask: true, App: card}, nil
-	}
-	data, ok := d.Store.Installed(app.ID, app.Bundle.SHA256)
+	return listed{}, portalapi.ErrAppGone
+}
+
+// appFiles are the app's files, downloaded the first time and when the Portal
+// has a newer release, and the page it opens with.
+func (a *App) appFiles(ctx context.Context, l listed) (fs.FS, string, error) {
+	data, ok := l.d.Store.Installed(l.app.ID, l.app.Bundle.SHA256)
 	if !ok {
-		if data, err = a.toolbox().Portal().AppBundle(ctx, *app); err != nil {
-			return AppOpening{}, err
+		var err error
+		if data, err = a.toolbox().Portal().AppBundle(ctx, l.app); err != nil {
+			return nil, "", err
 		}
-		if err := d.Store.Install(app.ID, app.Bundle.SHA256, data); err != nil {
-			return AppOpening{}, err
+		if err := l.d.Store.Install(l.app.ID, l.app.Bundle.SHA256, data); err != nil {
+			return nil, "", err
 		}
 	}
 	files, err := apps.Open(data)
 	if err != nil {
-		return AppOpening{}, err
+		return nil, "", err
 	}
-	entry := app.Entry
+	entry := l.app.Entry
 	if entry == "" {
 		entry = apps.DefaultEntry
 	}
 	if _, err := fs.Stat(files, entry); err != nil {
-		return AppOpening{}, fmt.Errorf("the app's page %s is not among its files", entry)
+		return nil, "", fmt.Errorf("the app's page %s is not among its files", entry)
 	}
-	grant, _ := d.Store.Grant(app.ID)
-	a.recordOpen(app.ID)
-	return a.openSession(h, d, card, files, entry, apps.InForce(card.Permissions, grant.Permissions), false), nil
+	return files, entry, nil
 }
 
 func (a *App) openSession(h *appHost, d *apps.Dispatcher, card AppCard, files fs.FS, entry string, allowed []string, dev bool) AppOpening {

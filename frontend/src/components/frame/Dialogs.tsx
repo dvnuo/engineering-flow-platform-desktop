@@ -398,6 +398,18 @@ function SettingsDialog() {
           />
         </div>
         {env.browser && <BrowserSetting off={env.settings.noBrowser} onPick={(noBrowser) => apply({ noBrowser })} />}
+        {env.signIn && (
+          <div className="setting" data-setting="sign-in">
+            <span className="setting-main">
+              <span className="setting-name">{t('startAtSignIn')}</span>
+              <small className="setting-hint">{t(isMac ? 'startAtSignInHintMac' : 'startAtSignInHint')}</small>
+            </span>
+            <button
+              type="button" role="switch" aria-checked={env.settings.startAtSignIn} aria-label={t('startAtSignIn')} className="toggle"
+              data-action="sign-in-switch" onClick={() => apply({ startAtSignIn: !env.settings.startAtSignIn })}
+            />
+          </div>
+        )}
         <ChatReadingSettings />
       </div>
 

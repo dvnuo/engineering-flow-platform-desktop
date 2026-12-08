@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"engineering-flow-platform-spark/internal/attach"
+	"engineering-flow-platform-spark/internal/schedule"
+	"engineering-flow-platform-spark/internal/store"
 )
 
 // What the member attaches to a message: files and folders put where the
@@ -89,6 +92,18 @@ func (a *App) AttachPaths(agent string, paths []string) ([]Attachment, error) {
 		out = append(out, Attachment{Name: name, Path: "/workspace/uploads/" + name + slash})
 	}
 	return out, nil
+}
+
+// missingFile names the first attached file that is no longer in the
+// assistant's project (a schedule's files are looked for at each run).
+func missingFile(info store.Agent, files []schedule.File) error {
+	for _, f := range files {
+		rel := strings.TrimPrefix(f.Path, schedule.Workspace)
+		if _, err := os.Stat(filepath.Join(info.Workspace, filepath.FromSlash(strings.TrimSuffix(rel, "/")))); err != nil {
+			return fmt.Errorf("the attached %s is no longer in the assistant's project", f.Name)
+		}
+	}
+	return nil
 }
 
 // maxPasted is the most AttachData takes: what is pasted passes through the

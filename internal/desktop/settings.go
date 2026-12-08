@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"engineering-flow-platform-spark/internal/autostart"
 	"engineering-flow-platform-spark/internal/lorica"
 	"engineering-flow-platform-spark/internal/portalapi"
 	"engineering-flow-platform-spark/internal/store"
@@ -26,6 +27,7 @@ type Environment struct {
 	WorkspaceRoot string         `json:"workspaceRoot"` // where new project folders go
 	PortalDefault string         `json:"portalDefault"` // the Portal this build uses when the settings name none
 	Browser       bool           `json:"browser"`       // this computer has the engine the browser beside a conversation needs
+	SignIn        bool           `json:"signIn"`        // Spark can start itself when the member signs in to the computer
 }
 
 func (a *App) demoDir() string { return filepath.Join(a.main.Dir(), "demo") }
@@ -80,7 +82,7 @@ func (a *App) workspaceRoot() string {
 // Environment reports the settings and whether lor works.
 func (a *App) Environment() Environment {
 	s := a.main.Settings()
-	env := Environment{Version: Version, Settings: s, WorkspaceRoot: a.workspaceRoot(), Browser: browserSupported()}
+	env := Environment{Version: Version, Settings: s, WorkspaceRoot: a.workspaceRoot(), Browser: browserSupported(), SignIn: autostart.Supported()}
 	env.PortalDefault, _ = portalapi.Normalize(PortalURL)
 	lor := a.lor()
 	if lor.Path == "" {
@@ -117,6 +119,17 @@ func (a *App) SaveSettings(s store.Settings) (Environment, error) {
 	if err := a.main.SaveSettings(s); err != nil {
 		return a.Environment(), err
 	}
+	// Stored first: the switch and what Windows or the Mac starts agree,
+	// as the switch is put back when the change cannot be made. The rest of
+	// the settings still take effect.
+	var signIn error
+	if before.StartAtSignIn != s.StartAtSignIn {
+		if err := autostart.Set(s.StartAtSignIn); err != nil {
+			s.StartAtSignIn = before.StartAtSignIn
+			_ = a.main.SaveSettings(s)
+			signIn = fmt.Errorf("Spark could not change what starts at sign-in: %w", err)
+		}
+	}
 	if before.Demo != s.Demo || before.LorPath != s.LorPath {
 		a.shutdown(context.Background())
 	} else if before.PortalURL != s.PortalURL && !s.Demo {
@@ -134,7 +147,7 @@ func (a *App) SaveSettings(s store.Settings) (Environment, error) {
 	if s.Demo {
 		a.seedDemo()
 	}
-	return a.Environment(), nil
+	return a.Environment(), signIn
 }
 
 // seedDemo gives the demo mode one agent to start with.

@@ -20,7 +20,7 @@
 // called, never as they load: this file imports them before its state exists.
 
 import type {
-  AgentChoice, AgentView, Api, AppCard, AppDraft, AppList, AppOpening, AppRelease, AppVisibility, Attachment,
+  AgentChoice, AgentView, Api, AppCard, AppDraft, AppList, AppOpening, AppRelease, AppTask, AppVisibility, Attachment,
   ConnectorForm, Environment, FormField, FormItem, FormValue, ManagedApp, ManagedView, McpServer, Message, Part,
   Permission, PortalTasks, Published, PublishReady, PublishStep, QuestionRequest, SearchHit, SearchResult, Session,
   Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState, WindowTarget,
@@ -28,7 +28,7 @@ import type {
 import { demoFolder, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './files';
 import { demoTerminals } from './terminal';
 import { demoBrowser } from './browser';
-import { demoSchedules } from './schedules';
+import { demoSchedules, scheduledCall } from './schedules';
 import { emit, handlers, id, lorAt, none, query, sleep, type Handler } from './core';
 import { mockForms } from './forms';
 import { assistantTypes, checkKit, kitStatus, kitView, mockList, mockSources } from './kit';
@@ -37,7 +37,7 @@ import { samplePage, trialPage } from './pages';
 export let settings: Settings = {
   lorPath: query.get('lor') === 'missing' ? '' : lorAt,
   workspaceRoot: 'C:\\workspace', demo: false, language: query.get('lang') ?? '', theme: query.get('theme') ?? '',
-  portalUrl: '', noBrowser: false,
+  portalUrl: '', noBrowser: false, startAtSignIn: false,
 };
 
 let appVersion = '0.31.1';
@@ -46,7 +46,7 @@ const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
   lorVersion: settings.lorPath || settings.demo ? 'lor 0.28.0 (mock)' : '', lorError: settings.lorPath || settings.demo ? '' : 'lor was not found',
   workspaceRoot: settings.demo ? 'C:\\Users\\me\\AppData\\Roaming\\Spark\\demo\\workspace' : settings.workspaceRoot,
-  browser: query.get('browser') !== 'none',
+  browser: query.get('browser') !== 'none', signIn: true,
 });
 
 export let agents: AgentView[] = query.get('empty') ? [] : [
@@ -609,6 +609,10 @@ const sampleApps: AppCard[] = [
 ];
 const allowedApps = new Set<string>();
 const appStorage = new Map<string, unknown>();
+/** The tasks a sample app declares for schedules, as an efp-app.json's "scheduled". */
+const sampleTasks: Record<string, AppTask[]> = {
+  'app-1': [{ id: 'daily-note', name: 'Write the daily note', description: 'Keeps a dated note in the app\'s storage.' }],
+};
 
 function appList(): AppList {
   if (!portalSignedIn) throw 'sign in to the EFP Portal first';
@@ -1054,8 +1058,10 @@ const mock: Api = {
   async AppAllow(appId) {
     allowedApps.add(appId);
   },
-  async AppCall(_session, method, params) {
+  async AppCall(session, method, params) {
     await sleep(method === 'spark.connector.run' ? 700 : 60);
+    const own = scheduledCall(session, method, JSON.parse(params) as Record<string, unknown>);
+    if (own !== undefined) return { result: own };
     try {
       return { result: appCall(method, JSON.parse(params) as Record<string, unknown>) };
     } catch (e) {
@@ -1486,6 +1492,13 @@ const mock: Api = {
     send: (agent, session, text, model, effort) => mock.SendMessage(agent, session, text, model, effort),
     busy: (agent, session) => find(agent, session).busy,
     seeded: (agent, title) => [...conversations(agent).values()].find((c) => c.session.title === title)?.session.id,
+    apps: () => appList().apps.filter((a) => a.allowed && sampleTasks[a.id]).map((a) => ({ id: a.id, name: a.name, tasks: sampleTasks[a.id] })),
+    app(appId) {
+      const card = appList().apps.find((a) => a.id === appId);
+      if (!card) throw 'this app is no longer available to you on the EFP Portal';
+      if (!card.allowed) throw 'the app asks for something you have not allowed: open it once and allow it, since a scheduled run cannot ask you';
+      return { card, allowed: card.permissions };
+    },
   }),
 };
 

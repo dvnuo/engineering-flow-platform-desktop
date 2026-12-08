@@ -18,10 +18,83 @@ type Manifest struct {
 	Type        string   `json:"type"`
 	Entry       string   `json:"entry"`
 	Permissions []string `json:"permissions"`
+	Scheduled   []Task   `json:"scheduled"`
 }
+
+// Task is work an app offers to do on a schedule, with no one watching: the
+// member picks when, in Spark's Scheduled view. Spark opens the app's page
+// out of sight and tells it which task to do (docs/APPS.md).
+type Task struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
+// Limits of the tasks an app declares.
+const (
+	MaxTasks           = 10
+	maxTaskID          = 40
+	maxTaskName        = 80
+	maxTaskDescription = 300
+)
 
 // DefaultEntry is the page an app opens with when its manifest names none.
 const DefaultEntry = "index.html"
+
+// ReadTasks reads only the tasks of an app's efp-app.json: what Spark takes
+// from the bundle of an app from the Portal, whose list says the rest.
+func ReadTasks(files fs.FS) ([]Task, error) {
+	data, err := fs.ReadFile(files, "efp-app.json")
+	if err != nil {
+		return nil, errors.New("the app has no efp-app.json")
+	}
+	var m struct {
+		Scheduled []Task `json:"scheduled"`
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, fmt.Errorf("efp-app.json is not JSON Spark can read: %v", err)
+	}
+	return cleanTasks(m.Scheduled)
+}
+
+func cleanTasks(in []Task) ([]Task, error) {
+	out := []Task{}
+	for _, t := range in {
+		t.ID = strings.TrimSpace(t.ID)
+		t.Name = strings.TrimSpace(t.Name)
+		t.Description = strings.TrimSpace(t.Description)
+		switch {
+		case !taskID(t.ID):
+			return nil, fmt.Errorf(`the scheduled task %q needs an "id" of lower-case letters, digits and dashes, at most %d`, t.ID, maxTaskID)
+		case t.Name == "" || len([]rune(t.Name)) > maxTaskName:
+			return nil, fmt.Errorf(`the scheduled task %q needs a "name" of at most %d characters`, t.ID, maxTaskName)
+		case len([]rune(t.Description)) > maxTaskDescription:
+			return nil, fmt.Errorf(`the "description" of the scheduled task %q is longer than %d characters`, t.ID, maxTaskDescription)
+		}
+		for _, seen := range out {
+			if seen.ID == t.ID {
+				return nil, fmt.Errorf("the scheduled task %q is named twice", t.ID)
+			}
+		}
+		out = append(out, t)
+	}
+	if len(out) > MaxTasks {
+		return nil, fmt.Errorf("an app declares at most %d scheduled tasks", MaxTasks)
+	}
+	return out, nil
+}
+
+func taskID(id string) bool {
+	if id == "" || len(id) > maxTaskID || id[0] == '-' {
+		return false
+	}
+	for _, c := range id {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
 
 // ReadManifest reads and checks the efp-app.json at the top of an app's files.
 func ReadManifest(files fs.FS) (Manifest, error) {
@@ -56,6 +129,9 @@ func ReadManifest(files fs.FS) (Manifest, error) {
 		}
 	}
 	m.Permissions = Declared(m.Permissions)
+	if m.Scheduled, err = cleanTasks(m.Scheduled); err != nil {
+		return Manifest{}, fmt.Errorf("efp-app.json: %v", err)
+	}
 	return m, nil
 }
 

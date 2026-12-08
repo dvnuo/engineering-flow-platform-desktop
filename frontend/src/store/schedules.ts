@@ -1,7 +1,7 @@
 // Scheduled conversations (internal/desktop/schedules.go): the list, kept
 // current by schedules:changed, and what the Scheduled view does with it.
 
-import { api, errorText, type ScheduleInput, type ScheduleList, type ScheduleView } from '../api';
+import { api, errorText, type ScheduledAppView, type ScheduleInput, type ScheduleList, type ScheduleView } from '../api';
 import { selectAgent } from './agents';
 import { fail, set, state, t, toast } from './core';
 
@@ -12,6 +12,34 @@ export async function loadSchedules() {
     putSchedules(await api.ListSchedules());
   } catch (e) {
     set({ schedules: { ...state.schedules, loading: false, error: errorText(e) } });
+  }
+}
+
+// --- scheduled app runs ---
+// Each loads its app's page in a frame that is never shown (ScheduledApps.tsx);
+// Go ends the run and says so.
+
+// The runs that ended since the page loaded: one listed by loadAppRuns as it
+// ended is not put back.
+const endedRuns = new Set<string>();
+
+export function addAppRun(run: ScheduledAppView) {
+  if (state.single || endedRuns.has(run.session) || state.appRuns.some((r) => r.session === run.session)) return;
+  set({ appRuns: [...state.appRuns, run] });
+}
+
+export function endAppRun(session: string) {
+  endedRuns.add(session);
+  set({ appRuns: state.appRuns.filter((r) => r.session !== session) });
+}
+
+/** The runs that went on before the page loaded (it was loaded again). */
+export async function loadAppRuns() {
+  if (state.single) return;
+  try {
+    for (const run of await api.ScheduledAppRuns()) addAppRun(run);
+  } catch {
+    // Spark's own call: nothing for the member to do
   }
 }
 
