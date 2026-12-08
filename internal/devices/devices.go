@@ -1,12 +1,16 @@
-// Package devices reaches the Android phones plugged into this computer, for
-// apps that collect test evidence (docs/APPS.md, the device permission): which
-// phones there are, the screenshots and screen recordings on them, their
-// bytes, removing them, and a new screenshot. Nothing else of a phone is
-// reached: a file is named only from the folders phones keep screenshots and
-// recordings in (MediaFolders), and only once it is listed there.
+// Package devices reaches the phones plugged into this computer, for apps
+// that collect test evidence (docs/APPS.md, the device permission) and for
+// assistants (efp phone): which phones there are, the screenshots and screen
+// recordings on them, their bytes, removing them, and a new screenshot.
+// Nothing else of a phone is reached: a file is named only from where phones
+// keep screenshots and recordings, and only once it is listed there.
 //
-// It runs the member's own adb, Android's platform-tools, which Spark does not
-// carry: Google's licence for them does not allow handing them on.
+// Android phones are reached through the member's own adb, Android's
+// platform-tools, which Spark does not carry: Google's licence for them does
+// not allow handing them on. HarmonyOS phones through the member's own hdc,
+// which comes with DevEco Studio, for the same reason (hdc.go). iPhones through
+// Apple's own device service, which the Apple Devices app or iTunes installs
+// on Windows and every Mac has (ios.go): Spark speaks its protocol itself.
 package devices
 
 import (
@@ -20,13 +24,27 @@ import (
 	"time"
 )
 
-// Phone is a phone adb sees.
+// The kinds of phone.
+const (
+	Android = "android"
+	Harmony = "harmony"
+	IPhone  = "ios"
+)
+
+// Phone is a phone plugged into this computer.
 type Phone struct {
 	Serial string `json:"serial"`
 	Model  string `json:"model"`
-	// State is adb's: "device" when it can be used, "unauthorized" until the
-	// member allows this computer on the phone, "offline" and others.
+	// State is "device" when it can be used, "unauthorized" until the member
+	// allows this computer on the phone, "offline" and others (adb's words).
 	State string `json:"state"`
+	// Platform is the kind of phone: Android, Harmony or IPhone.
+	Platform string `json:"platform"`
+	// CanScreenshot says a picture of its screen can be taken from here (an
+	// iPhone takes one only by its own buttons); CanRemove that its files can
+	// be removed from here (an iPhone's gallery is changed only on the phone).
+	CanScreenshot bool `json:"canScreenshot"`
+	CanRemove     bool `json:"canRemove"`
 }
 
 // Media is a screenshot or a screen recording on a phone.
@@ -68,6 +86,27 @@ var MediaFolders = []string{
 
 // ErrNoADB is the answer on a computer without adb.
 var ErrNoADB = errors.New("adb is not on this computer. Install Android's platform-tools (or Android Studio) and plug the phone in again")
+
+// ErrNoHDC is the answer on a computer without hdc.
+var ErrNoHDC = errors.New("hdc is not on this computer. Install DevEco Studio (or the HarmonyOS command line tools), put its toolchains folder on the PATH, and plug the phone in again")
+
+// ErrNoApple is the answer on a computer without Apple's device service.
+var ErrNoApple = errors.New("Apple's device service is not running on this computer. On Windows, install the Apple Devices app (or iTunes), open it once and plug the iPhone in again")
+
+// ErrNoTools is the answer when no kind of phone can be reached here.
+var ErrNoTools = errors.New("no phone can be reached from this computer: Android phones need adb (Android's platform-tools), " +
+	"HarmonyOS phones need hdc (DevEco Studio), and iPhones need the Apple Devices app or iTunes on Windows")
+
+// ErrCannotShoot is the answer for a screenshot of an iPhone.
+var ErrCannotShoot = errors.New("an iPhone takes a screenshot only on the phone itself (the side button with volume up); copy it from there")
+
+// ErrCannotRemove is the answer for removing files a phone keeps only its gallery may remove.
+var ErrCannotRemove = errors.New("this phone's screenshots and recordings are removed only on the phone itself, in its gallery")
+
+// missingTool says err is that of a kind of phone this computer has nothing for.
+func missingTool(err error) bool {
+	return errors.Is(err, ErrNoADB) || errors.Is(err, ErrNoHDC) || errors.Is(err, ErrNoApple)
+}
 
 // ErrNoPhone is the answer for a phone adb does not see now.
 var ErrNoPhone = errors.New("that phone is not plugged in any more, or USB debugging was switched off")

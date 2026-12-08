@@ -65,6 +65,8 @@
     target: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
     stitch: "M3 6h5v12H3zM9.5 6h5v12h-5zM16 6h5v12h-5z",
     check: "M5 12.5l4.5 4.5L19 7.5",
+    split: "M4 5h6v14H4zM14 5h6v14h-6zM12 3v18",
+    retest: "M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5M9 12.5l2 2 4-4.5",
   };
 
   function icon(name) {

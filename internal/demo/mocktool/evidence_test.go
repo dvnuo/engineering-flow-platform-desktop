@@ -39,6 +39,25 @@ func TestTheDemoAnswersTheUploadEvidenceApp(t *testing.T) {
 		t.Fatalf("FAIL's id: %v", id)
 	}
 
+	// A failed case's defect, closed since, with the screenshots of its retest; one downloaded is a picture.
+	cases := list["data"].(map[string]any)["executions"].([]any)
+	failed := cases[2].(map[string]any)
+	if failed["issueKey"] != "DEMO-203" || failed["executionStatus"] != "2" || failed["executionDefects"].([]any)[0].(map[string]any)["defectKey"] != "DEMO-311" {
+		t.Fatalf("the failed case: %v", failed)
+	}
+	defect := run(t, "jira", "issue", "get", "DEMO-311", "--fields", "attachment,status", "--json")["data"].(map[string]any)["fields"].(map[string]any)
+	if defect["status"].(map[string]any)["name"] != "Closed" || len(defect["attachment"].([]any)) != 4 {
+		t.Fatalf("the defect: %v", defect)
+	}
+	saved := filepath.Join(dir, "retest.png")
+	run(t, "jira", "attachment", "download", "70012", "--output", saved, "--json")
+	if data, err := os.ReadFile(saved); err != nil || !bytes.HasPrefix(data, []byte("\x89PNG")) {
+		t.Fatalf("download: %d bytes, %v", len(data), err)
+	}
+	if missing := run(t, "jira", "attachment", "download", "1", "--output", saved, "--json"); missing["ok"] != false {
+		t.Fatalf("an attachment that is not there: %v", missing)
+	}
+
 	// The page is read into a file, changed, written back as version + 1; a stale version is a conflict.
 	page := filepath.Join(dir, "page.xml")
 	read := run(t, "confluence", "page", "body-storage", "--output", page, "--id", "880231", "--json")

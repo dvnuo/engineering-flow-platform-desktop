@@ -1,8 +1,12 @@
 package mocktool
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,12 +17,83 @@ import (
 // the demo mode: a project with a test cycle of four cases, and a Confluence
 // page with a table of them. The page is kept in a file of the demo's, so a
 // change written to it is what the next read finds.
+//
+// Three cases ran on 7 December 2026 at 15:00, Hong Kong time: DEMO-202
+// failed on DEMO-313, still being fixed; DEMO-203 failed on DEMO-311, closed
+// since, with two screenshots of the retest; DEMO-204 was blocked by
+// DEMO-312, verified since.
+
+const demoRan = 1796626800000 // 2026-12-07 15:00 in Hong Kong, in ms
 
 var demoCases = []obj{
 	{"id": "5001", "issueKey": "DEMO-201", "summary": "Sign in with a password"},
-	{"id": "5002", "issueKey": "DEMO-202", "summary": "Sign in with a fingerprint"},
-	{"id": "5003", "issueKey": "DEMO-203", "summary": "Reset a forgotten password"},
-	{"id": "5004", "issueKey": "DEMO-204", "summary": "Sign out from settings"},
+	{"id": "5002", "issueKey": "DEMO-202", "summary": "Sign in with a fingerprint", "executionStatus": "2", "executedOnVal": demoRan,
+		"executionDefects": []obj{{"defectKey": "DEMO-313", "defectStatus": "In Progress", "defectSummary": "The fingerprint prompt shows twice"}}},
+	{"id": "5003", "issueKey": "DEMO-203", "summary": "Reset a forgotten password", "executionStatus": "2", "executedOnVal": demoRan,
+		"executionDefects": []obj{{"defectKey": "DEMO-311", "defectStatus": "Resolved", "defectSummary": "The reset mail never arrives"}}},
+	{"id": "5004", "issueKey": "DEMO-204", "summary": "Sign out from settings", "executionStatus": "4", "executedOnVal": demoRan,
+		"executionDefects": []obj{{"defectKey": "DEMO-312", "defectStatus": "Verified", "defectSummary": "Settings close when opened"}}},
+}
+
+// The defects, as `jira issue get --fields attachment,status` gives them:
+// what each was filed with on the 7th, and what its retest added on the 8th.
+var demoDefects = map[string]obj{
+	"DEMO-311": demoIssue("DEMO-311", "Closed", []obj{
+		{"id": "70011", "filename": "DEMO-311 no reset mail.png", "size": 48211, "created": "2026-12-07T15:02:10.000+0800"},
+		{"id": "70012", "filename": "Screenshot_20261208_093012.png", "size": 51200, "created": "2026-12-08T09:30:12.000+0800"},
+		{"id": "70013", "filename": "Screenshot_20261208_093140.png", "size": 49920, "created": "2026-12-08T09:31:40.000+0800"},
+		{"id": "70014", "filename": "retest notes.txt", "size": 120, "created": "2026-12-08T09:32:00.000+0800"},
+	}),
+	"DEMO-312": demoIssue("DEMO-312", "Verified", []obj{
+		{"id": "70021", "filename": "settings closing.png", "size": 40960, "created": "2026-12-07T15:05:00.000+0800"},
+	}),
+	"DEMO-313": demoIssue("DEMO-313", "In Progress", []obj{
+		{"id": "70031", "filename": "prompt twice.png", "size": 39000, "created": "2026-12-07T15:01:00.000+0800"},
+	}),
+}
+
+func demoIssue(key, status string, attachments []obj) obj {
+	return obj{"key": key, "fields": obj{"status": obj{"name": status}, "attachment": attachments}}
+}
+
+// demoAttachment is a defect's attachment of that id, or nil.
+func demoAttachment(id string) obj {
+	for _, issue := range demoDefects {
+		for _, a := range issue["fields"].(obj)["attachment"].([]obj) {
+			if a["id"] == id {
+				return a
+			}
+		}
+	}
+	return nil
+}
+
+// demoRetestPicture is a phone's screen after the retest: a page with a
+// green bar at the top, a few lines and a green tick.
+func demoRetestPicture() []byte {
+	img := image.NewRGBA(image.Rect(0, 0, 270, 585))
+	fill := func(x0, y0, x1, y1 int, c color.RGBA) {
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				img.SetRGBA(x, y, c)
+			}
+		}
+	}
+	fill(0, 0, 270, 585, color.RGBA{248, 249, 251, 255})
+	fill(0, 0, 270, 64, color.RGBA{35, 165, 90, 255})
+	for i := 0; i < 5; i++ {
+		fill(24, 110+i*34, 246-i*22, 124+i*34, color.RGBA{205, 210, 218, 255})
+	}
+	for y := 330; y < 420; y++ {
+		for x := 90; x < 180; x++ {
+			if dx, dy := x-135, y-375; dx*dx+dy*dy <= 45*45 {
+				img.SetRGBA(x, y, color.RGBA{35, 165, 90, 255})
+			}
+		}
+	}
+	var out bytes.Buffer
+	_ = png.Encode(&out, img)
+	return out.Bytes()
 }
 
 const demoPage = `<p>Regression of 2.4.0 on Android and iOS.</p>` +
@@ -96,7 +171,11 @@ func evidence(name string, args []string, has func(...string) bool, say func(any
 			}
 			list = append(list, e)
 		}
-		return say(obj{"executions": list, "recordsCount": len(list)}), true
+		statuses := obj{}
+		for id, name := range map[int]string{1: "PASS", 2: "FAIL", 3: "WIP", 4: "BLOCKED", -1: "UNEXECUTED"} {
+			statuses[fmt.Sprint(id)] = obj{"id": id, "name": name}
+		}
+		return say(obj{"status": statuses, "executions": list, "recordsCount": len(list)}), true
 	case name == "jira" && has("zephyr", "execution", "resolve"):
 		issue := flag(args, "issue")
 		for _, c := range demoCases {
@@ -126,6 +205,31 @@ func evidence(name string, args []string, has func(...string) bool, say func(any
 		}}), true
 	case name == "jira" && (has("zephyr", "attachment", "upload") || has("issue", "attachment", "upload")):
 		return say(obj{"uploaded": true}), true
+	case name == "jira" && has("issue", "get") && strings.Contains(flag(args, "fields"), "attachment"):
+		for _, a := range args {
+			if issue, ok := demoDefects[a]; ok {
+				return say(issue), true
+			}
+		}
+		return 0, false
+	case name == "jira" && has("attachment", "download"):
+		out := flag(args, "output")
+		var found obj
+		for _, a := range args {
+			if found == nil && !strings.HasPrefix(a, "-") {
+				found = demoAttachment(a)
+			}
+		}
+		if found == nil {
+			return fail("not_found", "no such attachment"), true
+		}
+		if out == "" {
+			return fail("invalid_args", "--output required"), true
+		}
+		if err := os.WriteFile(out, demoRetestPicture(), 0o600); err != nil {
+			return fail("invalid_args", "failed to write --output: "+err.Error()), true
+		}
+		return say(obj{"output": out, "saved": out}), true
 
 	case name == "confluence" && has("page", "body-storage"):
 		body, version := demoPageNow()
@@ -156,6 +260,10 @@ func evidence(name string, args []string, has func(...string) bool, say func(any
 
 	case name == "inspect-image" && has("inspect"):
 		question, _ := os.ReadFile(flag(args, "prompt-file"))
+		if strings.Contains(string(question), "the phone's home screen") {
+			// Phone screenshots asks about a picture its hash is not sure of: the demo cannot look.
+			return say(obj{"result": obj{"answer": "No.", "model": "gpt-5.4"}}), true
+		}
 		if !strings.Contains(string(question), "Check points:") {
 			return 0, false
 		}

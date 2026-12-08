@@ -17,7 +17,6 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"engineering-flow-platform-spark/internal/apps"
-	"engineering-flow-platform-spark/internal/devices"
 	"engineering-flow-platform-spark/internal/hosttools"
 	"engineering-flow-platform-spark/internal/portalapi"
 )
@@ -69,17 +68,12 @@ func (a *App) dispatcher(h *appHost) *apps.Dispatcher {
 		return d
 	}
 	home, _ := os.UserHomeDir()
-	// The demo's apps reach a made-up phone; everyone else's, the member's adb.
-	var phones devices.Bridge = &devices.ADB{}
-	if a.main.Settings().Demo {
-		phones = &devices.Demo{}
-	}
 	d := &apps.Dispatcher{
 		Store:   apps.NewStore(dir),
 		Server:  h.server,
 		Tools:   toolRunner{a},
 		Dialogs: appDialogs{a},
-		Devices: phones,
+		Devices: a.phones(),
 		Model:   toolRunner{a},
 		Private: []string{a.main.Dir(), tools.DataDir, tools.BinDir},
 		Home:    home,

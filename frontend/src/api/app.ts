@@ -11,6 +11,8 @@ export interface Settings {
   portalUrl: string;
   /** Assistants may not use the browser beside their conversation. */
   noBrowser: boolean;
+  /** Assistants may not reach the phones plugged into this computer (efp phone). */
+  noPhones: boolean;
   /** Spark starts in the background when the member signs in to the computer, so schedules run. */
   startAtSignIn: boolean;
 }

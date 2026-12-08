@@ -408,11 +408,11 @@ func sparkApps() []sparkApp {
 			{id: "app-3", name: "Team checklist", description: "The same example, shared by a colleague", owner: "Chan Tai Man",
 				permissions: []string{}, bundle: bundle, icon: icon, version: "1a2b3c4d5e6f", entry: "index.html"},
 			evidence("app-4", "Phone screenshots", "A phone's screenshots copied and sorted into a folder per test case",
-				"7e57e71de4c1", exampleapps.PhoneScreenshots(), "files", "device"),
+				"7e57e71de4d1", exampleapps.PhoneScreenshots(), "files", "device", "model"),
 			evidence("app-5", "Stitch and compress", "A case's screenshots stitched, its recordings compressed",
 				"7e57e71de4c2", exampleapps.StitchAndCompress(), "files"),
 			evidence("app-6", "Upload evidence", "Each case's evidence checked and uploaded to Zephyr or Confluence",
-				"7e57e71de4c3", exampleapps.UploadEvidence(), "files", "model", "connector:jira", "connector:confluence"),
+				"7e57e71de4d3", exampleapps.UploadEvidence(), "files", "model", "connector:jira", "connector:confluence"),
 		}
 	})
 	return sparkList

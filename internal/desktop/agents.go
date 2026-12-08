@@ -58,7 +58,7 @@ func (a *App) hub(name string) (*chat.Hub, error) {
 	}
 	h := chat.New(agent.Name, agent.Workspace, lor, st, a.emit)
 	h.Tools = tools
-	h.Builtins = []hosttools.Builtin{a.appDev().Builtin(agent.Name), a.browserBuiltin(agent.Name), a.scheduleBuiltin(agent.Name)}
+	h.Builtins = []hosttools.Builtin{a.appDev().Builtin(agent.Name), a.browserBuiltin(agent.Name), a.scheduleBuiltin(agent.Name), a.phoneBuiltin(agent.Name)}
 	h.Kit = a.kitSource(agent.Name)
 	h.Usage = a.recordCall
 	a.hubs[name] = h

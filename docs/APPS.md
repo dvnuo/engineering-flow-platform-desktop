@@ -159,7 +159,7 @@ the foot of the Apps view tries an app from any folder.
 | Permission | What the member is told | What it allows |
 | --- | --- | --- |
 | `files` | Folders and files you pick | `spark.files.*` on folders the member picked for the app |
-| `device` | Android phones plugged into this computer: take a screenshot of what they show, and see, copy and remove their screenshots and screen recordings | `spark.device.*` |
+| `device` | Phones plugged into this computer (Android, HarmonyOS, iPhone): take a screenshot of what they show, and see, copy and remove their screenshots and screen recordings | `spark.device.*` |
 | `model` | Your Image analysis model: send it pictures the app was given or made, with the app's questions | `spark.model.ask` |
 | `connector:jira` (also `confluence`, `jenkins`, `nexus`, `heet`, `splunk`) | Jira, as you: read and change things there | `spark.connector.run` of that connector's tool, with the member's own settings |
 
@@ -231,14 +231,28 @@ path, and so are an option's value (`--file=x`, `-fx`) and what follows an
 app. Text that is no path is fine; write `-R o/r` rather than `-Ro/r`. A run ends
 when the app closes. The tool has to be switched on under Connectors.
 
-**Phones** (`device`): the Android phones plugged into the member's computer,
-through their own adb (Android's platform-tools; Spark does not carry it).
-Only screenshots and screen recordings are reached, in the folders phones
-keep them in (`DCIM/Screenshots`, `Pictures/Screenshots`, `Movies` and the
-makers' screen-recorder folders), never the camera's photos or anything else.
+**Phones** (`device`): the phones plugged into the member's computer by USB.
+Only screenshots and screen recordings are reached, never anything else.
+
+- Android, through the member's own adb (Android's platform-tools; Spark does
+  not carry it): the folders phones keep them in (`DCIM/Screenshots`,
+  `Pictures/Screenshots`, `Movies` and the makers' screen-recorder folders),
+  never the camera's photos.
+- HarmonyOS, through the member's own hdc (DevEco Studio's; not carried
+  either), with developer options on. From API 21 the gallery's screenshot
+  and recording albums are reached, and can be removed. Before, mediatool
+  gives the gallery's files with no album: the newest 500 pictures and
+  recordings are listed, the camera's too, and none can be removed from
+  here.
+- iPhone, through Apple's own device service (the Apple Devices app or iTunes
+  on Windows; every Mac has it), once the phone trusts the computer (tap
+  Trust on it when Apple Devices, iTunes or the Finder asks). The DCIM
+  folders' PNG files (screenshots) and MP4 files (screen recordings) are
+  listed, never the camera's HEIC, JPG and MOV. An iPhone takes a screenshot
+  only by its own buttons, and nothing is removed from it here.
 
 ```js
-const phones = await spark.device.phones();          // [{serial, model, state}]; state "device" when usable
+const phones = await spark.device.phones();          // [{serial, model, state, platform, canScreenshot, canRemove}]
 const files = await spark.device.media(serial);      // [{path, name, size, modified, kind: 'picture'|'video'}], newest first
 await spark.device.pull(serial, [files[0].path], folder.id, 'inbox'); // [{path, name, size, skipped}]
 await spark.device.remove(serial, files.map((f) => f.path));          // from the member's click only
@@ -249,10 +263,14 @@ await spark.device.screenshot(serial, folder.id, 'inbox/now.png');    // {name, 
 picked, under `dir`), keeping the time each was taken. A file already there
 with the same size is skipped, so pulling again brings only what is new; one
 of another size gets a name of its own (`name (2).png`). A path the phone
-does not list now is refused. An error says what the member can do: no adb on
-the computer (`-32002`), a phone that has not allowed this computer yet
+does not list now is refused. An error says what the member can do: nothing
+to reach the phone with (`-32002`), a phone that has not allowed this computer yet
 (unlock it and allow USB debugging), a phone unplugged. `state` other than
-`"device"` (`"unauthorized"`, `"offline"`) means the phone cannot be used yet.
+`"device"` (`"unauthorized"`, `"offline"`, an iPhone's `"locked"`) means the phone
+cannot be used yet. `platform` is `"android"`, `"harmony"` or `"ios"`; show
+the screenshot and remove buttons only where `canScreenshot` and `canRemove`
+say so. With nothing on the computer to reach any kind of phone, `phones`
+fails with `-32002`, saying what each kind needs.
 `remove`, like `pickFolder`, is taken only while the member works in the app:
 call it from their click, after showing them what goes.
 
