@@ -188,7 +188,8 @@
     var here = state.current !== INBOX && E.jiraIds(state.current).length > 0;
     var answer = await UI.ask(t("ruleAsk"), {
       title: t("ruleTitle"), input: state.settings.rule,
-      choices: (here ? [{ value: "here", text: t("ruleHere") }] : []).concat([{ value: "all", text: t("ruleAll") }]),
+      // The last is the main one, which Enter picks: the folder open, when one is.
+      choices: [{ value: "all", text: t("ruleAll") }].concat(here ? [{ value: "here", text: t("ruleHere") }] : []),
     });
     if (!answer) return;
     var rule = answer.text.trim() || "{folder}_{nn}";
@@ -208,12 +209,23 @@
     var preview = plan.slice(0, 8).map(function (p) { return p.from + "  →  " + p.to; }).join("\n") + (plan.length > 8 ? "\n…" : "");
     if (!(await UI.ask(preview, { title: t("rulePreview", { n: plan.length }), yes: t("rename") }))) return;
     // Through names of their own first, so that no rename lands on a name another still has.
-    for (var j = 0; j < plan.length; j++) {
-      plan[j].temp = ".renaming-" + j + "-" + plan[j].from;
-      await spark.files.move(state.root.id, E.rel(plan[j].folder, plan[j].from), E.rel(plan[j].folder, plan[j].temp));
-    }
-    for (var k = 0; k < plan.length; k++) {
-      await spark.files.move(state.root.id, E.rel(plan[k].folder, plan[k].temp), E.rel(plan[k].folder, plan[k].to));
+    // When a move fails, the files still under those names get their old ones back.
+    var held = [];
+    try {
+      for (var j = 0; j < plan.length; j++) {
+        plan[j].temp = ".renaming-" + j + "-" + plan[j].from;
+        await spark.files.move(state.root.id, E.rel(plan[j].folder, plan[j].from), E.rel(plan[j].folder, plan[j].temp));
+        held.push(plan[j]);
+      }
+      while (held.length) {
+        await spark.files.move(state.root.id, E.rel(held[0].folder, held[0].temp), E.rel(held[0].folder, held[0].to));
+        held.shift();
+      }
+    } catch (err) {
+      for (var k = 0; k < held.length; k++) {
+        await spark.files.move(state.root.id, E.rel(held[k].folder, held[k].temp), E.rel(held[k].folder, held[k].from)).catch(function () {});
+      }
+      throw err;
     }
     state.selected = [];
     UI.say(t("renamed", { n: plan.length }));
@@ -362,20 +374,18 @@
 
   // Every few seconds, while nothing else runs: new files in the folder
   // shown (Phone screenshots copies into it), and new folders.
-  var ticking = false;
   function tick() {
-    if (ticking || UI.isBusy() || !state.root || document.hidden) return;
-    ticking = true;
-    (async function () {
-      var names = await E.caseFolders(state.root);
-      var changed = names.join("|") !== state.folders.map(function (f) { return f.name; }).join("|");
-      if (changed) await refreshFolders();
-      if (UI.isBusy()) return;
+    if (!state.root) return;
+    UI.between(async function () {
+      // Every folder's count: the other apps change them too.
+      var before = JSON.stringify([state.inboxCount, state.folders]);
+      await refreshFolders();
+      var changed = JSON.stringify([state.inboxCount, state.folders]) !== before;
       if ((await refreshFiles(false)) || changed) {
         renderSide();
         renderMain();
       }
-    })().catch(function () {}).then(function () { ticking = false; });
+    });
   }
 
   function onKey(e) {

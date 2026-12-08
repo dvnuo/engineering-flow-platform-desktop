@@ -34,24 +34,35 @@
 
   // What a rule renames in a case folder: its files whose names hold no
   // Jira ID yet, in the order they were taken, each to a name no other file
-  // there has. entries: the folder's listing. Returns [{from, to}], or none
-  // when the folder's name holds no ID.
+  // there has. A rule with {n} or {nn} goes on from the numbers taken
+  // already: after _01 and _02, the next file is _03. entries: the folder's
+  // listing. Returns [{from, to}], or none when the folder's name holds no ID.
   function renamePlan(rule, folder, entries) {
     var id = E.jiraIds(folder)[0];
     if (!id) return [];
     var files = entries.filter(function (e) {
-      return !e.dir && E.kindOf(e.name) !== "other" && E.jiraIds(E.stem(e.name)).length === 0;
+      return !e.dir && e.name[0] !== "." && E.kindOf(e.name) !== "other" && E.jiraIds(E.stem(e.name)).length === 0;
     }).sort(E.compareTaken);
     var summary = folder.slice(folder.indexOf(id) + id.length).replace(/^[\s_\-–:]+/, "").trim();
-    var wanted = files.map(function (e, n) {
-      return nameByRule(rule, { id: id, folder: folder, summary: summary, n: n + 1, name: e.name, modified: e.modified });
-    });
     var keep = entries.map(function (e) { return e.name; }).filter(function (name) {
       return !files.some(function (f) { return f.name === name; });
     });
-    var names = E.uniqueNames(wanted, keep);
+    var used = {};
+    keep.forEach(function (name) { used[name.toLowerCase()] = true; });
+    var numbered = /\{nn?\}/.test(rule || "");
+    var next = 1;
     var plan = [];
-    files.forEach(function (f, n) { if (names[n] !== f.name) plan.push({ from: f.name, to: names[n] }); });
+    files.forEach(function (f) {
+      var name = function (n) { return nameByRule(rule, { id: id, folder: folder, summary: summary, n: n, name: f.name, modified: f.modified }); };
+      var to = name(next);
+      if (numbered) {
+        for (var tries = 0; used[to.toLowerCase()] && tries < 10000; tries++) to = name(++next);
+        next++;
+      }
+      if (used[to.toLowerCase()]) to = E.uniqueNames([to], Object.keys(used))[0];
+      used[to.toLowerCase()] = true;
+      if (to !== f.name) plan.push({ from: f.name, to: to });
+    });
     return plan;
   }
 

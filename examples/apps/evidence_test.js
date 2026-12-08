@@ -76,6 +76,9 @@ test("Jira IDs are read from names", () => {
   assert.deepStrictEqual(E.jiraIds("demo-12 lower case"), []);
   assert.deepStrictEqual(E.jiraIds("DEMO-0"), []);
   assert.deepStrictEqual(E.jiraIds("XDEMO-12a"), []);
+  assert.deepStrictEqual(E.jiraIds("IMG-20261207-WA0001"), [], "a chat app's picture: a day, not an issue");
+  assert.deepStrictEqual(E.jiraIds("VID-20261207-WA0002 DEMO-12"), ["DEMO-12"]);
+  assert.deepStrictEqual(E.jiraIds("DEMO-20261399"), ["DEMO-20261399"], "not a day");
 });
 
 test("kinds, stems and orders", () => {
@@ -121,15 +124,31 @@ test("a rule renames a case folder's files without an ID, in the order taken", (
     { name: "DEMO-12 Login.png", modified: "2026-12-07T03:00:00Z" }, // made by a stitch: kept
     { name: "DEMO-12 Login_02.png", modified: "2026-12-07T01:00:00Z" }, // in the way of a new name
     { name: "notes.txt", modified: "2026-12-07T01:00:00Z" },
+    { name: ".renaming-0-Screenshot_9.png", modified: "2026-12-07T01:00:00Z" }, // a rename's own: left alone
     { name: "sub", dir: true, modified: "" },
   ];
   assert.deepStrictEqual(S.renamePlan("{folder}_{nn}", "DEMO-12 Login", entries), [
     { from: "Screenshot_1.png", to: "DEMO-12 Login_01.png" },
-    { from: "Screenshot_2.png", to: "DEMO-12 Login_02 (2).png" },
+    { from: "Screenshot_2.png", to: "DEMO-12 Login_03.png" },
   ]);
   assert.deepStrictEqual(S.renamePlan("{id} {summary} {n}", "AOS_DEMO-12_Login", entries.slice(0, 2)),
     [{ from: "Screenshot_1.png", to: "DEMO-12 Login 1.png" }, { from: "Screenshot_2.png", to: "DEMO-12 Login 2.png" }]);
+  assert.deepStrictEqual(S.renamePlan("{id}", "DEMO-12", entries.slice(0, 2)),
+    [{ from: "Screenshot_1.png", to: "DEMO-12.png" }, { from: "Screenshot_2.png", to: "DEMO-12 (2).png" }], "a rule without a number");
   assert.deepStrictEqual(S.renamePlan("{id}", "notes", entries), [], "a folder without an ID is no case's");
+});
+
+test("a rule run again goes on from the numbers taken", () => {
+  const entries = [
+    { name: "DEMO-12_01.png", modified: "2026-12-07T02:00:10Z" },
+    { name: "DEMO-12_02.png", modified: "2026-12-07T02:00:20Z" },
+    { name: "Screenshot_4.png", modified: "2026-12-07T02:00:40Z" },
+    { name: "Screenshot_3.png", modified: "2026-12-07T02:00:30Z" },
+  ];
+  assert.deepStrictEqual(S.renamePlan("{id}_{nn}", "DEMO-12", entries), [
+    { from: "Screenshot_3.png", to: "DEMO-12_03.png" },
+    { from: "Screenshot_4.png", to: "DEMO-12_04.png" },
+  ]);
 });
 
 test("what is made is named after the case folder", () => {

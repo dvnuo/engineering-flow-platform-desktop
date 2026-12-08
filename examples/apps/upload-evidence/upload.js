@@ -17,7 +17,7 @@
     listings.forEach(function (l) {
       var folderIds = l.dir && l.dir !== E.INBOX ? E.jiraIds(l.dir) : [];
       l.entries.forEach(function (e) {
-        if (e.dir || E.kindOf(e.name) === "other") return;
+        if (e.dir || e.name[0] === "." || E.kindOf(e.name) === "other") return;
         var ids = E.jiraIds(E.stem(e.name));
         if (!ids.length && folderIds.length === 1) ids = folderIds;
         if (ids.length > 1) several.push(E.rel(l.dir, e.name));

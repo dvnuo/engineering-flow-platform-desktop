@@ -15,13 +15,17 @@
 
   var ID = /(^|[^A-Za-z0-9])([A-Z][A-Z0-9]+-[1-9][0-9]*)(?![0-9A-Za-z])/g;
 
+  // A day as a number (20261207): what chat apps name pictures by
+  // ("IMG-20261207-WA0001.jpg"), not an issue.
+  var DAY = /-(19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/;
+
   // The Jira IDs a name holds, each once, in the order they come. An
   // underscore parts words, as testers name their folders ("AOS_DEMO-12"),
   // so a project key with one in it is not read.
   function jiraIds(name) {
     var out = [];
     String(name || "").replace(ID, function (_, lead, id) {
-      if (out.indexOf(id) < 0) out.push(id);
+      if (!DAY.test(id) && out.indexOf(id) < 0) out.push(id);
       return _;
     });
     return out;
@@ -159,10 +163,11 @@
     return (await spark.files.list(folder.id, dir)).entries;
   }
 
-  // The pictures, recordings and zips of a folder, oldest first; none when it is not there.
+  // The pictures, recordings and zips of a folder, oldest first (those whose
+  // name starts with a dot left out); none when it is not there.
   async function media(folder, dir) {
     var entries = await list(folder, dir).catch(function () { return []; });
-    return entries.filter(function (e) { return !e.dir && kindOf(e.name) !== "other"; })
+    return entries.filter(function (e) { return !e.dir && e.name[0] !== "." && kindOf(e.name) !== "other"; })
       .map(function (e) { return { dir: dir, name: e.name, size: e.size, modified: e.modified, kind: kindOf(e.name) }; })
       .sort(compareTaken);
   }

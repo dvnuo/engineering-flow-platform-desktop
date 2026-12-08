@@ -118,7 +118,8 @@
     document.body.appendChild(box);
     openDialogs++;
     return function () {
-      if (box.parentNode) box.parentNode.removeChild(box);
+      if (!box.parentNode) return;
+      box.parentNode.removeChild(box);
       openDialogs--;
     };
   }
@@ -212,6 +213,7 @@
   // ---- one step at a time ----
 
   var busy = false;
+  var background = null; // the work done between steps, while it runs
 
   // Runs a step; a click while one runs is told to wait, and an error is the note.
   async function step(fn) {
@@ -224,6 +226,8 @@
     // An error is about the step before; this one starts afresh.
     if (saidBad()) say("");
     try {
+      // What was started between steps ends first: the two never run together.
+      if (background) await background;
       await fn();
     } catch (err) {
       say(t("failed", { error: message(err) }), "bad");
@@ -235,8 +239,16 @@
 
   function isBusy() { return busy || openDialogs > 0; }
 
+  // Runs work of the app's own between steps (what a timer looks for), only
+  // when no step, dialog or other such work runs; a step started meanwhile
+  // waits for it. Errors are the work's own to tell.
+  function between(fn) {
+    if (background || isBusy() || document.hidden) return;
+    background = Promise.resolve().then(fn).catch(function () {}).then(function () { background = null; });
+  }
+
   root.UI = {
     words: words, h: h, fill: fill, option: option, sizeText: sizeText, message: message, icon: icon,
-    say: say, ask: ask, view: view, menu: menu, empty: empty, step: step, isBusy: isBusy,
+    say: say, ask: ask, view: view, menu: menu, empty: empty, step: step, isBusy: isBusy, between: between,
   };
 })(this);

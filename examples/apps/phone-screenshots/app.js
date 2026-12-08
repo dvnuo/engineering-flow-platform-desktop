@@ -143,7 +143,10 @@
       UI.say(t("clearPhoneNone"));
       return;
     }
-    if (!(await UI.ask(t("clearPhoneAsk", { n: media.length, model: p.model }), { title: t("clearPhoneTitle"), yes: t("clearPhoneYes"), danger: true }))) return;
+    // Those never copied here are named: removing them loses them.
+    var waiting = media.filter(function (m) { return !state.pulled[p.serial + "|" + m.path + "|" + m.size]; }).length;
+    var text = t("clearPhoneAsk", { n: media.length, model: p.model }) + (waiting ? "\n\n" + t("clearPhoneWaiting", { n: waiting }) : "");
+    if (!(await UI.ask(text, { title: t("clearPhoneTitle"), yes: t("clearPhoneYes"), danger: true }))) return;
     var removed = await spark.device.remove(p.serial, media.map(function (m) { return m.path; }));
     Object.keys(state.pulled).forEach(function (k) { if (k.indexOf(p.serial + "|") === 0) delete state.pulled[k]; });
     await savePulled();
@@ -391,12 +394,11 @@
   // Every few seconds, while nothing else runs: the phone's new pictures when
   // asked to, new files in the folder shown (an import, a copy), new folders,
   // and now and then the phones plugged in.
-  var ticking = false, ticks = 0;
+  var ticks = 0;
   function tick() {
-    if (ticking || UI.isBusy() || !state.root || document.hidden) return;
-    ticking = true;
-    ticks++;
-    (async function () {
+    if (!state.root) return;
+    UI.between(async function () {
+      ticks++;
       if (state.autoPull && usable()) {
         await pullNew(true).catch(function (err) {
           state.autoPull = false;
@@ -404,20 +406,20 @@
           UI.say(t("failed", { error: UI.message(err) }), "bad");
         });
       }
-      var names = await E.caseFolders(state.root);
-      var changed = names.join("|") !== state.folders.map(function (f) { return f.name; }).join("|");
-      if (changed) await refreshFolders();
-      if (UI.isBusy()) return;
+      // Every folder's count: the other apps change them too.
+      var before = JSON.stringify([state.inboxCount, state.folders]);
+      await refreshFolders();
+      var changed = JSON.stringify([state.inboxCount, state.folders]) !== before;
       if ((await refreshFiles(false)) || changed) {
         renderSide();
         renderMain();
       }
       if (ticks % 5 === 0) {
-        var before = JSON.stringify([state.phones, state.noADB]);
+        var phones = JSON.stringify([state.phones, state.noADB]);
         await refreshPhones();
-        if (JSON.stringify([state.phones, state.noADB]) !== before && !UI.isBusy()) renderBar();
+        if (JSON.stringify([state.phones, state.noADB]) !== phones) renderBar();
       }
-    })().catch(function () {}).then(function () { ticking = false; });
+    });
   }
 
   function onKey(e) {

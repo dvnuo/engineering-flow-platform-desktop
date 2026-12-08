@@ -382,9 +382,11 @@
   }
 
   // Writes each case's status and evidence links into its row, reading the
-  // page again when someone changed it meanwhile.
+  // page again when someone changed it meanwhile. Returns the IDs of the cases
+  // done: all of them when no column is to be written, else those with a row.
   async function writeRows(edits) {
     var s = pageSettings();
+    if (s.statusCol < 0 && s.evidenceCol < 0) return edits.map(function (e) { return e.id; });
     var header = state.confluence.tables[s.table].rows[0].cells.map(function (c) { return c.text; }).join("|");
     for (var attempt = 0; attempt < 3; attempt++) {
       var page = await readPage(state.confluence.id);
@@ -392,9 +394,11 @@
       if (!table || table.rows[0].cells.map(function (c) { return c.text; }).join("|") !== header) {
         throw new Error(t("tableChanged"));
       }
-      var cells = [];
+      var cells = [], written = [];
       edits.forEach(function (e) {
-        U.rowsFor(table, s.idCol, e.id).forEach(function (row) {
+        var rows = U.rowsFor(table, s.idCol, e.id);
+        if (rows.length) written.push(e.id);
+        rows.forEach(function (row) {
           var r = table.rows[row];
           if (s.statusCol >= 0 && r.cells[s.statusCol]) {
             var inner = page.xml.slice(r.cells[s.statusCol].innerStart, r.cells[s.statusCol].innerEnd);
@@ -406,12 +410,12 @@
           }
         });
       });
-      if (!cells.length) return;
+      if (!cells.length) return written;
       await spark.files.writeText("app", "confluence/page.xml", U.editCells(page.xml, table, cells));
       try {
         await tool("confluence", ["page", "update", "--id", page.id, "--version", String(page.version + 1), "--minor-edit", "--body-file", "confluence/page.xml"]);
         state.confluence = await readPage(page.id);
-        return;
+        return written;
       } catch (err) {
         if (err.code !== "conflict" && err.status !== 409) throw err;
       }
@@ -454,6 +458,11 @@
     if (target === "confluence" && !state.confluence) throw new Error(t("needTarget"));
     var tried = cases.filter(function (c) { return c.files.some(function (f) { return f.checked; }); });
     if (!tried.length) throw new Error(t("nothingChecked"));
+    // More than one goes: each with the result it will have, said once before any goes.
+    if (tried.length > 1) {
+      var list = tried.map(function (c) { return c.id + " · " + t(c.status); }).join("\n");
+      if (!(await UI.ask(t("uploadManyAsk", { n: tried.length, list: list }), { title: t("uploadChecked", { n: tried.length }), yes: t("upload") }))) return;
+    }
     var rows = [];
     for (var i = 0; i < tried.length; i++) {
       var c = tried[i];
@@ -484,8 +493,13 @@
     }
     if (rows.length) {
       try {
-        await writeRows(rows);
-        rows.forEach(function (r) { r.c.done = ""; r.c.uploaded = true; });
+        var written = await writeRows(rows);
+        rows.forEach(function (r) {
+          r.c.done = "";
+          // Its files went up, but no row of the table is its: nothing says so on the page.
+          if (written.indexOf(r.id) >= 0) r.c.uploaded = true;
+          else r.c.problem = t("noRow", { id: r.id });
+        });
       } catch (err) {
         rows.forEach(function (r) { r.c.done = ""; r.c.problem = t("failed", { error: UI.message(err) }); });
       }
@@ -823,14 +837,19 @@
 
   // Every few seconds, while nothing else runs and nothing is being typed:
   // the evidence the other two apps made meanwhile.
-  var ticking = false;
+  function typing() {
+    var el = document.activeElement;
+    return Boolean(el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && el.type !== "checkbox");
+  }
+
   function tick() {
-    var typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.type !== "checkbox";
-    if (ticking || UI.isBusy() || typing || !state.root || document.hidden) return;
-    ticking = true;
-    scanCases().then(function (changed) {
-      if (changed && !UI.isBusy()) redraw();
-    }).catch(function () {}).then(function () { ticking = false; });
+    if (typing() || !state.root) return;
+    UI.between(async function () {
+      // What was found is drawn now, or at the next tick that finds the member not typing.
+      if (!(await scanCases())) return;
+      if (typing()) state.signature = "";
+      else redraw();
+    });
   }
 
   async function start() {
