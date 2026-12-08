@@ -144,6 +144,7 @@ export interface State {
   single: WindowTarget | null;
   elsewhere: Record<string, true>; // conversations open in windows of their own, by chatKey; the main window's
   order: Record<string, string[]>; // by agent: the order the member dragged its conversations into; none is by latest activity
+  pinned: Record<string, string[]>; // by agent: the conversations pinned to the top of its list, the latest pinned first
   panel: Panel | null; // the tab the panel beside the conversation shows; null when it is closed
   preview: PreviewState | null; // what its Preview tab shows
   trial: Trial | null; // the app being made, tried in its App tab (trial.ts)
@@ -277,7 +278,7 @@ export let state: State = {
   sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, tools: null, toolsBusy: '', update: null,
   kits: {}, apps: noListing, running: null, opening: '', icons: {}, making: [], publish: null, schedules: noListing, appRuns: [],
   view: 'agents', connector: '', app: '', schedule: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,
-  dialog: null, toasts: [], pane: true, single: null, elsewhere: {}, order: {}, panel: null, preview: null, trial: null,
+  dialog: null, toasts: [], pane: true, single: null, elsewhere: {}, order: {}, pinned: {}, panel: null, preview: null, trial: null,
   browsers: {}, find: null, indexed: {}, mobile: {}, mobileLibrary: {},
 };
 

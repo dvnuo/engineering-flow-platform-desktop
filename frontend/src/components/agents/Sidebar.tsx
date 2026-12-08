@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import type { AgentView, SearchHit, SearchResult, Session } from '../../api';
 import { api } from '../../api';
 import {
-  chatKey, connect, fail, inOrder, moveSession, newChat, openDialog, openFound, openSession, openWindow, orderByTime, refreshAgents, renameSession,
-  selectAgent, sessionTitle, stopAgent, useStore, useT, type Chat, type SessionsOf,
+  chatKey, connect, fail, inOrder, moveSession, newChat, openDialog, openFound, openSession, openWindow, orderByTime, pinSession, refreshAgents,
+  renameSession, selectAgent, sessionTitle, splitPinned, stopAgent, unpinSession, useStore, useT, type Chat, type SessionsOf,
 } from '../../store';
 import type { Key } from '../../i18n';
 import {
-  IconBox, IconClock, IconEdit, IconFolder, IconMore, IconPlay, IconPlus, IconPower, IconRefresh, IconSearch, IconShare, IconTrash, IconWindow, IconX,
+  IconBox, IconClock, IconEdit, IconFolder, IconMore, IconPlay, IconPlus, IconPower, IconPushpin, IconRefresh, IconSearch, IconShare, IconTrash, IconWindow,
+  IconX,
 } from '../../icons';
 import { Menu, Spinner, type MenuItem } from '../Common';
 
@@ -280,10 +281,12 @@ function FoundList({ agent, sessions, found, cursor }: { agent: AgentView; sessi
 }
 
 /**
- * An agent's conversations: by their latest activity under Today, Yesterday
- * and so on, until the member drags one to another place. From then on the
- * list is in the member's order (new ones on top) until they ask for the
- * order by time again.
+ * An agent's conversations: the ones the member pinned on top, the latest
+ * pinned first; then the others by their latest activity under Today,
+ * Yesterday and so on, until the member drags one to another place. From then
+ * on they are in the member's order (new ones on top) until the member asks
+ * for the order by time again. Pinned ones are not dragged; unpinned, one
+ * goes back to its place.
  */
 function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf | undefined }) {
   const t = useT();
@@ -293,6 +296,7 @@ function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf 
   const elsewhere = useStore((s) => s.elsewhere);
   const member = useStore((s) => s.tools?.signedIn === true);
   const kept = useStore((s) => s.order[agent]);
+  const pins = useStore((s) => s.pinned[agent]);
   const schedules = useStore((s) => s.schedules.data);
   // The conversations scheduled runs opened, with the schedule's name.
   const scheduled = useMemo(() => {
@@ -305,17 +309,18 @@ function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf 
   }, [schedules, agent]);
   const [renaming, setRenaming] = useState('');
   const [dragged, setDragged] = useState('');
-  const [slot, setSlot] = useState(-1); // where the dragged one would land: before row `slot`, or after the last
+  const [slot, setSlot] = useState(-1); // where the dragged one would land: before row `slot` of the unpinned, or after the last
   if (!sessions?.loaded) return null;
   if (sessions.list.length === 0) return <div className="session-empty">{t('noSessions')}</div>;
-  const list = inOrder(sessions.list, kept);
+  const { pinned, rest: list } = splitPinned(sessions.list, pins, kept);
   const movable = list.length > 1;
   const from = list.findIndex((s) => s.id === dragged);
   const ours = (e: DragEvent<HTMLDivElement>) => from >= 0 && e.dataTransfer.types.includes(sessionType);
   // Where a drop at the pointer's height puts the dragged row, worked out from
   // the rows as they are now (one may have come or gone since the drag began):
   // before the first row whose middle is below the pointer, else after the last.
-  // A heading or the space below the last row is a place to drop as well.
+  // A heading or the space below the last row is a place to drop as well; the
+  // pinned rows above are not.
   const slotAt = (e: DragEvent<HTMLDivElement>) => {
     for (const row of e.currentTarget.querySelectorAll<HTMLElement>('[data-slot]')) {
       const box = row.getBoundingClientRect();
@@ -342,6 +347,54 @@ function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf 
     heading = key;
     return key;
   };
+  const row = (s: Session, i: number | null) => {
+    const on = i === null;
+    if (renaming === s.id) {
+      return (
+        <RenameBox key={s.id} initial={sessionTitle(s, '')} onDone={(title) => {
+          setRenaming('');
+          if (title !== null) void renameSession(agent, s, title);
+        }} />
+      );
+    }
+    return (
+      <div
+        key={s.id} data-slot={on ? undefined : i} draggable={!on && movable} data-pinned={on || undefined}
+        className={`session${open === s.id ? ' open' : ''}${s.id === dragged ? ' dragging' : ''}${i === 0 && shows(0) ? ' drop-before' : ''}${i !== null && shows(i + 1) ? ' drop-after' : ''}`}
+        onClick={() => openSession(agent, s.id)}
+        onDragStart={on ? undefined : (e) => {
+          e.dataTransfer.setData(sessionType, s.id);
+          e.dataTransfer.effectAllowed = 'move';
+          setDragged(s.id);
+        }}
+        onDragEnd={on ? undefined : end}
+      >
+        <span className="session-title">{sessionTitle(s, t('untitled'))}</span>
+        {scheduled.has(s.id) && (
+          <span className="session-elsewhere" data-scheduled title={t('scheduledChat', { name: scheduled.get(s.id)! })}><IconClock size={13} /></span>
+        )}
+        {elsewhere[chatKey(agent, s.id)] && (
+          <span className="session-elsewhere" title={t('inOwnWindow')}><IconWindow size={13} /></span>
+        )}
+        <ActivityMark activity={activityOf(chats[chatKey(agent, s.id)], !!unread[chatKey(agent, s.id)])} />
+        <Menu
+          className="icon-btn sm row-more" align="left" title={t('rename')}
+          items={[
+            on
+              ? { label: t('unpinChat'), icon: <IconPushpin size={16} />, onSelect: () => unpinSession(agent, s.id) }
+              : { label: t('pinChat'), icon: <IconPushpin size={16} />, onSelect: () => pinSession(agent, s.id) },
+            { label: t('openWindow'), icon: <IconWindow size={16} />, onSelect: () => void openWindow(agent, s.id) },
+            { label: t('rename'), icon: <IconEdit size={16} />, onSelect: () => setRenaming(s.id), disabled: !sessions.live },
+            ...(member ? [{ label: t('shareMenu'), icon: <IconShare size={16} />, onSelect: () => openDialog({ kind: 'share', agent, session: s }) }] : []),
+            { label: t('delete'), icon: <IconTrash size={16} />, danger: true, disabled: !sessions.live,
+              onSelect: () => openDialog({ kind: 'delete-session', agent, session: s }) },
+          ]}
+        >
+          <IconMore size={16} />
+        </Menu>
+      </div>
+    );
+  };
   return (
     <div
       className="sessions"
@@ -358,11 +411,17 @@ function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf 
         if (!ours(e)) return;
         e.preventDefault();
         const at = slotAt(e);
-        moveSession(agent, dragged, at > from ? at - 1 : at);
+        if (at !== from && at !== from + 1) moveSession(agent, dragged, list[at]?.id ?? '');
         end();
       }}
     >
-      {kept && (
+      {pinned.length > 0 && (
+        <>
+          <div className="session-group pinned-group"><IconPushpin size={12} /><span>{t('pinnedChats')}</span></div>
+          {pinned.map((s) => row(s, null))}
+        </>
+      )}
+      {kept && list.length > 0 && (
         <div className="session-group own">
           <span>{t('orderOwn')}</span>
           <button type="button" className="link-btn" title={t('orderByTimeHint')} onClick={() => orderByTime(agent)}>{t('orderByTime')}</button>
@@ -370,46 +429,7 @@ function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf 
       )}
       {list.flatMap((s, i) => {
         const group = headingOf(s);
-        const row = renaming === s.id ? (
-          <RenameBox key={s.id} initial={sessionTitle(s, '')} onDone={(title) => {
-            setRenaming('');
-            if (title !== null) void renameSession(agent, s, title);
-          }} />
-        ) : (
-          <div
-            key={s.id} data-slot={i} draggable={movable}
-            className={`session${open === s.id ? ' open' : ''}${s.id === dragged ? ' dragging' : ''}${i === 0 && shows(0) ? ' drop-before' : ''}${shows(i + 1) ? ' drop-after' : ''}`}
-            onClick={() => openSession(agent, s.id)}
-            onDragStart={(e) => {
-              e.dataTransfer.setData(sessionType, s.id);
-              e.dataTransfer.effectAllowed = 'move';
-              setDragged(s.id);
-            }}
-            onDragEnd={end}
-          >
-            <span className="session-title">{sessionTitle(s, t('untitled'))}</span>
-            {scheduled.has(s.id) && (
-              <span className="session-elsewhere" data-scheduled title={t('scheduledChat', { name: scheduled.get(s.id)! })}><IconClock size={13} /></span>
-            )}
-            {elsewhere[chatKey(agent, s.id)] && (
-              <span className="session-elsewhere" title={t('inOwnWindow')}><IconWindow size={13} /></span>
-            )}
-            <ActivityMark activity={activityOf(chats[chatKey(agent, s.id)], !!unread[chatKey(agent, s.id)])} />
-            <Menu
-              className="icon-btn sm row-more" align="left" title={t('rename')}
-              items={[
-                { label: t('openWindow'), icon: <IconWindow size={16} />, onSelect: () => void openWindow(agent, s.id) },
-                { label: t('rename'), icon: <IconEdit size={16} />, onSelect: () => setRenaming(s.id), disabled: !sessions.live },
-                ...(member ? [{ label: t('shareMenu'), icon: <IconShare size={16} />, onSelect: () => openDialog({ kind: 'share', agent, session: s }) }] : []),
-                { label: t('delete'), icon: <IconTrash size={16} />, danger: true, disabled: !sessions.live,
-                  onSelect: () => openDialog({ kind: 'delete-session', agent, session: s }) },
-              ]}
-            >
-              <IconMore size={16} />
-            </Menu>
-          </div>
-        );
-        return group ? [<div key={`group-${group}`} className="session-group">{t(group)}</div>, row] : [row];
+        return group ? [<div key={`group-${group}`} className="session-group">{t(group)}</div>, row(s, i)] : [row(s, i)];
       })}
     </div>
   );

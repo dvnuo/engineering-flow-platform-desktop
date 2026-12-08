@@ -173,6 +173,14 @@ latest first, until one is dragged too. *Sort by time* at its top goes back
 to the latest first. The order is kept on this computer (the app's
 `localStorage`), one for each assistant.
 
+A conversation can be pinned from its row's menu (*Pin*): pinned ones stay at
+the top of their assistant's list under *Pinned*, the latest pinned first,
+over the headings or the member's order. They are not dragged; *Unpin* puts
+one back where it was. A conversation deleted takes its pin along, and so does
+one the assistant's list no longer has (deleted while Spark was not running).
+The pins are kept on this computer (`localStorage`), one list for each
+assistant.
+
 **Resizing.** On Windows the window has no frame: the page draws its three
 buttons and resizes the window when the pointer presses within a few pixels
 of an edge (Wails's runtime watches the pointer). A frame of another page
@@ -2561,5 +2569,13 @@ recording compressed to 13.8 MB among them, in English, Simplified and
 Traditional Chinese, light and dark), and in the built app with
 `tools\smoke\evidence.js`; not with a real phone, Zephyr, Confluence or
 model, or on a Mac.
+
+0.40.0 pins conversations to the top of their assistant's list (see "The
+window"): *Pin* and *Unpin* in a row's menu, a *Pinned* group
+over the rest, kept on this computer. Tried with `npm run typecheck`, the page
+in a browser against the stand-ins (pin, unpin, a drag among the others, a
+pinned conversation deleted, Simplified Chinese and English), and the built
+app on Windows with `tools\smoke\pinned.js` (pinned, kept after the page
+loaded again, a second over the first, unpinned, deleted); not on a Mac.
 
 The app starts no task.
