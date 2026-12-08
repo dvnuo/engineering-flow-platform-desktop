@@ -1,12 +1,13 @@
 // Package schedule is what a scheduled conversation is and when it is due:
 // a prompt Spark sends to an assistant by itself, in a new conversation, at
-// the times the member set. It holds the rules only; internal/desktop runs
-// them.
+// the times the member set, or a task a Spark app declares, run with no one
+// watching. It holds the rules only; internal/desktop runs them.
 package schedule
 
 import (
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -23,6 +24,7 @@ const (
 	Weekdays = "weekdays" // Monday to Friday at a time
 	Weekly   = "weekly"   // on the days picked, at a time
 	Hourly   = "hourly"   // every few hours, from a time of day
+	Cron     = "cron"     // at the times a cron expression gives
 	// Watch asks again every few minutes, in one conversation, until the
 	// assistant says what it watches is over, or the hours run out. It starts
 	// when it is saved switched on, or by hand, and switches off at its end.
@@ -86,7 +88,12 @@ const (
 	KeepRuns     = 20 // runs kept with each schedule, newest first
 	MaxPrompt    = 20000
 	MaxName      = 80
+	MaxFiles     = 20 // files sent with a scheduled prompt
 )
+
+// Workspace is where an assistant sees its project folder; attached files
+// are named from it.
+const Workspace = "/workspace/"
 
 // Rule says when a schedule is due.
 type Rule struct {
@@ -102,16 +109,36 @@ type Rule struct {
 	// it goes on at most.
 	Every int `json:"every,omitempty"`
 	For   int `json:"for,omitempty"`
+	// Cron is the expression of a Cron rule.
+	Cron string `json:"cron,omitempty"`
 }
 
-// Schedule is one scheduled conversation.
+// File is a file sent with a scheduled prompt: a path in the assistant's
+// project, as the composer attaches it.
+type File struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+// Schedule is one scheduled conversation, or one scheduled app task.
 type Schedule struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Agent  string `json:"agent"` // the assistant; its project folder comes with it
 	Prompt string `json:"prompt"`
-	Rule   Rule   `json:"rule"`
-	On     bool   `json:"on"`
+	// Model and Effort are the model and thinking level the runs use; empty
+	// for the assistant's own at the time.
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+	Files  []File `json:"files"`
+	// App and Task name a task a Spark app declares, run in place of a
+	// conversation: App is the app's id on the Portal.
+	App  string `json:"app"`
+	Task string `json:"task"`
+	Rule Rule   `json:"rule"`
+	On   bool   `json:"on"`
+	// Wake wakes the computer from sleep for the runs, where it can.
+	Wake bool `json:"wake"`
 	// When is the condition: Anytime, Away or Here.
 	When string `json:"when"`
 	// Idle is the minutes without keyboard or mouse that count as away.
@@ -179,16 +206,49 @@ func Clean(s Schedule) (Schedule, error) {
 	s.Name = strings.TrimSpace(s.Name)
 	s.Agent = strings.TrimSpace(s.Agent)
 	s.Prompt = strings.TrimSpace(s.Prompt)
-	switch {
-	case s.Agent == "":
-		return s, errors.New("pick an assistant")
-	case s.Prompt == "":
-		return s, errors.New("write what to ask")
-	case len(s.Prompt) > MaxPrompt:
-		return s, fmt.Errorf("what to ask is longer than %d characters", MaxPrompt)
+	s.Model = strings.TrimSpace(s.Model)
+	s.Effort = strings.TrimSpace(s.Effort)
+	s.App = strings.TrimSpace(s.App)
+	s.Task = strings.TrimSpace(s.Task)
+	if s.App != "" {
+		// An app's task: the app does the work, with no assistant, prompt or
+		// asks of its own.
+		switch {
+		case s.Task == "":
+			return s, errors.New("pick the app's task")
+		case s.Rule.Kind == Watch:
+			return s, errors.New("an app's task cannot be watched until done")
+		}
+		s.Agent, s.Prompt, s.Model, s.Effort, s.Files, s.Asks = "", "", "", "", nil, AsksWait
+		if s.Name == "" {
+			s.Name = s.Task
+		}
+	} else {
+		s.Task = ""
+		switch {
+		case s.Agent == "":
+			return s, errors.New("pick an assistant")
+		case s.Prompt == "":
+			return s, errors.New("write what to ask")
+		case len(s.Prompt) > MaxPrompt:
+			return s, fmt.Errorf("what to ask is longer than %d characters", MaxPrompt)
+		}
+		if s.Name == "" {
+			s.Name = firstLine(s.Prompt)
+		}
+		if s.Model == "" {
+			s.Effort = "" // a level belongs to a model: with the assistant's own, its own level too
+		} else if !strings.Contains(s.Model, "/") {
+			return s, fmt.Errorf("unknown model %q", s.Model)
+		}
+		files, err := cleanFiles(s.Files)
+		if err != nil {
+			return s, err
+		}
+		s.Files = files
 	}
-	if s.Name == "" {
-		s.Name = firstLine(s.Prompt)
+	if s.Files == nil {
+		s.Files = []File{}
 	}
 	if r := []rune(s.Name); len(r) > MaxName {
 		s.Name = string(r[:MaxName])
@@ -223,6 +283,48 @@ func Clean(s Schedule) (Schedule, error) {
 	return s, nil
 }
 
+// cleanFiles keeps each file once, refusing one outside the project folder.
+func cleanFiles(in []File) ([]File, error) {
+	files := []File{}
+	for _, f := range in {
+		f.Path = strings.TrimSpace(f.Path)
+		f.Name = strings.TrimSpace(f.Name)
+		if f.Path == "" || slices.ContainsFunc(files, func(g File) bool { return g.Path == f.Path }) {
+			continue
+		}
+		rel := strings.TrimPrefix(f.Path, Workspace)
+		if rel == f.Path || rel == "" || slices.Contains(strings.Split(strings.TrimSuffix(rel, "/"), "/"), "..") {
+			return nil, fmt.Errorf("%q is not in the assistant's project", f.Path)
+		}
+		if f.Name == "" {
+			f.Name = path.Base(strings.TrimSuffix(rel, "/"))
+		}
+		files = append(files, f)
+	}
+	if len(files) > MaxFiles {
+		return nil, fmt.Errorf("at most %d files go with a scheduled prompt", MaxFiles)
+	}
+	return files, nil
+}
+
+// Attached ends a prompt with its files as the composer lists them, under
+// the label in the member's language, so the conversation shows them as
+// files too.
+func Attached(prompt, label string, files []File) string {
+	if len(files) == 0 {
+		return prompt
+	}
+	var b strings.Builder
+	b.WriteString(prompt)
+	b.WriteString("\n\n")
+	b.WriteString(label)
+	for _, f := range files {
+		b.WriteString("\n- ")
+		b.WriteString(f.Path)
+	}
+	return b.String()
+}
+
 func firstLine(text string) string {
 	line, _, _ := strings.Cut(text, "\n")
 	return strings.TrimSpace(line)
@@ -230,10 +332,23 @@ func firstLine(text string) string {
 
 func cleanRule(r Rule) (Rule, error) {
 	r.At = strings.TrimSpace(r.At)
+	r.Cron = strings.Join(strings.Fields(r.Cron), " ")
 	if r.Kind != Watch {
 		r.Every, r.For = 0, 0
 	}
+	if r.Kind != Cron {
+		r.Cron = ""
+	}
 	switch r.Kind {
+	case Cron:
+		c, err := parseCron(r.Cron)
+		if err != nil {
+			return r, err
+		}
+		if err := checkCron(c); err != nil {
+			return r, err
+		}
+		r.At, r.Days, r.Hours = "", nil, 0
 	case Watch:
 		if r.Every == 0 {
 			r.Every = DefaultEvery
@@ -299,6 +414,12 @@ func clock(at string) (hour, minute int, ok bool) {
 func Next(r Rule, after time.Time) time.Time {
 	after = after.In(Zone)
 	switch r.Kind {
+	case Cron:
+		c, err := parseCron(r.Cron)
+		if err != nil {
+			return time.Time{}
+		}
+		return c.next(after)
 	case Once:
 		at, err := time.ParseInLocation("2006-01-02T15:04", r.At, Zone)
 		if err != nil || !at.After(after) {

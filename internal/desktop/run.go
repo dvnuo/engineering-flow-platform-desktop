@@ -13,6 +13,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/mac"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 
+	"engineering-flow-platform-spark/internal/autostart"
 	"engineering-flow-platform-spark/internal/bridge"
 	"engineering-flow-platform-spark/internal/demo/mocklor"
 	"engineering-flow-platform-spark/internal/demo/mocktool"
@@ -99,8 +100,13 @@ func Main(b Build) int {
 		Bind:        []interface{}{app},
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId: "engineering-flow-platform-spark-7c1f5a0e",
-			// Started again: the window comes forward, from the background too.
-			OnSecondInstanceLaunch: func(options.SecondInstanceData) { app.showWindow() },
+			// Started again: the window comes forward, from the background too;
+			// not when that start was the one at sign-in.
+			OnSecondInstanceLaunch: func(second options.SecondInstanceData) {
+				if !autostart.Started(second.Args) {
+					app.showWindow()
+				}
+			},
 		},
 		Windows: &windows.Options{
 			WebviewUserDataPath: filepath.Join(app.main.Dir(), "webview"),
@@ -112,6 +118,17 @@ func Main(b Build) int {
 		// While a scheduled conversation is on, closing hides the window to
 		// the notification area (background.go).
 		opts.OnBeforeClose = app.beforeClose
+	}
+	// Started at sign-in: on Windows straight to the notification area, or
+	// to an end when no schedule needs Spark (background.go); a Mac, with no
+	// such area, starts with its window in the Dock.
+	if autostart.Started(os.Args[1:]) {
+		app.background = true
+		if onWindows {
+			opts.StartHidden = true
+		} else {
+			opts.WindowStartState = options.Minimised
+		}
 	}
 	hooks(opts)
 	if err := wails.Run(opts); err != nil {

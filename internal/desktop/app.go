@@ -9,6 +9,7 @@ import (
 
 	"engineering-flow-platform-spark/internal/appdev"
 	"engineering-flow-platform-spark/internal/apps"
+	"engineering-flow-platform-spark/internal/autostart"
 	"engineering-flow-platform-spark/internal/bridge"
 	"engineering-flow-platform-spark/internal/browser"
 	"engineering-flow-platform-spark/internal/chat"
@@ -69,6 +70,12 @@ type App struct {
 	schedMu  sync.Mutex
 	liveRuns map[string]bool // the scheduled runs this process follows, by id (under schedMu); see schedules.go
 	runGen   atomic.Int64    // goes up when the hubs are dropped: runs started before stop with them
+	appRuns  scheduledApps   // scheduled app runs going now; see schedules_app.go
+	waking   waker           // the timer that wakes the computer for a schedule; see wake.go
+
+	// background is set when Spark was started at sign-in: it goes straight
+	// to the notification area, or ends when no schedule needs it (background.go).
+	background bool
 
 	quitting       atomic.Bool // Spark is being ended on purpose: closing does not hide it (background.go)
 	toldBackground atomic.Bool // the member was told Spark went on in the background
@@ -93,6 +100,12 @@ func (a *App) startup(ctx context.Context) {
 	go a.watchUpdates(ctx)
 	go a.watchUsage(ctx)
 	go a.watchSchedules(ctx)
+	if a.main.Settings().StartAtSignIn {
+		go func() { _ = autostart.Set(true) }() // where Spark is now: an update may have moved it
+	}
+	if a.background && platform.IsWindows(platform.Name()) {
+		go a.startInBackground()
+	}
 }
 
 func (a *App) shutdown(context.Context) {

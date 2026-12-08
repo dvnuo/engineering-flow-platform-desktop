@@ -894,6 +894,17 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border: 1px
 .schedule-form .advanced .switch { margin: 12px 0 0; }
 .schedule-form > .switch { margin: 14px 0 0; }
 .schedule-actions { margin-top: 16px; }
+.schedule-rule .field input[data-field='cron'] { width: 220px; font-family: var(--mono); }
+.schedule-times { color: var(--muted); font-size: 12px; margin-bottom: 19px; }
+.schedule-times .bad { color: var(--bad); }
+.schedule-files { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -4px 0 12px; }
+.schedule-task-text { color: var(--muted); font-size: 12px; margin: -6px 0 12px; }
+.schedule-wake { color: var(--muted); margin: 4px 0 0 46px; font-size: 12px; }
+.schedule-wake .bad { color: var(--bad); }
+.schedule-app-instead { margin-top: 10px; }
+/* Scheduled app runs: real pages, laid out at a real size, kept off the window. */
+.app-runs { position: fixed; left: -20000px; top: 0; width: 1024px; height: 768px; pointer-events: none; opacity: 0; }
+.app-runs iframe { width: 100%; height: 100%; border: 0; }
 .run-hand { margin-left: 8px; font-weight: 400; vertical-align: 1px; }
 .run-why { max-width: 460px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .run-status { margin-top: 3px; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }

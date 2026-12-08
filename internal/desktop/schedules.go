@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"time"
 
 	"engineering-flow-platform-spark/internal/chat"
@@ -42,11 +43,13 @@ type ScheduleView struct {
 	Next time.Time `json:"next,omitzero"` // when it is due next; zero when it is off or done
 }
 
-// ScheduleList is the scheduled conversations, and whether closing the
-// window leaves Spark running for them (Windows).
+// ScheduleList is the scheduled conversations, whether closing the window
+// leaves Spark running for them, and whether a schedule may wake the
+// computer (both Windows).
 type ScheduleList struct {
 	Schedules  []ScheduleView `json:"schedules"`
 	Background bool           `json:"background"`
+	Wake       bool           `json:"wake"`
 }
 
 // PresenceView is what Spark reads of the member's presence now.
@@ -67,26 +70,55 @@ func (a *App) ListSchedules() ScheduleList {
 	st := a.data()
 	a.closeLeftRuns(st)
 	now := time.Now()
-	out := ScheduleList{Schedules: []ScheduleView{}, Background: platform.IsWindows(platform.Name())}
+	out := ScheduleList{Schedules: []ScheduleView{}, Background: platform.IsWindows(platform.Name()), Wake: canWake()}
 	for _, s := range st.Schedules() {
 		out.Schedules = append(out.Schedules, ScheduleView{Schedule: s, Next: schedule.Upcoming(s, now)})
 	}
 	return out
 }
 
-func (a *App) emitSchedules() { a.emit(evSchedules, a.ListSchedules()) }
+func (a *App) emitSchedules() {
+	list := a.ListSchedules()
+	a.planWake(list.Schedules)
+	a.emit(evSchedules, list)
+}
 
 // SaveSchedule adds a scheduled conversation (no id) or changes one. A change
 // of when it is due, or switching it on, counts from now: times that passed
 // before are not run.
 func (a *App) SaveSchedule(s schedule.Schedule) (ScheduleView, error) {
 	st := a.data()
+	named := strings.TrimSpace(s.Name) != ""
 	s, err := schedule.Clean(s)
 	if err != nil {
 		return ScheduleView{}, err
 	}
-	if _, ok := st.Agent(s.Agent); !ok {
-		return ScheduleView{}, fmt.Errorf("no assistant named %q", s.Agent)
+	if !canWake() {
+		s.Wake = false
+	}
+	if s.App != "" {
+		// The app is looked up when it or its task is new, or the task's name
+		// is wanted: switching a schedule on or off needs no Portal.
+		old, known := st.Schedule(s.ID)
+		if s.ID == "" || !known || old.App != s.App || old.Task != s.Task || !named {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			_, task, _, _, err := a.appTask(ctx, s.App, s.Task)
+			cancel()
+			if err != nil {
+				return ScheduleView{}, err
+			}
+			if !named {
+				s.Name = task.Name
+			}
+		}
+	} else {
+		info, ok := st.Agent(s.Agent)
+		if !ok {
+			return ScheduleView{}, fmt.Errorf("no assistant named %q", s.Agent)
+		}
+		if err := missingFile(info, s.Files); err != nil {
+			return ScheduleView{}, err
+		}
 	}
 	now := time.Now()
 	watch := s.Rule.Kind == schedule.Watch
@@ -184,6 +216,24 @@ func (a *App) RunScheduleNow(id string) error {
 	return nil
 }
 
+// ScheduleTimes are the next three times a rule is due, from now: shown
+// beside a cron expression as it is typed. It refuses a rule that cannot run.
+func (a *App) ScheduleTimes(r schedule.Rule) ([]time.Time, error) {
+	s, err := schedule.Clean(schedule.Schedule{Agent: "-", Prompt: "-", Rule: r})
+	if err != nil {
+		return nil, err
+	}
+	out := []time.Time{}
+	t := time.Now()
+	for range 3 {
+		if t = schedule.Next(s.Rule, t); t.IsZero() {
+			break
+		}
+		out = append(out, t)
+	}
+	return out, nil
+}
+
 // ComputerPresence says what a condition would read now.
 func (a *App) ComputerPresence() PresenceView {
 	p := computer.Presence()
@@ -241,6 +291,7 @@ func (a *App) closeLeftRuns(st *store.Store) {
 // watchSchedules starts what is due, every half minute while Spark runs.
 func (a *App) watchSchedules(ctx context.Context) {
 	a.closeLeftRuns(a.data())
+	a.planWake(a.ListSchedules().Schedules)
 	tick := time.NewTicker(scheduleEvery)
 	defer tick.Stop()
 	for {
@@ -314,6 +365,9 @@ func (a *App) checkSchedules(now time.Time) {
 	}
 	if changed {
 		a.emitSchedules()
+	} else {
+		// The wake timer follows the clock too: a once schedule's time passes.
+		a.planWake(a.ListSchedules().Schedules)
 	}
 }
 
@@ -352,11 +406,24 @@ func (a *App) runSchedule(st *store.Store, s schedule.Schedule, runID string) {
 	r := &scheduleRun{a: a, st: st, s: s, id: runID, gen: a.runGen.Load()}
 	defer r.rest()
 	r.wake()
+	if s.App != "" {
+		r.runApp()
+		return
+	}
 	w := a.words()
 	watch := s.Rule.Kind == schedule.Watch
 	prompt := s.Prompt
 	if watch {
 		prompt += fmt.Sprintf(schedule.WatchBrief, s.Rule.Every)
+	}
+	if len(s.Files) > 0 {
+		info, _ := st.Agent(s.Agent)
+		if err := missingFile(info, s.Files); err != nil {
+			r.fail(err, "")
+			return
+		}
+		// Last, as the composer puts them, so the conversation shows them as files.
+		prompt = schedule.Attached(prompt, w.attachedFiles, s.Files)
 	}
 	began := time.Now()
 	h, session, err := r.start(prompt)
@@ -486,10 +553,15 @@ func (r *scheduleRun) again(h *chat.Hub, session string) error {
 	return r.send(h, session, schedule.WatchAgain)
 }
 
-// send uses the assistant's model and thinking level as they are now.
+// send uses the schedule's model and thinking level, or with none picked,
+// the assistant's as they are now.
 func (r *scheduleRun) send(h *chat.Hub, session, text string) error {
-	agent, _ := r.st.Agent(r.s.Agent)
-	return h.Send(session, text, agent.Model, agent.Effort)
+	model, effort := r.s.Model, r.s.Effort
+	if model == "" {
+		agent, _ := r.st.Agent(r.s.Agent)
+		model, effort = agent.Model, agent.Effort
+	}
+	return h.Send(session, text, model, effort)
 }
 
 // wait waits for a watch's next check. It says false when the watch ended

@@ -1,11 +1,14 @@
 package desktop
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"engineering-flow-platform-spark/internal/chat"
+	"engineering-flow-platform-spark/internal/opencode"
 	"engineering-flow-platform-spark/internal/schedule"
 	"engineering-flow-platform-spark/internal/store"
 )
@@ -212,5 +215,100 @@ func TestDueSchedulesAreDealtWithOnce(t *testing.T) {
 	o, _ := st.Schedule("once")
 	if len(o.Runs) != 1 || o.Runs[0].Outcome != schedule.Missed || o.On {
 		t.Fatalf("once: on=%v %+v", o.On, o.Runs)
+	}
+}
+
+func TestARunGoesWithItsModelAndFiles(t *testing.T) {
+	a := scheduleApp(t)
+	info, _ := a.data().Agent("demo")
+	if err := os.MkdirAll(filepath.Join(info.Workspace, "uploads"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	notes := filepath.Join(info.Workspace, "uploads", "notes.md")
+	if err := os.WriteFile(notes, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := schedule.Schedule{
+		Agent: "demo", Prompt: "Sum up the notes", Rule: schedule.Rule{Kind: schedule.Cron, Cron: "0 9 * * 1-5"},
+		Model: "github-copilot/gpt-5.5", Effort: "high", Files: []schedule.File{{Name: "notes.md", Path: "/workspace/uploads/notes.md"}},
+	}
+	gone := sum
+	gone.Files = []schedule.File{{Name: "gone.md", Path: "/workspace/uploads/gone.md"}}
+	if _, err := a.SaveSchedule(gone); err == nil || !strings.Contains(err.Error(), "gone.md") {
+		t.Fatalf("a file not in the project was saved: %v", err)
+	}
+	saved, err := a.SaveSchedule(sum)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.RunScheduleNow(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	run := waitRun(t, a, saved.ID, func(r schedule.Run) bool { return r.Over() })
+	if run.Outcome != schedule.Done {
+		t.Fatalf("the run ended as %+v", run)
+	}
+	tr, err := a.GetTranscript("demo", run.Session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var first *opencode.Message
+	for i := range tr.Messages {
+		if tr.Messages[i].Role == "user" {
+			first = &tr.Messages[i]
+			break
+		}
+	}
+	if first == nil {
+		t.Fatal("the run's conversation has no message")
+	}
+	text := ""
+	for _, p := range first.Parts {
+		text += p.Text
+	}
+	if first.Model != "github-copilot/gpt-5.5" || first.Variant != "high" {
+		t.Fatalf("the message went to %q at %q", first.Model, first.Variant)
+	}
+	if !strings.HasPrefix(text, "Sum up the notes\n\n") || !strings.HasSuffix(text, "\n- /workspace/uploads/notes.md") {
+		t.Fatalf("the message said %q", text)
+	}
+
+	// A file taken away since fails the run, saying which.
+	if err := os.Remove(notes); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.RunScheduleNow(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	run = waitRun(t, a, saved.ID, func(r schedule.Run) bool { return r.Over() })
+	if run.Outcome != schedule.Failed || !strings.Contains(run.Error, "notes.md") || run.Session != "" {
+		t.Fatalf("with its file gone the run ended as %+v", run)
+	}
+}
+
+func TestTheComputerWakesAMinuteBeforeTheFirstRunThatWakesIt(t *testing.T) {
+	now := time.Date(2026, 12, 7, 8, 0, 0, 0, schedule.Zone)
+	view := func(wake, on bool, next time.Time) ScheduleView {
+		return ScheduleView{Schedule: schedule.Schedule{Wake: wake, On: on, Rule: schedule.Rule{Kind: schedule.Daily, At: "09:00"}}, Next: next}
+	}
+	watch := ScheduleView{Schedule: schedule.Schedule{
+		Wake: true, On: true, Rule: schedule.Rule{Kind: schedule.Watch, Every: 10, For: 12},
+		Runs: []schedule.Run{{Outcome: schedule.Running, NextCheck: now.Add(40 * time.Minute)}},
+	}}
+	for name, c := range map[string]struct {
+		list []ScheduleView
+		want time.Time
+	}{
+		"none wakes":        {[]ScheduleView{view(false, true, now.Add(time.Hour))}, time.Time{}},
+		"off":               {[]ScheduleView{view(true, false, now.Add(time.Hour))}, time.Time{}},
+		"the earliest":      {[]ScheduleView{view(true, true, now.Add(2*time.Hour)), view(true, true, now.Add(time.Hour)), view(false, true, now.Add(time.Minute))}, now.Add(59 * time.Minute)},
+		"a watch's check":   {[]ScheduleView{view(true, true, now.Add(time.Hour)), watch}, now.Add(39 * time.Minute)},
+		"due in seconds":    {[]ScheduleView{view(true, true, now.Add(30*time.Second))}, now.Add(30 * time.Second)},
+		"past":              {[]ScheduleView{view(true, true, now.Add(-time.Minute))}, time.Time{}},
+		"never comes again": {[]ScheduleView{view(true, true, time.Time{})}, time.Time{}},
+	} {
+		if got := wakeAt(c.list, now); !got.Equal(c.want) {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
 	}
 }

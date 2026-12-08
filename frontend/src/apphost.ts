@@ -5,7 +5,7 @@
 // are heard; the frame has no origin of its own, so it is known by its window.
 
 import { useEffect, type RefObject } from 'react';
-import { api, type AppOpening } from './api';
+import { api, type AppOpening, type AppTask } from './api';
 import { getState, openDialog, useStore } from './store';
 import { heldBack, memberIsInTrial, trialCallFailed } from './trial';
 
@@ -55,9 +55,13 @@ function askToOpen(app: string, url: string): Promise<boolean> {
  * an app being made, tried beside its assistant's conversation (trial.ts):
  * the member's own calls need the member there and not the assistant, calls
  * to the member's files and connectors may be held back, and what fails is
- * logged for the assistant.
+ * logged for the assistant. scheduled is set for one of the app's tasks run
+ * on a schedule in a frame never shown: no one is watching, so the member's
+ * own calls are refused, and the page learns its task from spark.ready.
  */
-export function useAppHost(frame: RefObject<HTMLIFrameElement | null>, running: AppOpening, trial = false) {
+export function useAppHost(
+  frame: RefObject<HTMLIFrameElement | null>, running: AppOpening, trial = false, scheduled?: { task: AppTask; due?: string },
+) {
   const dark = useStore((s) => s.dark);
   const lang = useStore((s) => s.lang);
   const context = { theme: dark ? 'dark' : 'light', language: lang };
@@ -90,8 +94,10 @@ export function useAppHost(frame: RefObject<HTMLIFrameElement | null>, running: 
         reply(target, msg.id, { error: { code: BadParams, message: 'the call is too large' } });
         return;
       }
-      if (forTheMember.has(msg.method) && !(trial ? memberIsInTrial(frame.current) : memberIsInApp(frame.current))) {
-        const message = 'only while the member is working in the app (call it from a click)';
+      if (forTheMember.has(msg.method) && (scheduled || !(trial ? memberIsInTrial(frame.current) : memberIsInApp(frame.current)))) {
+        const message = scheduled
+          ? 'a scheduled run has no one watching'
+          : 'only while the member is working in the app (call it from a click)';
         if (trial) trialCallFailed(msg.method, message);
         reply(target, msg.id, { error: { code: NotAllowed, message } });
         return;
@@ -109,8 +115,11 @@ export function useAppHost(frame: RefObject<HTMLIFrameElement | null>, running: 
               app: { id: running.app.id, name: running.app.name, owner: running.app.owner, version: running.app.version },
               permissions: running.allowed,
               context: { theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light', language: document.documentElement.lang || 'en' },
+              scheduled: scheduled ? { task: scheduled.task.id, name: scheduled.task.name, due: scheduled.due ?? null } : null,
             },
           });
+          // Spark gives a scheduled run's page a while to start; it has.
+          if (scheduled) void api.AppCall(session, 'spark.schedule.started', '{}').catch(() => undefined);
           return;
         }
         case 'spark.ui.openLink': {
@@ -153,7 +162,7 @@ export function useAppHost(frame: RefObject<HTMLIFrameElement | null>, running: 
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [frame, running, trial]);
+  }, [frame, running, trial, scheduled]);
 
   return context;
 }

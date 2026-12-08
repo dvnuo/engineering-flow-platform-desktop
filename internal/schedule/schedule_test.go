@@ -128,13 +128,65 @@ func TestCleanFillsAndRefuses(t *testing.T) {
 		{Agent: "a", Prompt: "x", Rule: Rule{Kind: Once, At: "tomorrow"}},
 		{Agent: "a", Prompt: "x", Rule: Rule{Kind: Watch, Every: 1}},
 		{Agent: "a", Prompt: "x", Rule: Rule{Kind: Watch, For: 100}},
-		{Agent: "a", Prompt: "x", Rule: Rule{Kind: "cron", At: "* * * * *"}},
+		{Agent: "a", Prompt: "x", Rule: Rule{Kind: Cron, Cron: "* * * * *"}},
+		{Agent: "a", Prompt: "x", Rule: Rule{Kind: "yearly", At: "09:00"}},
+		{Agent: "a", Prompt: "x", Model: "gpt", Rule: Rule{Kind: Daily, At: "09:00"}},
+		{Agent: "a", Prompt: "x", Files: []File{{Path: "C:/notes.txt"}}, Rule: Rule{Kind: Daily, At: "09:00"}},
+		{Agent: "a", Prompt: "x", Files: []File{{Path: "/workspace/../etc/passwd"}}, Rule: Rule{Kind: Daily, At: "09:00"}},
+		{App: "app-1", Rule: Rule{Kind: Daily, At: "09:00"}},
+		{App: "app-1", Task: "pull", Rule: Rule{Kind: Watch}},
 		{Agent: "a", Prompt: "x", Rule: Rule{Kind: Daily, At: "09:00"}, When: "sometimes"},
 		{Agent: "a", Prompt: strings.Repeat("x", MaxPrompt+1), Rule: Rule{Kind: Daily, At: "09:00"}},
 	} {
 		if _, err := Clean(bad); err == nil {
 			t.Errorf("accepted %+v", bad.Rule)
 		}
+	}
+}
+
+func TestCleanKeepsWhatARunTakes(t *testing.T) {
+	s, err := Clean(Schedule{Agent: "demo", Prompt: "Sum up", Rule: Rule{Kind: Daily, At: "09:00"},
+		Model: " github-copilot/gpt-5.5 ", Effort: "high",
+		Files: []File{{Path: "/workspace/uploads/notes.txt"}, {Path: "/workspace/uploads/notes.txt"}, {Name: "specs", Path: "/workspace/specs/"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Model != "github-copilot/gpt-5.5" || s.Effort != "high" {
+		t.Fatalf("model %q effort %q", s.Model, s.Effort)
+	}
+	if len(s.Files) != 2 || s.Files[0].Name != "notes.txt" || s.Files[1].Name != "specs" {
+		t.Fatalf("files: %+v", s.Files)
+	}
+	// A level without a model is the assistant's own level as well.
+	s, err = Clean(Schedule{Agent: "demo", Prompt: "Sum up", Rule: Rule{Kind: Daily, At: "09:00"}, Effort: "high"})
+	if err != nil || s.Effort != "" || s.Files == nil {
+		t.Fatalf("no model: %+v %v", s, err)
+	}
+	// An app's task drops what belongs to a conversation.
+	s, err = Clean(Schedule{App: "app-1", Task: "pull", Agent: "demo", Prompt: "x", Model: "a/b",
+		Files: []File{{Path: "/workspace/x"}}, Asks: AsksRefuse, Rule: Rule{Kind: Daily, At: "09:00"}})
+	if err != nil || s.Agent != "" || s.Prompt != "" || s.Model != "" || len(s.Files) != 0 || s.Asks != AsksWait || s.Name != "pull" {
+		t.Fatalf("app task: %+v %v", s, err)
+	}
+	// A cron rule keeps only its expression, tidied.
+	s, err = Clean(Schedule{Agent: "demo", Prompt: "x", Rule: Rule{Kind: Cron, Cron: " 0  9 * *  MON-FRI ", At: "09:00", Days: []int{1}}})
+	if err != nil || s.Rule.Cron != "0 9 * * MON-FRI" || s.Rule.At != "" || s.Rule.Days != nil {
+		t.Fatalf("cron: %+v %v", s.Rule, err)
+	}
+	s, err = Clean(Schedule{Agent: "demo", Prompt: "x", Rule: Rule{Kind: Daily, At: "09:00", Cron: "0 9 * * *"}})
+	if err != nil || s.Rule.Cron != "" {
+		t.Fatalf("daily kept a cron: %+v %v", s.Rule, err)
+	}
+}
+
+func TestAttachedListsFilesAsTheComposerDoes(t *testing.T) {
+	got := Attached("Sum up", "Attached files:", []File{{Path: "/workspace/uploads/a.txt"}, {Path: "/workspace/specs/"}})
+	want := "Sum up\n\nAttached files:\n- /workspace/uploads/a.txt\n- /workspace/specs/"
+	if got != want {
+		t.Fatalf("%q", got)
+	}
+	if Attached("Sum up", "Attached files:", nil) != "Sum up" {
+		t.Fatal("a list with no files")
 	}
 }
 

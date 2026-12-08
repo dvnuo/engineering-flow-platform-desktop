@@ -83,8 +83,24 @@
     }
   }
 
+  // A scheduled run: no one sees this page. It does the task, says how it
+  // went, and asks the member nothing (Spark would refuse).
+  async function runTask(task) {
+    try {
+      if (task.task !== "write-hello") throw new Error("Hello Spark has no task " + task.task);
+      // The first folder the member gave the app, else the app's own.
+      var folders = await spark.files.folders();
+      var folder = folders.length ? folders[0] : { id: "app", name: "the app's own folder" };
+      await spark.files.writeText(folder.id, "hello.txt", "Hello from a scheduled run at " + new Date().toISOString() + "\n");
+      await spark.schedule.done("Wrote hello.txt in " + folder.name + ".");
+    } catch (err) {
+      await spark.schedule.fail(String(err.message || err));
+    }
+  }
+
   spark.onContext(translate);
   spark.ready.then(async function (info) {
+    if (info.scheduled) return runTask(info.scheduled);
     translate(spark.context);
     var note = await spark.storage.get("note");
     $("note").value = typeof note === "string" ? note : "";

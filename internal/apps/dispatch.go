@@ -111,7 +111,12 @@ func (d *Dispatcher) Call(ctx context.Context, sess *Session, method string, par
 	if len(params) == 0 || string(params) == "null" {
 		params = json.RawMessage("{}")
 	}
+	if sess.Scheduled != nil && ForTheMember[method] {
+		return nil, fail(CodeNotAllowed, "%s needs the member, and this is a scheduled run with no one watching", method)
+	}
 	switch method {
+	case "spark.schedule.started", "spark.schedule.done", "spark.schedule.fail":
+		return d.scheduled(sess, method, params)
 	case "spark.storage.get":
 		var p struct{ Key string }
 		if err := decode(params, &p); err != nil {
@@ -180,6 +185,44 @@ func (d *Dispatcher) Call(ctx context.Context, sess *Session, method string, par
 		return d.ask(ctx, sess, params)
 	}
 	return nil, fail(CodeUnknownMethod, "Spark has no method %s", method)
+}
+
+// ForTheMember are the calls that put something in front of the member, or
+// remove what is on their phone: Spark's page takes them only from the
+// member's own click, and a scheduled run, with no one watching, never.
+var ForTheMember = map[string]bool{
+	"spark.ui.openLink": true, "spark.ui.copy": true,
+	"spark.files.pickFolder": true, "spark.files.pickFiles": true, "spark.files.save": true,
+	"spark.device.remove": true,
+}
+
+// maxSummary is the most of a scheduled run's own words Spark keeps.
+const maxSummary = 500
+
+// scheduled answers what a scheduled run's page says of itself: that it
+// started, and how it ended.
+func (d *Dispatcher) scheduled(sess *Session, method string, params json.RawMessage) (any, error) {
+	if sess.Scheduled == nil {
+		return nil, fail(CodeNotAllowed, "this is not a scheduled run")
+	}
+	if method == "spark.schedule.started" {
+		if sess.Scheduled.Started != nil {
+			sess.Scheduled.Started()
+		}
+		return map[string]any{}, nil
+	}
+	var p struct{ Text string }
+	if err := decode(params, &p); err != nil {
+		return nil, err
+	}
+	text := strings.TrimSpace(p.Text)
+	if r := []rune(text); len(r) > maxSummary {
+		text = string(r[:maxSummary]) + "…"
+	}
+	if sess.Scheduled.Finish != nil {
+		sess.Scheduled.Finish(method == "spark.schedule.done", text)
+	}
+	return map[string]any{}, nil
 }
 
 func decode(params json.RawMessage, out any) error {

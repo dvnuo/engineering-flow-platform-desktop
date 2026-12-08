@@ -6,6 +6,7 @@
      const info = await spark.ready;          // the app, what it may use, theme and language
      await spark.storage.set("last", {n: 1});
      const out = await spark.connector.run("jira", ["issue", "view", "DEMO-1", "--json"]);
+     if (info.scheduled) { ...; await spark.schedule.done("Pulled 3 pictures"); }
 
    A call that fails rejects with an Error whose .code says why
    (-32001 not allowed, -32002 not found, -32602 bad parameters, -32000 failed,
@@ -149,6 +150,12 @@
     ui: {
       openLink: function (url) { return call("spark.ui.openLink", { url: String(url) }); },
       copy: function (text) { return call("spark.ui.copy", { text: String(text) }); },
+    },
+    // A scheduled run (spark.ready gives {scheduled: {task, name, due}}) ends
+    // with one of these, and a line on what was done or what went wrong.
+    schedule: {
+      done: function (text) { return call("spark.schedule.done", { text: String(text || "") }); },
+      fail: function (text) { return call("spark.schedule.fail", { text: String(text || "") }); },
     },
   };
 

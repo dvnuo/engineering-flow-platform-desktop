@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react';
 import {
   errorText, windowShows, type AgentKitView, type AgentView, type AppCard, type AppDraft, type AppList, type AppOpening,
   type Attachment, type BrowserState, type Command, type Environment, type McpServer, type Message, type Models,
-  type Permission, type PortalTasks, type Preview, type Published, type PublishStep, type QuestionRequest, type ScheduleList,
+  type Permission, type PortalTasks, type Preview, type Published, type PublishStep, type QuestionRequest, type ScheduledAppView, type ScheduleList,
   type Session, type ToolsStatus, type UpdateState, type WindowTarget,
 } from '../api';
 import { systemLang, translate, type Key, type Lang } from '../i18n';
@@ -128,6 +128,7 @@ export interface State {
   publish: PublishRun | null; // the publication the Publish dialog shows
   tasks: Listing<PortalTasks>;
   schedules: Listing<ScheduleList>;
+  appRuns: ScheduledAppView[]; // scheduled app runs going now: their pages load in frames never shown
   view: View;
   connector: string; // what is open in the Connectors view: "portal", "tool:<id>" or "mcp:<name>"; '' for the first there is
   app: string; // the app that is open in the Apps view
@@ -238,7 +239,7 @@ export let state: State = {
   booted: false, env: null, lang: systemLang(), dark: false,
   agents: [], agentsError: '', agent: '', session: '',
   sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, tools: null, toolsBusy: '', update: null,
-  kits: {}, apps: noListing, running: null, opening: '', icons: {}, making: [], publish: null, tasks: noListing, schedules: noListing,
+  kits: {}, apps: noListing, running: null, opening: '', icons: {}, making: [], publish: null, tasks: noListing, schedules: noListing, appRuns: [],
   view: 'agents', connector: '', app: '', task: '', schedule: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,
   dialog: null, toasts: [], pane: true, single: null, elsewhere: {}, order: {}, panel: null, preview: null, trial: null,
   browsers: {}, find: null, indexed: {},

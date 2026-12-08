@@ -3,12 +3,14 @@
 // are read in Hong Kong time.
 
 /** How often a schedule comes round; a watch asks again until the assistant says it is over. */
-export type ScheduleKind = 'once' | 'daily' | 'weekdays' | 'weekly' | 'hourly' | 'watch';
+export type ScheduleKind = 'once' | 'daily' | 'weekdays' | 'weekly' | 'hourly' | 'cron' | 'watch';
 
 export interface ScheduleRule {
   kind: ScheduleKind;
-  /** 15:04, or for once 2006-01-02T15:04; empty for a watch. */
+  /** 15:04, or for once 2006-01-02T15:04; empty for a watch and for cron. */
   at: string;
+  /** For cron: minute hour day month weekday, in Hong Kong time. */
+  cron?: string;
   /** For weekly: 0 for Sunday to 6 for Saturday. */
   days?: number[];
   /** For hourly: the hours between runs. */
@@ -21,14 +23,29 @@ export interface ScheduleRule {
 /** When a run may go ahead, read once when it is due: any time, only while the member is away, or only while they are here. */
 export type ScheduleWhen = '' | 'away' | 'here';
 
+/** A file sent with a scheduled prompt: a path in the assistant's project, as the composer attaches it. */
+export interface ScheduleFile {
+  name: string;
+  path: string;
+}
+
 /** What is sent to save a schedule: no id for a new one. */
 export interface ScheduleInput {
   id?: string;
   name: string;
   agent: string;
   prompt: string;
+  /** The model ("provider/model") and thinking level of the runs; '' for the assistant's own at the time. */
+  model: string;
+  effort: string;
+  files: ScheduleFile[];
+  /** An app's task in place of a conversation: the app's id on the Portal and the task's id. */
+  app: string;
+  task: string;
   rule: ScheduleRule;
   on: boolean;
+  /** Wake the computer from sleep for the runs (Windows). */
+  wake: boolean;
   when: ScheduleWhen;
   idleMinutes: number;
   /** A run that fell while Spark was not running: '' runs once when it is next up, 'skip' lets it go. */
@@ -75,6 +92,43 @@ export interface ScheduleList {
   schedules: ScheduleView[];
   /** Closing the window leaves Spark running for its schedules (Windows); a Mac runs them only while Spark is open. */
   background: boolean;
+  /** A schedule may wake the computer from sleep (Windows). */
+  wake: boolean;
+}
+
+/** A task an app offers to do on a schedule. */
+export interface AppTask {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+/** An app from the Portal the member allowed, with the tasks it offers. */
+export interface ScheduleApp {
+  id: string;
+  name: string;
+  tasks: AppTask[];
+}
+
+/** A scheduled app run going now: its page loads in a frame that is never shown. */
+export interface ScheduledAppView {
+  session: string;
+  url: string;
+  app: import('./apps').AppCard;
+  allowed: string[];
+  task: AppTask;
+  /** RFC 3339; missing for a run started by hand. */
+  due?: string;
+}
+
+/** What "Allow wake timers" says in the power plan: on, off, important (only Windows' own), or '' when not known. */
+export interface WakeView {
+  can: boolean;
+  timers: { plugged: string; battery: string };
+  /** When Spark wakes the computer next. */
+  at?: string;
+  /** Why the timer could not be set. */
+  error: string;
 }
 
 /** What a condition would read now. */

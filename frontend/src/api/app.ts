@@ -11,6 +11,8 @@ export interface Settings {
   portalUrl: string;
   /** Assistants may not use the browser beside their conversation. */
   noBrowser: boolean;
+  /** Spark starts in the background when the member signs in to the computer, so schedules run. */
+  startAtSignIn: boolean;
 }
 
 export interface Environment {
@@ -24,6 +26,8 @@ export interface Environment {
   portalDefault: string;
   /** This computer has the engine the browser beside a conversation needs (WebView2 on Windows; WKWebView on macOS 11 or later). */
   browser: boolean;
+  /** Spark can start itself when the member signs in to the computer. */
+  signIn: boolean;
 }
 
 /** The app's own version, and the newer build the EFP Portal offers. */

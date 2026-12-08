@@ -43,6 +43,18 @@ func (a *App) beforeClose(context.Context) (prevent bool) {
 	return true
 }
 
+// startInBackground goes on from a start at sign-in (Windows): the window was
+// never shown, and Spark waits in the notification area while a schedule
+// needs it, with no notice; with none, it ends.
+func (a *App) startInBackground() {
+	if !a.keepsRunning() {
+		a.quitNow()
+		return
+	}
+	a.toldBackground.Store(true) // the member started nothing: no notice of going on
+	a.toBackground()
+}
+
 func (a *App) toBackground() {
 	w := a.words()
 	if !nativewin.ShowTray(nativewin.TrayWords{Tip: w.trayTip, Open: w.trayOpen, Quit: w.trayQuit}, a.showWindow, a.quitNow) {

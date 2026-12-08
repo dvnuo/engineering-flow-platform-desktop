@@ -12,6 +12,7 @@ import { AgentsPane } from './components/agents/Sidebar';
 import { ConnectorsPane, ConnectorsView } from './components/connectors/Connectors';
 import { TasksPane, TasksView } from './components/tasks/Tasks';
 import { SchedulesPane, SchedulesView } from './components/schedules/Schedules';
+import { ScheduledApps } from './components/schedules/ScheduledApps';
 import { AppHost, AppsPane, AppsView } from './components/apps/Apps';
 import { TrialHost } from './components/panel/Trial';
 import { listenTrial } from './trial';
@@ -163,6 +164,7 @@ export default function App() {
         ) : page}
         {!needsLor && <AppHost />}
         {!needsLor && <TrialHost />}
+        <ScheduledApps />
         <DropHint />
       </main>
       <DialogHost />

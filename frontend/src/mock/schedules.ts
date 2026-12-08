@@ -2,9 +2,13 @@
 // out roughly as the Go side does (internal/schedule), and a run that opens a
 // conversation of its own. Nothing comes due by the clock here: Run now and
 // Start watching show a run. ?schedules=none starts with none, ?presence=unknown
-// stands for a computer that cannot tell whether its member is there.
+// stands for a computer that cannot tell whether its member is there. A
+// scheduled app task loads a small page in the hidden frame, as Spark does,
+// which ends the run with spark.schedule.done.
 
-import type { PresenceView, ScheduleInput, ScheduleList, ScheduleRule, ScheduleRun, ScheduleView } from '../api';
+import type {
+  AppCard, PresenceView, ScheduleApp, ScheduleInput, ScheduleList, ScheduleRule, ScheduleRun, ScheduledAppView, ScheduleView, WakeView,
+} from '../api';
 import { emit, id, query, sleep } from './core';
 
 /** What a run needs of the rest of the stand-in. */
@@ -19,17 +23,102 @@ export interface ScheduleHost {
   busy(agent: string, session: string): boolean;
   /** A conversation made when the stand-in started, by its title. */
   seeded(agent: string, title: string): string | undefined;
+  /** The apps from the Portal the member allowed, with the tasks they offer. */
+  apps(): ScheduleApp[];
+  /** The app's card and what it was allowed, for a run; throws when it is gone or not allowed. */
+  app(appId: string): { card: AppCard; allowed: string[] };
 }
 
-const hour = 3600 * 1000;
+const minute = 60 * 1000;
+const hour = 60 * minute;
+const day = 24 * hour;
 const hkOffset = 8 * hour;
 const iso = (ms: number) => new Date(ms).toISOString();
 /** Hong Kong's wall clock as 2006-01-02T15:04. */
 const hkClock = (ms: number) => new Date(ms + hkOffset).toISOString().slice(0, 16);
 const fromHK = (clock: string) => Date.parse(`${clock}:00+08:00`);
 
+// --- cron, as internal/schedule/cron.go reads it ---
+
+const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const weekdays = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+const bounds: Array<[number, number, string[]]> = [[0, 59, []], [0, 23, []], [1, 31, []], [1, 12, months], [0, 7, weekdays]];
+
+interface Cron {
+  sets: Array<Set<number>>;
+  anyDay: boolean;
+  anyWeekday: boolean;
+}
+
+function cronOf(expr: string): Cron {
+  const fields = expr.trim().split(/\s+/).filter(Boolean);
+  if (fields.length !== 5) throw 'a cron expression has 5 fields: minute hour day month weekday';
+  const sets = fields.map((field, i) => {
+    const [low, high, names] = bounds[i];
+    const value = (text: string) => {
+      const named = names.indexOf(text.toUpperCase());
+      const n = named >= 0 ? named + (i === 3 ? 1 : 0) : /^\d+$/.test(text) ? Number(text) : NaN;
+      if (!(n >= low && n <= high)) throw `${text} is not a value of field ${i + 1}`;
+      return n;
+    };
+    const out = new Set<number>();
+    for (const part of field.split(',')) {
+      const [range, stepText] = part.split('/');
+      const step = stepText === undefined ? 1 : Number(stepText);
+      if (!Number.isInteger(step) || step < 1) throw `${part} has a bad step`;
+      let from = low;
+      let to = high;
+      if (range !== '*') {
+        const [a, b] = range.split('-');
+        from = value(a);
+        to = b === undefined ? (stepText === undefined ? from : high) : value(b);
+      }
+      if (from > to) throw `${part} runs backwards`;
+      for (let n = from; n <= to; n += step) out.add(i === 4 && n === 7 ? 0 : n);
+    }
+    return out;
+  });
+  return { sets, anyDay: fields[2].startsWith('*'), anyWeekday: fields[4].startsWith('*') };
+}
+
+/** The first time after `after` the rule matches, in Hong Kong time; 0 when none within five years. */
+function cronNext(c: Cron, after: number): number {
+  const [mins, hours, days, mons, wdays] = c.sets;
+  let t = Math.floor((after + hkOffset) / minute) * minute + minute; // Hong Kong's wall clock, as UTC
+  const end = t + 5 * 366 * day;
+  while (t < end) {
+    const d = new Date(t);
+    const dayOk = days.has(d.getUTCDate());
+    const weekdayOk = wdays.has(d.getUTCDay());
+    const onDay = c.anyDay || c.anyWeekday ? dayOk && weekdayOk : dayOk || weekdayOk;
+    if (!mons.has(d.getUTCMonth() + 1) || !onDay) {
+      t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
+    } else if (!hours.has(d.getUTCHours())) {
+      t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours() + 1);
+    } else if (!mins.has(d.getUTCMinutes())) {
+      t += minute;
+    } else {
+      return t - hkOffset;
+    }
+  }
+  return 0;
+}
+
+/** Refuses what the Go side refuses: a rule that never comes due, or runs closer than 5 minutes. */
+function checkCron(c: Cron) {
+  let t = cronNext(c, Date.UTC(2026, 0, 1));
+  if (!t) throw 'the cron expression never comes due';
+  for (let i = 0; i < 300; i++) {
+    const next = cronNext(c, t);
+    if (!next) return;
+    if (next - t < 5 * minute) throw 'runs must be at least 5 minutes apart';
+    t = next;
+  }
+}
+
 function nextOf(rule: ScheduleRule, after: number): number {
   if (rule.kind === 'watch') return 0;
+  if (rule.kind === 'cron') return cronNext(cronOf(rule.cron ?? ''), after);
   if (rule.kind === 'once') {
     const at = fromHK(rule.at);
     return at > after ? at : 0;
@@ -40,22 +129,57 @@ function nextOf(rule: ScheduleRule, after: number): number {
     return after < start ? start : start + (Math.floor((after - start) / step) + 1) * step;
   }
   for (let d = 0; d < 8; d++) {
-    const at = fromHK(`${hkClock(after + d * 24 * hour).slice(0, 10)}T${rule.at}`);
-    const day = new Date(at + hkOffset).getUTCDay();
-    const fits = rule.kind === 'daily' || (rule.kind === 'weekdays' && day >= 1 && day <= 5) || (rule.kind === 'weekly' && !!rule.days?.includes(day));
+    const at = fromHK(`${hkClock(after + d * day).slice(0, 10)}T${rule.at}`);
+    const weekday = new Date(at + hkOffset).getUTCDay();
+    const fits = rule.kind === 'daily' || (rule.kind === 'weekdays' && weekday >= 1 && weekday <= 5) || (rule.kind === 'weekly' && !!rule.days?.includes(weekday));
     if (at > after && fits) return at;
   }
   return 0;
 }
 
+// --- scheduled app runs ---
+
+/** The page of a scheduled app run: it asks for its task, keeps a note, and says it is done. */
+const taskPage = `<!doctype html><meta charset="utf-8"><script>
+let n = 0; const waiting = new Map();
+addEventListener('message', (e) => { const m = e.data; if (m && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); } });
+const call = (method, params = {}) => new Promise((r) => { const id = ++n; waiting.set(id, r); parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*'); });
+(async () => {
+  const info = (await call('spark.initialize')).result || {};
+  const task = info.scheduled;
+  const copy = await call('spark.ui.copy', { text: 'no one is watching' });
+  await call('spark.storage.set', { key: 'daily-note', value: new Date().toISOString() });
+  await call('spark.schedule.done', { text: 'Saved the daily note for ' + (task ? task.name : 'no task') + (copy.error ? ' (copy refused, as it should be)' : '') + '.' });
+})();
+</script>`;
+
+/** The scheduled app runs going now, by session, and how each ends. */
+const appRuns = new Map<string, { view: ScheduledAppView; finish: (ok: boolean, text: string) => void; started: () => void }>();
+
+/** What a scheduled run's page calls of its own: undefined for any other call. */
+export function scheduledCall(session: string, method: string, params: Record<string, unknown>): unknown {
+  const run = appRuns.get(session);
+  if (!run || !method.startsWith('spark.schedule.')) return undefined;
+  const text = String(params.text ?? '').slice(0, 500);
+  if (method === 'spark.schedule.started') run.started();
+  else if (method === 'spark.schedule.done') run.finish(true, text);
+  else if (method === 'spark.schedule.fail') run.finish(false, text);
+  else return undefined;
+  return {};
+}
+
 const going = (s: ScheduleView) => s.runs[0]?.outcome === 'running' || s.runs[0]?.outcome === 'waiting';
+
+const blank = { model: '', effort: '', files: [], app: '', task: '', wake: false };
 
 export function demoSchedules(host: ScheduleHost) {
   const now = Date.now();
   const ago = (hours: number) => iso(now - hours * hour);
+  const mac = query.get('os') === 'mac';
   let schedules: ScheduleView[] = query.get('schedules') === 'none' ? [] : [
     {
       id: 'sch_builds', name: '每天早上汇总构建', agent: 'opencode-lor-work', prompt: '汇总昨天失败的构建，每个失败写一行原因。',
+      ...blank, model: 'github-copilot/gpt-5.5', effort: 'high', files: [{ name: 'build-owners.md', path: '/workspace/uploads/build-owners.md' }], wake: !mac,
       rule: { kind: 'weekdays', at: '09:00' }, on: true, when: '', idleMinutes: 10, missed: '', asks: '', notify: true, limitMinutes: 60,
       created: ago(24 * 9), last: ago(5), runs: [
         { id: 'run_3', due: ago(5), started: ago(5), ended: ago(4.9), outcome: 'done', session: host.seeded('opencode-lor-work', '整理上周的构建失败') },
@@ -64,7 +188,7 @@ export function demoSchedules(host: ScheduleHost) {
       ],
     },
     {
-      id: 'sch_watch', name: 'release-build #482', agent: 'opencode-lor-work',
+      id: 'sch_watch', name: 'release-build #482', agent: 'opencode-lor-work', ...blank,
       prompt: 'Check whether build #482 of the Jenkins job release-build has finished, and tell me the result once it has.',
       rule: { kind: 'watch', at: '', every: 10, for: 12 }, on: false, when: '', idleMinutes: 10, missed: '', asks: '', notify: false, limitMinutes: 60,
       created: ago(30), last: ago(30), runs: [
@@ -72,9 +196,9 @@ export function demoSchedules(host: ScheduleHost) {
       ],
     },
     {
-      id: 'sch_away', name: 'Nightly dependency check', agent: 'opencode-billing-service',
+      id: 'sch_away', name: 'Nightly dependency check', agent: 'opencode-billing-service', ...blank,
       prompt: 'List the dependencies with a newer release and say which updates look safe.',
-      rule: { kind: 'weekly', at: '22:30', days: [1, 3, 5] }, on: true, when: 'away', idleMinutes: 15, missed: 'skip', asks: 'refuse', notify: false, limitMinutes: 30,
+      rule: { kind: 'cron', at: '', cron: '30 22 * * MON,WED,FRI' }, on: true, when: 'away', idleMinutes: 15, missed: 'skip', asks: 'refuse', notify: false, limitMinutes: 30,
       created: ago(24 * 4), last: ago(20), runs: [
         { id: 'run_a1', due: ago(20), started: ago(20), ended: ago(20), outcome: 'skipped', why: 'here' },
       ],
@@ -87,7 +211,7 @@ export function demoSchedules(host: ScheduleHost) {
     delete out.next;
     return next ? { ...out, next: iso(next) } : out;
   };
-  const list = (): ScheduleList => ({ schedules: schedules.map(view), background: query.get('os') !== 'mac' });
+  const list = (): ScheduleList => ({ schedules: schedules.map(view), background: !mac, wake: !mac });
   const tell = () => emit('schedules:changed', list());
   const find = (sid: string) => {
     const s = schedules.find((x) => x.id === sid);
@@ -101,6 +225,28 @@ export function demoSchedules(host: ScheduleHost) {
     window.addEventListener(event, () => (lastInput = Date.now()), { passive: true, capture: true });
   }
 
+  /** One run of an app's task: its page loads out of sight and ends the run itself. */
+  async function runApp(s: ScheduleView, run: ScheduleRun): Promise<{ ok: boolean; text: string }> {
+    const task = host.apps().find((a) => a.id === s.app)?.tasks.find((x) => x.id === s.task);
+    if (!task) throw `the app no longer offers the task "${s.task}"`;
+    const { card, allowed } = host.app(s.app);
+    const session = id('sched');
+    const url = `data:text/html;charset=utf-8,${encodeURIComponent(taskPage)}`;
+    const view: ScheduledAppView = { session, url, app: card, allowed, task, ...(run.due ? { due: run.due } : {}) };
+    let started = false;
+    const ended = new Promise<{ ok: boolean; text: string }>((resolve) => {
+      appRuns.set(session, { view, started: () => (started = true), finish: (ok, text) => resolve({ ok, text }) });
+    });
+    emit('schedules:app', view);
+    const late = sleep(2 * 60000).then(() => ({ ok: false, text: started ? 'it ran past its longest time' : "the app's page did not start within 2 minutes" }));
+    try {
+      return await Promise.race([ended, late]);
+    } finally {
+      appRuns.delete(session);
+      emit('schedules:app-end', { session });
+    }
+  }
+
   async function follow(s: ScheduleView, run: ScheduleRun) {
     const change = (patch: Partial<ScheduleRun>) => {
       Object.assign(run, patch);
@@ -111,14 +257,22 @@ export function demoSchedules(host: ScheduleHost) {
       change({ ...patch, ended: iso(Date.now()), nextCheck: undefined });
     };
     try {
-      const { model, effort } = await host.ready(s.agent);
+      if (s.app) {
+        const f = await runApp(s, run);
+        end(f.ok ? { outcome: 'done', status: f.text } : { outcome: 'failed', error: f.text || 'the app said its task failed' });
+        return;
+      }
+      const own = await host.ready(s.agent);
+      const model = s.model || own.model;
+      const effort = s.model ? s.effort : own.effort;
       const title = `${s.name} · ${hkClock(Date.now()).slice(5).replace('T', ' ')}`;
       const session = await host.open(s.agent, title);
       change({ session });
       const watch = s.rule.kind === 'watch';
-      const text = watch
+      let text = watch
         ? `${s.prompt}\n\n---\nSpark asks this again every ${s.rule.every} minutes, in this conversation, until you say it is over.`
         : s.prompt;
+      if (s.files.length) text += `\n\nAttached files:\n${s.files.map((f) => `- ${f.path}`).join('\n')}`;
       await host.send(s.agent, session, text, model, effort);
       await sleep(400);
       while (host.busy(s.agent, session)) await sleep(400);
@@ -152,6 +306,29 @@ export function demoSchedules(host: ScheduleHost) {
     void follow(s, run);
   }
 
+  /** The input as the Go side keeps it (schedule.Clean), or why it is refused. */
+  function clean(input: ScheduleInput): ScheduleInput {
+    const out = structuredClone(input);
+    if (out.rule.kind === 'cron') {
+      out.rule = { kind: 'cron', at: '', cron: (out.rule.cron ?? '').trim().split(/\s+/).join(' ') };
+      checkCron(cronOf(out.rule.cron ?? ''));
+    }
+    if (mac) out.wake = false;
+    if (out.app) {
+      if (!out.task) throw 'pick one of the app\'s tasks';
+      if (out.rule.kind === 'watch') throw 'an app\'s task cannot be watched until done';
+      const task = host.apps().find((a) => a.id === out.app)?.tasks.find((x) => x.id === out.task);
+      if (!task) throw 'the app does not offer that task, or you have not allowed it';
+      return { ...out, agent: '', prompt: '', model: '', effort: '', files: [], asks: '', name: out.name.trim() || task.name };
+    }
+    if (!host.agents().includes(out.agent)) throw `no assistant named "${out.agent}"`;
+    if (!out.prompt.trim()) throw 'write what to ask';
+    if (out.model && !out.model.includes('/')) throw 'the model is named provider/model';
+    if (!out.model) out.effort = '';
+    if (out.files.some((f) => !f.path.startsWith('/workspace/') || f.path.includes('..'))) throw 'attached files must be in the project folder';
+    return { ...out, name: out.name.trim() || out.prompt.trim().split('\n')[0].slice(0, 80) };
+  }
+
   return {
     async ListSchedules() {
       await sleep(120);
@@ -159,21 +336,19 @@ export function demoSchedules(host: ScheduleHost) {
     },
     async SaveSchedule(input: ScheduleInput) {
       await sleep(250);
-      if (!host.agents().includes(input.agent)) throw `no assistant named "${input.agent}"`;
-      if (!input.prompt.trim()) throw 'write what to ask';
-      const name = input.name.trim() || input.prompt.trim().split('\n')[0].slice(0, 80);
+      const tidy = clean(input);
       const stamp = iso(Date.now());
       let s: ScheduleView;
       let startWatch: boolean;
-      if (!input.id) {
-        s = { ...structuredClone(input), id: id('sch'), name, created: stamp, last: stamp, runs: [] };
+      if (!tidy.id) {
+        s = { ...tidy, id: id('sch'), created: stamp, last: stamp, runs: [] };
         if (s.on && s.rule.kind !== 'watch' && !nextOf(s.rule, Date.now())) throw 'that time has passed';
         schedules = [...schedules, s];
         startWatch = s.rule.kind === 'watch' && s.on;
       } else {
-        const old = find(input.id);
-        const moved = JSON.stringify(old.rule) !== JSON.stringify(input.rule) || (input.on && !old.on);
-        s = { ...old, ...structuredClone(input), id: old.id, name, last: moved ? stamp : old.last };
+        const old = find(tidy.id);
+        const moved = JSON.stringify(old.rule) !== JSON.stringify(tidy.rule) || (tidy.on && !old.on);
+        s = { ...old, ...tidy, id: old.id, last: moved ? stamp : old.last };
         if (moved && s.on && s.rule.kind !== 'watch' && !nextOf(s.rule, Date.now())) throw 'that time has passed';
         startWatch = s.rule.kind === 'watch' && s.on && !going(old);
         schedules = schedules.map((x) => (x.id === s.id ? s : x));
@@ -188,6 +363,29 @@ export function demoSchedules(host: ScheduleHost) {
     },
     async RunScheduleNow(sid: string) {
       start(find(sid));
+    },
+    async ScheduleTimes(rule: ScheduleRule): Promise<string[]> {
+      if (rule.kind === 'cron') checkCron(cronOf(rule.cron ?? ''));
+      const out: string[] = [];
+      for (let t = Date.now(); out.length < 3;) {
+        t = nextOf(rule, t);
+        if (!t) break;
+        out.push(iso(t));
+      }
+      return out;
+    },
+    async ScheduleApps(): Promise<ScheduleApp[]> {
+      await sleep(300);
+      return host.apps();
+    },
+    async ScheduledAppRuns(): Promise<ScheduledAppView[]> {
+      return [...appRuns.values()].map((r) => r.view);
+    },
+    async ComputerWake(): Promise<WakeView> {
+      if (mac) return { can: false, timers: { plugged: '', battery: '' }, error: '' };
+      const due = schedules.filter((s) => s.on && s.wake).map((s) => nextOf(s.rule, Date.now())).filter(Boolean);
+      const at = due.length ? iso(Math.min(...due) - minute) : undefined;
+      return { can: true, timers: { plugged: 'on', battery: query.get('wake') === 'off' ? 'off' : 'on' }, ...(at ? { at } : {}), error: '' };
     },
     async ComputerPresence(): Promise<PresenceView> {
       if (query.get('presence') === 'unknown') return { known: false, locked: false, idleSeconds: 0 };

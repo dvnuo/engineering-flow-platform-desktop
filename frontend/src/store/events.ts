@@ -3,7 +3,7 @@
 import {
   on, type AgentChoice, type AgentStatus, type AgentView, type BrowserState, type ChatError, type KitStatus,
   type MessageUpdate, type PermissionRequest, type PermissionResolved, type PublishStep, type QuestionAsked,
-  type QuestionResolved, type ScheduleList, type SearchIndexed, type SessionStatus, type SessionUpdate, type ToolsStatus,
+  type QuestionResolved, type ScheduledAppView, type ScheduleList, type SearchIndexed, type SessionStatus, type SessionUpdate, type ToolsStatus,
   type Transcript, type UpdateState, type WindowsOpen,
 } from '../api';
 import { choose, onAgentStatus } from './agents';
@@ -13,7 +13,7 @@ import { putTools } from './connectors';
 import { agentOf, chatOf, set, state, updateChat } from './core';
 import { dropFromOrder } from './order';
 import { onBrowserState, revealBrowser } from './panel';
-import { openRun, putSchedules } from './schedules';
+import { addAppRun, endAppRun, openRun, putSchedules } from './schedules';
 import { onUpdate } from './update';
 import { callAttention, mine, onWindows } from './windows';
 
@@ -89,4 +89,6 @@ export function wire() {
   on<ScheduleList>('schedules:changed', putSchedules);
   // The member clicked the notification of a scheduled run.
   on<{ agent: string; session: string }>('schedules:open', ({ agent, session }) => openRun(agent, session));
+  on<ScheduledAppView>('schedules:app', addAppRun);
+  on<{ session: string }>('schedules:app-end', ({ session }) => endAppRun(session));
 }
