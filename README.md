@@ -2194,9 +2194,9 @@ with `tools\smoke\schedules.js` (the computer was away, so the schedule for
 here was skipped; the run due with the window closed ran; the toasts for the
 watch and for Spark going on in the background are in Windows' notification
 history). Its icon in the notification area was driven through the icon's
-window messages, as Explorer sends them: a click, the window closed again,
-Quit in its menu. Not tried: a real click on the icon, a toast while the
-screen is locked, a Mac (reading the computer's state through
+window messages, as Explorer sends them (a click, the window closed again,
+Quit in its menu), and clicked by hand in the built app. Not tried: a toast
+while the screen is locked, a Mac (reading the computer's state through
 CoreGraphics needs cgo and was never compiled; keeping awake through
 `caffeinate` was compiled only), a real sandbox and model.
 
