@@ -4,6 +4,7 @@ package browser
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"html"
@@ -131,6 +132,45 @@ func TestProfilesKeepRealCookiesApart(t *testing.T) {
 	}
 	h.must("open", "--profile", "Other", srv.URL+"/show")
 	contains(t, h.must("page"), "cookie none")
+}
+
+func TestAnAppsPagesSeeNoneOfTheMembersCookies(t *testing.T) {
+	h := newHarness(t)
+	srv := signinServer(t)
+	h.must("open", srv.URL+"/set?v=shared")
+	h.must("open", "--profile", "Work", srv.URL+"/set?v=work")
+
+	key := AppKey("s1")
+	ctx := context.Background()
+	first, err := h.m.OpenForApp(ctx, key, AppOpen{URL: srv.URL + "/show"})
+	if err != nil || first.Profile != SharedProfile {
+		t.Fatalf("open: %+v %v", first, err)
+	}
+	read := func(args ...string) string {
+		out, err := h.m.Command(ctx, key, args, nil)
+		if err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		return out
+	}
+	contains(t, read("page"), "cookie none")
+	work, err := h.m.OpenForApp(ctx, key, AppOpen{URL: srv.URL + "/show", Profile: "Work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, read("page", "--tab", fmt.Sprint(work.Tab)), "cookie none")
+	// Its own cookies stay its own, apart from the assistant's.
+	read("open", "--tab", fmt.Sprint(work.Tab), srv.URL+"/set?v=app")
+	read("open", "--tab", fmt.Sprint(work.Tab), srv.URL+"/show")
+	contains(t, read("page", "--tab", fmt.Sprint(work.Tab)), "cookie app")
+	h.must("open", "--profile", "Work", srv.URL+"/show")
+	contains(t, h.must("page"), "cookie work")
+	if len(h.m.Profiles()) != 1 {
+		t.Fatalf("the member's profiles: %+v", h.m.Profiles())
+	}
+	// Closed, its profiles' storage goes.
+	h.m.Close(key)
+	waitFor(t, func() bool { return len(h.m.staleStores()) == 0 })
 }
 
 func TestASavedSignInIsFilledIn(t *testing.T) {
