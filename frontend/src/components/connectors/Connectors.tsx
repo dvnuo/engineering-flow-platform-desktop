@@ -84,8 +84,9 @@ export function ConnectorsPane() {
   const managed = agents.filter((a) => a.managed);
   const name = agent?.name ?? '';
   // "MCP servers of {agent}", with the picker where the name goes.
-  const [before, after = ''] = t('mcpServersOf', { agent: '\u0000' }).split('\u0000');
-  const ofAgent = { before: before.trim(), after: after.trim() };
+  // A text that lost its {agent} still names the servers.
+  const parts = t('mcpServersOf', { agent: '\u0000' }).split('\u0000');
+  const ofAgent = parts.length === 2 ? { before: parts[0].trim(), after: parts[1].trim() } : { before: t('mcpServers'), after: '' };
   const refresh = () => {
     void refreshTools();
     if (ready) void loadMcp(name);
