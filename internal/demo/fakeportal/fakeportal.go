@@ -396,16 +396,23 @@ func sparkApps() []sparkApp {
 		hello := exampleapps.Hello()
 		bundle := zipOf(hello)
 		icon, _ := fs.ReadFile(hello, "icon.png")
-		evidence := exampleapps.TestEvidence()
-		evidenceIcon, _ := fs.ReadFile(evidence, "icon.png")
+		// The three test evidence apps, each of one colleague's.
+		evidence := func(id, name, description, version string, files fs.FS, permissions ...string) sparkApp {
+			icon, _ := fs.ReadFile(files, "icon.png")
+			return sparkApp{id: id, name: name, description: description, owner: "Chan Tai Man", permissions: permissions,
+				bundle: zipOf(files), icon: icon, version: version, entry: "index.html"}
+		}
 		sparkList = []sparkApp{
 			{id: "app-1", name: "Hello Spark", description: "A note, a folder and a Jira issue", owner: "Demo Member",
 				mine: true, permissions: []string{"files", "connector:jira"}, bundle: bundle, icon: icon, version: "1a2b3c4d5e6f", entry: "index.html"},
 			{id: "app-3", name: "Team checklist", description: "The same example, shared by a colleague", owner: "Chan Tai Man",
 				permissions: []string{}, bundle: bundle, icon: icon, version: "1a2b3c4d5e6f", entry: "index.html"},
-			{id: "app-4", name: "Test evidence", description: "Phone screenshots stitched and uploaded to each test case", owner: "Chan Tai Man",
-				permissions: []string{"files", "device", "model", "connector:jira", "connector:confluence"}, bundle: zipOf(evidence),
-				icon: evidenceIcon, version: "7e57e71de4ce", entry: "index.html"},
+			evidence("app-4", "Phone screenshots", "A phone's screenshots copied and sorted into a folder per test case",
+				"7e57e71de4c1", exampleapps.PhoneScreenshots(), "files", "device"),
+			evidence("app-5", "Stitch and compress", "A case's screenshots stitched, its recordings compressed",
+				"7e57e71de4c2", exampleapps.StitchAndCompress(), "files"),
+			evidence("app-6", "Upload evidence", "Each case's evidence checked and uploaded to Zephyr or Confluence",
+				"7e57e71de4c3", exampleapps.UploadEvidence(), "files", "model", "connector:jira", "connector:confluence"),
 		}
 	})
 	return sparkList

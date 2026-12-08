@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// What the test evidence app asks the Jira, Confluence and image tools in
+// What the Upload evidence app asks the Jira, Confluence and image tools in
 // the demo mode: a project with a test cycle of four cases, and a Confluence
 // page with a table of them. The page is kept in a file of the demo's, so a
 // change written to it is what the next read finds.
@@ -71,7 +71,7 @@ func hasFlag(args []string, name string) bool {
 
 var numbered = regexp.MustCompile(`(?m)^\d+\. (.+)$`)
 
-// evidence answers the calls of the test evidence app, or says it has none.
+// evidence answers the calls of the Upload evidence app, or says it has none.
 func evidence(name string, args []string, has func(...string) bool, say func(any) int, fail func(code, message string) int) (int, bool) {
 	switch {
 	case name == "jira" && has("project", "versions"):

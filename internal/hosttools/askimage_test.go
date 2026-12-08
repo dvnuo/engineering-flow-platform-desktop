@@ -18,7 +18,7 @@ func TestAnAppAsksTheImageModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	q := hosttools.ImageQuestion{App: "Test evidence", Image: image, Prompt: "Which check points does it cover?"}
+	q := hosttools.ImageQuestion{App: "Upload evidence", Image: image, Prompt: "Which check points does it cover?"}
 
 	// Not before the member signed in and switched the connector on.
 	if _, err := d.m.AskImage(ctx, q); err == nil || !strings.Contains(err.Error(), "not signed in") {
@@ -44,7 +44,7 @@ func TestAnAppAsksTheImageModel(t *testing.T) {
 	if json.Unmarshal([]byte(answer.Answer), &seen) != nil || seen.Question != q.Prompt || seen.Image != "case 1.jpg" || !seen.Config || answer.Model != "vision-1" {
 		t.Fatalf("%+v", answer)
 	}
-	if len(logged) != 1 || logged[0].Agent != "app:Test evidence" || logged[0].Tool != "inspect-image" || strings.Contains(strings.Join(logged[0].Args, " "), q.Prompt) {
+	if len(logged) != 1 || logged[0].Agent != "app:Upload evidence" || logged[0].Tool != "inspect-image" || strings.Contains(strings.Join(logged[0].Args, " "), q.Prompt) {
 		t.Fatalf("logged %+v", logged)
 	}
 	if left, _ := os.ReadDir(filepath.Join(d.data, "tools", "ask")); len(left) != 0 {

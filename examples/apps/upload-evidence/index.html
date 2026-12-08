@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Upload evidence</title>
+  <link rel="stylesheet" href="./_spark/spark-app.css">
+  <link rel="stylesheet" href="./shared/ui.css">
+  <style>
+    .file-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+    .file-row:last-child { border-bottom: none; }
+    .file-row input[type=checkbox] { margin: 0; min-height: 0; }
+    .file-row .text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+    .file-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .file-row .sub { color: var(--muted); font-size: 12px; }
+    .thumb.mini { width: 40px; height: 52px; aspect-ratio: auto; cursor: zoom-in; font-size: 10px; }
+    textarea.checks { width: 100%; min-height: 96px; }
+    .review { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--sunken); }
+    .review ul { margin: 6px 0 0; padding-left: 18px; }
+    .review li.bad { color: var(--bad); }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header id="bar" class="bar"></header>
+    <div id="split" class="split" hidden>
+      <nav id="side" class="side"></nav>
+      <main id="main" class="main"></main>
+    </div>
+    <main id="welcome" hidden></main>
+  </div>
+  <script src="./_spark/spark-app.js"></script>
+  <script src="./shared/ui.js"></script>
+  <script src="./shared/evidence.js"></script>
+  <script src="./upload.js"></script>
+  <script src="./sheet.js"></script>
+  <script src="./i18n.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

@@ -1,8 +1,8 @@
-/* media.js: what the test evidence app does with pictures and videos in the
-   page: stitching, the sheet the model looks at, and compressing a video. */
+/* media.js: what Stitch and compress does with pictures and videos in the
+   page: stitching, and compressing a recording. */
 (function (root) {
   "use strict";
-  var L = root.EvidenceLogic;
+  var S = root.StitchLogic;
 
   // A picture from an address of Spark's: asked for with CORS, so that a
   // canvas it is drawn on can still be read.
@@ -49,7 +49,7 @@
   async function stitch(urls, perRow, format) {
     var images = [];
     for (var i = 0; i < urls.length; i++) images.push(await loadImage(urls[i]));
-    var layout = L.stitchLayout(images.map(function (img) { return { width: img.naturalWidth, height: img.naturalHeight }; }), perRow);
+    var layout = S.stitchLayout(images.map(function (img) { return { width: img.naturalWidth, height: img.naturalHeight }; }), perRow);
     var canvas = canvasOf(layout.width, layout.height);
     var ctx = canvas.getContext("2d");
     ctx.fillStyle = "#ffffff";
@@ -63,48 +63,6 @@
     var blob = await toBlob(canvas, type, 0.92);
     canvas.width = canvas.height = 0;
     return { blob: blob, width: layout.width, height: layout.height, scale: layout.scale };
-  }
-
-  // A wide picture (stitched ones) cut into pieces about as wide as a phone's
-  // screen is, so that the sheet shows each screen large enough to read.
-  function pieces(img) {
-    var w = img.naturalWidth, h = img.naturalHeight;
-    if (w <= h * 1.2) return [{ img: img, x: 0, y: 0, width: w, height: h }];
-    var count = Math.max(1, Math.round(w / (h * 0.5)));
-    var each = Math.ceil(w / count);
-    var out = [];
-    for (var i = 0; i < count; i++) out.push({ img: img, x: i * each, y: 0, width: Math.min(each, w - i * each), height: h });
-    return out;
-  }
-
-  // The sheet for the model: every picture (or piece of a wide one) numbered
-  // in a grid, as a JPEG under maxBytes. Returns {base64, count}.
-  async function reviewSheet(urls, maxBytes) {
-    var parts = [];
-    for (var i = 0; i < urls.length; i++) parts = parts.concat(pieces(await loadImage(urls[i])));
-    // More would be too small to read; none is left out without a word.
-    if (parts.length > 40) throw new Error("the pictures are too many for one review (" + parts.length + " screens; 40 at most)");
-    var layout = L.reviewLayout(parts.map(function (p) { return { width: p.width, height: p.height }; }), 2400);
-    var canvas = canvasOf(layout.width, layout.height);
-    var ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, layout.width, layout.height);
-    ctx.font = "bold 22px sans-serif";
-    ctx.textBaseline = "top";
-    parts.forEach(function (p, i) {
-      var place = layout.places[i];
-      ctx.fillStyle = "#c62828";
-      ctx.fillText(place.label, place.x + 4, place.y - 26);
-      ctx.drawImage(p.img, p.x, p.y, p.width, p.height, place.x, place.y, place.width, place.height);
-    });
-    var quality = 0.86, blob;
-    do {
-      blob = await toBlob(canvas, "image/jpeg", quality);
-      quality -= 0.12;
-    } while (blob.size > maxBytes && quality > 0.3);
-    canvas.width = canvas.height = 0;
-    if (blob.size > maxBytes) throw new Error("the pictures are too many for one review");
-    return { base64: await blobToBase64(blob), count: parts.length };
   }
 
   var mediabunny = null;
@@ -136,7 +94,7 @@
       var sound = await input.getPrimaryAudioTrack();
       var seconds = await input.computeDuration();
       var audioBits = sound ? 64000 : 0;
-      var bits = Math.floor(L.videoBitrate(seconds, limit, audioBits) * factor);
+      var bits = Math.floor(S.videoBitrate(seconds, limit, audioBits) * factor);
       var longest = bits < 900000 ? 960 : bits < 2500000 ? 1280 : 1920;
       var w = video.displayWidth, h = video.displayHeight;
       var scale = Math.min(1, longest / Math.max(w, h));
@@ -164,8 +122,5 @@
     throw new Error("the video stays larger than the limit");
   }
 
-  root.EvidenceMedia = {
-    loadImage: loadImage, stitch: stitch, reviewSheet: reviewSheet, compressVideo: compressVideo,
-    blobToBase64: blobToBase64, bytesToBase64: bytesToBase64,
-  };
+  root.StitchMedia = { stitch: stitch, compressVideo: compressVideo, blobToBase64: blobToBase64, bytesToBase64: bytesToBase64 };
 })(this);

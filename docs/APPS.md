@@ -57,13 +57,19 @@ address:
 
 `spark-app.css` gives the page Spark's look (fonts, colours in light and
 dark, buttons, inputs, cards); it is optional. `examples/apps/hello` is a
-whole app that uses each part of the SDK. `examples/apps/test-evidence` is a
-working one: QA members pull the screenshots and screen recordings of a test
-run from an Android phone (or import them from another phone into a folder),
-stitch, zip or compress them, have the model check the pictures against each
-case's check points, and upload them to a Zephyr test cycle or a table on a
-Confluence page with each case's status. Its pure parts (`logic.js`) are
-tested with `node examples/apps/test-evidence_test.js`.
+whole app that uses each part of the SDK. Three working ones share a QA
+member's evidence folder, one step of a test run each:
+`examples/apps/phone-screenshots` copies the screenshots and screen recordings
+from an Android phone (or watches an Inbox that another phone's are imported
+into) and sorts them into a folder per case; `examples/apps/stitch-and-compress`
+stitches a case's pictures, compresses its recordings, zips and renames its
+files; `examples/apps/upload-evidence` has the model check each case's
+pictures against its check points and uploads them to a Zephyr test cycle or
+a table on a Confluence page with each case's status. They find each other's
+work by the folder's layout alone: an `Inbox`, and a folder per case whose
+name begins with its Jira ID. Each keeps its own copy of the parts they share
+(`shared/`). Their pure parts are tested with
+`node examples/apps/evidence_test.js`.
 
 ## Making and publishing it in Spark
 
