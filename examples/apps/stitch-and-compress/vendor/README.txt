@@ -1,0 +1,1 @@
+mediabunny.min.mjs is Mediabunny 1.66.5 (https://github.com/Vanilagy/mediabunny), unmodified, under the Mozilla Public License 2.0 (mediabunny-LICENSE.txt). Stitch and compress loads it only to compress a video.

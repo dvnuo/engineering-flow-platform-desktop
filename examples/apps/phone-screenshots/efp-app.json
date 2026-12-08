@@ -1,0 +1,8 @@
+{
+  "name": "Phone screenshots",
+  "description": "Copies a test run's screenshots and recordings from an Android phone and sorts them into a folder per case.",
+  "icon": "icon.png",
+  "type": "spark",
+  "entry": "index.html",
+  "permissions": ["files", "device"]
+}

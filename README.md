@@ -2544,4 +2544,22 @@ as a system notification that opens the conversation. Started at sign-in,
 Spark now always waits there. On a Mac the red button hides Spark. Tried
 with the Go tests and the built app on Windows with `tools\smoke\tray.js`.
 
+0.39.0 splits the test evidence example app of 0.33.0 into three, one step of
+a test run each, which the demo's stand-in Portal lists apart: *Phone
+screenshots* copies a phone's screenshots and recordings into the evidence
+folder and sorts them into a folder per case (by dragging, or by choosing a
+folder); *Stitch and compress* stitches, zips, compresses, renames and saves
+copies of a case folder's files; *Upload evidence* lists the cases that have
+evidence, has the model review them and uploads them to Zephyr or Confluence.
+Each asks only for what its step needs (*Phone screenshots* files and the
+phone, *Stitch and compress* files, *Upload evidence* files, the model, Jira
+and Confluence) and they share one evidence folder, chosen once in each. All
+three have the same new look: a thin bar along the top, a list on the left,
+what is chosen on the right, in light and dark. Tried with the apps' node
+tests, the pages in a browser against a stand-in SDK (each step, a 26 MB
+recording compressed to 13.8 MB among them, in English, Simplified and
+Traditional Chinese, light and dark), and in the built app with
+`tools\smoke\evidence.js`; not with a real phone, Zephyr, Confluence or
+model, or on a Mac.
+
 The app starts no task.

@@ -1,0 +1,8 @@
+{
+  "name": "Stitch and compress",
+  "description": "Stitches a case's screenshots side by side at full size, zips files, compresses a recording under 20 MB, and renames files by a rule.",
+  "icon": "icon.png",
+  "type": "spark",
+  "entry": "index.html",
+  "permissions": ["files"]
+}

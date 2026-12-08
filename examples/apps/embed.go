@@ -8,15 +8,23 @@ import (
 	"io/fs"
 )
 
-//go:embed hello test-evidence
+//go:embed hello phone-screenshots stitch-and-compress upload-evidence
 var files embed.FS
 
 // Hello is the example app of docs/APPS.md: storage, a folder, a Jira issue.
 func Hello() fs.FS { return sub("hello") }
 
-// TestEvidence is the test evidence app: a phone's screenshots stitched and
-// uploaded to each case of a Zephyr cycle or a Confluence table.
-func TestEvidence() fs.FS { return sub("test-evidence") }
+// PhoneScreenshots is the first of the three test evidence apps: a phone's
+// screenshots copied into an evidence folder and sorted into case folders.
+func PhoneScreenshots() fs.FS { return sub("phone-screenshots") }
+
+// StitchAndCompress is the second: a case folder's pictures stitched, its
+// recordings compressed, its files zipped and renamed.
+func StitchAndCompress() fs.FS { return sub("stitch-and-compress") }
+
+// UploadEvidence is the third: each case folder's files reviewed and uploaded
+// to its case in a Zephyr cycle or a Confluence table.
+func UploadEvidence() fs.FS { return sub("upload-evidence") }
 
 func sub(dir string) fs.FS {
 	s, err := fs.Sub(files, dir)

@@ -23,7 +23,7 @@ func run(t *testing.T, name string, args ...string) map[string]any {
 	return env
 }
 
-func TestTheDemoAnswersTheTestEvidenceApp(t *testing.T) {
+func TestTheDemoAnswersTheUploadEvidenceApp(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("TMP", dir)
 	t.Setenv("TEMP", dir)
