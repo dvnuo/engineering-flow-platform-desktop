@@ -223,7 +223,7 @@
     const railOut = all('.rail-btn').map((b) => b.dataset.nav);
     await report('connectors, signed out: open = ' + one('.panel').dataset.panel + ' | rail: ' + railOut.join(','));
     expect(/^mcp:/.test(one('.panel').dataset.panel || ''), 'one of the agent\'s MCP servers is open before anyone signs in');
-    expect(!railOut.includes('apps') && !railOut.includes('tasks'), 'no Apps and no Tasks before anyone signs in');
+    expect(!railOut.includes('apps'), 'no Apps before anyone signs in');
 
     // Sign in to the Portal (the demo's stand-in), switch Jira on, which
     // downloads its tool, and ask the agent again.
@@ -248,18 +248,14 @@
     const status = await window.go.desktop.App.ToolsStatus();
     await report('tools status: ' + status.connectors.map((c) => c.id + '=' + c.state).join(' '));
 
-    // What the sign-in adds besides connectors: the member's apps and tasks on the Portal.
+    // What the sign-in adds besides connectors: the member's apps on the Portal.
     await report('rail, signed in: ' + all('.rail-btn').map((b) => b.dataset.nav).join(','));
     nav('apps');
     await until('the apps', () => one('[data-app]') && one('.card[data-panel^="app:"]'));
     await report('apps: ' + all('[data-app]').map((e) => e.innerText.trim()).join(',') + ' | cards: ' + all('.card h1').map((e) => e.innerText).join(',')
       + ' | first: ' + one('.card .panel-sub').innerText.replace(/\s+/g, ' ').trim() + ' | can be opened: ' + !one('[data-action="app-open"]').disabled);
     await shot('5e-apps');
-    nav('tasks');
-    await until('the tasks', () => one('[data-task]') && one('.row-item[data-panel^="task:"]'));
-    await report('tasks: ' + all('[data-task]').map((e) => e.innerText.trim()).join(',') + ' | rows: ' + all('.row-item h1').length
-      + ' | first: ' + one('.row-item h1').innerText + ' / ' + one('.row-item .panel-sub').innerText.replace(/\s+/g, ' ').trim());
-    await shot('5f-tasks');
+    expect(!all('.rail-btn').some((b) => b.dataset.nav === 'tasks'), 'no Tasks view');
     nav('connectors');
     await until('the connectors again', () => one('[data-connector^="mcp:"]'));
 

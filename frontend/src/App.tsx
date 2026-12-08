@@ -10,7 +10,6 @@ import { Mark, Wordmark, reducedMotion } from './brand';
 import { Rail } from './components/frame/Rail';
 import { AgentsPane } from './components/agents/Sidebar';
 import { ConnectorsPane, ConnectorsView } from './components/connectors/Connectors';
-import { TasksPane, TasksView } from './components/tasks/Tasks';
 import { SchedulesPane, SchedulesView } from './components/schedules/Schedules';
 import { ScheduledApps } from './components/schedules/ScheduledApps';
 import { AppHost, AppsPane, AppsView } from './components/apps/Apps';
@@ -23,10 +22,10 @@ import { WindowControls } from './components/frame/Window';
 
 /** What each view of the rail shows: its list column, and the page the list opens. */
 const panes: Record<View, ComponentType> = {
-  agents: AgentsPane, schedules: SchedulesPane, connectors: ConnectorsPane, apps: AppsPane, tasks: TasksPane,
+  agents: AgentsPane, schedules: SchedulesPane, connectors: ConnectorsPane, apps: AppsPane,
 };
 const pages: Record<View, ComponentType> = {
-  agents: ChatView, schedules: SchedulesView, connectors: ConnectorsView, apps: AppsView, tasks: TasksView,
+  agents: ChatView, schedules: SchedulesView, connectors: ConnectorsView, apps: AppsView,
 };
 
 /**

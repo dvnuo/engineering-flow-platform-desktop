@@ -187,14 +187,11 @@ func TestKitFromLastTimeWhenThePortalCannotGiveOne(t *testing.T) {
 	}
 }
 
-func TestAppsAndTasksOfTheMember(t *testing.T) {
+func TestAppsOfTheMember(t *testing.T) {
 	d := newDesk(t)
 	ctx := context.Background()
 	if list, err := d.m.Portal().Apps(ctx); err == nil || list.Apps == nil || len(list.Apps) != 0 {
 		t.Fatalf("apps without a sign-in: %+v %v", list, err)
-	}
-	if list, err := d.m.Portal().Tasks(ctx); err == nil || list.Tasks == nil || len(list.Tasks) != 0 {
-		t.Fatalf("tasks without a sign-in: %+v %v", list, err)
 	}
 	d.signIn()
 
@@ -235,18 +232,6 @@ func TestAppsAndTasksOfTheMember(t *testing.T) {
 	}
 	d.portal.HideApp = ""
 
-	tasks, err := d.m.Portal().Tasks(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tasks.Page != d.web.URL+"/app#/tasks" || len(tasks.Tasks) != 4 {
-		t.Fatalf("tasks: %+v", tasks)
-	}
-	if task := tasks.Tasks[0]; task.ID != "task-4" || task.Status != "running" || task.Assistant != "Reviewer" ||
-		task.Page != d.web.URL+"/app#/tasks/task-4" || !strings.HasSuffix(task.Updated, "Z") || task.Created == "" {
-		t.Fatalf("the first task: %+v", task)
-	}
-
 	d.portal.NoApps = true
 	if apps, err := d.m.Portal().Apps(ctx); err != nil || apps.Enabled || apps.Page != "" || len(apps.Apps) != 0 {
 		t.Fatalf("a Portal without apps: %+v %v", apps, err)
@@ -266,9 +251,6 @@ func TestAnOlderPortalHasNoneOfIt(t *testing.T) {
 	if _, err := d.m.Portal().Apps(ctx); err == nil || !strings.Contains(err.Error(), "does not offer that") {
 		t.Fatalf("apps: %v", err)
 	}
-	if _, err := d.m.Portal().Tasks(ctx); err == nil || !strings.Contains(err.Error(), "does not offer that") {
-		t.Fatalf("tasks: %v", err)
-	}
 	if got, err := d.kit("type-developer"); got != "" || err == nil {
 		t.Fatalf("a kit: %q %v", got, err)
 	}
@@ -282,8 +264,8 @@ func TestAListThatFindsTheSignInEnded(t *testing.T) {
 	d := newDesk(t)
 	d.signIn()
 	d.portal.RevokeAll()
-	if _, err := d.m.Portal().Tasks(context.Background()); !errors.Is(err, portalapi.ErrSignedOut) {
-		t.Fatalf("tasks: %v", err)
+	if _, err := d.m.Portal().Apps(context.Background()); !errors.Is(err, portalapi.ErrSignedOut) {
+		t.Fatalf("apps: %v", err)
 	}
 	if st := d.m.Status(); st.SignedIn || st.Error == "" {
 		t.Fatalf("status afterwards: %+v", st)

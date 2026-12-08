@@ -33,19 +33,17 @@ export async function setMcp(agent: string, name: string, on: boolean) {
 
 // --- tools that run on this PC ---
 
-/** Takes the Portal's state in. Apps and tasks belong to the sign-in: without it there is nothing of them to show. */
+/** Takes the Portal's state in. Apps belong to the sign-in: without it there is nothing of them to show. */
 export function putTools(tools: ToolsStatus) {
   const patch: Partial<State> = { tools };
   if (!tools.signedIn) {
     patch.apps = noListing;
-    patch.tasks = noListing;
     if (state.running) {
       void api.AppClose(state.running.session).catch(() => undefined);
       patch.running = null;
     }
     asked.apps++; // a list still on its way belongs to the sign-in that ended
-    asked.tasks++;
-    if (state.view === 'apps' || state.view === 'tasks') {
+    if (state.view === 'apps') {
       patch.view = 'connectors';
       patch.connector = 'portal';
     }

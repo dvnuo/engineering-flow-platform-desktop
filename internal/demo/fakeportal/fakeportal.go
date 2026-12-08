@@ -1,8 +1,8 @@
 // Package fakeportal imitates the part of the EFP Portal that Spark
 // talks to: the approval of a desktop sign-in, the member's connectors as the
 // tools want them configured, the tools for download, the assistant types
-// with their instructions and skills, the lists of the member's apps and
-// tasks, the app's own builds, and the reports of what the app used. The
+// with their instructions and skills, the list of the member's apps, the
+// app's own builds, and the reports of what the app used. The
 // demo mode runs it inside the app, and the tests check the app against it.
 //
 // Nothing here is a credential of a real system: the addresses end in
@@ -82,7 +82,7 @@ type Server struct {
 	HideApp string
 	// NoAnyone makes it a Portal that allows no link for anyone.
 	NoAnyone bool
-	// Old makes this a Portal from before assistant types, apps and tasks
+	// Old makes this a Portal from before assistant types and apps
 	// were offered to the app: it sends no types and has none of the addresses.
 	Old bool
 	// FailDeploy makes the deployments of apps published from Spark fail.
@@ -215,7 +215,6 @@ func New() *Server {
 	mux.HandleFunc("GET /api/desktop/apps", s.apps)
 	mux.HandleFunc("GET /api/desktop/apps/{id}/bundle", s.appBundle)
 	mux.HandleFunc("GET /api/desktop/apps/{id}/icon", s.appIcon)
-	mux.HandleFunc("GET /api/desktop/tasks", s.tasks)
 	mux.HandleFunc("GET /api/desktop/shares/{key}", s.shareState)
 	mux.HandleFunc("PUT /api/desktop/shares/{key}", s.putShare)
 	mux.HandleFunc("PATCH /api/desktop/shares/{key}", s.shareScope)
@@ -489,23 +488,6 @@ func (s *Server) appIcon(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "image/png")
 	_, _ = w.Write(app.icon)
-}
-
-func (s *Server) tasks(w http.ResponseWriter, r *http.Request) {
-	if !s.member(w, r) {
-		return
-	}
-	at := func(ago time.Duration) string { return time.Now().UTC().Add(-ago).Format("2006-01-02T15:04:05Z") }
-	writeJSON(w, obj{"page": "/app#/tasks", "tasks": []obj{
-		{"id": "task-4", "title": "Review the login change", "status": "running", "assistant": "Reviewer",
-			"created": at(6 * time.Minute), "updated": at(40 * time.Second), "page": "/app#/tasks/task-4"},
-		{"id": "task-3", "title": "Summarise this week's incidents", "status": "queued", "assistant": "Ops helper",
-			"created": at(25 * time.Minute), "updated": at(25 * time.Minute), "page": "/app#/tasks/task-3"},
-		{"id": "task-2", "title": "Draft the release notes for 4.2", "status": "done", "assistant": "Writer",
-			"created": at(26 * time.Hour), "updated": at(25 * time.Hour), "page": "/app#/tasks/task-2"},
-		{"id": "task-1", "title": "Migrate the nightly export job", "status": "failed", "assistant": "Reviewer",
-			"created": at(3 * 24 * time.Hour), "updated": at(3*24*time.Hour - 20*time.Minute), "page": "/app#/tasks/task-1"},
-	}})
 }
 
 // page stands for every page of the Portal the app sends a browser to.

@@ -62,39 +62,6 @@ func (c Client) Kit(ctx context.Context, id, known string, save func(zip io.Read
 	return strings.TrimSpace(resp.Header.Get("ETag")), true, nil
 }
 
-// PortalTask is one of the member's tasks on the Portal.
-type PortalTask struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Status    string `json:"status"`
-	Assistant string `json:"assistant"`
-	Created   string `json:"created"` // UTC, as the Portal writes a time
-	Updated   string `json:"updated"`
-	Page      string `json:"page"`
-}
-
-// PortalTasks is the member's own tasks, newest first.
-type PortalTasks struct {
-	Page  string       `json:"page"`
-	Tasks []PortalTask `json:"tasks"`
-}
-
-// Tasks asks the Portal for the member's tasks.
-func (c Client) Tasks(ctx context.Context) (PortalTasks, error) {
-	list := PortalTasks{Tasks: []PortalTask{}}
-	if err := c.read(ctx, "/api/desktop/tasks", &list); err != nil {
-		return PortalTasks{Tasks: []PortalTask{}}, err
-	}
-	if list.Tasks == nil {
-		list.Tasks = []PortalTask{}
-	}
-	list.Page = onPortal(c.Portal, list.Page)
-	for i := range list.Tasks {
-		list.Tasks[i].Page = onPortal(c.Portal, list.Tasks[i].Page)
-	}
-	return list, nil
-}
-
 // PostUsage sends the Portal a report of what Spark used (the Portal's
 // DESKTOP_CONTRACT.md, section 14): with the sign-in when the Client has
 // one, else for the installation alone. Only a call with the sign-in tells

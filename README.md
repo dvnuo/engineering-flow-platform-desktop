@@ -36,8 +36,8 @@ sign-in, and updates itself without one.
 **Members of the EFP Portal**, who sign the app in to it (Connectors > EFP
 Portal; the Portal decides who may). Signed in, the app adds what the member
 has there: their connectors and the tools for them, the Portal's assistant
-types as a source of instructions and skills for an agent, and views of their
-apps and their tasks.
+types as a source of instructions and skills for an agent, and a view of their
+apps.
 
 | | Without a sign-in | Signed in to the Portal |
 | --- | --- | --- |
@@ -46,7 +46,7 @@ apps and their tasks.
 | Instructions and skills from a folder on this computer | yes | yes |
 | Instructions and skills from an assistant type | | yes |
 | Connectors of the Portal and their tools on this PC | | yes |
-| Apps and Tasks views | | yes |
+| Apps view | | yes |
 
 ## Build and run
 
@@ -127,7 +127,7 @@ npm run dev          # http://localhost:5199
 What the stand-in shows is chosen in the address: `?lang=en|zh-Hans|zh-Hant-HK`,
 `?theme=light|dark`, `?os=mac`, `?lor=missing`, `?empty=1`, `?portal=in|none`,
 `?update=1|manual|must`, `?kit=error|pending`, `?apps=none|off|fail`,
-`?tasks=none|fail`, `?boot=<ms>|fail` (holds the start that long, or fails
+`?boot=<ms>|fail` (holds the start that long, or fails
 it, to show the start screen).
 
 ## Trying it without Lorica
@@ -142,7 +142,7 @@ my Jira tickets"), a failed turn ("simulate error"), commands and skills
 adds: a stand-in Portal inside the app signs the demo in, a connector's
 switch downloads its (stand-in) tool, "use the tools on this PC to look up
 Jira" makes the agent call it, New agent offers two assistant types, and the
-Apps and Tasks views list what the stand-in holds. Demo data is kept apart
+Apps view lists what the stand-in holds. Demo data is kept apart
 from real data and nothing leaves the machine.
 
 ## The window
@@ -150,16 +150,16 @@ from real data and nothing leaves the machine.
 Three columns, as in the EFP Portal:
 
 - a rail that picks the view. At its top are Agents, for someone signed
-  in to the Portal Apps and Tasks, and Scheduled; at its foot, as on the Portal,
+  in to the Portal Apps, and Scheduled; at its foot, as on the Portal,
   Connectors, then Settings. The keys and commands are behind the link at the
   foot of Settings and behind `/help`;
 - the list of that view: the agents with their conversations, the connectors
   (the MCP servers of the selected agent, then the EFP Portal and its
-  connectors), the apps, the tasks, or the scheduled conversations. Picking
+  connectors), the apps, or the scheduled conversations. Picking
   the view that is already open folds this column away;
 - the page the list opens: a conversation, the connectors (the one picked,
-  then all of them, each with its switch), the apps as cards, the tasks, or a
-  schedule with its runs.
+  then all of them, each with its switch), the apps as cards, or a schedule
+  with its runs.
 
 The list of conversations has a search (`Ctrl+K`, see "Conversations"), and
 a conversation's row shows what it is doing: working, waiting for an answer,
@@ -669,9 +669,9 @@ interface, and stopping a turn takes its question away with it. A question
 that was waiting while the app was closed is shown again when the app
 connects to the agent.
 
-## Apps and tasks
+## Apps
 
-Two views that a sign-in to the Portal adds.
+A view that a sign-in to the Portal adds.
 
 **Apps** shows the member's Spark apps on the Portal and the ones shared
 with them, as cards. A Spark app is a fixed flow in a page of its own (a
@@ -728,11 +728,9 @@ its files are read from the folder as publishing would send them: no hidden
 files, no links (`internal/apps/folderfs.go`). The picture is taken of Spark's
 own window (`internal/nativewin`); on a Mac there is none yet.
 
-**Tasks** lists the member's tasks on the Portal, newest first, with their
-state, and reads the list again every 20 seconds while it is open. A task
-opens on the Portal, which is where tasks are started and managed. They run
-on the assistants the Portal hosts, not on this computer. What Spark runs
-by itself on this computer is under "Scheduled conversations".
+What Spark runs by itself on this computer is under "Scheduled
+conversations". The Portal's own tasks are not shown in Spark (0.36.1): they
+are started and followed on the Portal.
 
 ## Scheduled conversations
 
@@ -1337,7 +1335,7 @@ skills is replaced, when no conversation is busy.
 | `internal/kit` | copies instructions and skills from a folder into the project folder, as OpenCode reads them |
 | `internal/store` | settings, the agent list (with each agent's source of instructions and skills) and cached transcripts |
 | `internal/hosttools` | what a sign-in to the Portal brings: the sign-in as this computer keeps it, tools on this PC (downloads, the sandbox's `efp` script, the runner, the call log), and the instructions and skills of assistant types |
-| `internal/portalapi` | the calls to the Portal's desktop side, with what their answers and errors mean: signing in, the member's profile, shared conversations, connector forms, Spark apps and publishing them, assistant types' files, tasks and usage; `hosttools` holds the sign-in and hands out a client for it |
+| `internal/portalapi` | the calls to the Portal's desktop side, with what their answers and errors mean: signing in, the member's profile, shared conversations, connector forms, Spark apps and publishing them, assistant types' files and usage; `hosttools` holds the sign-in and hands out a client for it |
 | `internal/sysproxy` | the proxy the tools and the app's own requests go through: the app's proxy variables, or else the system's setting (WinHTTP on Windows, `scutil --proxy` on a Mac) |
 | `internal/secret` | what is kept of the member's sign-in and connectors, sealed for this account of this computer (DPAPI on Windows, a key in the login keychain on a Mac) |
 | `internal/desktop/tools.go`, `internal/desktop/work.go` | what the page can call for them, and the demo's stand-in Portal |
@@ -1353,7 +1351,7 @@ skills is replaced, when no conversation is busy.
 | `tools/release` | describes a build and publishes it as a GitHub release |
 | `internal/ghrelease` | the calls to GitHub's API that publishing needs, with the standard library alone |
 | `internal/demo` | the stand-ins behind demo mode and the tests: `mocklor` (lor), `fakeopencode` (OpenCode in a sandbox), `fakeportal` (the EFP Portal), `fakegithub` (GitHub), `mocktool` (the connectors' tools) |
-| `frontend/src` | the interface: `store/` (the state and what changes it, a file for each part of the page), `api/` (the Go side as the page sees it), `commands.ts` (the app's slash commands), `i18n/` (a file for each language), `components/` (by the part of the window: `frame`, `agents`, `chat`, `panel`, `apps`, `connectors`, `tasks`, `schedules`), `mock/` (the stand-in of `npm run dev`), `brand.tsx`, `styles.css` |
+| `frontend/src` | the interface: `store/` (the state and what changes it, a file for each part of the page), `api/` (the Go side as the page sees it), `commands.ts` (the app's slash commands), `i18n/` (a file for each language), `components/` (by the part of the window: `frame`, `agents`, `chat`, `panel`, `apps`, `connectors`, `schedules`), `mock/` (the stand-in of `npm run dev`), `brand.tsx`, `styles.css` |
 | `brand/Spark` | where the app's icons, flame and wordmark come from, in the Spark A08 brand package |
 | `tools/smoke`, `internal/desktop/smoke*.go` | the end-to-end check of the built app |
 | `tools/e2e` | a script that serves the EFP Portal's own code for `TestAgainstARealPortal`, and a stand-in GitHub (`internal/demo/fakegithub`) on two local ports, to try a release from publishing to the update |
@@ -1490,7 +1488,7 @@ paths under `/workspace`), the whole of signing in,
 switching on, downloading and handing a tool its settings, an assistant
 type's download (fetched once, again when it changes, kept when the Portal
 cannot be asked), shared conversations, connector forms, the usage report and
-the lists of apps and tasks, against the stand-in Portal. The `portalapi`
+the list of apps, against the stand-in Portal. The `portalapi`
 tests cover what an address typed in may be and that the sign-in is sent to
 the Portal alone. The `sysproxy` tests cover the Windows proxy rules and the
 `secret` tests sealing with a key.
@@ -1981,7 +1979,7 @@ stand-in Portal outside the demo mode and recording nothing in it. Not tried:
 a real sandbox's OpenCode (whether its messages carry the same token fields),
 a deployed Portal and a Mac.
 
-0.22.0 makes and publishes Spark apps from Spark (see "Apps and tasks";
+0.22.0 makes and publishes Spark apps from Spark (see "Apps";
 Portal: `/api/desktop/apps`, which accepts the service account's invitation
 itself). It was tried in the Go tests against a stand-in GitHub and the
 stand-in Portal (a new app, the first publication and one with nothing
@@ -2002,7 +2000,7 @@ Not tried: a Mac.
 
 0.23.0 lets an app being made be tried beside its assistant's conversation,
 by the member and by the assistant with `efp app`, and lets the member mark
-places on it for the assistant (see "Apps and tasks"). It was tried in the Go
+places on it for the assistant (see "Apps"). It was tried in the Go
 tests (each `efp app` command against a stand-in page, which folder it
 opens, an app only from its assistant's project, the folder's stamp, the
 pictures kept inside the project and the old ones dropped, the command run by
@@ -2404,10 +2402,18 @@ and the built app on Windows with `tools\smoke\mobile.js` (the check,
 Appium started, checked and stopped, a recording on the stand-in emulator
 through the bundled Inspector, a tap through the Inspector's address, the
 save, the compile, the replay, the project's `mobile/`; the edges beside the
-Inspector are the page's) and `tools\smoke	rial.js` (the edges beside an
+Inspector are the page's) and `tools\smoke\trial.js` (the edges beside an
 app's frame). Not tried: a real phone, emulator, iPhone or simulator, the
 member's real Appium, a real BrowserStack account, a Mac, a real sandbox and
 a deployed Portal; the edges were checked through the page, not with a real
 pointer.
+
+0.36.1 takes the Tasks view away: Spark had no use for it yet, and the
+Portal's tasks are started and followed on the Portal. In Connectors, with
+more than one assistant, the assistant is now picked in the heading of the
+MCP servers ("MCP servers of [assistant]"), not below it, where it read as
+one of the servers. Tried with the Go tests, `npm run typecheck`, the page in
+the browser against the stand-ins, and the built app on Windows with
+`tools\smoke\drive.js`.
 
 The app starts no task.

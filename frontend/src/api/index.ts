@@ -13,7 +13,7 @@ export type { FileEntry, FileList, Preview, PreviewKind, Sheet, TerminalExit, Te
 export type { BrowserAsk, BrowserBox, BrowserDialog, BrowserState, BrowserTabInfo } from './browser';
 export type { ConnectorBody, ConnectorForm, ConnectorSaved, FormField, FormItem, FormRows, FormValue, HostTool, McpServer, ToolConnector, ToolsStatus } from './connectors';
 export type { AppAnswer, AppCard, AppDraft, AppError, AppFolder, AppGrant, AppList, AppOpening, AppRelease, AppVisibility, ManagedApp, ManagedView, PublishReady, PublishStep, Published } from './apps';
-export type { PortalTask, PortalTasks, ShareScope, ShareState } from './portal';
+export type { ShareScope, ShareState } from './portal';
 export type {
   AppiumStatus, LocalPhone, LocalReport, LocalRow, MobileAnswer, MobileApp, MobileDevice, MobileItem, MobilePlatform, MobileProblem, MobileProvider,
   MobileRecording, MobileReplay, MobileStatus,

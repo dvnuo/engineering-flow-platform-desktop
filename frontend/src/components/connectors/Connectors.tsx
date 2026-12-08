@@ -83,6 +83,10 @@ export function ConnectorsPane() {
   const open = useOpen();
   const managed = agents.filter((a) => a.managed);
   const name = agent?.name ?? '';
+  // "MCP servers of {agent}", with the picker where the name goes.
+  // A text that lost its {agent} still names the servers.
+  const parts = t('mcpServersOf', { agent: '\u0000' }).split('\u0000');
+  const ofAgent = parts.length === 2 ? { before: parts[0].trim(), after: parts[1].trim() } : { before: t('mcpServers'), after: '' };
   const refresh = () => {
     void refreshTools();
     if (ready) void loadMcp(name);
@@ -98,16 +102,23 @@ export function ConnectorsPane() {
         </button>
       </div>
       <div className="side-scroll">
-        <div className="side-label"><span>{t('mcpServers')}</span></div>
-        {managed.length > 1 && agent && (
-          <Menu
-            className="agent-pick" title={t('agents')}
-            items={managed.map((a) => ({ label: a.name, checked: a.name === name, onSelect: () => selectAgent(a.name, '', 'connectors') }))}
-          >
-            <span className={`dot ${agent.state}`} />
-            <span className="agent-name">{name}</span>
-            <IconChevronDown size={14} />
-          </Menu>
+        {managed.length > 1 && agent ? (
+          // The MCP servers are an assistant's own: the heading names whose,
+          // and picks another, so the pick does not read as a server.
+          <div className="side-label mcp-of" data-label="mcp-of">
+            {ofAgent.before && <span>{ofAgent.before}</span>}
+            <Menu
+              className="agent-pick inline" title={t('mcpPickAgent')} data={{ 'data-action': 'mcp-agent' }}
+              items={managed.map((a) => ({ label: a.name, checked: a.name === name, onSelect: () => selectAgent(a.name, '', 'connectors') }))}
+            >
+              <span className={`dot ${agent.state}`} />
+              <span className="agent-name">{name}</span>
+              <IconChevronDown size={12} />
+            </Menu>
+            {ofAgent.after && <span>{ofAgent.after}</span>}
+          </div>
+        ) : (
+          <div className="side-label"><span>{t('mcpServers')}</span></div>
         )}
         {ready && mcp?.list.map((s) => (
           <div key={s.name} className={`nav-row${open === mcpId(s.name) ? ' open' : ''}`} data-connector={mcpId(s.name)} onClick={() => openConnector(mcpId(s.name))}>

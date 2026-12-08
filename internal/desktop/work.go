@@ -132,13 +132,6 @@ func (a *App) SetAgentKit(name string, choice store.KitChoice) (AgentKitView, er
 	return AgentKitView{Choice: choice, Status: h.ApplyKit()}, nil
 }
 
-// PortalTasks lists the member's own tasks on the Portal.
-func (a *App) PortalTasks() (portalapi.PortalTasks, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	return a.toolbox().Portal().Tasks(ctx)
-}
-
 // StarterSources is the lists a starter card's field may pick from: those the
 // Portal offers Spark, none while Spark is not signed in to it. A field that
 // names any other is a plain text box.
