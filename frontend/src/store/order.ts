@@ -1,14 +1,25 @@
-// The order the member gave each assistant's conversations, kept on this computer.
+// The order the member gave each assistant's conversations, and the ones they
+// pinned to the top of its list, kept on this computer.
 
 import { type Session } from '../api';
 import { set, state } from './core';
 
 const orderKey = 'efp.order';
+const pinnedKey = 'efp.pinned';
 
 /** The orders the member gave the lists, as kept on this computer. */
 export function readOrder(): Record<string, string[]> {
+  return readKept(orderKey);
+}
+
+/** The conversations the member pinned, by agent, the latest pinned first, as kept on this computer. */
+export function readPinned(): Record<string, string[]> {
+  return readKept(pinnedKey);
+}
+
+function readKept(key: string): Record<string, string[]> {
   try {
-    const kept: unknown = JSON.parse(localStorage.getItem(orderKey) ?? '{}');
+    const kept: unknown = JSON.parse(localStorage.getItem(key) ?? '{}');
     if (!kept || typeof kept !== 'object' || Array.isArray(kept)) return {};
     const order: Record<string, string[]> = {};
     for (const [agent, ids] of Object.entries(kept)) {
@@ -26,6 +37,40 @@ function putOrder(order: Record<string, string[]>) {
   if (!state.single) localStorage.setItem(orderKey, JSON.stringify(order));
 }
 
+function putPinned(pinned: Record<string, string[]>) {
+  set({ pinned });
+  if (!state.single) localStorage.setItem(pinnedKey, JSON.stringify(pinned));
+}
+
+/** Pins a conversation to the top of its agent's list, over the ones pinned before. */
+export function pinSession(agent: string, id: string) {
+  const list = state.pinned[agent] ?? [];
+  if (!list.includes(id)) putPinned({ ...state.pinned, [agent]: [id, ...list] });
+}
+
+/** Puts a pinned conversation back in its place in the list. */
+export function unpinSession(agent: string, id: string) {
+  const list = state.pinned[agent];
+  if (!list?.includes(id)) return;
+  const pinned = { ...state.pinned, [agent]: list.filter((x) => x !== id) };
+  if (pinned[agent].length === 0) delete pinned[agent];
+  putPinned(pinned);
+}
+
+/**
+ * An agent's conversations as its list shows them: the pinned ones on top,
+ * the latest pinned first, then the others in the list's order (inOrder). A
+ * pin of a conversation the list does not have (deleted while Spark was not
+ * running, or not listed yet) shows nothing, and stays.
+ */
+export function splitPinned(list: Session[], pinned: string[] | undefined, order: string[] | undefined): { pinned: Session[]; rest: Session[] } {
+  if (!pinned?.length) return { pinned: [], rest: inOrder(list, order) };
+  const byId = new Map(list.map((s) => [s.id, s]));
+  const top = pinned.map((id) => byId.get(id)).filter((s): s is Session => !!s);
+  const on = new Set(pinned);
+  return { pinned: top, rest: inOrder(list.filter((s) => !on.has(s.id)), order) };
+}
+
 /**
  * An agent's conversations as its list shows them: the latest first, or, once
  * the member moved one, in the member's order, with the ones started since on
@@ -39,15 +84,19 @@ export function inOrder(list: Session[], order: string[] | undefined): Session[]
   return [...since, ...placed];
 }
 
-/** Puts a conversation at place `to` of its agent's list as shown; the list keeps the member's order from then on. */
-export function moveSession(agent: string, id: string, to: number) {
+/**
+ * Puts a conversation right before another of its agent's list, or last for
+ * ''; the list keeps the member's order from then on. Pinned ones keep their
+ * place in that order too, for when they are unpinned.
+ */
+export function moveSession(agent: string, id: string, before: string) {
   const kept = state.order[agent];
   const shown = inOrder(state.sessions[agent]?.list ?? [], kept).map((s) => s.id);
   const from = shown.indexOf(id);
-  if (from < 0) return;
+  if (from < 0 || before === id) return;
   const rest = shown.filter((x) => x !== id);
-  const at = Math.max(0, Math.min(rest.length, to));
-  if (at === from) return;
+  const at = before ? rest.indexOf(before) : rest.length;
+  if (at < 0 || at === from) return;
   // A list read from the copy on this computer may lack some: they stay in the
   // order, after the ones it shows. A live list has them all.
   const unseen = state.sessions[agent]?.live ? [] : (kept ?? []).filter((x) => !shown.includes(x));
@@ -62,8 +111,9 @@ export function orderByTime(agent: string) {
   putOrder(order);
 }
 
-/** A conversation that is gone leaves the member's order too. */
+/** A conversation that is gone leaves the member's order and pins too. */
 export function dropFromOrder(agent: string, id: string) {
   const kept = state.order[agent];
   if (kept?.includes(id)) putOrder({ ...state.order, [agent]: kept.filter((x) => x !== id) });
+  unpinSession(agent, id);
 }

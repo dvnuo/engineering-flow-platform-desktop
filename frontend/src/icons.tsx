@@ -55,6 +55,10 @@ export const IconChat = (p: P) => <Icon {...p}><path d="M20 12a8 8 0 0 1-11.6 7.
 export const IconDownload = (p: P) => <Icon {...p}><path d="M12 4v11M7.5 10.500l4.500 4.500 4.500-4.500M5 20h14" /></Icon>;
 export const IconHelp = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="9" /><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.700-2.400 2.200-2.400 3.800M12 17h.01" /></Icon>;
 export const IconPin = (p: P) => <Icon {...p}><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z" /><circle cx="12" cy="10" r="2.3" /></Icon>;
+/** A pushpin: a conversation pinned to the top of the list (IconPin is a place). */
+export const IconPushpin = (p: P) => (
+  <Icon {...p}><path d="M9 3.5h6M10 3.5v5.2l-3.2 3.6v1.9h10.4v-1.9L14 8.7V3.5M12 14.2V21" /></Icon>
+);
 export const IconGrid = (p: P) => (
   <Icon {...p}>
     <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
