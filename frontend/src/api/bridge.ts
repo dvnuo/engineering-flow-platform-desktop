@@ -5,7 +5,7 @@ import type { Environment, Settings, UpdateState, WindowTarget } from './app';
 import type {
   AppAnswer, AppDraft, AppGrant, AppList, AppOpening, AppVisibility, ManagedApp, ManagedView, Published, PublishReady,
 } from './apps';
-import type { BrowserBox, BrowserState } from './browser';
+import type { BrowserBox, BrowserLogin, BrowserLoginInput, BrowserProfile, BrowserState } from './browser';
 import type { Attachment, SearchResult, Session, SessionList, Transcript } from './chat';
 import type { ConnectorBody, ConnectorForm, ConnectorSaved, McpServer, ToolsStatus } from './connectors';
 import type { KitChoice, StarterAsk, StarterList, StarterSource } from './kit';
@@ -186,12 +186,12 @@ export interface Api {
   BrowserGo(agent: string, how: 'back' | 'forward' | 'reload' | 'stop'): Promise<void>;
   /** Takes the browser over for the member, or gives it back to the assistant. */
   BrowserHold(agent: string, held: boolean): Promise<void>;
-  /** The member's answer to what the assistant would do. */
-  BrowserAnswer(agent: string, id: string, choice: 'once' | 'site' | 'no'): Promise<void>;
+  /** The member's answer to what the assistant would do; a sign-in is allowed once, always, or not. */
+  BrowserAnswer(agent: string, id: string, choice: 'once' | 'site' | 'always' | 'no'): Promise<void>;
   /** The member's answer to the page's question. */
   BrowserDialog(agent: string, accept: boolean, text: string): Promise<void>;
-  /** Opens an empty tab beside the one in use, and shows it. */
-  BrowserNewTab(agent: string): Promise<void>;
+  /** Opens an empty tab beside the one in use, in the profile numbered profile ('' for the shared one), and shows it. */
+  BrowserNewTab(agent: string, profile: string): Promise<void>;
   /** Shows the tab numbered id; the assistant's commands act on it. */
   BrowserSelectTab(agent: string, id: number): Promise<void>;
   /** Closes the tab numbered id; the last one closes the browser. */
@@ -202,6 +202,25 @@ export interface Api {
   BrowserOutside(agent: string): Promise<void>;
   /** Closes every page and forgets the browser's sign-ins, cookies and what pages stored. */
   BrowserClear(): Promise<void>;
+  /** Puts the tab numbered id (0: the one in use) into a window of its own, in front. */
+  BrowserPopOut(agent: string, id: number): Promise<void>;
+  /** Puts the tab's page back in the panel. */
+  BrowserDock(agent: string, id: number): Promise<void>;
+  /** Brings the tab's window to the front. */
+  BrowserRaise(agent: string, id: number): Promise<void>;
+  /** Lays the pages in windows of their own side by side on the screen. */
+  BrowserTile(agent: string): Promise<void>;
+  /** The named profiles (the shared one is not among them); kept on this computer. */
+  BrowserProfiles(): Promise<BrowserProfile[]>;
+  BrowserAddProfile(name: string, color: string): Promise<BrowserProfile>;
+  BrowserSaveProfile(id: string, name: string, color: string): Promise<void>;
+  /** Forgets what the profile kept; its tabs close. */
+  BrowserClearProfile(id: string): Promise<void>;
+  BrowserDeleteProfile(id: string): Promise<void>;
+  /** The saved sign-ins, without passwords; sealed on this computer, never sent to the Portal. */
+  BrowserLogins(): Promise<BrowserLogin[]>;
+  BrowserSaveLogin(input: BrowserLoginInput): Promise<BrowserLogin>;
+  BrowserDeleteLogin(id: string): Promise<void>;
   /** The scheduled conversations, in the order they were made. */
   ListSchedules(): Promise<ScheduleList>;
   /** Adds a schedule (no id) or changes one; a watch saved switched on starts at once. */

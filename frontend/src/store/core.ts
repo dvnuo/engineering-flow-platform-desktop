@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import {
   errorText, windowShows, type AgentKitView, type AgentView, type AppCard, type AppDraft, type AppList, type AppOpening,
-  type Attachment, type BrowserState, type Command, type Environment, type McpServer, type Message, type MobileItem, type MobileRecording, type MobileReplay, type Models,
+  type Attachment, type BrowserProfile, type BrowserState, type Command, type Environment, type McpServer, type Message, type MobileItem, type MobileRecording, type MobileReplay, type Models,
   type Permission, type Preview, type Published, type PublishStep, type QuestionRequest, type ScheduledAppView, type ScheduleList,
   type Session, type ToolsStatus, type UpdateState, type WindowTarget,
 } from '../api';
@@ -149,6 +149,7 @@ export interface State {
   preview: PreviewState | null; // what its Preview tab shows
   trial: Trial | null; // the app being made, tried in its App tab (trial.ts)
   browsers: Record<string, BrowserState>; // by agent: its browser, as its Browser tab shows it
+  browserProfiles: BrowserProfile[] | null; // the browser's named profiles, on this computer; null until read
   find: FindRequest | null; // what the find bar of the conversation opened from a search looks for
   indexed: Record<string, number>; // by agent: counts the times more of its conversations became searchable
   mobile: Record<string, MobileRun>; // by agent: the recording its Mobile tab holds (mobile.ts)
@@ -279,7 +280,7 @@ export let state: State = {
   kits: {}, apps: noListing, running: null, opening: '', icons: {}, making: [], publish: null, schedules: noListing, appRuns: [],
   view: 'agents', connector: '', app: '', schedule: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,
   dialog: null, toasts: [], pane: true, single: null, elsewhere: {}, order: {}, pinned: {}, panel: null, preview: null, trial: null,
-  browsers: {}, find: null, indexed: {}, mobile: {}, mobileLibrary: {},
+  browsers: {}, browserProfiles: null, find: null, indexed: {}, mobile: {}, mobileLibrary: {},
 };
 
 const listeners = new Set<() => void>();

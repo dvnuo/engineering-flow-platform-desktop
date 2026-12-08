@@ -961,7 +961,8 @@ drives the same pages with `efp browser` in its sandbox, a command Spark
 answers itself, as it answers `efp app`:
 
 ```
-efp browser open <address> [--new] efp browser page         efp browser where
+efp browser open <address> [--new] [--profile <name>]
+efp browser page                   efp browser where        efp browser profiles
 efp browser tabs                   efp browser tab <n>      efp browser close [<n>] [--all]
 efp browser click <n|selector> [--force]
 efp browser type <n|selector> <text> [--enter]
@@ -970,7 +971,15 @@ efp browser wait <text> [--gone] [--timeout <seconds>]
 efp browser wait --selector <css> [--gone] [--timeout <seconds>]
 efp browser back | forward | reload
 efp browser shot [<file.png>] [--full]
+efp browser window [<n>[,<n>...]] [--tile]       efp browser window --back
+efp browser signin [<name>]        efp browser logins
 ```
+
+Every command that acts on a page also takes `--tab <n>`, which acts on that
+tab and leaves the tab in use as it was; `open`, `reload`, `back`, `forward`,
+`where`, `page`, `shot`, `wait` and `scroll` take several, `--tab 1,2`, and
+answer for each (the pages load at the same time; a picture of each is named
+after its tab).
 
 `page` gives the page as text with a number for each part that can be
 clicked or typed into; the numbers are what `click` and `type` take. Clicks
@@ -1000,6 +1009,51 @@ use (its page does not load, asks the member something, opens a tab, or its
 process ends) is told to the assistant with its next command, with the
 tab's number.
 
+**Profiles.** Every assistant's tabs share one profile by default, and so
+does the member's own use of the panel: a site signed in to once is signed
+in for all of them, and signing out signs all of them out. `efp browser
+--help` tells the assistant so, and to sign out, switch accounts or clear a
+site's data only when the member asks. A **named profile** keeps its sign-ins
+apart (two AWS accounts side by side, say): `open --profile "<name>"` opens a
+tab in it, making the profile when there is none of that name, and a new tab
+opened from a tab in a profile stays in that profile. Named profiles are
+shared by every assistant too; `profiles` lists them, `tabs` and `where` name
+a tab's profile, and the tab strip marks it with the profile's colour (the
+menu beside `+` opens a tab in any of them). On Windows a profile is a
+WebView2 profile (`ControllerOptions.ProfileName`; its folder is
+`EBWebView\WV2Profile_<id>` in the browser's folder), on a Mac a WebKit data
+store of its own.
+
+**Windows of their own.** `window` puts the tab in use (or the tabs named) in
+a window of its own on the member's screen, `--tile` lays the assistant's own
+windows side by side on the screen its first one is on (another assistant's
+stay where they are), and `window --back` puts them back in the
+panel; so does the member closing a window, and the layers button in the tab
+bar puts the tab in use out or back. A page in its window goes on as before:
+the commands act on it, and the panel says where it is, with buttons to bring
+it to the front, put it back and lay the windows side by side. What the
+assistant asks the member to allow is still answered in the panel: the
+window's title says it waits and the window flashes.
+
+**Saved sign-ins.** The member saves sign-ins for the assistants in
+Connectors > This computer > Browser: the sites one is for (exact host names,
+or `*.example.com` for the sites under a name, but never `*.com.hk` or
+another public suffix; `https` only, but `http` on this
+computer), the user name, the password, if they want the key of the site's
+one-time codes (base32, as the site shows it beside the QR code), the profile
+it may be used in (any, the shared one, or a named one) and the assistants
+that may use it (all by default). `efp browser logins` lists the ones the
+assistant may use, with no password; `efp browser signin [<name>]` fills the
+page in and sends it (the user name and the password, on one page or one
+after the other, then the code when the page asks for one), and tells the
+assistant what was filled in, never the values. Each use asks the member in
+the panel first (**Allow once**, **Always allow** for that sign-in, or
+**Don't allow**) unless they switched asking off, and a note says each time a
+sign-in was used. The sign-ins are sealed for the member's account on this
+computer (`internal/secret`, `logins.sealed` in the browser's folder): they
+never go to the Portal or into the sandbox, and the assistant's own typing
+still never goes into a password field.
+
 What the browser holds back:
 
 - **Passwords and one-time codes** are never typed by the assistant: a
@@ -1027,9 +1081,11 @@ What the browser holds back:
   Mac a WebKit data store of its own), apart from the member's everyday
   browser and from Spark's own page; on Windows, pages of the member's
   organisation sign in with the account Windows is signed in to.
-  Settings > **Browser** switches it off for every assistant (`efp browser`
-  is then neither listed nor run) and **Clear browser data** forgets its
-  sign-ins, cookies and what pages stored.
+  Connectors > This computer > **Browser** switches it off for every
+  assistant (`efp browser` is then neither listed nor run), keeps the named
+  profiles (rename, colour, clear one, delete one) and the saved sign-ins,
+  and **Clear browser data** forgets the sign-ins, cookies and what pages
+  stored of every profile. Nothing on that page goes to the Portal.
 
 The page is laid over the tab, not part of Spark's page (a window of its
 own on Windows, a view beside Spark's page in its window on a Mac): it shows
@@ -1274,8 +1330,10 @@ page's scripts cannot see. Where it differs from Windows:
   through the member's input method; keys reach the page's own document,
   not a frame inside it; copy, cut and paste do not touch the clipboard.
 - **Sign-ins last** from one start to the next on macOS 14 and later, in a
-  data store Spark names; on macOS 11 to 13 they last only while Spark runs.
-  **Clear browser data** empties the store and removes it.
+  data store Spark names (one for each named profile); on macOS 11 to 13
+  they last only while Spark runs. **Clear browser data** empties the store
+  and removes it. A page in a window of its own is in an NSWindow of
+  Spark's.
 - **Downloads** need macOS 11.3 or later; below that a download is refused
   and the assistant is told.
 - A page's "leave this page?" question and a site's own sign-in box (HTTP

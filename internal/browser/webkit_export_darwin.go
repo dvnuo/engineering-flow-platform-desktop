@@ -64,6 +64,11 @@ func sparkPageCrashed(page C.uint64_t) {
 	pageCrashed(uint64(page))
 }
 
+//export sparkPageDocked
+func sparkPageDocked(page C.uint64_t) {
+	pageDocked(uint64(page))
+}
+
 //export sparkPageNote
 func sparkPageNote(page C.uint64_t, text *C.char) {
 	pageNote(uint64(page), C.GoString(text))

@@ -25,8 +25,10 @@ import (
 
 // Events the page hears of the browser.
 const (
-	evBrowserState = "browser:state" // browser.State: what the panel shows
-	evBrowserShow  = "browser:show"  // {agent}: the assistant opened a page
+	evBrowserState    = "browser:state"    // browser.State: what the panel shows
+	evBrowserShow     = "browser:show"     // {agent}: the assistant opened a page
+	evBrowserProfiles = "browser:profiles" // []browser.Profile: the named profiles changed
+	evBrowserSigned   = "browser:signed"   // {agent, name, site}: the assistant signed in with a saved sign-in
 )
 
 var (
@@ -58,6 +60,11 @@ func (a *App) browsers() *browser.Manager {
 		Attention: nativewin.Attention,
 		Refuse:    a.refuseAddress,
 		Deliver:   a.deliverDownload,
+		Profiles:  func(p []browser.Profile) { a.emit(evBrowserProfiles, p) },
+		Title:     a.browserTitle,
+		Signed: func(agent, login, site string) {
+			a.emit(evBrowserSigned, map[string]string{"agent": agent, "name": login, "site": site})
+		},
 	})
 	return a.web
 }
@@ -89,7 +96,7 @@ func (a *App) BrowserState(agent string) browser.State {
 // BrowserNavigate opens an address the member typed in the tab.
 func (a *App) BrowserNavigate(agent, address string) error {
 	if a.browserOff() {
-		return errors.New("the browser is switched off in Settings")
+		return errors.New("the browser is switched off in Connectors")
 	}
 	if _, ok := a.data().Agent(agent); !ok {
 		return errors.New("no assistant named " + agent)
@@ -128,15 +135,117 @@ func (a *App) BrowserDialog(agent string, accept bool, text string) {
 	}
 }
 
-// BrowserNewTab opens an empty tab beside the one in use and shows it.
-func (a *App) BrowserNewTab(agent string) error {
+// BrowserNewTab opens an empty tab beside the one in use, in the profile
+// numbered profile ("" for the shared one), and shows it.
+func (a *App) BrowserNewTab(agent, profile string) error {
 	if a.browserOff() {
-		return errors.New("the browser is switched off in Settings")
+		return errors.New("the browser is switched off in Connectors")
 	}
 	if _, ok := a.data().Agent(agent); !ok {
 		return errors.New("no assistant named " + agent)
 	}
-	return a.browsers().NewTab(agent)
+	return a.browsers().NewTab(agent, profile)
+}
+
+// BrowserPopOut puts agent's tab numbered id (0: the one in use) into a
+// window of its own and brings it to the front.
+func (a *App) BrowserPopOut(agent string, id int) error {
+	if !browserSupported() {
+		return nil
+	}
+	if a.browserOff() {
+		return errors.New("the browser is switched off in Connectors")
+	}
+	return a.browsers().PopOut(agent, id)
+}
+
+// BrowserDock puts the tab's page back in the panel.
+func (a *App) BrowserDock(agent string, id int) error {
+	if !browserSupported() {
+		return nil
+	}
+	return a.browsers().Dock(agent, id)
+}
+
+// BrowserRaise brings the tab's window to the front.
+func (a *App) BrowserRaise(agent string, id int) error {
+	if !browserSupported() {
+		return nil
+	}
+	if a.browserOff() {
+		return errors.New("the browser is switched off in Connectors")
+	}
+	return a.browsers().Raise(agent, id)
+}
+
+// BrowserTile lays agent's pages in windows of their own side by side.
+func (a *App) BrowserTile(agent string) error {
+	if !browserSupported() {
+		return nil
+	}
+	if a.browserOff() {
+		return errors.New("the browser is switched off in Connectors")
+	}
+	return a.browsers().Tile(agent)
+}
+
+// ---- profiles and saved sign-ins: kept on this computer alone ----
+
+// BrowserProfiles are the named profiles; the shared one is not among them.
+func (a *App) BrowserProfiles() []browser.Profile {
+	return a.browsers().Profiles()
+}
+
+// BrowserAddProfile makes a named profile, empty.
+func (a *App) BrowserAddProfile(name, color string) (browser.Profile, error) {
+	return a.browsers().AddProfile(name, color)
+}
+
+// BrowserSaveProfile renames a profile, or gives it another colour.
+func (a *App) BrowserSaveProfile(id, name, color string) error {
+	return a.browsers().SaveProfile(id, name, color)
+}
+
+// BrowserClearProfile forgets what a profile kept; its tabs close.
+func (a *App) BrowserClearProfile(id string) error {
+	return a.browsers().ClearProfile(id)
+}
+
+// BrowserDeleteProfile removes a profile and what it kept; its tabs close.
+func (a *App) BrowserDeleteProfile(id string) error {
+	return a.browsers().DeleteProfile(id)
+}
+
+// BrowserLogins are the saved sign-ins, without their passwords.
+func (a *App) BrowserLogins() ([]browser.Login, error) {
+	return a.browsers().Logins()
+}
+
+// BrowserSaveLogin saves a sign-in, sealed on this computer.
+func (a *App) BrowserSaveLogin(in browser.LoginInput) (browser.Login, error) {
+	return a.browsers().SaveLogin(in)
+}
+
+// BrowserDeleteLogin removes a saved sign-in.
+func (a *App) BrowserDeleteLogin(id string) error {
+	return a.browsers().DeleteLogin(id)
+}
+
+// browserTitle is the title of a tab's window of its own, in the member's
+// language: whether it waits for them, the page, the profile, the assistant.
+func (a *App) browserTitle(agent, profile, page string, waiting bool) string {
+	parts := []string{}
+	if waiting {
+		parts = append(parts, "⏳ "+a.words().browserWaiting)
+	}
+	if page = strings.TrimSpace(page); page != "" {
+		parts = append(parts, page)
+	}
+	if profile != "" {
+		parts = append(parts, profile)
+	}
+	parts = append(parts, agent)
+	return strings.Join(parts, " · ")
 }
 
 // BrowserSelectTab shows the tab numbered id; the assistant's commands act on it.
@@ -258,7 +367,8 @@ func (a *App) browserBuiltin(agent string) hosttools.Builtin {
 		Command: hosttools.Command{
 			Name: "browser", ViaEntry: true,
 			About: "use the web browser in the panel beside the conversation, on the member's computer: open pages in tabs, read them, " +
-				"click and type, take pictures (`efp browser --help`)",
+				"click and type, take pictures; what is signed in there is shared with the member and their other assistants " +
+				"unless a profile of its own is named (`efp browser --help`)",
 		},
 		Off: a.browserOff,
 		Run: func(ctx context.Context, call hosttools.BuiltinCall) int {

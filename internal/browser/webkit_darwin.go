@@ -28,6 +28,7 @@ extern void sparkPageLoaded(uint64_t page, int ok, int domain, long code);
 extern void sparkPageDialog(uint64_t page, int kind, char *message, char *def);
 extern int sparkPagePopup(uint64_t page, char *address);
 extern void sparkPageCrashed(uint64_t page);
+extern void sparkPageDocked(uint64_t page);
 extern void sparkPageNote(uint64_t page, char *text);
 extern char *sparkDownloadStarting(uint64_t page, char *name);
 extern void sparkDownloadEnded(uint64_t page, char *part, int ok, char *why);
@@ -197,10 +198,12 @@ static BOOL sparkSameDocument(NSURL *from, WKNavigationAction *action) {
 	return [a.URL isEqual:b.URL];
 }
 
-@interface SparkPage : NSObject <WKNavigationDelegate, WKUIDelegate>
+@interface SparkPage : NSObject <WKNavigationDelegate, WKUIDelegate, NSWindowDelegate>
 @property (nonatomic) uint64_t pageID;
 @property (nonatomic, strong) WKWebView *view;
 @property (nonatomic, weak) NSView *own;          // Spark's own page, which this one lies over
+@property (nonatomic, copy) NSString *storeName;  // the data store it keeps what it stores in
+@property (nonatomic, strong) NSWindow *popped;   // its window of its own, while it is in one
 @property (nonatomic, strong) id downloads;       // SparkDownloads, from macOS 11.3
 @property (nonatomic, copy) void (^confirmAnswer)(BOOL);
 @property (nonatomic, copy) void (^promptAnswer)(NSString *);
@@ -497,6 +500,9 @@ static BOOL sparkSameDocument(NSURL *from, WKNavigationAction *action) {
 // from its top left), or puts it away (SparkAway). A page put away keeps its
 // size, and its layout, for the assistant.
 - (void)placeAt:(NSRect)pixels visible:(BOOL)visible {
+	if (self.popped) {
+		return; // its window holds it
+	}
 	NSView *own = self.own;
 	if (visible && own.window && pixels.size.width > 0 && pixels.size.height > 0) {
 		CGFloat scale = own.window.backingScaleFactor > 0 ? own.window.backingScaleFactor : 1;
@@ -514,10 +520,81 @@ static BOOL sparkSameDocument(NSURL *from, WKNavigationAction *action) {
 // giveKeysBack gives the keyboard back to Spark's own page when this one had it.
 - (void)giveKeysBack {
 	NSWindow *window = self.view.window;
+	if (!self.own || window != self.own.window) {
+		return; // in a window of its own: that window's keys are its own
+	}
 	NSResponder *first = window.firstResponder;
-	if (self.own && [first isKindOfClass:[NSView class]] && [(NSView *)first isDescendantOf:self.view]) {
+	if ([first isKindOfClass:[NSView class]] && [(NSView *)first isDescendantOf:self.view]) {
 		[window makeFirstResponder:self.own];
 	}
+}
+
+// popOut moves the page into a window of its own, cascaded from the top left
+// of the screen Spark's window is on; n windows are open already.
+- (void)popOut:(int)n title:(NSString *)title activate:(BOOL)activate {
+	if (self.popped) {
+		if (activate) {
+			[self raise];
+		}
+		return;
+	}
+	NSScreen *screen = self.own.window.screen ?: NSScreen.mainScreen;
+	NSRect area = screen.visibleFrame;
+	CGFloat w = MIN(1200, NSWidth(area) * 0.7), h = MIN(820, NSHeight(area) * 0.8);
+	CGFloat step = 28 * (n % 10);
+	NSRect frame = NSMakeRect(NSMinX(area) + 60 + step, NSMaxY(area) - 60 - step - h, w, h);
+	NSWindow *window = [[NSWindow alloc] initWithContentRect:frame
+		styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable)
+		backing:NSBackingStoreBuffered defer:NO];
+	window.releasedWhenClosed = NO;
+	window.title = title;
+	window.minSize = NSMakeSize(420, 300);
+	window.delegate = self;
+	[self giveKeysBack];
+	[self.view removeFromSuperview];
+	self.view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+	self.view.frame = window.contentView.bounds;
+	[window.contentView addSubview:self.view];
+	self.popped = window;
+	if (activate) {
+		[window makeKeyAndOrderFront:nil];
+		[NSApp activateIgnoringOtherApps:YES];
+	} else {
+		[window orderFront:nil];
+	}
+}
+
+// dock puts the page back over Spark's own page, put away until it is placed.
+- (void)dock {
+	NSWindow *window = self.popped;
+	if (!window) {
+		return;
+	}
+	self.popped = nil;
+	window.delegate = nil;
+	[window makeFirstResponder:nil];
+	[self.view removeFromSuperview];
+	NSView *own = self.own;
+	if (own.superview) {
+		self.view.autoresizingMask = own.superview.isFlipped ? NSViewMaxYMargin : NSViewMinYMargin;
+		[self.view setFrameOrigin:NSMakePoint(SparkAway, SparkAway)];
+		[own.superview addSubview:self.view positioned:NSWindowAbove relativeTo:own];
+	}
+	[window orderOut:nil];
+	[window close];
+}
+
+- (void)raise {
+	[self.popped makeKeyAndOrderFront:nil];
+	[NSApp activateIgnoringOtherApps:YES];
+}
+
+// The member closes the window: Spark puts the page back in the panel.
+- (BOOL)windowShouldClose:(NSWindow *)sender {
+	if (!self.closed) {
+		sparkPageDocked(self.pageID);
+	}
+	return NO;
 }
 
 - (void)close {
@@ -538,6 +615,13 @@ static BOOL sparkSameDocument(NSURL *from, WKNavigationAction *action) {
 	[self.view stopLoading];
 	[self.view removeFromSuperview];
 	self.view = nil;
+	if (self.popped) {
+		NSWindow *window = self.popped;
+		self.popped = nil;
+		window.delegate = nil;
+		[window orderOut:nil];
+		[window close];
+	}
 }
 
 @end
@@ -545,8 +629,18 @@ static BOOL sparkSameDocument(NSURL *from, WKNavigationAction *action) {
 // ---- the pages, and where they keep what they store ----
 
 static NSMutableDictionary<NSNumber *, SparkPage *> *sparkPages; // on the main thread alone
-static WKWebsiteDataStore *sparkStore;
+static NSMutableDictionary<NSString *, WKWebsiteDataStore *> *sparkStores; // by name: the shared profile's, and each named profile's
 static NSInteger sparkEvents;
+
+// sparkStoreUsed says whether an open page keeps what it stores in the store named name.
+static BOOL sparkStoreUsed(NSString *name) {
+	for (SparkPage *p in sparkPages.allValues) {
+		if (!p.closed && [p.storeName isEqualToString:name]) {
+			return YES;
+		}
+	}
+	return NO;
+}
 
 // sparkOwnPage is Wails's web view of Spark's own page, in Spark's window.
 static NSView *sparkOwnPage(void) {
@@ -568,24 +662,29 @@ static NSView *sparkOwnPage(void) {
 	return nil;
 }
 
-// sparkDataStore is the pages' data store: the one named name on macOS 14
-// and later, which lasts; before, one that lasts while Spark runs.
+// sparkDataStore is the data store named name: on macOS 14 and later the one
+// WebKit keeps by that name, which lasts; before, one that lasts while Spark runs.
 static WKWebsiteDataStore *sparkDataStore(NSString *name) {
-	if (sparkStore) {
-		return sparkStore;
+	if (!sparkStores) {
+		sparkStores = [NSMutableDictionary dictionary];
+	}
+	WKWebsiteDataStore *store = sparkStores[name];
+	if (store) {
+		return store;
 	}
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 140000
 	if (@available(macOS 14.0, *)) {
 		NSUUID *uuid = name.length ? [[NSUUID alloc] initWithUUIDString:name] : nil;
 		if (uuid) {
-			sparkStore = [WKWebsiteDataStore dataStoreForIdentifier:uuid];
+			store = [WKWebsiteDataStore dataStoreForIdentifier:uuid];
 		}
 	}
 #endif
-	if (!sparkStore) {
-		sparkStore = [WKWebsiteDataStore nonPersistentDataStore];
+	if (!store) {
+		store = [WKWebsiteDataStore nonPersistentDataStore];
 	}
-	return sparkStore;
+	sparkStores[name] = store;
+	return store;
 }
 
 static void sparkOpen(uint64_t page, uint64_t req, const char *store) {
@@ -609,7 +708,9 @@ static void sparkOpen(uint64_t page, uint64_t req, const char *store) {
 				sparkFailed(req, @"Spark's window is not open");
 				return;
 			}
-			sparkPages[@(page)] = [[SparkPage alloc] initWithID:page own:own store:sparkDataStore(name)];
+			SparkPage *made = [[SparkPage alloc] initWithID:page own:own store:sparkDataStore(name)];
+			made.storeName = name;
+			sparkPages[@(page)] = made;
 			sparkDone(req);
 		});
 	}
@@ -828,22 +929,116 @@ static void sparkPicture(uint64_t page, uint64_t req, int full, double width, do
 	});
 }
 
-// sparkLetGo lets go of the data store when no page is open: one that lasts
+// ---- a page in a window of its own ----
+
+static void sparkPopOut(uint64_t page, uint64_t req, int n, const char *title, int activate) {
+	@autoreleasepool {
+		NSString *t = sparkString(title);
+		sparkOnMain(^{
+			SPARK_PAGE(page, req)
+			[p popOut:n title:t activate:activate != 0];
+			sparkDone(req);
+		});
+	}
+}
+
+static void sparkDock(uint64_t page, uint64_t req) {
+	sparkOnMain(^{
+		SparkPage *p = sparkPages[@(page)];
+		if (p && !p.closed) {
+			[p dock];
+		}
+		sparkDone(req);
+	});
+}
+
+static void sparkRetitle(uint64_t page, uint64_t req, const char *title, int attention) {
+	@autoreleasepool {
+		NSString *t = sparkString(title);
+		sparkOnMain(^{
+			SparkPage *p = sparkPages[@(page)];
+			if (p && !p.closed && p.popped) {
+				p.popped.title = t;
+				if (attention) {
+					[NSApp requestUserAttention:NSInformationalRequest];
+				}
+			}
+			sparkDone(req);
+		});
+	}
+}
+
+static void sparkRaise(uint64_t page, uint64_t req) {
+	sparkOnMain(^{
+		SparkPage *p = sparkPages[@(page)];
+		if (p && !p.closed && p.popped) {
+			[p raise];
+		}
+		sparkDone(req);
+	});
+}
+
+// sparkTop is the top of the main screen: windows are placed from its top left.
+static CGFloat sparkTop(void) {
+	NSScreen *main = NSScreen.screens.firstObject;
+	return main ? NSMaxY(main.frame) : 0;
+}
+
+// sparkScreen answers the visible part of the page window's screen as
+// "x y width height", in points from the main screen's top left.
+static void sparkScreen(uint64_t page, uint64_t req) {
+	sparkOnMain(^{
+		SPARK_PAGE(page, req)
+		NSWindow *window = p.popped ?: p.own.window;
+		NSScreen *screen = window.screen ?: NSScreen.mainScreen;
+		if (!screen) {
+			sparkFailed(req, @"no screen was found");
+			return;
+		}
+		NSRect r = screen.visibleFrame;
+		sparkText(req, [NSString stringWithFormat:@"%.0f %.0f %.0f %.0f", NSMinX(r), sparkTop() - NSMaxY(r), NSWidth(r), NSHeight(r)]);
+	});
+}
+
+static void sparkFrame(uint64_t page, uint64_t req, double x, double y, double w, double h) {
+	sparkOnMain(^{
+		SPARK_PAGE(page, req)
+		NSWindow *window = p.popped;
+		if (!window) {
+			sparkFailed(req, @"the page is not in a window of its own");
+			return;
+		}
+		if (window.miniaturized) {
+			[window deminiaturize:nil];
+		}
+		[window setFrame:NSMakeRect(x, sparkTop() - y - h, w, h) display:YES];
+		[window orderFront:nil];
+		sparkDone(req);
+	});
+}
+
+// sparkLetGo lets go of the data stores no open page uses: one that lasts
 // only while Spark runs is gone with it.
 static void sparkLetGo(uint64_t req) {
 	sparkOnMain(^{
-		if (sparkPages.count == 0) {
-			sparkStore = nil;
+		for (NSString *name in sparkStores.allKeys) {
+			if (!sparkStoreUsed(name)) {
+				[sparkStores removeObjectForKey:name];
+			}
 		}
 		sparkDone(req);
 	});
 }
 
 static void sparkRemoveStore(NSString *name, int tries, uint64_t req) {
+	if (sparkStoreUsed(name) || sparkStores[name]) {
+		sparkText(req, @"0"); // a page uses it again
+		return;
+	}
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 140000
 	if (@available(macOS 14.0, *)) {
 		NSUUID *uuid = name.length ? [[NSUUID alloc] initWithUUIDString:name] : nil;
-		if (uuid && sparkPages.count == 0 && !sparkStore) {
+		if (uuid) {
 			[WKWebsiteDataStore removeDataStoreForIdentifier:uuid completionHandler:^(NSError *error) {
 				if (!error) {
 					sparkText(req, @"1");
@@ -858,19 +1053,34 @@ static void sparkRemoveStore(NSString *name, int tries, uint64_t req) {
 			}];
 			return;
 		}
+	} else if (name.length) {
+		sparkText(req, @"1"); // it lasted only while Spark ran, and it is let go
+		return;
+	}
+#else
+	if (name.length) {
+		sparkText(req, @"1"); // it lasted only while Spark ran, and it is let go
+		return;
 	}
 #endif
 	sparkText(req, @"0");
 }
 
-// sparkForget removes what the pages stored, then the store itself when
-// WebKit lets it (macOS 14 and later); it answers "1" when the store went.
+// sparkForget removes what the pages stored in the store named store, then
+// the store itself when WebKit lets it (macOS 14 and later); it answers "1"
+// when the store went. A store an open page uses stays.
 static void sparkForget(uint64_t req, const char *store) {
 	@autoreleasepool {
 		NSString *name = sparkString(store);
 		sparkOnMain(^{
-			__block WKWebsiteDataStore *data = sparkStore;
-			sparkStore = nil;
+			if (name.length && sparkStoreUsed(name)) {
+				sparkText(req, @"0");
+				return;
+			}
+			__block WKWebsiteDataStore *data = name.length ? sparkStores[name] : nil;
+			if (name.length) {
+				[sparkStores removeObjectForKey:name];
+			}
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 140000
 			if (!data && name.length) {
 				if (@available(macOS 14.0, *)) {
@@ -882,7 +1092,7 @@ static void sparkForget(uint64_t req, const char *store) {
 			}
 #endif
 			if (!data) {
-				sparkText(req, @"0");
+				sparkRemoveStore(name, 0, req);
 				return;
 			}
 			[data removeDataOfTypes:[WKWebsiteDataStore allWebsiteDataTypes] modifiedSince:[NSDate distantPast] completionHandler:^{
@@ -971,6 +1181,41 @@ func wkPicture(ctx context.Context, page uint64, full bool, width, height float6
 	return ask(ctx, func(req C.uint64_t) {
 		C.sparkPicture(C.uint64_t(page), req, cbool(full), C.double(width), C.double(height))
 	})
+}
+
+func wkPopOut(ctx context.Context, page uint64, n int, title string, activate bool) error {
+	cs := C.CString(title)
+	defer C.free(unsafe.Pointer(cs))
+	_, err := ask(ctx, func(req C.uint64_t) { C.sparkPopOut(C.uint64_t(page), req, C.int(n), cs, cbool(activate)) })
+	return err
+}
+
+func wkDock(ctx context.Context, page uint64) error {
+	_, err := ask(ctx, func(req C.uint64_t) { C.sparkDock(C.uint64_t(page), req) })
+	return err
+}
+
+func wkRetitle(ctx context.Context, page uint64, title string, attention bool) error {
+	cs := C.CString(title)
+	defer C.free(unsafe.Pointer(cs))
+	_, err := ask(ctx, func(req C.uint64_t) { C.sparkRetitle(C.uint64_t(page), req, cs, cbool(attention)) })
+	return err
+}
+
+func wkRaise(ctx context.Context, page uint64) error {
+	_, err := ask(ctx, func(req C.uint64_t) { C.sparkRaise(C.uint64_t(page), req) })
+	return err
+}
+
+func wkScreen(ctx context.Context, page uint64) ([]byte, error) {
+	return ask(ctx, func(req C.uint64_t) { C.sparkScreen(C.uint64_t(page), req) })
+}
+
+func wkFrame(ctx context.Context, page uint64, r rect) error {
+	_, err := ask(ctx, func(req C.uint64_t) {
+		C.sparkFrame(C.uint64_t(page), req, C.double(r.x), C.double(r.y), C.double(r.w), C.double(r.h))
+	})
+	return err
 }
 
 func wkLetGo(ctx context.Context) error {

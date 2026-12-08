@@ -18,6 +18,9 @@ param(
 # reports into the same file: -Script effort.js -WindowScript effort-window.js
 # changes the thinking level in each kind of window and checks the other.
 # -Pick answers every folder dialog with that folder: -Script apps.js -Pick probe-app.
+# A WINDOWS line pictures the main window and every other window of the app
+# (shot.ps1 -All), such as the browser's pages in windows of their own, and
+# prints where each is: -Script browser-profiles.js.
 # -Leave leaves the app running at the end, to be tried on by hand: -Script
 # schedules.js -Leave ends with Spark in the notification area.
 # Every run starts as a first run: what the last one left in its data folder is dropped.
@@ -46,6 +49,10 @@ while (-not $done -and (Get-Date) -lt $deadline) {
     if ($line -like 'SHOT *') {
       Start-Sleep -Milliseconds 700
       & "$PSScriptRoot\shot.ps1" -Name $name -Main $proc.Id -Out "$Run\shots\$($line.Substring(5)).png"
+    }
+    if ($line -like 'WINDOWS *') {
+      Start-Sleep -Milliseconds 700
+      & "$PSScriptRoot\shot.ps1" -Name $name -Main $proc.Id -All -Out "$Run\shots\$($line.Substring(8)).png"
     }
     if ($line -eq 'DONE') { $done = $true }
   }
