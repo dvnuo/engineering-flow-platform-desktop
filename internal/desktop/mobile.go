@@ -44,6 +44,9 @@ type mobileHost struct {
 
 	mu     sync.Mutex
 	picked map[string]bool // the builds the member picked in this run, on this computer
+	// appium is where the core was told Appium answers, when it was started:
+	// it reads its configuration once.
+	appium string
 }
 
 // mobile is the Mobile tab's host. Its server starts with the app, since the
@@ -63,6 +66,13 @@ func (a *App) mobile() *mobileHost {
 				return nil, err
 			}
 			env = append(env, "MOBILE_AUTO_ARTIFACTS_DIR="+filepath.Join(dir, "artifacts"))
+			told := ""
+			if m.Appium != nil {
+				told = m.Appium.URL() // what the configuration written for this start says
+			}
+			h.mu.Lock()
+			h.appium = told
+			h.mu.Unlock()
 			b, err := m.StartBackground("mobile-auto", args, dir, env, setup)
 			if err != nil {
 				return nil, err
@@ -172,10 +182,19 @@ func (a *App) MobileRun(agent, command string, params map[string]any, wait int) 
 			return mobileRefusal("appium", "Spark runs no Appium in this mode"), nil
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		_, err := m.Appium.Ensure(ctx)
+		url, err := m.Appium.Ensure(ctx)
 		cancel()
 		if err != nil {
 			return mobileRefusal("appium", "Spark could not start Appium for the phones of this computer: "+err.Error()), nil
+		}
+		// Appium had to move to another port (another program took its own):
+		// the core read the old one when it started, so it starts again and
+		// reads the new one.
+		h.mu.Lock()
+		moved := h.appium != "" && h.appium != url
+		h.mu.Unlock()
+		if moved {
+			h.core.Stop()
 		}
 	}
 	if (command == "session.start" || command == "session.status" || command == "segment.done") && a.toolbox().Appium != nil {
@@ -222,14 +241,21 @@ func (a *App) mobileBuild(agent, given string) (string, error) {
 	return "", fmt.Errorf("%s is not a build in the project folder: pick it with Choose a build", given)
 }
 
-// MobilePickBuild asks the member for a build of the app on this computer: an
-// .apk for Android; an .ipa for an iPhone, or an .app (zipped) for a simulator.
-func (a *App) MobilePickBuild(platform string) (string, error) {
+// MobilePickBuild asks the member for a build of the app on this computer. A
+// phone of this computer installs an .apk, or an .ipa for an iPhone or a
+// zipped .app for a simulator; BrowserStack takes the builds mobile-auto
+// uploads: .apk, .aab and .xapk for Android, .ipa for iOS.
+func (a *App) MobilePickBuild(platform, provider string) (string, error) {
 	path := smokePick()
 	if path == "" {
 		filters := []wails.FileFilter{{DisplayName: "Android (*.apk)", Pattern: "*.apk"}}
-		if platform == "ios" {
+		switch {
+		case platform == "ios" && provider == "local":
 			filters = []wails.FileFilter{{DisplayName: "iOS (*.ipa, *.zip, *.app)", Pattern: "*.ipa;*.zip;*.app"}}
+		case platform == "ios":
+			filters = []wails.FileFilter{{DisplayName: "iOS (*.ipa)", Pattern: "*.ipa"}}
+		case provider != "local":
+			filters = []wails.FileFilter{{DisplayName: "Android (*.apk, *.aab, *.xapk)", Pattern: "*.apk;*.aab;*.xapk"}}
 		}
 		var err error
 		path, err = wails.OpenFileDialog(a.ctx, wails.OpenDialogOptions{Title: "Spark", Filters: filters})
@@ -303,6 +329,11 @@ func (a *App) MobileWrite(agent, rel, data, encoding string) (string, error) {
 	}
 	_, werr := tmp.Write(content)
 	cerr := tmp.Close()
+	if werr == nil && cerr == nil {
+		// CreateTemp makes it the member's alone; the project's files are read
+		// by the sandbox too.
+		werr = os.Chmod(tmp.Name(), 0o644)
+	}
 	if werr != nil || cerr != nil {
 		_ = os.Remove(tmp.Name())
 		return "", errors.Join(werr, cerr)

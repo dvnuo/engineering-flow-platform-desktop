@@ -48,6 +48,7 @@ type Appium struct {
 	used     time.Time
 	starting chan struct{} // closed when the start under way is over
 	watching bool
+	stopped  bool // Stop came while a start was under way
 	client   *http.Client
 }
 
@@ -76,6 +77,8 @@ func (a *Appium) idleAfter() time.Duration {
 }
 
 func (a *Appium) http() *http.Client {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	if a.client == nil {
 		// Its own address: never through the system's proxy.
 		a.client = &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: nil}}
@@ -164,14 +167,24 @@ func (a *Appium) Ensure(ctx context.Context) (string, error) {
 		}
 		a.state, a.problem, a.program = starting, "", strings.Join(append([]string{program.Path}, program.Args...), " ")
 		a.starting = make(chan struct{})
+		a.stopped = false
 		done := a.starting
 		a.mu.Unlock()
 
 		url, err := a.start(ctx, program)
 		a.mu.Lock()
-		if err != nil {
+		switch {
+		case a.stopped:
+			// The member stopped it while it started.
+			if p := a.proc; p != nil {
+				a.proc = nil
+				defer p.kill()
+			}
+			a.state, a.problem, a.stopped = stopped, "", false
+			url, err = "", errors.New("Appium was stopped as it started")
+		case err != nil:
 			a.state, a.problem = failed, err.Error()
-		} else {
+		default:
 			a.state = running
 		}
 		close(done)
@@ -217,7 +230,11 @@ func (a *Appium) start(ctx context.Context, program Program) (string, error) {
 		}()
 		a.mu.Lock()
 		a.proc = p
+		halted := a.stopped
 		a.mu.Unlock()
+		if halted {
+			return "", errors.New("Appium was stopped as it started") // Ensure ends it
+		}
 
 		version, err := a.waitReady(ctx, url, exited)
 		if err == nil {
@@ -335,6 +352,8 @@ func (a *Appium) Stop() {
 	a.proc = nil
 	if a.state != starting {
 		a.state, a.problem = stopped, ""
+	} else {
+		a.stopped = true // the start under way ends what it started
 	}
 	a.mu.Unlock()
 	if p != nil {

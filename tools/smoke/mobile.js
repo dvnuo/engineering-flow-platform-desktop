@@ -125,7 +125,7 @@
       { type: 'pointerMove', duration: 0, x: 180, y: 450 }, { type: 'pointerDown', button: 0 }, { type: 'pause', duration: 100 }, { type: 'pointerUp', button: 0 }] }] }));
     await report('tap through the address the Inspector was given: ' + sent.slice(0, 120));
     expect(/^200 /.test(sent), 'the tap was taken');
-    await until('the action to show', () => /\d+ actions?/.test(one('.mobile-bar') ? one('.mobile-bar').innerText : ''), 60000);
+    await until('the action to show', () => /Actions: [1-9]/.test(one('.mobile-bar') ? one('.mobile-bar').innerText : ''), 60000);
     await report('recorded: ' + one('.mobile-bar').innerText.replace(/\n/g, ' '));
     if (!one('[data-sheet="save"]')) one('[data-action="mobile-save"]').click();
     await until('the save form', () => one('[data-sheet="save"]'));

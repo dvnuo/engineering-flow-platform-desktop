@@ -5,7 +5,7 @@
 // script, and replay either on the device. The tab stays drawn while another
 // is shown, so the Inspector keeps its place.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   api, type AgentView, type MobileApp, type MobileDevice, type MobileItem, type MobilePlatform, type MobileProvider, type MobileStatus,
 } from '../../api';
@@ -116,10 +116,15 @@ function Start({ agent, status }: { agent: string; status: MobileStatus }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
+  // Each list asked for is numbered: one that answers after another was asked
+  // for (the member changed where or the platform meanwhile) is dropped.
+  const asked = useRef(0);
   const loadDevices = async () => {
+    const n = ++asked.current;
     setDevices((d) => ({ ...d, loading: true, error: '' }));
     try {
       const data = await mobileCall<{ devices?: MobileDevice[]; warnings?: string[] }>(agent, 'devices.list', { platform: os, provider: where });
+      if (n !== asked.current) return;
       const list = data.devices ?? [];
       setDevices({ list, warnings: data.warnings ?? [], loading: false, error: '' });
       setDevice((now) => {
@@ -130,7 +135,7 @@ function Start({ agent, status }: { agent: string; status: MobileStatus }) {
         return first ? value(first) : '';
       });
     } catch (e) {
-      setDevices({ list: [], warnings: [], loading: false, error: mobileText(e) });
+      if (n === asked.current) setDevices({ list: [], warnings: [], loading: false, error: mobileText(e) });
     }
   };
   useEffect(() => {
@@ -158,7 +163,7 @@ function Start({ agent, status }: { agent: string; status: MobileStatus }) {
     setError('');
     setBusy('pick');
     try {
-      const path = await api.MobilePickBuild(os);
+      const path = await api.MobilePickBuild(os, where);
       if (!path) return;
       if (where === 'local') {
         setBuild(path);

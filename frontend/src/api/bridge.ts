@@ -9,7 +9,7 @@ import type { BrowserBox, BrowserState } from './browser';
 import type { Attachment, SearchResult, Session, SessionList, Transcript } from './chat';
 import type { ConnectorBody, ConnectorForm, ConnectorSaved, McpServer, ToolsStatus } from './connectors';
 import type { KitChoice, StarterAsk, StarterList, StarterSource } from './kit';
-import type { AppiumStatus, LocalReport, MobileAnswer, MobileItem, MobilePlatform, MobileStatus } from './mobile';
+import type { AppiumStatus, LocalReport, MobileAnswer, MobileItem, MobilePlatform, MobileProvider, MobileStatus } from './mobile';
 import type { FileList, Preview, TerminalView } from './panel';
 import type { PortalTasks, ShareScope, ShareState } from './portal';
 import type { PresenceView, ScheduleApp, ScheduledAppView, ScheduleInput, ScheduleList, ScheduleRule, ScheduleView, WakeView } from './schedules';
@@ -230,8 +230,8 @@ export interface Api {
    * a job command may wait, in seconds. A build to install is a file of the project or one picked with MobilePickBuild.
    */
   MobileRun(agent: string, command: string, params: Record<string, unknown>, wait: number): Promise<MobileAnswer>;
-  /** Asks the member for a build of the app on this computer; "" when they cancelled. */
-  MobilePickBuild(platform: MobilePlatform): Promise<string>;
+  /** Asks the member for a build of the app on this computer, of the kinds the provider takes; "" when they cancelled. */
+  MobilePickBuild(platform: MobilePlatform, provider: MobileProvider): Promise<string>;
   /** The Appium Inspector attached to a recording's session; "" when this build has none. */
   MobileInspector(recording: string, session: string): Promise<string>;
   /** Writes a file under mobile/ in the assistant's project; encoding is base64 for bytes. Returns its path in the sandbox. */

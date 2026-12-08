@@ -194,7 +194,7 @@ export function demoMobile(connector: () => { signedIn: boolean; row?: ToolConne
       await new Promise((r) => setTimeout(r, command === 'apps.upload' ? 1500 : command === 'script.compile' ? 600 : 150));
       return run(command, params ?? {});
     },
-    async MobilePickBuild(platform: string) {
+    async MobilePickBuild(platform: string, _provider: string) {
       return platform === 'ios' ? 'C:\\Users\\me\\builds\\demo-app.ipa' : 'C:\\Users\\me\\builds\\demo-app.apk';
     },
     async MobileInspector(recording: string) {

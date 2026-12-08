@@ -70,7 +70,9 @@ type WailsFlags = { enableResize?: boolean; borderThickness?: number };
 function ResizeEdges({ maximized }: { maximized: boolean }) {
   const flags = (window as { wails?: { flags?: WailsFlags } }).wails?.flags;
   if (!flags?.enableResize || maximized) return null;
-  const size = (flags.borderThickness ?? 6) + 2;
+  // As wide as Wails's own edge, no wider: a scrollbar against the edge keeps
+  // the rest of its width.
+  const size = flags.borderThickness ?? 6;
   return (
     <>
       <div className="resize-edge right" style={{ width: size }} aria-hidden="true" />

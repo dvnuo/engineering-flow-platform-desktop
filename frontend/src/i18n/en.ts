@@ -899,7 +899,7 @@ export const en: typeof hans = {
   mobileOver: 'The device was let go. What you saved stays in the project.',
   mobileOverFailed: 'Close this and start again.',
   mobileRecordingInto: 'Recording',
-  mobileActions: '{count} actions',
+  mobileActions: 'Actions: {count}',
   mobileSave: 'Save recording',
   mobileReplay: 'Replay',
   mobileSaveAs: 'Save as',
