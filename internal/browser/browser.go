@@ -6,8 +6,13 @@
 //
 // Each tab's page is a web view of the system's own engine laid over the panel
 // (WebView2 on Windows, see view_windows.go; WKWebView on a Mac, see
-// view_darwin.go), with a profile of its own: what the member signs in to
-// there stays there, never in the sandbox. Spark reads and drives it through
+// view_darwin.go), in a profile of the browser's own, apart from Spark's page:
+// what the member signs in to there stays there, never in the sandbox. The
+// shared profile is every assistant's: a site signed in to there is signed in
+// for each. A tab may open in a named profile instead (profiles.go), with
+// sign-ins of its own, so that one site can be open with several accounts.
+// A tab may also go into a window of its own (popout.go), and the assistant may
+// sign in with what the member saved (logins.go). Spark reads and drives it through
 // the engine's DevTools protocol (on a Mac, which has none, the same calls are
 // made with WebKit's own: webkit.go), from a script world of its own in the
 // page (helper.js), so the page's scripts cannot see Spark's helper or change
@@ -70,10 +75,12 @@ func (b Box) pixels() rect {
 // Ask is a click or a key of the assistant that waits for the member.
 type Ask struct {
 	ID     string `json:"id"`
+	Kind   string `json:"kind"`   // "" for what may send something; "signin" for a saved sign-in to use
 	Action string `json:"action"` // what the assistant would do, in words: click [3] button "Send"
 	Site   string `json:"site"`   // the page's host
 	Why    string `json:"why"`    // why it waits
 	Tab    int    `json:"tab"`    // the number of the tab it is about
+	Login  string `json:"login"`  // the saved sign-in's name, for a sign-in
 }
 
 // Dialog is a question a page asked with confirm, prompt or on leaving it,
@@ -105,11 +112,15 @@ type State struct {
 
 // TabState is one tab, as the strip shows it.
 type TabState struct {
-	ID      int    `json:"id"`
-	Title   string `json:"title"`
-	URL     string `json:"url"`
-	Loading bool   `json:"loading"`
-	Asking  bool   `json:"asking"` // its page asks the member something
+	ID          int    `json:"id"`
+	Title       string `json:"title"`
+	URL         string `json:"url"`
+	Loading     bool   `json:"loading"`
+	Asking      bool   `json:"asking"`      // its page asks the member something
+	Profile     string `json:"profile"`     // the profile it is open in; "" for the shared one
+	ProfileName string `json:"profileName"` // and its name and colour
+	Color       string `json:"color"`
+	Popped      bool   `json:"popped"` // it is in a window of its own
 }
 
 // maxTabs is how many tabs an assistant's browser keeps open: each is a page
@@ -135,6 +146,14 @@ type Options struct {
 	// Deliver puts a finished download into the assistant's project, in its
 	// downloads folder, and says its path as the sandbox sees it.
 	Deliver func(agent, name, file string) (string, error)
+	// Profiles tells Spark's page the named profiles, after they changed.
+	Profiles func([]Profile)
+	// Title is the title of a tab's window of its own: the page's title, the
+	// profile's name ("" for the shared one), and whether it waits for the
+	// member. Nil for the page's title alone.
+	Title func(agent, profile, page string, waiting bool) string
+	// Signed tells the member the assistant signed in with a saved sign-in.
+	Signed func(agent, login, site string)
 }
 
 // Manager keeps the browser of each assistant.
@@ -147,6 +166,13 @@ type Manager struct {
 	shown    string // the assistant whose tab in use is on the window
 	box      *Box   // where, in Spark's page
 	closed   bool
+
+	profMu   sync.Mutex
+	profiles *profileList // read when first asked for (profiles.go)
+
+	loginMu sync.Mutex
+	logins  *loginList // read when first asked for (logins.go)
+	filled  []string   // the passwords sign-ins filled in since Spark started, as a page may show them (scrub)
 
 	out     chan State
 	stopped chan struct{}
@@ -182,6 +208,12 @@ type view interface {
 	// answer answers the page's open dialog.
 	answer(accept bool, text string)
 	close()
+}
+
+// peeker is a view whose engine draws nothing of a page not shown: peek shows
+// it where nobody sees it while a picture is taken, and done hides it again.
+type peeker interface {
+	peek() (done func())
 }
 
 // errUnsupported is the answer on a computer whose engine Spark cannot use.
@@ -243,7 +275,7 @@ func (m *Manager) tab(agent string) *Tab {
 	if t := b.current(); t != nil {
 		return t
 	}
-	t, err := b.add(nil)
+	t, err := b.add(nil, "")
 	if err != nil {
 		// The browser was closed meanwhile: a tab of its own, which goes with it.
 		return &Tab{m: m, b: b, agent: agent, allowed: map[string]bool{}, settled: closedChan()}
@@ -371,10 +403,14 @@ func (m *Manager) Go(agent, how string) error {
 	return errors.New("no such move: " + how)
 }
 
-// NewTab opens an empty tab beside the one in use, for the member, and shows it.
-func (m *Manager) NewTab(agent string) error {
+// NewTab opens an empty tab beside the one in use, in the profile numbered
+// profile ("" for the shared one), for the member, and shows it.
+func (m *Manager) NewTab(agent, profile string) error {
+	if _, ok := m.profile(profile); !ok {
+		return errors.New("there is no such profile")
+	}
 	b := m.browser(agent)
-	t, err := b.add(b.current())
+	t, err := b.add(b.current(), profile)
 	if err != nil {
 		return err
 	}
@@ -393,6 +429,9 @@ func (m *Manager) SelectTab(agent string, id int) error {
 		return fmt.Errorf("there is no tab %d", id)
 	}
 	b.activate(t, "The member switched to tab [%d]: ")
+	if t.isPopped() {
+		_ = m.Raise(agent, id) // its page is in its window: that comes to the front
+	}
 	return nil
 }
 
@@ -491,6 +530,9 @@ func (m *Manager) CloseAll() {
 func (m *Manager) Clear() error {
 	m.CloseAll()
 	m.engine.shutdown()
+	// The named profiles too: each gets new storage, and the old goes.
+	m.rotateStores()
+	defer m.sweepStores(1)
 	if c, ok := m.engine.(clearer); ok {
 		if err := c.clear(); err != nil {
 			return err
@@ -529,7 +571,8 @@ const (
 )
 
 // profilePath is the engine's profile folder, removed first when the member
-// asked for that while it was in use.
+// asked for that while it was in use; the stores of profiles cleared or
+// deleted meanwhile go before the engine starts, too.
 func (m *Manager) profilePath() string {
 	mark := filepath.Join(m.o.Dir, clearMark)
 	if _, err := os.Stat(mark); err == nil {
@@ -537,6 +580,7 @@ func (m *Manager) profilePath() string {
 			_ = os.Remove(mark)
 		}
 	}
+	m.sweepStores(1)
 	return filepath.Join(m.o.Dir, profileDir)
 }
 
@@ -623,22 +667,27 @@ func (b *agentBrowser) isHeld() bool {
 }
 
 // add makes a tab without a page right after `after` (at the end when it is
-// not one of the browser's), not in use unless it is the only one.
-func (b *agentBrowser) add(after *Tab) (*Tab, error) {
+// not one of the browser's), in the profile numbered profile ("" for the
+// shared one), not in use unless it is the only one.
+func (b *agentBrowser) add(after *Tab, profile string) (*Tab, error) {
+	p, ok := b.m.profile(profile)
+	if !ok {
+		return nil, errors.New("there is no such profile")
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.addLocked(after)
+	return b.addLocked(after, p)
 }
 
 // addLocked is add with b.mu held.
-func (b *agentBrowser) addLocked(after *Tab) (*Tab, error) {
+func (b *agentBrowser) addLocked(after *Tab, p storedProfile) (*Tab, error) {
 	if b.gone {
 		return nil, errors.New("the browser was closed")
 	}
 	if len(b.tabs) >= maxTabs {
 		return nil, fmt.Errorf("%d tabs are open, as many as the browser keeps: close one first (efp browser close <n>)", maxTabs)
 	}
-	t := &Tab{m: b.m, b: b, agent: b.agent, id: b.next, allowed: map[string]bool{}, settled: closedChan()}
+	t := &Tab{m: b.m, b: b, agent: b.agent, id: b.next, profile: p.ID, store: p.Store, allowed: map[string]bool{}, settled: closedChan()}
 	b.next++
 	at := len(b.tabs)
 	if i := slices.Index(b.tabs, after); i >= 0 {
@@ -736,8 +785,18 @@ func (b *agentBrowser) state() State {
 	s := State{Agent: b.agent, Held: b.held, Driving: b.driving, Ask: b.ask, Tabs: make([]TabState, 0, len(tabs))}
 	b.mu.Unlock()
 	for _, t := range tabs {
+		var name, color string
+		if t.profile != "" {
+			name, color = b.m.profileLabel(t.profile), "gray"
+			if p, ok := b.m.profile(t.profile); ok {
+				color = p.Color
+			}
+		}
 		t.mu.Lock()
-		s.Tabs = append(s.Tabs, TabState{ID: t.id, Title: t.nav.title, URL: t.nav.url, Loading: t.loading, Asking: t.dialog != nil})
+		s.Tabs = append(s.Tabs, TabState{
+			ID: t.id, Title: t.nav.title, URL: t.nav.url, Loading: t.loading, Asking: t.dialog != nil,
+			Profile: t.profile, ProfileName: name, Color: color, Popped: t.popped,
+		})
 		if t == active {
 			s.Active, s.Open, s.URL, s.Title, s.Loading = t.id, t.view != nil, t.nav.url, t.nav.title, t.loading
 			s.CanBack, s.CanForward, s.Dialog, s.Problem = t.nav.canBack, t.nav.canForward, t.dialog, t.problem
@@ -754,6 +813,7 @@ func (b *agentBrowser) emit() {
 	b.m.mu.Unlock()
 	if live {
 		b.m.send(b.state())
+		b.retitle() // the tabs in windows of their own say it in their titles
 	}
 }
 
@@ -795,11 +855,13 @@ func (b *agentBrowser) takePopped(t *Tab) *Tab {
 
 // Tab is one tab of an assistant's browser: its page, and what it says of itself.
 type Tab struct {
-	m     *Manager
-	b     *agentBrowser
-	agent string
-	id    int        // its number in the browser, which stays while it is open
-	make  sync.Mutex // one page made at a time
+	m       *Manager
+	b       *agentBrowser
+	agent   string
+	id      int        // its number in the browser, which stays while it is open
+	profile string     // the profile it is open in, for good; "" for the shared one
+	store   string     // and that profile's storage when the tab was made ("" for the shared one's)
+	make    sync.Mutex // one page made at a time
 
 	mu      sync.Mutex
 	view    view
@@ -810,6 +872,9 @@ type Tab struct {
 	problem string
 	allowed map[string]bool // sites where the member allowed what sends
 	world   world
+	popped  bool   // its page is in a window of its own (popout.go)
+	titled  string // the title that window shows
+	waited  bool   // and whether it showed the tab waiting for the member
 }
 
 // navState is what the page says of itself.
@@ -870,9 +935,11 @@ func (b *agentBrowser) has(t *Tab) bool {
 }
 
 func (t *Tab) place() {
-	v := t.current()
-	if v == nil {
-		return
+	t.mu.Lock()
+	v, popped := t.view, t.popped
+	t.mu.Unlock()
+	if v == nil || popped {
+		return // a page in a window of its own fills that window, wherever the panel is
 	}
 	r, visible := t.m.placement(t)
 	_ = v.place(r, visible)
@@ -883,6 +950,7 @@ func (t *Tab) drop(problem string) {
 	t.mu.Lock()
 	v := t.view
 	t.view, t.nav, t.loading, t.world, t.dialog = nil, navState{}, false, world{}, nil
+	t.popped, t.titled, t.waited = false, "", false // its window goes with the page
 	t.problem = problem
 	t.release()
 	t.mu.Unlock()
@@ -1040,8 +1108,10 @@ func (t *Tab) popup(address string) bool {
 		return true
 	}
 	b := t.b
+	// The new tab opens in this one's profile: a page's window shares its sign-ins.
+	prof := storedProfile{Profile: Profile{ID: t.profile}, Store: t.store}
 	b.mu.Lock()
-	p, err := b.addLocked(t)
+	p, err := b.addLocked(t, prof)
 	if err != nil {
 		b.mu.Unlock()
 		t.note("The page opened " + clipText(address, 200) + " in this tab, as " + err.Error())
@@ -1080,6 +1150,11 @@ func (t *Tab) popup(address string) bool {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		v, err := p.ensure(ctx)
+		if err == nil && t.isPopped() {
+			// What a page in a window of its own opens goes into a window too,
+			// where the member is looking.
+			_ = p.popOut(len(b.m.poppedTabs()))
+		}
 		if err == nil {
 			err = v.navigate(u.String())
 		}
@@ -1176,8 +1251,29 @@ func (t *Tab) permit(ctx context.Context, action, why string) error {
 	if allowed {
 		return nil
 	}
+	choice, err := t.ask(ctx, &Ask{Action: action, Site: site, Why: why, Tab: t.id})
+	if err != nil {
+		return err
+	}
+	switch choice {
+	case "site":
+		t.mu.Lock()
+		if site != "" {
+			t.allowed[site] = true
+		}
+		t.mu.Unlock()
+		return nil
+	case "once":
+		return nil
+	}
+	return errors.New("the member did not allow it. Ask them what they want instead")
+}
+
+// ask puts a question about t to the member in the panel, and waits for their
+// answer: the choice they made.
+func (t *Tab) ask(ctx context.Context, ask *Ask) (string, error) {
 	b := t.b
-	ask := &Ask{ID: randomID(), Action: action, Site: site, Why: why, Tab: t.id}
+	ask.ID = randomID()
 	ch := make(chan string, 1)
 	b.mu.Lock()
 	b.ask, b.askTab, b.answer = ask, t, ch
@@ -1198,22 +1294,11 @@ func (t *Tab) permit(ctx context.Context, action, why string) error {
 	defer timer.Stop()
 	select {
 	case choice := <-ch:
-		switch choice {
-		case "site":
-			t.mu.Lock()
-			if site != "" {
-				t.allowed[site] = true
-			}
-			t.mu.Unlock()
-			return nil
-		case "once":
-			return nil
-		}
-		return errors.New("the member did not allow it. Ask them what they want instead")
+		return choice, nil
 	case <-timer.C:
-		return errors.New("the member did not answer in " + permitWait.String() + ", so it was not done. Ask them in the conversation")
+		return "", errors.New("the member did not answer in " + permitWait.String() + ", so it was not done. Ask them in the conversation")
 	case <-ctx.Done():
-		return ctx.Err()
+		return "", ctx.Err()
 	}
 }
 

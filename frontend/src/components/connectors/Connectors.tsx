@@ -5,7 +5,9 @@
 // has them, and their switches belong to one agent. The EFP Portal comes
 // second and is optional: a member who signs in gets the connectors they set
 // up there, as command-line tools the app itself runs on the member's own
-// network; those switches belong to this PC.
+// network; those switches belong to this PC. Last, what belongs to this
+// computer alone: the browser beside a conversation, whose settings and
+// saved sign-ins are never sent to the Portal (BrowserConnector.tsx).
 
 import { useEffect } from 'react';
 import { api, type AgentView, type McpServer, type ToolConnector, type ToolsStatus } from '../../api';
@@ -15,6 +17,7 @@ import {
 } from '../../store';
 import type { Key } from '../../i18n';
 import { IconAlert, IconChevronDown, IconPlug, IconRefresh } from '../../icons';
+import { BROWSER, BrowserConnector } from './BrowserConnector';
 import { megabytes, Menu, Spinner } from '../Common';
 import { ConnectorSettings } from './ConnectorForm';
 import { LocalDevicesCheck } from './LocalDevices';
@@ -81,6 +84,8 @@ export function ConnectorsPane() {
   const tools = useStore((s) => s.tools);
   const busy = useStore((s) => s.toolsBusy);
   const open = useOpen();
+  const hasBrowser = useStore((s) => s.env?.browser === true);
+  const browserOff = useStore((s) => s.env?.settings.noBrowser === true);
   const managed = agents.filter((a) => a.managed);
   const name = agent?.name ?? '';
   // "MCP servers of {agent}", with the picker where the name goes.
@@ -129,6 +134,16 @@ export function ConnectorsPane() {
         {ready && mcp?.loaded && mcp.list.length === 0 && !mcp.error && <div className="session-empty">{t('connectorsNone')}</div>}
         {!ready && <div className="session-empty">{t('connectorsNeedAgent')}</div>}
 
+        {hasBrowser && (
+          <>
+            <div className="side-label"><span>{t('thisComputer')}</span></div>
+            <div className={`nav-row${open === BROWSER ? ' open' : ''}`} data-connector={BROWSER} onClick={() => openConnector(BROWSER)}>
+              <span className={`dot ${browserOff ? 'stopped' : 'ready'}`} />
+              <span className="agent-name">{t('browserConnector')}</span>
+            </div>
+          </>
+        )}
+
         <div className="side-label">
           <span>{t('portal')}</span>
           {tools && !tools.signedIn && <span className="side-note">{t('optional')}</span>}
@@ -162,6 +177,8 @@ export function ConnectorsView() {
   const connector = tools?.connectors.find((c) => toolId(c.id) === open);
   const server = mcp?.list.find((s) => mcpId(s.name) === open);
   const isMcp = open.startsWith('mcp:');
+  const isLocal = open === BROWSER;
+  const hasBrowser = useStore((s) => s.env?.browser === true);
 
   useEffect(() => {
     void loadTools();
@@ -172,7 +189,8 @@ export function ConnectorsView() {
 
   // What was picked may be gone (signed out, or another agent's server): the
   // view then goes back to showing the first thing there is.
-  const gone = (picked.startsWith('tool:') && tools !== null && !connector) || (picked.startsWith('mcp:') && ready && mcp?.loaded === true && !server);
+  const gone = (picked.startsWith('tool:') && tools !== null && !connector) || (picked.startsWith('mcp:') && ready && mcp?.loaded === true && !server)
+    || (picked === BROWSER && !hasBrowser);
   useEffect(() => {
     if (gone) openConnector('');
   }, [gone]);
@@ -182,8 +200,9 @@ export function ConnectorsView() {
       <Header title={t('connectors')} agent={isMcp && agent?.managed ? agent : undefined} />
       <div className="page">
         <div className="page-inner">
-          {!isMcp && !tools && <Spinner />}
-          {!isMcp && tools && !connector && <PortalPanel tools={tools} />}
+          {isLocal && <BrowserConnector />}
+          {!isMcp && !isLocal && !tools && <Spinner />}
+          {!isMcp && !isLocal && tools && !connector && <PortalPanel tools={tools} />}
           {connector && <ToolPanel connector={connector} />}
           {isMcp && !agent?.managed && <div className="notice">{t('connectorsNoAgent')}</div>}
           {isMcp && agent?.managed && !ready && (

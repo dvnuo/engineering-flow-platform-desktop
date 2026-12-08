@@ -13,9 +13,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -357,9 +359,32 @@ func (e *winEngine) open(ctx context.Context, t *Tab) (view, error) {
 			v.controller = p
 			ready <- v.setup()
 		})
-		r := comCall(env, 3, host, h.ptr()) // CreateCoreWebView2Controller
-		h.done()
-		if err := failed(r); err != nil {
+		defer h.done()
+		if t.store == "" {
+			// The shared profile: the environment's own (its "Default").
+			if err := failed(comCall(env, 3, host, h.ptr())); err != nil { // CreateCoreWebView2Controller
+				ready <- err
+			}
+			return
+		}
+		// A named profile: WebView2's profile of that name, in the same folder.
+		env10, err := queryInterface(env, &iidEnvironment10)
+		if err != nil {
+			ready <- errors.New("this computer's WebView2 is too old for profiles: update Microsoft Edge WebView2 Runtime")
+			return
+		}
+		defer release(env10)
+		options, err := getPointer(env10, env10CreateControllerOptions)
+		if err != nil {
+			ready <- err
+			return
+		}
+		defer release(options)
+		if err := putString(options, optPutProfileName, t.store); err != nil {
+			ready <- err
+			return
+		}
+		if err := failed(comCall(env10, env10CreateControllerWithOptions, host, uintptr(options), h.ptr())); err != nil {
 			ready <- err
 		}
 	}, 30*time.Second)
@@ -479,11 +504,13 @@ type winView struct {
 
 	// Used on the window's thread only.
 	host       uintptr
+	win        uintptr        // the window of its own the page is in, when it is (popout_windows.go)
 	controller unsafe.Pointer // ICoreWebView2Controller
 	webview    unsafe.Pointer // ICoreWebView2
 	placed     rect
 	visible    bool
-	shown      bool // placed at least once
+	shown      bool           // placed at least once
+	peeking    bool           // shown outside Spark's window for a picture (peek)
 	question   unsafe.Pointer // the open dialog's event arguments
 	deferral   unsafe.Pointer // and the deferral that keeps it open
 	closed     bool
@@ -526,6 +553,17 @@ const (
 )
 
 var iidCoreWebView2_4 = windows.GUID{Data1: 0x20d02d59, Data2: 0x6df2, Data3: 0x42dc, Data4: [8]byte{0xbd, 0x06, 0xf9, 0x8a, 0x69, 0x4b, 0x13, 0x02}}
+
+// ICoreWebView2Environment10, which makes a page in a profile of its own: its
+// methods come after those of ICoreWebView2Environment and _2 to _9 (3 to 19).
+var iidEnvironment10 = windows.GUID{Data1: 0xee0eb9df, Data2: 0x6f12, Data3: 0x46ce, Data4: [8]byte{0xb5, 0x3f, 0x3f, 0x47, 0xb9, 0xc9, 0x28, 0xe0}}
+
+const (
+	env10CreateControllerOptions     = 20
+	env10CreateControllerWithOptions = 21
+	optPutProfileName                = 4 // ICoreWebView2ControllerOptions: get_ProfileName is 3
+	ctlMoveFocus                     = 12
+)
 
 // setup readies a new page: its settings and what it tells Spark. On the
 // window's thread.
@@ -701,6 +739,7 @@ func (v *winView) closeNow() {
 		procDestroyWindow.Call(v.host)
 		v.host = 0
 	}
+	v.unpop() // its window of its own, if it had one, goes with it
 }
 
 // run runs f on the window's thread with the page, unless it was closed.
@@ -784,10 +823,27 @@ func (v *winView) cdp(ctx context.Context, method string, params any) ([]byte, e
 	}
 }
 
+// hiddenSize is the size a page not shown keeps: as it was last placed, so
+// that it lays out as the member would see it and --tab can click in it.
+var hiddenSize = rect{w: 1280, h: 800}
+
 func (v *winView) place(r rect, visible bool) error {
 	return v.ui.do(func() {
 		if v.closed || v.controller == nil {
 			return
+		}
+		if !visible && (r.w <= 0 || r.h <= 0) {
+			r = v.placed
+			if r.w <= 0 || r.h <= 0 {
+				r = hiddenSize
+			}
+		}
+		if v.peeking {
+			if !visible {
+				v.placed, v.visible = r, false // hidden when the picture is taken
+				return
+			}
+			v.peeking, v.shown = false, false
 		}
 		if v.shown && r == v.placed && visible == v.visible {
 			return
@@ -802,6 +858,44 @@ func (v *winView) place(r rect, visible bool) error {
 		_ = putBool(v.controller, ctlPutIsVisible, visible)
 		_ = failed(comCall(v.controller, ctlNotifyParentMove))
 	}, 10*time.Second)
+}
+
+// peek shows a page that is not shown where nobody sees it, left of Spark's
+// window, as WebView2 draws nothing of a hidden page and a picture of it never
+// comes; done hides it again, unless it was placed or popped out meanwhile.
+func (v *winView) peek() (done func()) {
+	var peeked bool
+	_ = v.ui.do(func() {
+		if v.closed || v.controller == nil || v.win != 0 || v.visible || v.peeking {
+			return
+		}
+		r := v.placed
+		if r.w <= 0 || r.h <= 0 {
+			r = hiddenSize
+		}
+		v.peeking, peeked = true, true
+		procSetWindowPos.Call(v.host, 0, uintptr(-r.w-64), 0, uintptr(r.w), uintptr(r.h), swpNoActivate|swpShowWindow)
+		putBounds(v.controller, rect{w: r.w, h: r.h})
+		_ = putBool(v.controller, ctlPutIsVisible, true)
+		_ = failed(comCall(v.controller, ctlNotifyParentMove))
+	}, 10*time.Second)
+	if !peeked {
+		return func() {}
+	}
+	return func() {
+		_ = v.ui.do(func() {
+			if !v.peeking {
+				return
+			}
+			v.peeking = false
+			if v.closed || v.controller == nil {
+				return
+			}
+			r := v.placed
+			procSetWindowPos.Call(v.host, 0, uintptr(r.x), uintptr(r.y), uintptr(r.w), uintptr(r.h), swpNoActivate|swpHideWindow)
+			_ = putBool(v.controller, ctlPutIsVisible, false)
+		}, 10*time.Second)
+	}
 }
 
 // putBounds hands the controller a RECT by value: through a pointer on amd64
@@ -830,4 +924,19 @@ func (v *winView) close() {
 		return // gone with Spark's window
 	}
 	_ = v.ui.do(v.closeNow, 10*time.Second)
+}
+
+// removeStore removes a named profile's folder, once WebView2 lets go of it:
+// when no page of that profile is open, and at the latest before the engine
+// next starts. A folder that is not there is gone. WebView2 keeps the profile
+// named X in EBWebView\WV2Profile_x (seen with runtime 158).
+func (e *winEngine) removeStore(store string) bool {
+	if !isUUID(store) {
+		return true
+	}
+	dir := filepath.Join(e.m.o.Dir, profileDir, "EBWebView", "WV2Profile_"+strings.ToLower(store))
+	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	return os.RemoveAll(dir) == nil
 }

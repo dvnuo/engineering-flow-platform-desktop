@@ -19,6 +19,7 @@ type words struct {
 	attachedFiles                   string // the composer's label of a message's files (share.AttachedLabels)
 	sentBy                          string // the line under a scheduled prompt: with the schedule's name and the time
 	proposedTitle, proposedBody     string // the notification of a schedule the assistant proposed: with the assistant, and the name
+	browserWaiting                  string // the title of a page's window of its own while the assistant waits for the member
 }
 
 var wordsOf = map[string]words{
@@ -39,6 +40,7 @@ var wordsOf = map[string]words{
 		sentBy:          "(Sent by the schedule “%s”, %s, Hong Kong time.)",
 		proposedTitle:   "%s proposes a schedule",
 		proposedBody:    "“%s” starts once you confirm it in Scheduled.",
+		browserWaiting:  "Waiting for you in Spark",
 	},
 	"zh-Hans": {
 		trayTip:         "Spark – 在后台运行",
@@ -57,6 +59,7 @@ var wordsOf = map[string]words{
 		sentBy:          "（由定时任务「%s」发送，香港时间 %s。）",
 		proposedTitle:   "%s 提议了一个定时任务",
 		proposedBody:    "「%s」要在“定时对话”里确认后才会开始。",
+		browserWaiting:  "在 Spark 里等你确认",
 	},
 	"zh-Hant-HK": {
 		trayTip:         "Spark – 在背景執行",
@@ -75,6 +78,7 @@ var wordsOf = map[string]words{
 		sentBy:          "（由定時任務「%s」發送，香港時間 %s。）",
 		proposedTitle:   "%s 提議了一個定時任務",
 		proposedBody:    "「%s」要在「定時對話」裏確認後才會開始。",
+		browserWaiting:  "在 Spark 裏等你確認",
 	},
 }
 

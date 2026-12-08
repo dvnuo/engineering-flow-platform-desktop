@@ -13,6 +13,8 @@ export interface BrowserBox {
 /** What the assistant would do in the browser, waiting for the member's OK. */
 export interface BrowserAsk {
   id: string;
+  /** '' for what may send something; 'signin' for a saved sign-in the assistant would use. */
+  kind: '' | 'signin';
   /** In the assistant's words: click [3] button "Send". */
   action: string;
   /** The page's host. */
@@ -20,6 +22,8 @@ export interface BrowserAsk {
   why: string;
   /** The number of the tab it is about. */
   tab: number;
+  /** The saved sign-in's name, for a sign-in. */
+  login: string;
 }
 
 /** A question the page asked, which the member answers. */
@@ -38,6 +42,61 @@ export interface BrowserTabInfo {
   loading: boolean;
   /** Its page asks the member something. */
   asking: boolean;
+  /** The profile it is open in: '' for the shared one; and that profile's name and colour. */
+  profile: string;
+  profileName: string;
+  color: string;
+  /** It is in a window of its own. */
+  popped: boolean;
+}
+
+/** The colours a profile can have. */
+export const profileColors = ['blue', 'green', 'orange', 'purple', 'red', 'teal', 'pink', 'gray'] as const;
+export type ProfileColor = (typeof profileColors)[number];
+
+/** A named profile of the browser: sign-ins of its own, apart from the shared profile's. Kept on this computer. */
+export interface BrowserProfile {
+  id: string;
+  name: string;
+  color: ProfileColor;
+}
+
+/** For a saved sign-in, the profile that means any profile. */
+export const anyProfile = '*';
+
+/** A sign-in the member saved for the assistants, sealed on this computer; its password never leaves Spark. */
+export interface BrowserLogin {
+  id: string;
+  name: string;
+  /** Hosts; *.example.com is example.com and every host under it. */
+  sites: string[];
+  /** A profile's id, '' for the shared one, '*' for any. */
+  profile: string;
+  /** The assistants that may use it; every one when empty. */
+  agents: string[];
+  /** The member allows each use. */
+  ask: boolean;
+  user: string;
+  hasPassword: boolean;
+  /** One-time codes are filled in from a saved key. */
+  hasCode: boolean;
+  /** When it was last used, in Unix seconds; 0 never. */
+  used: number;
+  usedBy: string;
+}
+
+/** What the member saves of a sign-in: an empty password keeps the saved one; an empty code keeps the key unless noCode. */
+export interface BrowserLoginInput {
+  id: string;
+  name: string;
+  sites: string[];
+  profile: string;
+  agents: string[];
+  ask: boolean;
+  user: string;
+  password: string;
+  code: string;
+  noCode: boolean;
 }
 
 /** An assistant's browser, as its Browser tab shows it: its tabs, and the one in use. */

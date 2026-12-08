@@ -3,7 +3,7 @@ import { api, errorText, type AppGrant, type KitChoice, type Settings } from '..
 import { isMac } from '../../platform';
 import { MAX_CHAT_ZOOM, MIN_CHAT_ZOOM, resetChatLook, setChatLook, useChatLook, zoomChat } from '../../chatlook';
 import {
-  addAgent, allowApp, checkForUpdate, fail, forgetApp, deleteSession, installUpdate, openDialog, removeAgent, removeSchedule, saveSettings, sessionTitle, toast,
+  addAgent, allowApp, checkForUpdate, forgetApp, deleteSession, installUpdate, openDialog, removeAgent, removeSchedule, saveSettings, sessionTitle,
   updating, useStore, useT, type Dialog,
 } from '../../store';
 import { builtIns } from '../../commands';
@@ -397,7 +397,6 @@ function SettingsDialog() {
             options={[{ value: '', label: t('themeSystem') }, { value: 'light', label: t('themeLight') }, { value: 'dark', label: t('themeDark') }]}
           />
         </div>
-        {env.browser && <BrowserSetting off={env.settings.noBrowser} onPick={(noBrowser) => apply({ noBrowser })} />}
         <div className="setting" data-setting="phones">
           <span className="setting-main">
             <span className="setting-name">{t('phonesSetting')}</span>
@@ -509,49 +508,6 @@ function ChatReadingSettings() {
       </div>
       <div className="reading-reset"><button type="button" className="link-btn" data-action="chat-reading-reset" onClick={resetChatLook}>{t('chatReadingReset')}</button></div>
     </>
-  );
-}
-
-/** Whether assistants may use the browser beside their conversation, and a way to forget what it keeps. */
-function BrowserSetting({ off, onPick }: { off: boolean; onPick: (off: boolean) => void }) {
-  const t = useT();
-  const [sure, setSure] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const clear = async () => {
-    setBusy(true);
-    try {
-      await api.BrowserClear();
-      toast(t('browserCleared'));
-      setSure(false);
-    } catch (e) {
-      fail(e);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="setting" data-setting="browser">
-      <span className="setting-main">
-        <span className="setting-name">{t('browserSetting')}</span>
-        {sure ? (
-          <small className="setting-hint">
-            {t('browserClearSure')}{' '}
-            <button type="button" className="link-btn danger" data-action="browser-clear-yes" disabled={busy} onClick={() => void clear()}>{t('browserClearYes')}</button>
-            {' · '}
-            <button type="button" className="link-btn" disabled={busy} onClick={() => setSure(false)}>{t('cancel')}</button>
-          </small>
-        ) : (
-          <small className="setting-hint">
-            {t('browserSettingHint')}{' '}
-            <button type="button" className="link-btn" data-action="browser-clear" onClick={() => setSure(true)}>{t('browserClear')}</button>
-          </small>
-        )}
-      </span>
-      <Segmented
-        label={t('browserSetting')} value={off ? 'off' : 'on'} onPick={(v) => onPick(v === 'off')}
-        options={[{ value: 'on', label: t('browserOn') }, { value: 'off', label: t('browserOff') }]}
-      />
-    </div>
   );
 }
 

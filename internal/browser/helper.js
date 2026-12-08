@@ -398,5 +398,127 @@
     return gone ? !there : there;
   }
 
-  globalThis.__spark = { page: page, point: point, prepare: prepare, choose: choose, active: active, line: line, scroll: scroll, view: view, has: has };
+  // --- a sign-in the member saved: Spark fills it in itself, the assistant never sees it ---
+
+  var USER_NAME = /user|login|e-?mail|account|identifier|帳號|帐号|账号|賬號|用戶|用户|電郵|邮箱|郵箱/i;
+  var CODE_NAME = /one.?time|otp|totp|mfa|2fa|two.?factor|verification.?code|security.?code|auth.*code|驗證碼|验证码|動態碼|动态码/i;
+
+  // The page is one of the sign-in's sites, and secure: https, or this computer.
+  function siteOK(hosts) {
+    var h = location.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    var here = h === 'localhost' || /\.localhost$/.test(h) || /^127\./.test(h) || h === '::1';
+    if (location.protocol !== 'https:' && !(location.protocol === 'http:' && here)) return false;
+    return (hosts || []).some(function (s) {
+      s = String(s).toLowerCase();
+      if (s.indexOf('*.') === 0) {
+        var base = s.slice(2);
+        return h === base || h.slice(-(base.length + 1)) === '.' + base;
+      }
+      return h === s;
+    });
+  }
+
+  function usable(el) {
+    return shown(el) && !el.disabled && !el.readOnly;
+  }
+
+  function said(el) {
+    return [el.name, el.id, el.getAttribute('aria-label'), el.placeholder, labelOf(el)].join(' ');
+  }
+
+  function passwordFields() {
+    return Array.prototype.filter.call(document.querySelectorAll('input[type=password]'), function (el) {
+      return usable(el) && !/new-password/.test(String(el.getAttribute('autocomplete') || ''));
+    });
+  }
+
+  function codeField() {
+    return Array.prototype.find.call(document.querySelectorAll('input'), function (el) {
+      if (!usable(el) || !/^(text|tel|number|password)$/.test(el.type)) return false;
+      if (/one-time-code/.test(String(el.getAttribute('autocomplete') || ''))) return true;
+      return el.type !== 'password' && CODE_NAME.test(said(el));
+    }) || null;
+  }
+
+  // The field for the user name: in the password's form when there is one.
+  function userField(pw) {
+    var scope = (pw && pw.form) || document;
+    var best = null;
+    var bestScore = 0;
+    Array.prototype.forEach.call(scope.querySelectorAll('input'), function (el) {
+      if (!usable(el) || !/^(text|email|tel)$/.test(el.type)) return;
+      if (searchField(el) || codeField() === el) return;
+      var auto = String(el.getAttribute('autocomplete') || '').toLowerCase();
+      var score = 0;
+      if (/\busername\b/.test(auto)) score = 100;
+      else if (/\bemail\b/.test(auto)) score = 90;
+      else if (el.type === 'email') score = 80;
+      else if (USER_NAME.test(said(el))) score = 60;
+      else if (pw && (el.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING)) score = 10;
+      if (score > bestScore) {
+        best = el;
+        bestScore = score;
+      }
+    });
+    return best;
+  }
+
+  // Puts text into el as typing would: the page's own scripts see it come.
+  function setValue(el, text) {
+    el.scrollIntoView({ block: 'center', inline: 'center' });
+    el.focus({ preventScroll: true });
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, text);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  // Fills in what the page asks for now: the user name, the password, or both.
+  // The focus is left in the last one filled in, for Enter.
+  function signin(hosts, user, password) {
+    if (!siteOK(hosts)) throw new Error('spark:site');
+    var pws = passwordFields();
+    if (pws.length > 1) throw new Error('the page has more than one password field (a form to sign up, or to change the password?): Spark filled in nothing');
+    var pw = pws[0] || null;
+    var u = user ? userField(pw) : null;
+    var filledUser = false;
+    if (u && u.value !== user) {
+      setValue(u, user);
+      filledUser = true;
+    }
+    if (pw) {
+      setValue(pw, password);
+      return { step: 'password', user: filledUser };
+    }
+    if (u) {
+      u.focus({ preventScroll: true });
+      return { step: 'user', user: filledUser };
+    }
+    return { step: 'none', user: false };
+  }
+
+  function signinStep() {
+    return { password: passwordFields().length > 0, user: !!userField(null), code: !!codeField() };
+  }
+
+  // Fills in a one-time code; a code in boxes of one digit each, digit by digit.
+  function signinCode(hosts, code) {
+    if (!siteOK(hosts)) throw new Error('spark:site');
+    var el = codeField();
+    if (!el) return false;
+    if (el.maxLength === 1) {
+      var boxes = Array.prototype.filter.call((el.form || el.parentElement.parentElement || document).querySelectorAll('input'), function (b) {
+        return usable(b) && b.maxLength === 1;
+      });
+      if (boxes.length !== code.length) return false;
+      boxes.forEach(function (b, i) { setValue(b, code[i]); });
+      return true;
+    }
+    setValue(el, code);
+    return true;
+  }
+
+  globalThis.__spark = {
+    page: page, point: point, prepare: prepare, choose: choose, active: active, line: line, scroll: scroll, view: view, has: has,
+    signin: signin, signinStep: signinStep, signinCode: signinCode
+  };
 })();

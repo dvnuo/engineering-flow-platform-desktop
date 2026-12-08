@@ -69,8 +69,13 @@ func (v *fakeView) navigate(address string) error {
 
 func (*fakeView) back() error    { return nil }
 func (*fakeView) forward() error { return nil }
-func (*fakeView) reload() error  { return nil }
-func (*fakeView) stop() error    { return nil }
+func (v *fakeView) reload() error {
+	v.mu.Lock()
+	at := v.at
+	v.mu.Unlock()
+	return v.navigate(at)
+}
+func (*fakeView) stop() error { return nil }
 
 func (*fakeView) cdp(context.Context, string, any) ([]byte, error) {
 	return nil, errors.New("no DevTools here")
@@ -242,7 +247,7 @@ func TestTabsHaveALimit(t *testing.T) {
 	if _, err := do(t, m, "open", "https://example.com/x", "--new"); err == nil || !strings.Contains(err.Error(), "close one first") {
 		t.Fatalf("past the limit: %v", err)
 	}
-	if err := m.NewTab("a"); err == nil {
+	if err := m.NewTab("a", ""); err == nil {
 		t.Fatal("the member's new tab went past the limit")
 	}
 	// At the limit a page's new window opens in its own tab.
@@ -329,7 +334,7 @@ func TestTheMemberPicksAndClosesTabs(t *testing.T) {
 	}
 
 	// A new tab of the member's has no page until they type an address.
-	if err := m.NewTab("a"); err != nil {
+	if err := m.NewTab("a", ""); err != nil {
 		t.Fatal(err)
 	}
 	s := m.State("a")

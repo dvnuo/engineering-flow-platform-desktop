@@ -30,6 +30,18 @@ func wkPicture(context.Context, uint64, bool, float64, float64) ([]byte, error) 
 	return nil, errUnsupported
 }
 
+func wkPopOut(context.Context, uint64, int, string, bool) error { return errUnsupported }
+
+func wkDock(context.Context, uint64) error { return nil }
+
+func wkRetitle(context.Context, uint64, string, bool) error { return nil }
+
+func wkRaise(context.Context, uint64) error { return nil }
+
+func wkScreen(context.Context, uint64) ([]byte, error) { return nil, errUnsupported }
+
+func wkFrame(context.Context, uint64, rect) error { return errUnsupported }
+
 func wkLetGo(context.Context) error { return nil }
 
 func wkForget(context.Context, string) (bool, error) { return false, nil }

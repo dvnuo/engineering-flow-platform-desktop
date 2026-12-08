@@ -110,11 +110,11 @@
 
     // A dialog of Spark's hides the page while it is open.
     one('[data-nav=settings]').click();
-    await until('the settings', () => one('[data-setting=browser]'));
+    await until('the settings', () => one('[data-setting=language]'));
     await sleep(800);
     await shot('b3-settings-over-page');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    await until('the settings to close', () => !one('[data-setting=browser]'));
+    await until('the settings to close', () => !one('[data-setting=language]'));
 
     // The member takes it over; the assistant waits.
     await efp('back');

@@ -3,13 +3,19 @@
 // that Spark lays over the tab's slot, so the slot is followed every frame,
 // and the page is hidden while something of Spark's (a menu, a dialog) lies
 // over it. Above the page: its bar, what the assistant waits for the member
-// to allow, and what the page asks.
+// to allow, and what the page asks. A tab may be open in a named profile (its
+// colour marks it), and its page may be in a window of its own, out of the
+// panel: the slot then says so.
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, appWindow, type AgentView, type BrowserAsk, type BrowserBox, type BrowserDialog, type BrowserState, type BrowserTabInfo } from '../../api';
-import { fail, getState, putBrowser, useStore, useT } from '../../store';
+import { fail, getState, loadBrowserProfiles, openConnector, putBrowser, setView, useStore, useT } from '../../store';
 import type { Key } from '../../i18n';
-import { IconAlert, IconBack, IconForward, IconGlobe, IconPlus, IconPointer, IconPower, IconRefresh, IconStop, IconWindow, IconX } from '../../icons';
+import {
+  IconAlert, IconBack, IconChevronDown, IconForward, IconGlobe, IconGrid, IconLayers, IconPlus, IconPointer, IconPower, IconRefresh, IconStop, IconWindow, IconX,
+} from '../../icons';
+import { Menu } from '../Common';
+import { BROWSER, ProfileDot } from '../connectors/BrowserConnector';
 
 // The page is placed in order: a hide must not land after the place that follows it.
 let placing: Promise<unknown> = Promise.resolve();
@@ -41,8 +47,8 @@ function edgeClearance(maximised: boolean): number {
   return flags?.enableResize && !maximised ? (flags.borderThickness ?? 6) + 2 : 0;
 }
 
-/** Keeps the page over the slot while the tab is shown; notes go to its left meanwhile. */
-function usePlacement(agent: string, slot: React.RefObject<HTMLDivElement | null>) {
+/** Keeps the page over the slot while the tab is shown; notes go to its left meanwhile. A page in a window of its own stays there. */
+function usePlacement(agent: string, slot: React.RefObject<HTMLDivElement | null>, popped: boolean) {
   useEffect(() => {
     let raf = 0;
     let last = '-';
@@ -55,7 +61,7 @@ function usePlacement(agent: string, slot: React.RefObject<HTMLDivElement | null
     const follow = () => {
       const el = slot.current;
       let box: BrowserBox | null = null;
-      if (el?.isConnected) {
+      if (el?.isConnected && !popped) {
         const r = el.getBoundingClientRect();
         const edge = edgeClearance(maximised);
         // Wails measures the right and bottom edges from the outer size.
@@ -83,7 +89,7 @@ function usePlacement(agent: string, slot: React.RefObject<HTMLDivElement | null
       place(agent, null);
       root.style.removeProperty('--toasts-right');
     };
-  }, [agent, slot]);
+  }, [agent, slot, popped]);
 }
 
 const blank = (agent: string): BrowserState => ({
@@ -95,7 +101,10 @@ export function BrowserTab({ agent }: { agent: AgentView }) {
   const name = agent.name;
   const kept = useStore((s) => s.browsers[name]);
   const off = useStore((s) => s.env?.settings.noBrowser === true);
+  const profiles = useStore((s) => s.browserProfiles);
   const b = kept ?? blank(name);
+  const inUse = b.tabs.find((tab) => tab.id === b.active);
+  const popped = inUse?.popped === true;
   const slot = useRef<HTMLDivElement>(null);
   const [address, setAddress] = useState(b.url);
   const [editing, setEditing] = useState(false);
@@ -108,7 +117,8 @@ export function BrowserTab({ agent }: { agent: AgentView }) {
   }, [b.url, editing]);
   // Another tab: what was typed for the one before is let go.
   useEffect(() => setEditing(false), [b.active]);
-  usePlacement(name, slot);
+  useEffect(loadBrowserProfiles, []);
+  usePlacement(name, slot, popped);
 
   const go = (how: 'back' | 'forward' | 'reload' | 'stop') => void api.BrowserGo(name, how).catch(fail);
   const submit = (e: FormEvent) => {
@@ -120,13 +130,27 @@ export function BrowserTab({ agent }: { agent: AgentView }) {
     void api.BrowserNavigate(name, typed).catch(fail);
   };
 
-  const newTab = () => void api.BrowserNewTab(name).then(() => {
+  // A new tab opens in the profile of the one in use, unless another is picked.
+  const newTab = (profile = inUse?.profile ?? '') => void api.BrowserNewTab(name, profile).then(() => {
     requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[data-field="browser-address"]')?.focus());
   }).catch(fail);
+  const manage = () => {
+    setView('connectors');
+    openConnector(BROWSER);
+  };
+  const profileItems = [
+    { label: t('browserNewTabIn', { profile: t('browserSharedProfile') }), name: 'shared', icon: <ProfileDot color="" />, onSelect: () => newTab('') },
+    ...(profiles ?? []).map((p) => ({
+      label: t('browserNewTabIn', { profile: p.name }), name: p.name, icon: <ProfileDot color={p.color} />, onSelect: () => newTab(p.id),
+    })),
+    { label: '', divider: true },
+    { label: t('browserManageProfiles'), name: 'manage', onSelect: manage },
+  ];
+  const popOut = () => void api.BrowserPopOut(name, b.active).catch(fail);
 
   return (
     <div className="browser" data-browser={name}>
-      {b.tabs.length > 1 && <TabStrip agent={name} tabs={b.tabs} active={b.active} asked={b.ask?.tab ?? 0} />}
+      {(b.tabs.length > 1 || b.tabs.some((tab) => tab.profile || tab.popped)) && <TabStrip agent={name} tabs={b.tabs} active={b.active} asked={b.ask?.tab ?? 0} />}
       <form className="preview-head browser-bar" onSubmit={submit}>
         <button type="button" className="icon-btn sm" title={t('browserBack')} aria-label={t('browserBack')} data-action="browser-back" disabled={!b.canBack} onClick={() => go('back')}>
           <IconBack size={15} />
@@ -161,15 +185,27 @@ export function BrowserTab({ agent }: { agent: AgentView }) {
             }
           }}
         />
-        <button type="button" className="icon-btn sm" title={t('browserNewTab')} aria-label={t('browserNewTab')} data-action="browser-new-tab" disabled={off} onClick={newTab}>
-          <IconPlus size={15} />
-        </button>
+        <span className="browser-new">
+          <button type="button" className="icon-btn sm" title={t('browserNewTab')} aria-label={t('browserNewTab')} data-action="browser-new-tab" disabled={off} onClick={() => newTab()}>
+            <IconPlus size={15} />
+          </button>
+          <Menu className="icon-btn sm browser-new-pick" title={t('browserNewTabProfile')} align="right" disabled={off} items={profileItems} data={{ 'data-action': 'browser-new-tab-profile' }}>
+            <IconChevronDown size={11} />
+          </Menu>
+        </span>
         {b.driving && !b.held && <span className="browser-driving" title={t('browserDriving')} aria-label={t('browserDriving')} data-note="driving" />}
         <button
           type="button" className={`icon-btn sm${b.held ? ' on' : ''}`} title={b.held ? t('browserGiveBack') : t('browserTake')} aria-pressed={b.held}
           data-action="browser-hold" disabled={!b.open} onClick={() => void api.BrowserHold(name, !b.held).catch(fail)}
         >
           <IconPointer size={15} />
+        </button>
+        <button
+          type="button" className={`icon-btn sm${popped ? ' on' : ''}`} title={popped ? t('browserDock') : t('browserPopOut')} aria-label={popped ? t('browserDock') : t('browserPopOut')}
+          aria-pressed={popped} data-action="browser-pop-out" disabled={!b.open}
+          onClick={() => (popped ? void api.BrowserDock(name, b.active).catch(fail) : popOut())}
+        >
+          <IconLayers size={14} />
         </button>
         <button type="button" className="icon-btn sm" title={t('browserOutside')} aria-label={t('browserOutside')} data-action="browser-outside" disabled={!b.open} onClick={() => void api.BrowserOutside(name).catch(fail)}>
           <IconWindow size={14} />
@@ -191,6 +227,20 @@ export function BrowserTab({ agent }: { agent: AgentView }) {
       {b.dialog && <DialogBar key={b.dialog.message + b.dialog.kind} agent={name} dialog={b.dialog} />}
       {b.problem && <div className="notice bad browser-note" data-note="problem"><IconAlert size={13} /> <span>{b.problem}</span></div>}
       <div ref={slot} className="browser-slot">
+        {b.open && popped && (
+          <div className="browser-empty browser-popped" data-note="popped">
+            <IconLayers size={28} />
+            <p>{inUse?.profile ? t('browserPoppedIn', { profile: inUse.profileName }) : t('browserPopped')}</p>
+            <div className="panel-actions">
+              <button type="button" className="btn small primary" data-action="browser-raise" onClick={() => void api.BrowserRaise(name, b.active).catch(fail)}>{t('browserRaise')}</button>
+              <button type="button" className="btn small" data-action="browser-dock" onClick={() => void api.BrowserDock(name, b.active).catch(fail)}>{t('browserDock')}</button>
+              <button type="button" className="btn small" data-action="browser-tile" onClick={() => void api.BrowserTile(name).catch(fail)}>
+                <IconGrid size={13} /> {t('browserTile')}
+              </button>
+            </div>
+            <small>{t('browserPoppedNote')}</small>
+          </div>
+        )}
         {!b.open && (
           <div className="browser-empty">
             <IconGlobe size={28} />
@@ -225,11 +275,15 @@ function TabStrip({ agent, tabs, active, asked }: { agent: string; tabs: Browser
           >
             <button
               type="button" role="tab" aria-selected={tab.id === active} className="browser-tab-pick" data-action="browser-tab"
-              title={[tab.title, tab.url, asking ? t('browserTabAsks') : ''].filter(Boolean).join('\n')}
+              title={[
+                tab.title, tab.url, tab.profile ? t('browserTabProfile', { profile: tab.profileName }) : '', tab.popped ? t('browserPopped') : '', asking ? t('browserTabAsks') : '',
+              ].filter(Boolean).join('\n')}
               onClick={() => pick(tab.id)}
             >
               {(asking || tab.loading) && <span className={`browser-tab-dot${asking ? ' asks' : ''}`} aria-label={asking ? t('browserTabAsks') : undefined} />}
+              {tab.profile && <ProfileDot color={tab.color} />}
               <span className="browser-tab-title">{label}</span>
+              {tab.popped && <IconLayers size={11} />}
             </button>
             <button type="button" className="browser-tab-close" title={t('browserCloseTab')} aria-label={t('browserCloseTab')} data-action="browser-close-tab" onClick={() => close(tab.id)}>
               <IconX size={11} />
@@ -259,7 +313,23 @@ const whyKeys: Record<string, Key> = {
 /** What the assistant would do, until the member allows it or not. */
 function AskBar({ agent, ask }: { agent: string; ask: BrowserAsk }) {
   const t = useT();
-  const answer = (choice: 'once' | 'site' | 'no') => void api.BrowserAnswer(agent, ask.id, choice).catch(fail);
+  const answer = (choice: 'once' | 'site' | 'always' | 'no') => void api.BrowserAnswer(agent, ask.id, choice).catch(fail);
+  if (ask.kind === 'signin') {
+    return (
+      <div className="browser-ask" role="alertdialog" aria-label={t('browserAsksSignIn')} data-note="ask-signin">
+        <div className="browser-ask-text">
+          <span>{t('browserAsksSignIn')}</span>
+          <code>{ask.login}</code>
+          <small>{t('browserSignInWhere', { site: ask.site })}</small>
+        </div>
+        <div className="browser-ask-actions">
+          <button type="button" className="btn small primary" data-action="browser-signin-once" onClick={() => answer('once')}>{t('browserAllowOnce')}</button>
+          <button type="button" className="btn small" data-action="browser-signin-always" onClick={() => answer('always')}>{t('browserAllowAlways')}</button>
+          <button type="button" className="btn small" data-action="browser-deny" onClick={() => answer('no')}>{t('browserDeny')}</button>
+        </div>
+      </div>
+    );
+  }
   const why = whyKeys[ask.why] ? t(whyKeys[ask.why]) : ask.why;
   return (
     <div className="browser-ask" role="alertdialog" aria-label={t('browserAsks')} data-note="ask">

@@ -1318,6 +1318,34 @@ body.resizing iframe { pointer-events: none; }
 .browser-empty svg { color: var(--faint); }
 .browser-empty p { margin: 0; max-width: 340px; }
 .browser-empty small { max-width: 340px; color: var(--faint); font-size: 12px; }
+/* Profiles: a colour marks the tabs of each named profile (the shared one has none). */
+.profile-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); box-shadow: 0 0 0 1px var(--surface); }
+.profile-dot.c-blue, .profile-color.c-blue { background: #3b82f6; }
+.profile-dot.c-green, .profile-color.c-green { background: #22a05b; }
+.profile-dot.c-orange, .profile-color.c-orange { background: #ec8a1c; }
+.profile-dot.c-purple, .profile-color.c-purple { background: #8b5cf6; }
+.profile-dot.c-red, .profile-color.c-red { background: #e0453a; }
+.profile-dot.c-teal, .profile-color.c-teal { background: #14a3a3; }
+.profile-dot.c-pink, .profile-color.c-pink { background: #e2559b; }
+.profile-dot.c-gray, .profile-color.c-gray { background: #8a8f98; }
+.profile-colors { display: inline-flex; align-items: center; gap: 4px; }
+.profile-color { width: 14px; height: 14px; padding: 0; border: 2px solid transparent; border-radius: 50%; background-clip: padding-box; cursor: pointer; }
+.profile-color.on { outline: 2px solid var(--focus); outline-offset: 1px; }
+.profile-color:disabled { cursor: default; opacity: .6; }
+.profile-add { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 2px 0 0; }
+.profile-add input { flex: 0 1 220px; min-width: 0; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--control); background: var(--bg); outline: none; }
+.profile-add input:focus, .conn-card-head .profile-name:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); }
+.conn-card-head .profile-name { flex: 0 1 220px; min-width: 0; padding: 2px 6px; margin-left: -6px; border: 1px solid transparent; border-radius: 6px; background: none; font-weight: 600; outline: none; }
+.conn-card-head .profile-name:hover { border-color: var(--border); }
+.conn-card-text { margin: 0 0 10px; color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+.conn-card .facts.plain { margin-bottom: 8px; font-size: 12.5px; }
+.login-form { padding-bottom: 12px; }
+.notice[data-note='local-only'] { gap: 8px; }
+.browser-new { display: inline-flex; align-items: center; }
+.browser-bar .icon-btn.sm.browser-new-pick { width: 16px; margin-left: -2px; color: var(--faint); }
+.browser-popped .panel-actions { justify-content: center; margin: 4px 0 0; }
+.browser-popped .btn svg { vertical-align: -2px; }
+.browser-tab-pick svg { flex: 0 0 auto; color: var(--faint); }
 
 /* Reading zoom changes text, not coordinate systems. Keep the chrome, side
    panel, native browser placement and iframe overlays in ordinary CSS pixels. */

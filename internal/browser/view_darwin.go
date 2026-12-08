@@ -13,11 +13,11 @@ package browser
 // Windows, which webkit.go carries out with WebKit. The pages keep what they
 // store in a WebKit data store of their own, apart from Spark's page: one
 // named store that lasts on macOS 14 and later, and one that lasts only
-// while Spark runs on macOS 11 to 13, which cannot name a store.
+// while Spark runs on macOS 11 to 13, which cannot name a store. Each named
+// profile (profiles.go) has a store of its own the same way, named by it.
 
 import (
 	"context"
-	"crypto/rand"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -52,6 +52,7 @@ type macEngine struct {
 
 	mu    sync.Mutex
 	views map[*macView]bool
+	swept sync.Once
 }
 
 func newEngine(m *Manager) engine {
@@ -76,37 +77,12 @@ func (e *macEngine) store() string {
 	return id
 }
 
-func newUUID() string {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	b[6] = b[6]&0x0f | 0x40 // version 4
-	b[8] = b[8]&0x3f | 0x80 // the variant of RFC 9562
-	return fmt.Sprintf("%X-%X-%X-%X-%X", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
-}
-
-func isUUID(s string) bool {
-	if len(s) != 36 {
-		return false
-	}
-	for i, r := range s {
-		switch i {
-		case 8, 13, 18, 23:
-			if r != '-' {
-				return false
-			}
-		default:
-			if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f' || r >= 'A' && r <= 'F') {
-				return false
-			}
-		}
-	}
-	return true
-}
-
 func (e *macEngine) open(ctx context.Context, t *Tab) (view, error) {
 	if !supported() {
 		return nil, errUnsupported
 	}
+	// The stores of profiles cleared or deleted meanwhile go first, once a run.
+	e.swept.Do(func() { go e.m.sweepStores(1) })
 	pages.Lock()
 	pages.next++
 	v := &macView{e: e, t: t, id: pages.next}
@@ -115,7 +91,12 @@ func (e *macEngine) open(ctx context.Context, t *Tab) (view, error) {
 	v.dt = &devtools{wk: v}
 	shortly, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if err := wkOpen(shortly, v.id, e.store()); err != nil {
+	// A named profile's tab keeps what it stores in that profile's own store.
+	store := t.store
+	if store == "" {
+		store = e.store()
+	}
+	if err := wkOpen(shortly, v.id, store); err != nil {
 		// Made after all, once the main thread gets to it: closed after it.
 		v.close()
 		return nil, err
@@ -160,6 +141,19 @@ func (e *macEngine) clear() error {
 		_ = os.Remove(path)
 	}
 	return nil
+}
+
+// removeStore removes a profile's store no page uses any more: what it kept,
+// and the store itself (macOS 14 and later; before, it lasted only while Spark
+// ran).
+func (e *macEngine) removeStore(store string) bool {
+	if !isUUID(store) || !supported() {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	removed, err := wkForget(ctx, store)
+	return err == nil && removed
 }
 
 func (e *macEngine) forget(v *macView) {
@@ -215,6 +209,47 @@ func (v *macView) cdp(ctx context.Context, method string, params any) ([]byte, e
 
 func (v *macView) place(r rect, visible bool) error {
 	return within(10*time.Second, func(ctx context.Context) error { return wkPlace(ctx, v.id, r, visible) })
+}
+
+// A window of its own (popout.go): an NSWindow the page moves into.
+
+func (v *macView) popOut(n int, title string, activate bool) error {
+	return within(10*time.Second, func(ctx context.Context) error { return wkPopOut(ctx, v.id, n, title, activate) })
+}
+
+func (v *macView) dock() error {
+	return within(10*time.Second, func(ctx context.Context) error { return wkDock(ctx, v.id) })
+}
+
+func (v *macView) retitle(title string, attention bool) {
+	_ = within(10*time.Second, func(ctx context.Context) error { return wkRetitle(ctx, v.id, title, attention) })
+}
+
+func (v *macView) raise() {
+	_ = within(10*time.Second, func(ctx context.Context) error { return wkRaise(ctx, v.id) })
+}
+
+// screen is the visible part of the window's screen, in points from the top
+// left of the main screen.
+func (v *macView) screen() (rect, error) {
+	var r rect
+	err := within(10*time.Second, func(ctx context.Context) error {
+		b, err := wkScreen(ctx, v.id)
+		if err != nil {
+			return err
+		}
+		var x, y, w, h float64
+		if _, err := fmt.Sscan(string(b), &x, &y, &w, &h); err != nil {
+			return fmt.Errorf("the screen could not be read: %w", err)
+		}
+		r = rect{x: int32(x), y: int32(y), w: int32(w), h: int32(h)}
+		return nil
+	})
+	return r, err
+}
+
+func (v *macView) frame(r rect) error {
+	return within(10*time.Second, func(ctx context.Context) error { return wkFrame(ctx, v.id, r) })
 }
 
 func (v *macView) answer(accept bool, text string) {
@@ -284,6 +319,13 @@ func pageDialog(id uint64, kind int, message, def string) {
 func pagePopup(id uint64, address string) bool {
 	v := pageOf(id)
 	return v != nil && !v.closed.Load() && v.t.popup(address)
+}
+
+// pageDocked is the member closing the page's window: it goes back to the panel.
+func pageDocked(id uint64) {
+	if v := pageOf(id); v != nil && !v.closed.Load() {
+		v.t.docked()
+	}
 }
 
 func pageCrashed(id uint64) {

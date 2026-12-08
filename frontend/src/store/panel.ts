@@ -1,7 +1,7 @@
 // The panel beside a conversation: its tabs, the assistant's browser, the app
 // tried there, and the Preview tab.
 
-import { api, errorText, type BrowserState, type Preview } from '../api';
+import { api, errorText, type BrowserProfile, type BrowserState, type Preview } from '../api';
 import { set, state, t, toast, type Panel, type PreviewSource, type State, type Trial } from './core';
 
 // --- the panel beside the conversation: files, preview, terminal ---
@@ -53,6 +53,21 @@ export function onBrowserState(s: BrowserState) {
   const dialog = (!!s.dialog && !before?.dialog)
     || s.tabs.some((tab) => tab.asking && !before?.tabs.find((was) => was.id === tab.id)?.asking);
   if (asks || dialog) revealBrowser(s.agent, true);
+}
+
+/** The browser's named profiles, read when first asked for; Spark tells when they change. */
+export function loadBrowserProfiles() {
+  if (state.browserProfiles) return;
+  void api.BrowserProfiles().then(putBrowserProfiles).catch(() => undefined);
+}
+
+export function putBrowserProfiles(list: BrowserProfile[] | null) {
+  set({ browserProfiles: list ?? [] });
+}
+
+/** The assistant signed in with a sign-in the member saved: a note says so. */
+export function onBrowserSigned({ agent, name, site }: { agent: string; name: string; site: string }) {
+  toast(t('browserSigned', { name: agent, login: name, site }));
 }
 
 /** Changes part of the app tried beside a conversation. */
