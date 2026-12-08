@@ -68,8 +68,14 @@ func (m *Manager) profilesLocked() *profileList {
 		return m.profiles
 	}
 	l := &profileList{}
-	if b, err := os.ReadFile(filepath.Join(m.o.Dir, profilesFile)); err == nil {
-		_ = json.Unmarshal(b, l)
+	path := filepath.Join(m.o.Dir, profilesFile)
+	if b, err := os.ReadFile(path); err == nil {
+		if err := json.Unmarshal(b, l); err != nil {
+			// A list that cannot be read is kept aside, not written over: the
+			// stores it names are still on disk.
+			*l = profileList{}
+			_ = os.Rename(path, path+".bad")
+		}
 	}
 	// What a hand or an older Spark left that cannot be a profile is dropped.
 	l.Profiles = slices.DeleteFunc(l.Profiles, func(p storedProfile) bool { return p.ID == "" || !isUUID(p.Store) || cleanName(p.Name) == "" })
@@ -395,11 +401,11 @@ func (m *Manager) profile(id string) (storedProfile, bool) {
 	return storedProfile{}, false
 }
 
-// profileNamed is the profile the assistant names: "shared" (or "default")
-// for the shared one.
+// profileNamed is the profile the assistant names: any name kept for the
+// shared one ("shared", "default", 共享, 共用) is the shared one.
 func (m *Manager) profileNamed(name string) (storedProfile, bool) {
 	name = cleanName(name)
-	if strings.EqualFold(name, SharedProfile) || strings.EqualFold(name, "default") {
+	if reservedProfileName(name) {
 		return storedProfile{}, true
 	}
 	m.profMu.Lock()

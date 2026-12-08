@@ -34,6 +34,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/net/publicsuffix"
+
 	"engineering-flow-platform-spark/internal/secret"
 )
 
@@ -187,7 +189,7 @@ func (m *Manager) SaveLogin(in LoginInput) (Login, error) {
 	}
 	if in.Profile != AnyProfile {
 		if _, ok := m.profile(in.Profile); !ok {
-			return Login{}, errors.New("there is no such profile")
+			return Login{}, errors.New("the profile chosen is no longer there (it was deleted): pick another profile for the sign-in")
 		}
 	}
 	code := ""
@@ -301,7 +303,8 @@ func cleanSite(s string) (string, error) {
 			return "", fmt.Errorf("%q is not a site: write its host as the browser shows it", s)
 		}
 	}
-	if wild && !strings.Contains(host, ".") {
+	// *.com.hk or *.github.io would be every one's sites under it.
+	if suffix, _ := publicsuffix.PublicSuffix(host); wild && (!strings.Contains(host, ".") || suffix == host) {
 		return "", fmt.Errorf("%q is too wide: name the site under which every host is meant, as *.example.com", s)
 	}
 	return s, nil

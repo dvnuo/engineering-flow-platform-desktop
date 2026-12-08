@@ -27,7 +27,7 @@ func TestSitesAreHosts(t *testing.T) {
 			t.Errorf("cleanSite(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, bad := range []string{"", "*.", "*.com", "exa mple.com", "a..b", ".example.com", "example.com.", "ex_ample.com", "https://"} {
+	for _, bad := range []string{"", "*.", "*.com", "*.com.hk", "*.co.uk", "*.github.io", "exa mple.com", "a..b", ".example.com", "example.com.", "ex_ample.com", "https://"} {
 		if got, err := cleanSite(bad); err == nil {
 			t.Errorf("cleanSite(%q) = %q is refused", bad, got)
 		}

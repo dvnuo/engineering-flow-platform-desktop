@@ -153,6 +153,9 @@ func (a *App) BrowserPopOut(agent string, id int) error {
 	if !browserSupported() {
 		return nil
 	}
+	if a.browserOff() {
+		return errors.New("the browser is switched off in Connectors")
+	}
 	return a.browsers().PopOut(agent, id)
 }
 
@@ -169,13 +172,19 @@ func (a *App) BrowserRaise(agent string, id int) error {
 	if !browserSupported() {
 		return nil
 	}
+	if a.browserOff() {
+		return errors.New("the browser is switched off in Connectors")
+	}
 	return a.browsers().Raise(agent, id)
 }
 
-// BrowserTile lays the pages in windows of their own side by side.
+// BrowserTile lays agent's pages in windows of their own side by side.
 func (a *App) BrowserTile(agent string) error {
 	if !browserSupported() {
 		return nil
+	}
+	if a.browserOff() {
+		return errors.New("the browser is switched off in Connectors")
 	}
 	return a.browsers().Tile(agent)
 }

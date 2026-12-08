@@ -827,6 +827,12 @@ func (v *winView) cdp(ctx context.Context, method string, params any) ([]byte, e
 // that it lays out as the member would see it and --tab can click in it.
 var hiddenSize = rect{w: 1280, h: 800}
 
+// hiddenRect is hiddenSize on the screen Spark is on: at 150% a page laid out
+// as a 1280x800 window is 1920x1200 pixels. The UI thread calls it.
+func (v *winView) hiddenRect() rect {
+	return rect{w: scaled(v.host, hiddenSize.w), h: scaled(v.host, hiddenSize.h)}
+}
+
 func (v *winView) place(r rect, visible bool) error {
 	return v.ui.do(func() {
 		if v.closed || v.controller == nil {
@@ -835,7 +841,7 @@ func (v *winView) place(r rect, visible bool) error {
 		if !visible && (r.w <= 0 || r.h <= 0) {
 			r = v.placed
 			if r.w <= 0 || r.h <= 0 {
-				r = hiddenSize
+				r = v.hiddenRect()
 			}
 		}
 		if v.peeking {
@@ -871,7 +877,7 @@ func (v *winView) peek() (done func()) {
 		}
 		r := v.placed
 		if r.w <= 0 || r.h <= 0 {
-			r = hiddenSize
+			r = v.hiddenRect()
 		}
 		v.peeking, peeked = true, true
 		procSetWindowPos.Call(v.host, 0, uintptr(-r.w-64), 0, uintptr(r.w), uintptr(r.h), swpNoActivate|swpShowWindow)

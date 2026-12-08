@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"sync"
@@ -90,6 +91,10 @@ func TestProfilesKeepSignInsApart(t *testing.T) {
 	must(t, m, "open", "--profile", "shared", "https://shared.example/2")
 	if tab := tabOfID(t, m, 5); tab.profile != "" {
 		t.Fatalf("--profile shared opens in the shared profile: %+v", tab)
+	}
+	must(t, m, "open", "--profile", "共享", "https://shared.example/3")
+	if tab := tabOfID(t, m, 5); tab.profile != "" || tab.navNow().url != "https://shared.example/3" {
+		t.Fatalf("--profile 共享 is the shared profile too: %+v", tab)
 	}
 
 	wantIn(t, must(t, m, "tabs"), `[2] "page https://console.example" at https://console.example (profile "AWS prod")`, `[3] "page https://console.example/s3" at https://console.example/s3 (profile "AWS prod")`, `[4] "page https://console.example" at https://console.example (profile "AWS dev")`)
@@ -238,15 +243,28 @@ func TestWindowsOfTheirOwn(t *testing.T) {
 	}
 	wantIn(t, must(t, m, "where"), "(in a window of its own)")
 
+	// Another assistant's window is not moved by this one's --tile.
+	if _, err := m.browser("b").run(context.Background(), "open", []string{"https://other.example"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.browser("b").run(context.Background(), "window", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	other := m.browser("b").current().current().(*fakeView)
+
 	wantIn(t, must(t, m, "window", "1,2", "--tile"), "Tab [1], [2] is in a window", "side by side")
 	fakeWindows.Lock()
 	var boxes []rect
 	for _, v := range []*fakeView{tabOfID(t, m, 1).current().(*fakeView), tabOfID(t, m, 2).current().(*fakeView)} {
 		boxes = append(boxes, fakeWindows.framed[v])
 	}
+	_, moved := fakeWindows.framed[other]
 	fakeWindows.Unlock()
 	if boxes[0] != (rect{x: 0, y: 0, w: 960, h: 1080}) || boxes[1] != (rect{x: 960, y: 0, w: 960, h: 1080}) {
 		t.Fatalf("two windows side by side: %+v", boxes)
+	}
+	if moved {
+		t.Fatal("another assistant's window was tiled too")
 	}
 
 	wantIn(t, must(t, m, "window", "--back"), "Put tab [1], [2] back in the panel")

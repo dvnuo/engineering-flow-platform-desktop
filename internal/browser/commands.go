@@ -61,7 +61,7 @@ in to there; the member sees each step and can take it over at any time.
                                the user name and password itself; you never see them
   efp browser window [<n>,...] [--tile]
                                put tabs (the one in use) into windows of their own on
-                               the member's screen; --tile lays the windows side by side
+                               the member's screen; --tile lays your windows side by side
   efp browser window --back [<n>,...]
                                put them back in the panel (every one when none is named)
 
@@ -358,7 +358,12 @@ func (b *agentBrowser) open(ctx context.Context, address string, fresh bool, pro
 	if named {
 		p, ok := b.m.profileNamed(profile)
 		if !ok {
-			// A profile that is not there yet is made, empty: the member signs in there.
+			// A profile that is not there yet is made, empty: the member signs in
+			// there. Its page needs a tab of its own, so none is made when no
+			// more tabs can open.
+			if b.count() >= maxTabs {
+				return "", fmt.Errorf("%d tabs are open, as many as the browser keeps: close one first (efp browser close <n>)", maxTabs)
+			}
 			added, err := b.m.AddProfile(profile, "")
 			if err != nil {
 				return "", err

@@ -1025,8 +1025,9 @@ WebView2 profile (`ControllerOptions.ProfileName`; its folder is
 store of its own.
 
 **Windows of their own.** `window` puts the tab in use (or the tabs named) in
-a window of its own on the member's screen, `--tile` lays the windows side by
-side on the screen Spark is on, and `window --back` puts them back in the
+a window of its own on the member's screen, `--tile` lays the assistant's own
+windows side by side on the screen its first one is on (another assistant's
+stay where they are), and `window --back` puts them back in the
 panel; so does the member closing a window, and the layers button in the tab
 bar puts the tab in use out or back. A page in its window goes on as before:
 the commands act on it, and the panel says where it is, with buttons to bring
@@ -1036,7 +1037,8 @@ window's title says it waits and the window flashes.
 
 **Saved sign-ins.** The member saves sign-ins for the assistants in
 Connectors > This computer > Browser: the sites one is for (exact host names,
-or `*.example.com` for the sites under a name; `https` only, but `http` on this
+or `*.example.com` for the sites under a name, but never `*.com.hk` or
+another public suffix; `https` only, but `http` on this
 computer), the user name, the password, if they want the key of the site's
 one-time codes (base32, as the site shows it beside the QR code), the profile
 it may be used in (any, the shared one, or a named one) and the assistants

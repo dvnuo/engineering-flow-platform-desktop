@@ -231,20 +231,14 @@ func (m *Manager) Raise(agent string, id int) error {
 	return nil
 }
 
-// Tile lays every page in a window of its own side by side over the screen
-// where agent's first one is (else the first of any assistant's).
+// Tile lays agent's pages in windows of their own side by side over the
+// screen where its first one is; other assistants' windows stay where they are.
 func (m *Manager) Tile(agent string) error {
-	tabs := m.poppedTabs()
+	tabs := slices.DeleteFunc(m.poppedTabs(), func(t *Tab) bool { return t.agent != agent })
 	if len(tabs) == 0 {
 		return errors.New("no page is in a window of its own")
 	}
 	first := tabs[0]
-	for _, t := range tabs {
-		if t.agent == agent {
-			first = t
-			break
-		}
-	}
 	var lead windowed
 	if v := first.current(); v != nil {
 		lead, _ = v.(windowed)
@@ -256,16 +250,6 @@ func (m *Manager) Tile(agent string) error {
 	if err != nil {
 		return err
 	}
-	// That screen's own windows first, then the rest, in their order.
-	slices.SortStableFunc(tabs, func(a, b *Tab) int {
-		switch {
-		case a == first:
-			return -1
-		case b == first:
-			return 1
-		}
-		return 0
-	})
 	boxes := grid(area, len(tabs))
 	var failed error
 	for i, t := range tabs {
