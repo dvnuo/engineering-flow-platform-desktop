@@ -163,6 +163,9 @@ type Schedule struct {
 	// (efp schedule), where the member confirms it; empty for one the member
 	// made.
 	Origin string `json:"origin"`
+	// Chat says the assistant set it up from the chat (efp schedule), with
+	// the conversation known or not: it may pause, resume and remove it.
+	Chat bool `json:"chat"`
 	// Proposed says the assistant proposed it and the member has not
 	// confirmed it yet: it is off, and switches on when they do.
 	Proposed bool `json:"proposed"`
@@ -239,7 +242,7 @@ func Clean(s Schedule) (Schedule, error) {
 			return s, errors.New("an app's task cannot be watched until done")
 		}
 		s.Agent, s.Prompt, s.Model, s.Effort, s.Files, s.Asks = "", "", "", "", nil, AsksWait
-		s.Session, s.Origin, s.Proposed, s.Replaces = "", "", false, ""
+		s.Session, s.Origin, s.Chat, s.Proposed, s.Replaces = "", "", false, false, ""
 		if s.Name == "" {
 			s.Name = s.Task
 		}
@@ -532,6 +535,9 @@ func Upcoming(s Schedule, now time.Time) time.Time {
 		return time.Time{}
 	}
 	if at, _, due := Due(s, now); due {
+		if FoldsIntoToday(s, now) {
+			return Next(s.Rule, at)
+		}
 		return at
 	}
 	return Next(s.Rule, s.Last)
@@ -577,6 +583,23 @@ type Presence struct {
 	Known  bool          // false when this computer cannot tell
 	Locked bool          // the screen is locked, or the session is not on the screen
 	Idle   time.Duration // since the keyboard or the mouse was last used
+}
+
+// FoldsIntoToday says a FirstUse schedule due since an earlier day waits for
+// today's time, which comes later today: the member came back before it, and
+// one run at today's time stands for both.
+func FoldsIntoToday(s Schedule, now time.Time) bool {
+	at, _, due := Due(s, now)
+	if !due || s.Rule.Kind != FirstUse {
+		return false
+	}
+	y, m, d := now.In(Zone).Date()
+	today := time.Date(y, m, d, 0, 0, 0, 0, Zone)
+	if !at.Before(today) {
+		return false
+	}
+	next := Next(s.Rule, at)
+	return next.After(now) && next.Before(today.AddDate(0, 0, 1))
 }
 
 // AtComputer says whether the member is at the computer, for a FirstUse

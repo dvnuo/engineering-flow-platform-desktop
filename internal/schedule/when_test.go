@@ -85,6 +85,22 @@ func TestFirstUse(t *testing.T) {
 		t.Fatalf("due: %v %v", at, due)
 	}
 
+	// Away all Monday, back Tuesday at 07:30: Monday's run waits for
+	// Tuesday's 08:00 and the two are one.
+	s.Last = time.Date(2026, 12, 11, 8, 0, 0, 0, Zone)
+	early := time.Date(2026, 12, 15, 7, 30, 0, 0, Zone)
+	if !FoldsIntoToday(s, early) || !Upcoming(s, early).Equal(time.Date(2026, 12, 15, 8, 0, 0, 0, Zone)) {
+		t.Fatalf("Tuesday 07:30: folds=%v upcoming=%v", FoldsIntoToday(s, early), Upcoming(s, early))
+	}
+	if at, _, _ := Due(s, time.Date(2026, 12, 15, 8, 1, 0, 0, Zone)); !at.Equal(time.Date(2026, 12, 15, 8, 0, 0, 0, Zone)) || FoldsIntoToday(s, time.Date(2026, 12, 15, 8, 1, 0, 0, Zone)) {
+		t.Fatalf("Tuesday 08:01: due at %v", at)
+	}
+	// Back on Saturday, a day it does not run: Friday's runs now.
+	s.Last = time.Date(2026, 12, 10, 8, 0, 0, 0, Zone)
+	if FoldsIntoToday(s, time.Date(2026, 12, 12, 7, 0, 0, 0, Zone)) {
+		t.Fatal("Saturday held Friday's run back")
+	}
+
 	s.Idle = 10
 	for _, c := range []struct {
 		p    Presence

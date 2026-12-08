@@ -133,8 +133,15 @@ func TestTheAssistantProposesAndTheMemberConfirms(t *testing.T) {
 	if s, _ := a.data().Schedule(change.ID); s.On {
 		t.Fatal("pause left it on")
 	}
-	if out, _, code := runScheduleCommand(t, a, "", "resume", change.ID); code != 0 || !strings.Contains(out, "next:") {
+	// Switching it on again is the member's: it is a proposal again.
+	if out, _, code := runScheduleCommand(t, a, "", "resume", change.ID); code != 0 || !strings.Contains(out, "confirm") {
 		t.Fatalf("resume: %q", out)
+	}
+	if s, _ := a.data().Schedule(change.ID); s.On || !s.Proposed {
+		t.Fatalf("resumed by the assistant: %+v", s)
+	}
+	if again, err := a.ConfirmSchedule(change.ID); err != nil || !again.On || again.Proposed {
+		t.Fatalf("confirmed again: %+v %v", again, err)
 	}
 	if _, _, code := runScheduleCommand(t, a, "", "remove", change.ID); code != 0 || len(a.data().Schedules()) != 0 {
 		t.Fatal("remove left it")
@@ -165,6 +172,22 @@ func TestTheAssistantSeesOnlyItsOwnSchedules(t *testing.T) {
 	}
 	if _, ok := a.data().Schedule(other.ID); !ok {
 		t.Fatal("another assistant's schedule went")
+	}
+	// What the member made in Scheduled is theirs to change.
+	theirs, err := a.SaveSchedule(schedule.Schedule{Agent: "demo", Name: "Theirs", Prompt: "p", Rule: schedule.Rule{Kind: schedule.Daily, At: "09:00"}, On: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, _, code := runScheduleCommand(t, a, "", "show", theirs.ID); code != 0 || !strings.Contains(out, "Theirs") {
+		t.Fatalf("show the member's: %q", out)
+	}
+	for _, args := range [][]string{{"pause", theirs.ID}, {"remove", theirs.ID}, {"add", "p", "--when", "daily 10:00", "--reply", "new", "--replaces", theirs.ID}} {
+		if _, errs, code := runScheduleCommand(t, a, "", args...); code == 0 || !strings.Contains(errs, "only they change it") {
+			t.Fatalf("%q on the member's: %q", args, errs)
+		}
+	}
+	if s, _ := a.data().Schedule(theirs.ID); !s.On {
+		t.Fatal("the member's schedule was switched off")
 	}
 	if out, _, code := runScheduleCommand(t, a, "", "--help"); code != 0 || !strings.Contains(out, "never use crontab") {
 		t.Fatalf("help: %q", out)

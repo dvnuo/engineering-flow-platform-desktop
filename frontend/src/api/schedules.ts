@@ -90,6 +90,8 @@ export interface ScheduleView extends Required<Omit<ScheduleInput, 'id'>> {
   id: string;
   /** The conversation the assistant proposed it from; '' when the member made it. */
   origin: string;
+  /** Set up by the assistant from the chat (efp schedule), which may pause, resume and remove it. */
+  chat: boolean;
   /** Proposed by the assistant and not confirmed yet: it is off until the member confirms it. */
   proposed: boolean;
   /** The schedule a proposal takes the place of once confirmed. */

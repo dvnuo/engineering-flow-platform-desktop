@@ -47,8 +47,11 @@ sleep loops or background jobs, which do not run or do not reach the chat.
   efp schedule list        your scheduled conversations and when they run next
   efp schedule show <id>   one of them, with its prompt and its last runs
   efp schedule pause <id>  switch it off
-  efp schedule resume <id> switch it on again
+  efp schedule resume <id> ask the member to switch it on again: like a new
+                           proposal, it waits for them to confirm it on its card
   efp schedule remove <id> delete it (or withdraw a proposal)
+  pause, resume, remove and --replaces work on the schedules set up from the
+  chat; one the member made in Scheduled is theirs to change there.
 
 Times are Hong Kong time. A run waits while the member is working in the
 conversation it replies in. Write the prompt as the member would ask it on the
@@ -165,7 +168,7 @@ func (a *App) scheduleCommand(ctx context.Context, agent string, c hosttools.Bui
 		if len(rest) != 1 {
 			return "", fmt.Errorf("name one schedule: efp schedule %s <id> (efp schedule list shows them)", sub)
 		}
-		s, err := a.ownSchedule(agent, rest[0])
+		s, err := a.ownSchedule(agent, rest[0], sub != "show")
 		if err != nil {
 			return "", err
 		}
@@ -188,27 +191,55 @@ func (a *App) scheduleCommand(ctx context.Context, agent string, c hosttools.Bui
 			if s.On == on {
 				return fmt.Sprintf("%s is %s already.", s.ID, map[bool]string{true: "on", false: "off"}[on]), nil
 			}
-			s.On = on
-			saved, err := a.SaveSchedule(s)
-			if err != nil {
+			if on {
+				// Switching on is the member's: it is a proposal again, on its card.
+				return a.proposeAgain(agent, s)
+			}
+			s.On = false
+			if _, err := a.SaveSchedule(s); err != nil {
 				return "", err
 			}
-			if !on {
-				return fmt.Sprintf("Switched %s %q off.", s.ID, s.Name), nil
-			}
-			return fmt.Sprintf("Switched %s %q on. %s", s.ID, s.Name, nextLine(saved)), nil
+			return fmt.Sprintf("Switched %s %q off.", s.ID, s.Name), nil
 		}
 	}
 	return "", errors.New("there is no such command; efp schedule --help lists them")
 }
 
-// ownSchedule is one of the assistant's own scheduled conversations.
-func (a *App) ownSchedule(agent, id string) (schedule.Schedule, error) {
+// ownSchedule is one of the assistant's own scheduled conversations; to
+// change, one set up from the chat (or still a proposal): what the member made
+// in Scheduled is theirs to change there.
+func (a *App) ownSchedule(agent, id string, change bool) (schedule.Schedule, error) {
 	s, ok := a.data().Schedule(strings.TrimSpace(id))
 	if !ok || s.Agent != agent || s.App != "" {
 		return schedule.Schedule{}, fmt.Errorf("you have no schedule %q; efp schedule list shows yours", id)
 	}
+	if change && !s.Chat && !s.Proposed {
+		return schedule.Schedule{}, fmt.Errorf("the member made %s in Spark's Scheduled view: only they change it there", s.ID)
+	}
 	return s, nil
+}
+
+// proposeAgain makes a schedule that is off a proposal again: the member
+// switches it on with its card.
+func (a *App) proposeAgain(agent string, s schedule.Schedule) (string, error) {
+	changed := false
+	if _, _, err := a.data().UpdateSchedule(s.ID, func(x *schedule.Schedule) bool {
+		changed = !x.On && !x.Proposed
+		x.Proposed = x.Proposed || changed
+		return changed
+	}); err != nil {
+		return "", err
+	}
+	if !changed {
+		return "", errors.New("it is gone or changed meanwhile; efp schedule show says how it stands")
+	}
+	a.emitSchedules()
+	a.emit(evScheduleProposed, map[string]string{"agent": agent, "session": s.Origin, "id": s.ID})
+	if s.Origin == "" {
+		w := a.words()
+		a.notify(fmt.Sprintf(w.proposedTitle, agent), fmt.Sprintf(w.proposedBody, s.Name), agent, "")
+	}
+	return fmt.Sprintf("Asked the member to switch %s %q on again: it stays off until they confirm it on its card. Tell them that in one sentence.", s.ID, s.Name), nil
 }
 
 // proposeSchedule adds a schedule the member has to confirm.
@@ -256,7 +287,7 @@ func (a *App) proposeSchedule(ctx context.Context, agent string, c hosttools.Bui
 	}
 	replaces := strings.TrimSpace(p.one("replaces"))
 	if replaces != "" {
-		if _, err := a.ownSchedule(agent, replaces); err != nil {
+		if _, err := a.ownSchedule(agent, replaces, true); err != nil {
 			return "", err
 		}
 	}
@@ -264,7 +295,7 @@ func (a *App) proposeSchedule(ctx context.Context, agent string, c hosttools.Bui
 	origin := a.commandConversation(ctx, agent)
 	s := schedule.Schedule{
 		Name: p.one("name"), Agent: agent, Prompt: prompt, Files: files, Rule: rule,
-		Notify: !p.has("quiet"), Proposed: true, Origin: origin, Replaces: replaces,
+		Notify: !p.has("quiet"), Chat: true, Proposed: true, Origin: origin, Replaces: replaces,
 	}
 	if reply == "here" {
 		if origin == "" {

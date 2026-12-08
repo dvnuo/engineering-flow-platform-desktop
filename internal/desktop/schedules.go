@@ -92,7 +92,7 @@ func (a *App) SaveSchedule(s schedule.Schedule) (ScheduleView, error) {
 	named := strings.TrimSpace(s.Name) != ""
 	// What the member saves is theirs: one the assistant proposed is confirmed
 	// by it. Where it was proposed from is not the form's to change.
-	s.Proposed, s.Origin, s.Replaces = false, "", ""
+	s.Proposed, s.Origin, s.Chat, s.Replaces = false, "", false, ""
 	s, err := schedule.Clean(s)
 	if err != nil {
 		return ScheduleView{}, err
@@ -150,7 +150,7 @@ func (a *App) SaveSchedule(s schedule.Schedule) (ScheduleView, error) {
 	} else {
 		var refused error
 		saved, ok, err := st.UpdateSchedule(s.ID, func(old *schedule.Schedule) bool {
-			s.Created, s.Runs, s.Last, s.Origin = old.Created, old.Runs, old.Last, old.Origin
+			s.Created, s.Runs, s.Last, s.Origin, s.Chat = old.Created, old.Runs, old.Last, old.Origin, old.Chat
 			if old.Proposed {
 				replaces = old.Replaces // confirmed now: the one it takes the place of goes
 			}
@@ -358,6 +358,11 @@ func (a *App) checkSchedules(now time.Time) {
 			continue
 		}
 		if s.Rule.Kind == schedule.FirstUse && !s.Busy() {
+			// A day gone by waits for today's time when today has one: the
+			// two are one run, not one now and one at the time.
+			if schedule.FoldsIntoToday(s, now) {
+				continue
+			}
 			// It waits for the member, checked again each half minute, rather
 			// than being skipped: nothing is recorded until they are here.
 			if presence == nil {
@@ -633,7 +638,19 @@ var chatWait = 30 * time.Minute
 // conversation that stays busy has the run skipped (errRecorded).
 func (r *scheduleRun) quiet(h *chat.Hub, session string) error {
 	deadline := time.Now().Add(chatWait)
+	// Waiting is not working: the computer may sleep meanwhile.
+	r.rest()
+	defer r.wake()
 	for {
+		// Removed or switched off meanwhile, the run sends nothing.
+		now, ok := r.st.Schedule(r.s.ID)
+		if !ok {
+			return errRecorded
+		}
+		if r.s.On && !now.On {
+			r.end(schedule.Stopped, schedule.WhyOff, "")
+			return errRecorded
+		}
 		stand := h.Standing(session)
 		if !stand.Connected {
 			return errors.New("the assistant stopped")

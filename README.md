@@ -771,9 +771,12 @@ the assistant cannot run a proposal or switch it on. `--when` takes
 `watch [every 10m] [for 12h]` (`when.go`); `--reply new` makes each run start
 its own conversation, `--file` sends a file of the project, `--quiet` tells
 the member only of failures, and `--replaces <id>` changes one: the old one
-goes when the new one is confirmed. `efp schedule list`, `show`, `pause`,
-`resume` and `remove` see and change only the assistant's own conversation
-schedules, never another assistant's or an app's task. Spark finds the
+goes when the new one is confirmed. `efp schedule list` and `show` see the
+assistant's own conversation schedules, never another assistant's or an
+app's task; `pause`, `remove` and `--replaces` change only those it set up
+from the chat (what the member made in Scheduled is theirs to change there),
+and `resume` makes one a proposal again, which the member confirms on its
+card: the assistant never switches a schedule on. Spark finds the
 conversation the command came from as the one whose running shell command is
 `efp schedule` (`chat.Hub.Running`); the command does not wait for the member,
 so the shell's own time limit never cuts it off. Once confirmed, the card
@@ -784,9 +787,10 @@ from the chat), which keeps what was said before, or a new conversation each
 run. A run that replies in a conversation sends the prompt there with a line
 saying which schedule sent it and when, in the member's language; it waits
 (up to 30 minutes, then is skipped, *you were still working in its
-conversation*) while that conversation is busy or waits for the member, and
-a conversation the member deleted makes the runs start their own from then
-on.
+conversation*) while that conversation is busy or waits for the member,
+letting the computer sleep meanwhile and sending nothing if the schedule is
+removed or switched off; a conversation the member deleted makes the runs
+start their own from then on.
 
 **When**: once at a date and time, every day, weekdays, some days of the
 week, every few hours from a time of day, the first use each day, or a cron
@@ -794,7 +798,9 @@ expression (`internal/schedule`). **First use each day** runs once a day, on
 all days or the ones picked, the first time from its time (08:00, say) that
 the member is at the computer while Spark runs: unlocked and with keyboard or
 mouse used in the last minutes. It is its own condition (no *Run only*), a
-time passed is what it waits out (no *Missed runs*), and it wakes nothing; a
+time passed is what it waits out (no *Missed runs*), and it wakes nothing. A
+day the member never came is one run with today's when they come back
+before today's time: it waits for that time rather than running twice; a
 computer that cannot tell runs it when due. With *Start Spark when I sign in*
 it runs soon after the member signs in each morning; the card offers to
 switch that on. Times are Hong Kong time, whatever the computer's

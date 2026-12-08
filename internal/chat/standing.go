@@ -23,8 +23,8 @@ type Standing struct {
 // Waiting says the conversation waits for the member.
 func (s Standing) Waiting() bool { return len(s.Permissions) > 0 || len(s.Questions) > 0 }
 
-// Running lists the conversations in which a shell command whose text holds
-// fragment is running now: a subagent's conversation counts as the one that
+// Running lists the conversations in which a shell command (OpenCode's bash
+// tool) whose text holds fragment is running now: a subagent's conversation counts as the one that
 // started it. It is how Spark tells which conversation one of its own
 // commands (efp schedule) was run from.
 func (h *Hub) Running(fragment string) []string {
@@ -45,7 +45,9 @@ func (h *Hub) Running(fragment string) []string {
 			}
 			hit := false
 			for _, p := range m.Parts {
-				if p.Type == "tool" && (p.Status == "running" || p.Status == "pending") &&
+				// The shell's command itself: a file written or a subagent's
+				// brief that only mentions it is not it.
+				if p.Type == "tool" && p.Tool == "bash" && (p.Status == "running" || p.Status == "pending") &&
 					(strings.Contains(p.Summary, fragment) || strings.Contains(p.Input, fragment)) {
 					hit = true
 				}

@@ -175,7 +175,7 @@ export function scheduledCall(session: string, method: string, params: Record<st
 
 const going = (s: ScheduleView) => s.runs[0]?.outcome === 'running' || s.runs[0]?.outcome === 'waiting';
 
-const blank = { model: '', effort: '', files: [], app: '', task: '', wake: false, session: '', origin: '', proposed: false, replaces: '' };
+const blank = { model: '', effort: '', files: [], app: '', task: '', wake: false, session: '', origin: '', chat: false, proposed: false, replaces: '' };
 
 /** The line under a scheduled prompt, in the member's language, as internal/desktop/words.go words it. */
 function sentBy(name: string): string {
@@ -226,7 +226,7 @@ export function demoSchedules(host: ScheduleHost) {
     const stamp = iso(Date.now());
     const s: ScheduleView = {
       ...blank, id: id('sch'), name, agent, prompt, rule, on: false, when: '', idleMinutes: 10, missed: '', asks: '', notify: true,
-      limitMinutes: 60, session, origin: session, proposed: true, created: stamp, last: stamp, runs: [],
+      limitMinutes: 60, session, origin: session, chat: true, proposed: true, created: stamp, last: stamp, runs: [],
     };
     schedules = [...schedules, s];
     tell();
@@ -385,7 +385,7 @@ export function demoSchedules(host: ScheduleHost) {
       let s: ScheduleView;
       let startWatch: boolean;
       if (!tidy.id) {
-        s = { ...tidy, id: id('sch'), created: stamp, last: stamp, runs: [], origin: '', proposed: false, replaces: '' };
+        s = { ...tidy, id: id('sch'), created: stamp, last: stamp, runs: [], origin: '', chat: false, proposed: false, replaces: '' };
         if (s.on && s.rule.kind !== 'watch' && !nextOf(s.rule, Date.now())) throw 'that time has passed';
         schedules = [...schedules, s];
         startWatch = s.rule.kind === 'watch' && s.on;
