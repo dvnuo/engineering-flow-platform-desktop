@@ -39,6 +39,11 @@ import (
 	"engineering-flow-platform-spark/internal/secret"
 )
 
+// errAppSignin says why an app uses no saved sign-in: they are the member's,
+// saved for their assistants.
+var errAppSignin = errors.New("an app uses none of the member's saved sign-ins: they are for the member's assistants. " +
+	"An AWS console opens signed in with open --aws")
+
 // AnyProfile is the profile of a sign-in used in every profile.
 const AnyProfile = "*"
 
@@ -444,6 +449,9 @@ func (m *Manager) stopAsking(id string) {
 // loginListing is the sign-ins agent may use, for the assistant: their names
 // and sites, never what is in them.
 func (m *Manager) loginListing(agent string) (string, error) {
+	if IsApp(agent) {
+		return "", errAppSignin
+	}
 	m.loginMu.Lock()
 	l := m.loginsLocked()
 	var mine []savedLogin
@@ -616,6 +624,9 @@ func andList(items []string) string {
 // signin signs in in t with a saved sign-in: the one named name, or the only
 // one there is for the page's site.
 func (t *Tab) signin(ctx context.Context, v view, name string) (string, error) {
+	if IsApp(t.agent) {
+		return "", errAppSignin
+	}
 	if err := t.mayAct(); err != nil {
 		return "", err
 	}

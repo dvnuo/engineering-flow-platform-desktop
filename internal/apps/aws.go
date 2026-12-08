@@ -54,6 +54,21 @@ var awsRefusedOptions = map[string]bool{
 	"--no-sign-request": true, "--with-decryption": true, "--outfile": true,
 }
 
+// awsRefusedOption is the refused option name stands for, or "": the AWS
+// command line takes the start of an option's name for the option, as long as
+// no other starts so (--debu for --debug).
+func awsRefusedOption(name string) string {
+	if len(name) <= 2 {
+		return ""
+	}
+	for refused := range awsRefusedOptions {
+		if strings.HasPrefix(refused, name) {
+			return refused
+		}
+	}
+	return ""
+}
+
 // awsArgs checks the arguments an app gives the AWS command line, and gives
 // them back as they run: with --no-cli-pager, so that nothing waits for a key.
 func awsArgs(args []string) ([]string, error) {
@@ -72,8 +87,8 @@ func awsArgs(args []string) ([]string, error) {
 		}
 		if strings.HasPrefix(arg, "--") {
 			name, _, inline := strings.Cut(lower, "=")
-			if awsRefusedOptions[name] {
-				return nil, fmt.Errorf("an app does not give the AWS command line %s", name)
+			if refused := awsRefusedOption(name); refused != "" {
+				return nil, fmt.Errorf("an app does not give the AWS command line %s", refused)
 			}
 			if len(words) < 2 {
 				// Before the service and its command: the command line's own options only.

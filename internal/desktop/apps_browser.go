@@ -120,7 +120,7 @@ func (a *App) appSessionName(key string) string {
 // appBrowserAsk asks the member whether an app may do what may send something
 // in its browser: in a question of Spark's own, as the app has no panel. A
 // scheduled run has no one to ask, so it is not done there.
-func (a *App) appBrowserAsk(_ context.Context, key string, ask browser.Ask) (string, error) {
+func (a *App) appBrowserAsk(ctx context.Context, key string, ask browser.Ask) (string, error) {
 	sess, _, ok := a.appSession(key)
 	switch {
 	case !ok:
@@ -146,6 +146,14 @@ func (a *App) appBrowserAsk(_ context.Context, key string, ask browser.Ask) (str
 	})
 	if err != nil {
 		return "", err
+	}
+	// The member may answer after the app was closed or the step given up:
+	// nothing waits for the answer then.
+	if err := ctx.Err(); err != nil {
+		return "", errors.New("the app stopped waiting before the member answered, so it was not done")
+	}
+	if _, _, ok := a.appSession(key); !ok {
+		return "", errors.New("the app was closed before the member answered, so it was not done")
 	}
 	if answer == "Yes" {
 		return "once", nil

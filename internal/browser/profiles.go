@@ -429,6 +429,139 @@ func (m *Manager) profileLabel(id string) string {
 	return "a deleted profile"
 }
 
+// ---- an app's own profiles ----
+//
+// An app's browser never opens the member's profiles, which keep what the
+// member and the assistants signed in to: its tabs open in profiles of its
+// own, with storage of their own, which go with the browser. Its first one
+// answers to the shared profile's names.
+
+// ownPrefix starts the id of a profile of an app's own.
+const ownPrefix = "app-"
+
+// profileByID is the profile numbered id for b: the member's for an
+// assistant ("" for the shared one), one of the app's own for an app ("" for
+// its first, made when it is not there yet).
+func (b *agentBrowser) profileByID(id string) (storedProfile, bool) {
+	if !IsApp(b.agent) {
+		return b.m.profile(id)
+	}
+	if id == "" {
+		p, err := b.makeProfile(SharedProfile)
+		return p, err == nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, p := range b.own {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return storedProfile{}, false
+}
+
+// lookupProfile is the profile name names for b, if it is there.
+func (b *agentBrowser) lookupProfile(name string) (storedProfile, bool) {
+	if !IsApp(b.agent) {
+		return b.m.profileNamed(name)
+	}
+	name = ownName(name)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, p := range b.own {
+		if strings.EqualFold(p.Name, name) {
+			return p, true
+		}
+	}
+	return storedProfile{}, false
+}
+
+// makeProfile is the profile name names for b, made empty when it is not
+// there: one of the member's for an assistant, one of the app's own for an app.
+func (b *agentBrowser) makeProfile(name string) (storedProfile, error) {
+	if p, ok := b.lookupProfile(name); ok {
+		return p, nil
+	}
+	if !IsApp(b.agent) {
+		added, err := b.m.AddProfile(name, "")
+		if err != nil {
+			return storedProfile{}, err
+		}
+		return storedProfile{Profile: added}, nil
+	}
+	name = ownName(name)
+	switch n := len([]rune(name)); {
+	case n == 0:
+		return storedProfile{}, errors.New("name the profile")
+	case n > 40:
+		return storedProfile{}, errors.New("a profile's name is at most 40 characters")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, p := range b.own { // made meanwhile
+		if strings.EqualFold(p.Name, name) {
+			return p, nil
+		}
+	}
+	switch {
+	case b.gone:
+		return storedProfile{}, errors.New("the browser was closed")
+	case len(b.own) >= maxProfiles:
+		return storedProfile{}, fmt.Errorf("%d profiles are open, as many as the browser keeps for an app", maxProfiles)
+	}
+	p := storedProfile{Profile: Profile{ID: ownPrefix + randomID(), Name: name, Color: "gray"}, Store: newUUID()}
+	b.own = append(b.own, p)
+	return p, nil
+}
+
+// ownName is a profile's name as an app's browser keeps it: the shared
+// profile's names are its first one's.
+func ownName(name string) string {
+	name = cleanName(name)
+	if name == "" || reservedProfileName(name) {
+		return SharedProfile
+	}
+	return name
+}
+
+// profileName is how a profile numbered id of b reads.
+func (b *agentBrowser) profileName(id string) string {
+	if !IsApp(b.agent) {
+		return b.m.profileLabel(id)
+	}
+	if id == "" {
+		return SharedProfile
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, p := range b.own {
+		if p.ID == id {
+			return p.Name
+		}
+	}
+	return "a closed profile"
+}
+
+// dropOwn forgets the profiles of an app's browser that was closed, and
+// removes their storage once the engine lets go of it.
+func (m *Manager) dropOwn(b *agentBrowser) {
+	b.mu.Lock()
+	own := b.own
+	b.own = nil
+	b.mu.Unlock()
+	if len(own) == 0 {
+		return
+	}
+	m.profMu.Lock()
+	l := m.profilesLocked()
+	for _, p := range own {
+		l.Stale = append(l.Stale, p.Store)
+	}
+	_ = m.saveProfilesLocked()
+	m.profMu.Unlock()
+	go m.sweepStores(20)
+}
+
 // emitAll tells the panel of every assistant's browser again.
 func (m *Manager) emitAll() {
 	m.mu.Lock()

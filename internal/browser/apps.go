@@ -78,7 +78,7 @@ func (m *Manager) OpenForApp(ctx context.Context, key string, o AppOpen) (AppTab
 			return AppTab{}, fmt.Errorf("there is no tab %d", o.Tab)
 		}
 		if profile != "" {
-			if p, ok := m.profileNamed(profile); !ok || p.ID != t.profile {
+			if p, ok := b.lookupProfile(profile); !ok || p.ID != t.profile {
 				return AppTab{}, fmt.Errorf("tab %d is in another profile: a tab keeps its profile; open a new tab", o.Tab)
 			}
 		}
@@ -91,16 +91,12 @@ func (m *Manager) OpenForApp(ctx context.Context, key string, o AppOpen) (AppTab
 	if t == nil {
 		id := ""
 		if profile != "" {
-			p, ok := m.profileNamed(profile)
-			if !ok {
-				if b.count() >= maxTabs {
-					return AppTab{}, fmt.Errorf("%d tabs are open, as many as the browser keeps: close one first", maxTabs)
-				}
-				added, err := m.AddProfile(profile, "")
-				if err != nil {
-					return AppTab{}, err
-				}
-				p = storedProfile{Profile: added}
+			if b.count() >= maxTabs {
+				return AppTab{}, fmt.Errorf("%d tabs are open, as many as the browser keeps: close one first", maxTabs)
+			}
+			p, err := b.makeProfile(profile)
+			if err != nil {
+				return AppTab{}, err
 			}
 			id = p.ID
 		}
@@ -183,7 +179,7 @@ func (t *Tab) appTab() AppTab {
 	tab := AppTab{Tab: t.id, URL: t.nav.url, Title: t.nav.title, Loading: t.loading, Window: t.popped}
 	profile := t.profile
 	t.mu.Unlock()
-	tab.Profile = t.m.profileLabel(profile)
+	tab.Profile = t.b.profileName(profile)
 	tab.URL, tab.Title = t.m.scrub(tab.URL), t.m.scrub(tab.Title)
 	return tab
 }

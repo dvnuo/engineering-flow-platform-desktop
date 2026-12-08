@@ -149,7 +149,8 @@ func (d *Dispatcher) handOff(ctx context.Context, sess *Session, params json.Raw
 		}
 		files = append(files, path)
 	}
-	if why := d.handOffAllowed(sess.App, time.Now()); why != "" {
+	started := time.Now()
+	if why := d.handOffAllowed(sess.App, started); why != "" {
 		return nil, fail(CodeFailed, "%s", why)
 	}
 	conversation, err := d.Assistants.HandOff(ctx, HandOff{
@@ -157,6 +158,7 @@ func (d *Dispatcher) handOff(ctx context.Context, sess *Session, params json.Raw
 		Files: files, Scheduled: sess.Scheduled != nil,
 	})
 	if err != nil {
+		d.handOffFailed(sess.App, started)
 		return nil, fail(CodeFailed, "%s", err.Error())
 	}
 	if err := d.Store.AddHandOff(sess.App, p.Assistant, conversation); err != nil {
@@ -214,4 +216,17 @@ func (d *Dispatcher) handOffAllowed(app string, now time.Time) string {
 	}
 	d.started[app] = append(recent, now)
 	return ""
+}
+
+// handOffFailed takes back the hand-off counted at at: no conversation started.
+func (d *Dispatcher) handOffFailed(app string, at time.Time) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	list := d.started[app]
+	for i := len(list) - 1; i >= 0; i-- {
+		if list[i].Equal(at) {
+			d.started[app] = append(list[:i:i], list[i+1:]...)
+			return
+		}
+	}
 }

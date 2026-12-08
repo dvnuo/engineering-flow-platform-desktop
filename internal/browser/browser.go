@@ -520,6 +520,8 @@ func (m *Manager) Close(agent string) {
 		b.closeAll()
 		if !IsApp(agent) {
 			m.send(blankState(agent))
+		} else {
+			m.dropOwn(b)
 		}
 	}
 }
@@ -635,6 +637,7 @@ type agentBrowser struct {
 	popped  map[*Tab]*Tab     // a tab a page opened, by the tab of that page, until a command says it
 	notes   []string          // what happened that the assistant has not been told
 	waiting map[string]string // downloads on the way: the file -> its name
+	own     []storedProfile   // an app's browser: its profiles of its own (profiles.go)
 }
 
 func (b *agentBrowser) list() []*Tab {
@@ -683,7 +686,7 @@ func (b *agentBrowser) isHeld() bool {
 // not one of the browser's), in the profile numbered profile ("" for the
 // shared one), not in use unless it is the only one.
 func (b *agentBrowser) add(after *Tab, profile string) (*Tab, error) {
-	p, ok := b.m.profile(profile)
+	p, ok := b.profileByID(profile)
 	if !ok {
 		return nil, errors.New("there is no such profile")
 	}
@@ -800,7 +803,7 @@ func (b *agentBrowser) state() State {
 	for _, t := range tabs {
 		var name, color string
 		if t.profile != "" {
-			name, color = b.m.profileLabel(t.profile), "gray"
+			name, color = b.profileName(t.profile), "gray"
 			if p, ok := b.m.profile(t.profile); ok {
 				color = p.Color
 			}

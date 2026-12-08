@@ -39,6 +39,60 @@ func TestAnAWSConsoleLinksTokenIsNeverTold(t *testing.T) {
 	}
 }
 
+func TestAnAppsBrowserNeverOpensTheMembersProfiles(t *testing.T) {
+	m := New(Options{Dir: t.TempDir()})
+	t.Cleanup(m.Shutdown)
+	work, err := m.AddProfile("work", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := m.browser(AppKey("s1"))
+	// Its shared profile and its "work" are its own, with storage of their own.
+	shared, ok := b.profileByID("")
+	if !ok || shared.ID == "" || shared.Store == "" || shared.Name != SharedProfile {
+		t.Fatalf("shared: %+v %v", shared, ok)
+	}
+	if _, ok := b.lookupProfile("work"); ok {
+		t.Fatal("the member's profile was found for the app")
+	}
+	mine, err := b.makeProfile("Work")
+	if err != nil || mine.ID == work.ID || mine.Store == "" || !strings.HasPrefix(mine.ID, ownPrefix) {
+		t.Fatalf("made %+v %v", mine, err)
+	}
+	if again, ok := b.lookupProfile("work"); !ok || again.ID != mine.ID {
+		t.Fatalf("looked up %+v", again)
+	}
+	if b.profileName(mine.ID) != "Work" || b.profileName("") != SharedProfile {
+		t.Fatal("names")
+	}
+	if p, _ := b.lookupProfile("default"); p.ID != shared.ID {
+		t.Fatal("the shared profile's names")
+	}
+	if len(m.Profiles()) != 1 {
+		t.Fatalf("the member's profiles changed: %+v", m.Profiles())
+	}
+	// An assistant's browser still uses the member's.
+	if p, ok := m.browser("dev").lookupProfile("work"); !ok || p.ID != work.ID {
+		t.Fatal("the assistant's profile")
+	}
+	// They go with the browser, their storage to be removed.
+	m.Close(AppKey("s1"))
+	stale := m.staleStores()
+	for _, s := range []string{shared.Store, mine.Store} {
+		if !strings.Contains(strings.Join(stale, " "), s) {
+			t.Fatalf("%s not stale: %v", s, stale)
+		}
+	}
+	// Nor does it use the member's saved sign-ins.
+	if _, err := m.loginListing(AppKey("s2")); err == nil {
+		t.Fatal("an app listed the saved sign-ins")
+	}
+	tab := &Tab{m: m, b: m.browser(AppKey("s2")), agent: AppKey("s2"), id: 1, allowed: map[string]bool{}}
+	if _, err := tab.signin(context.Background(), nil, ""); err == nil || !strings.Contains(err.Error(), "saved sign-ins") {
+		t.Fatalf("an app signed in: %v", err)
+	}
+}
+
 func TestAnAppsStepThatMaySendSomethingIsAskedBySpark(t *testing.T) {
 	var asked []Ask
 	answer := "once"

@@ -369,7 +369,7 @@ func (b *agentBrowser) open(ctx context.Context, address string, fresh bool, pro
 		in = t.profile // a new tab opens in the profile of the one in use
 	}
 	if named {
-		p, ok := b.m.profileNamed(profile)
+		p, ok := b.lookupProfile(profile)
 		if !ok {
 			// A profile that is not there yet is made, empty: the member signs in
 			// there. Its page needs a tab of its own, so none is made when no
@@ -377,12 +377,10 @@ func (b *agentBrowser) open(ctx context.Context, address string, fresh bool, pro
 			if b.count() >= maxTabs {
 				return "", fmt.Errorf("%d tabs are open, as many as the browser keeps: close one first (efp browser close <n>)", maxTabs)
 			}
-			added, err := b.m.AddProfile(profile, "")
-			if err != nil {
+			if p, err = b.makeProfile(profile); err != nil {
 				return "", err
 			}
-			p = storedProfile{Profile: added}
-			made = fmt.Sprintf("Made the profile %q: it keeps sign-ins of its own, and nothing is signed in in it yet.\n", added.Name)
+			made = fmt.Sprintf("Made the profile %q: it keeps sign-ins of its own, and nothing is signed in in it yet.\n", p.Name)
 		}
 		in = p.ID
 		if t == nil || t.profile != in {
@@ -562,7 +560,7 @@ func (b *agentBrowser) sections(tabs []*Tab, run func(i int, t *Tab) (string, er
 	for i, t := range tabs {
 		head := fmt.Sprintf("Tab [%d]", t.id)
 		if t.profile != "" {
-			head += fmt.Sprintf(" (profile %q)", b.m.profileLabel(t.profile))
+			head += fmt.Sprintf(" (profile %q)", b.profileName(t.profile))
 		}
 		out, err := run(i, t)
 		if err != nil {
@@ -591,6 +589,16 @@ func (b *agentBrowser) profileListing() string {
 			return "none of your tabs"
 		}
 		return "your tabs " + strings.Join(nums, ", ")
+	}
+	if IsApp(b.agent) {
+		lines := []string{"An app's browser has profiles of its own, which go with it (open --profile <name> <address> makes one):"}
+		b.mu.Lock()
+		own := slices.Clone(b.own)
+		b.mu.Unlock()
+		for _, p := range own {
+			lines = append(lines, fmt.Sprintf("  %q: %s", p.Name, tabsIn(p.ID)))
+		}
+		return strings.Join(lines, "\n")
 	}
 	lines := []string{
 		"Each profile keeps sign-ins of its own (efp browser open --profile <name> <address> opens a page in one):",
@@ -928,7 +936,7 @@ func (t *Tab) where() string {
 	}
 	in := ""
 	if profile != "" {
-		in = fmt.Sprintf(" in the profile %q", t.m.profileLabel(profile))
+		in = fmt.Sprintf(" in the profile %q", t.b.profileName(profile))
 	}
 	if open := t.b.count(); open > 1 {
 		line += fmt.Sprintf(" (tab [%d]%s; %d tabs are open)", t.id, in, open)

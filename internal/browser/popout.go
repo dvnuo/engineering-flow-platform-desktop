@@ -119,7 +119,7 @@ func (t *Tab) windowTitle() (string, bool) {
 	page = t.m.scrub(page) // an AWS console's sign-in link, while it signs in
 	profile := ""
 	if t.profile != "" {
-		profile = t.m.profileLabel(t.profile)
+		profile = t.b.profileName(t.profile)
 	}
 	if t.m.o.Title != nil {
 		return t.m.o.Title(t.agent, profile, page, waiting), waiting

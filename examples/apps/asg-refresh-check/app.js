@@ -317,7 +317,7 @@
           try {
             // An answer still being written is waited for, a few minutes at most.
             var reply = await spark.assistant.reply(run.assistant, r.conversation);
-            for (var w = 0; reply.busy && w < 6 && !state.stopping; w++) {
+            for (var w = 0; reply.busy && w < 6; w++) {
               await sleep(30000);
               reply = await spark.assistant.reply(run.assistant, r.conversation);
             }

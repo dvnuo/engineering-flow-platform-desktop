@@ -2,6 +2,7 @@ package apps
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,6 +24,9 @@ func (f *fakeAssistants) List(context.Context) ([]AssistantInfo, error) {
 func (f *fakeAssistants) HandOff(_ context.Context, h HandOff) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if h.Assistant == "down" {
+		return "", errors.New("the assistant could not start")
+	}
 	f.offs = append(f.offs, h)
 	return "ses_" + string(rune('a'+len(f.offs))), nil
 }
@@ -83,7 +87,12 @@ func TestAnAppHandsWorkToAnAssistant(t *testing.T) {
 		t.Fatalf("reply: %v %v", got, e)
 	}
 
-	// At most six an hour.
+	// At most six an hour; one that did not start is not counted.
+	for range handOffsPerHour + 2 {
+		if _, e := call(t, w, sess, "spark.assistant.start", map[string]any{"assistant": "down", "prompt": "again"}); e == nil || !strings.Contains(e.Message, "could not start") {
+			t.Fatalf("a failing one: %v", e)
+		}
+	}
 	for range handOffsPerHour - 1 {
 		if _, e := call(t, w, sess, "spark.assistant.start", map[string]any{"assistant": "ops", "prompt": "again"}); e != nil {
 			t.Fatal(e)

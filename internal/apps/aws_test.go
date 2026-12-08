@@ -38,6 +38,11 @@ func TestAnAppOnlyReadsFromAWS(t *testing.T) {
 		{"--endpoint-url", "https://evil.example", "sts", "get-caller-identity"},
 		{"--debug", "sts", "get-caller-identity"},
 		{"ec2", "describe-instances", "--cli-input-json", "{}"},
+		// The command line takes an option's start for the option.
+		{"ssm", "get-parameter", "--name", "/db/password", "--with-decrypt"},
+		{"sts", "get-caller-identity", "--debu"},
+		{"sts", "get-caller-identity", "--no-verify"},
+		{"sts", "get-caller-identity", "--ca-bund=x.pem"},
 		{"ec2", "describe-instances", "--filters", "file://filters.json"},
 		{"ec2", "describe-instances", "--filters=fileb://filters.json"},
 		{"--filters", "x", "ec2", "describe-instances"},
