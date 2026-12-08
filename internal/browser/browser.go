@@ -154,6 +154,16 @@ type Options struct {
 	Title func(agent, profile, page string, waiting bool) string
 	// Signed tells the member the assistant signed in with a saved sign-in.
 	Signed func(agent, login, site string)
+	// ConsoleSignIn is a link that opens the AWS console signed in as one of
+	// the member's AWS accounts, at destination ("" for its home), in region
+	// ("" for the account's first). The link is a credential, made on this
+	// computer by the AWS connector's own tool; nil where there is none.
+	ConsoleSignIn func(ctx context.Context, account, region, destination string) (string, error)
+	// AppAsk asks the member about what an app would do in its browser (key):
+	// a click or a key that may send something, or a saved sign-in to use. It
+	// answers "once" when they allow it, anything else when not, or an error
+	// that says why no one was asked.
+	AppAsk func(ctx context.Context, key string, ask Ask) (string, error)
 }
 
 // Manager keeps the browser of each assistant.
@@ -173,6 +183,7 @@ type Manager struct {
 	loginMu sync.Mutex
 	logins  *loginList // read when first asked for (logins.go)
 	filled  []string   // the passwords sign-ins filled in since Spark started, as a page may show them (scrub)
+	tokens  []string   // the latest AWS console sign-in tokens, as a link carries them (hideToken)
 
 	out     chan State
 	stopped chan struct{}
@@ -507,7 +518,11 @@ func (m *Manager) Close(agent string) {
 	m.mu.Unlock()
 	if b != nil {
 		b.closeAll()
-		m.send(blankState(agent))
+		if !IsApp(agent) {
+			m.send(blankState(agent))
+		} else {
+			m.dropOwn(b)
+		}
 	}
 }
 
@@ -622,6 +637,7 @@ type agentBrowser struct {
 	popped  map[*Tab]*Tab     // a tab a page opened, by the tab of that page, until a command says it
 	notes   []string          // what happened that the assistant has not been told
 	waiting map[string]string // downloads on the way: the file -> its name
+	own     []storedProfile   // an app's browser: its profiles of its own (profiles.go)
 }
 
 func (b *agentBrowser) list() []*Tab {
@@ -670,7 +686,7 @@ func (b *agentBrowser) isHeld() bool {
 // not one of the browser's), in the profile numbered profile ("" for the
 // shared one), not in use unless it is the only one.
 func (b *agentBrowser) add(after *Tab, profile string) (*Tab, error) {
-	p, ok := b.m.profile(profile)
+	p, ok := b.profileByID(profile)
 	if !ok {
 		return nil, errors.New("there is no such profile")
 	}
@@ -787,7 +803,7 @@ func (b *agentBrowser) state() State {
 	for _, t := range tabs {
 		var name, color string
 		if t.profile != "" {
-			name, color = b.m.profileLabel(t.profile), "gray"
+			name, color = b.profileName(t.profile), "gray"
 			if p, ok := b.m.profile(t.profile); ok {
 				color = p.Color
 			}
@@ -812,7 +828,9 @@ func (b *agentBrowser) emit() {
 	live := b.m.browsers[b.agent] == b
 	b.m.mu.Unlock()
 	if live {
-		b.m.send(b.state())
+		if !IsApp(b.agent) { // an app's browser has no panel
+			b.m.send(b.state())
+		}
 		b.retitle() // the tabs in windows of their own say it in their titles
 	}
 }
@@ -1073,6 +1091,13 @@ func (t *Tab) opened(d Dialog) {
 		t.note("The page said: " + clipText(d.Message, 500))
 		return
 	}
+	if IsApp(t.agent) {
+		// An app's page is answered by no one: what it asks is turned down.
+		if v := t.current(); v != nil {
+			go v.answer(false, "")
+		}
+		return
+	}
 	t.mu.Lock()
 	t.dialog = &d
 	t.mu.Unlock()
@@ -1274,6 +1299,14 @@ func (t *Tab) permit(ctx context.Context, action, why string) error {
 func (t *Tab) ask(ctx context.Context, ask *Ask) (string, error) {
 	b := t.b
 	ask.ID = randomID()
+	if IsApp(t.agent) {
+		// An app's browser has no panel: Spark asks the member itself, when
+		// they are there to answer.
+		if t.m.o.AppAsk == nil {
+			return "", errors.New("no one can allow it here, so it was not done")
+		}
+		return t.m.o.AppAsk(ctx, t.agent, *ask)
+	}
 	ch := make(chan string, 1)
 	b.mu.Lock()
 	b.ask, b.askTab, b.answer = ask, t, ch

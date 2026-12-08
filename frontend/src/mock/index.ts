@@ -645,6 +645,7 @@ function appList(): AppList {
 }
 
 let appSessions = 0;
+let mockAppTabs = 0;
 
 // --- an app being made, tried beside its assistant's conversation (trial.ts) ---
 
@@ -696,6 +697,21 @@ function appCall(method: string, params: Record<string, unknown>): unknown {
     case 'spark.device.remove': return { removed: ((params.paths as string[]) ?? []).length };
     case 'spark.device.screenshot': return { name: String(params.path), size: 2048 };
     case 'spark.model.ask': return { answer: '{"covered":["The sign-in page shows"],"missing":[]}', model: 'demo-vision' };
+    case 'spark.browser.open': {
+      const tab = { tab: ++mockAppTabs, profile: String(params.profile || params.aws || 'shared'), loading: false, window: false,
+        url: params.aws ? 'https://ap-east-1.console.aws.amazon.com/ec2/home?region=ap-east-1#Instances:' : String(params.url),
+        title: params.aws ? 'Instances | EC2 | ap-east-1' : 'Demo page' };
+      return tab;
+    }
+    case 'spark.browser.tabs': return { tabs: [] };
+    case 'spark.browser.wait': return { found: true };
+    case 'spark.browser.shot': return { name: String(params.path), size: 2048 };
+    case 'spark.browser.reload': return { tab: Number(params.tab) || 1, profile: 'shared', url: 'https://example.com/', title: 'Demo page', loading: false, window: false };
+    case 'spark.browser.window': case 'spark.browser.close': return {};
+    case 'spark.browser.command': return { output: `Did: efp browser ${((params.args as string[]) ?? []).join(' ')}` };
+    case 'spark.assistant.list': return { assistants: [{ id: 'opencode-lor-work', name: 'opencode-lor-work', connected: true }] };
+    case 'spark.assistant.start': return { assistant: String(params.assistant), conversation: `ses_app_${++appSessions}` };
+    case 'spark.assistant.reply': return { busy: false, waiting: false, text: 'The refresh waits on instance i-0abc: its health check fails.' };
   }
   throw { code: -32601, message: `Spark has no method ${method}` };
 }

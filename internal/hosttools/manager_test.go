@@ -161,7 +161,7 @@ func TestSignInShowsTheMembersConnectors(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 	want := map[string]string{"jira": "off", "confluence": "off", "jenkins": "off", "heet": "off",
-		"nexus": "not_set_up", "splunk": "not_set_up", "pgsql": "not_set_up", "aws": "not_set_up"}
+		"nexus": "not_set_up", "splunk": "not_set_up", "pgsql": "not_set_up", "aws": "off"}
 	for id, state := range want {
 		if got := d.row(id).State; got != state {
 			t.Errorf("%s is %q, want %q", id, got, state)

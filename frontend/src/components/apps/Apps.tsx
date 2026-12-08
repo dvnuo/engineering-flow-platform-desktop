@@ -17,7 +17,7 @@ import { Header } from '../chat/Chat';
 const open = (address: string) => void api.OpenExternal(address).catch(fail);
 
 const connectorNames: Record<string, string> = {
-  jira: 'Jira', confluence: 'Confluence', jenkins: 'Jenkins', nexus: 'Nexus', heet: 'HEET', splunk: 'Splunk',
+  jira: 'Jira', confluence: 'Confluence', jenkins: 'Jenkins', nexus: 'Nexus', heet: 'HEET', splunk: 'Splunk', aws: 'AWS',
 };
 
 /** A permission as a card names it, in a word. */
@@ -25,6 +25,8 @@ function permissionShort(t: (key: Key) => string, permission: string) {
   if (permission === 'files') return t('appPermFilesShort');
   if (permission === 'device') return t('appPermDeviceShort');
   if (permission === 'model') return t('appPermModelShort');
+  if (permission === 'browser') return t('appPermBrowserShort');
+  if (permission === 'assistant') return t('appPermAssistantShort');
   return connectorNames[permission.slice('connector:'.length)] ?? permission;
 }
 
@@ -33,6 +35,10 @@ export function permissionText(t: (key: Key, vars?: Record<string, string>) => s
   if (permission === 'files') return t('appPermFiles');
   if (permission === 'device') return t('appPermDevice');
   if (permission === 'model') return t('appPermModel');
+  if (permission === 'browser') return t('appPermBrowser');
+  if (permission === 'assistant') return t('appPermAssistant');
+  // The AWS connector is held to what reads (internal/apps/aws.go).
+  if (permission === 'connector:aws') return t('appPermAWS');
   if (permission.startsWith('connector:')) {
     const id = permission.slice('connector:'.length);
     return t('appPermConnector', { name: connectorNames[id] ?? id });

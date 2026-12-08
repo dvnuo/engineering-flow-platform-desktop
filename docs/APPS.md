@@ -32,7 +32,8 @@ my-app/
 ```
 
 (Other permissions: `device` for the phones plugged in, `model` for the
-member's image model; see Permissions.)
+member's image model, `browser` for a browser of its own, `assistant` for
+the member's assistants; see Permissions.)
 
 - `type` is `spark`.
 - `entry` is the first page, `index.html` when left out.
@@ -70,6 +71,17 @@ work by the folder's layout alone: an `Inbox`, and a folder per case whose
 name begins with its Jira ID. Each keeps its own copy of the parts they share
 (`shared/`). Their pure parts are tested with
 `node examples/apps/evidence_test.js`.
+
+`examples/apps/asg-refresh-check` watches the instance refresh of Auto
+Scaling groups in the member's AWS accounts, by hand or as a scheduled task.
+It reads which AMI each refresh rolls out before it starts (the member may
+confirm it, and a refresh that rolls out another fails the run), follows the
+refresh on the command line and in the console pages it opens signed in, side
+by side, hands a refresh with no progress for 5 to 60 minutes (10 unless set)
+to an assistant with its pictures and scaling activities, and at the end
+writes a page on Confluence with a table of the groups, the pictures and the
+command line's summary. `node examples/apps/refresh_test.js` tests its pure
+parts.
 
 ## Making and publishing it in Spark
 
@@ -162,6 +174,9 @@ the foot of the Apps view tries an app from any folder.
 | `device` | Phones plugged into this computer (Android, HarmonyOS, iPhone): take a screenshot of what they show, and see, copy and remove their screenshots and screen recordings | `spark.device.*` |
 | `model` | Your Image analysis model: send it pictures the app was given or made, with the app's questions | `spark.model.ask` |
 | `connector:jira` (also `confluence`, `jenkins`, `nexus`, `heet`, `splunk`) | Jira, as you: read and change things there | `spark.connector.run` of that connector's tool, with the member's own settings |
+| `connector:aws` | AWS, as you: read your accounts (describe and list, never change), see how your sign-ins stand, and sign in again | `spark.connector.run` of `aws` (reads only) and `aws-auth` (account list, status, login); with `browser`, AWS consoles opened signed in |
+| `browser` | A browser of its own on this computer, as an assistant's: open pages, read them, click and type, take pictures, and put pages in windows on your screen. A step that may send something waits for you; with no one watching, it is not done | `spark.browser.*` |
+| `assistant` | Your assistants: start a conversation with one of them, with what the app sends, and read its reply. You are told of each | `spark.assistant.*` |
 
 The first time an app opens, Spark names it, its owner and each permission,
 and the member allows them or not. It asks again when the owner changes or a
@@ -230,6 +245,100 @@ path, and so are an option's value (`--file=x`, `-fx`) and what follows an
 `@`: each must stay inside the work folder or a folder the member gave the
 app. Text that is no path is fine; write `-R o/r` rather than `-Ro/r`. A run ends
 when the app closes. The tool has to be switched on under Connectors.
+
+**AWS** (`connector:aws`): the AWS connector's command line and sign-ins,
+held to reading, since the member's role may change far more than an app
+needs.
+
+```js
+const accounts = (await run('aws-auth', ['account', 'list', '--json'])).accounts; // [{name, account_id, profile, regions, enabled}]
+const status = await run('aws-auth', ['status', '--account', 'prod', '--json']);  // {profiles: [{account, present, expired, seconds_remaining}]}
+await run('aws-auth', ['login', '--account', 'prod', '--json']);                  // when it is not signed in, or about to lapse
+const r = await spark.connector.run('aws', ['autoscaling', 'describe-instance-refreshes',
+  '--auto-scaling-group-name', 'web-asg', '--profile', 'efp-prod', '--region', 'ap-east-1', '--output', 'json']);
+```
+
+(`run` here is the app's own helper that adds nothing but parsing: aws-auth
+answers `{ok, data}` or `{ok: false, error}` with `--json`.)
+
+- `aws` runs the `describe-*` and `list-*` commands of `autoscaling`, `ec2`
+  (but `describe-instance-attribute`, which shows user data), `elb`, `elbv2`
+  and `cloudwatch`, CloudWatch's `get-metric-data` and
+  `get-metric-statistics`, Systems Manager's `describe-parameters`,
+  `get-parameter`, `get-parameters` and `get-parameters-by-path` (never
+  decrypted), and `sts get-caller-identity`. Before the service only
+  `--profile`, `--region`, `--output`, `--query`, `--color`, the timeouts and
+  `--no-paginate` are taken; `--endpoint-url`, `--debug`, `--no-verify-ssl`,
+  `--ca-bundle`, `--cli-input-*`, `--with-decryption`, `--outfile` and any
+  `file://` or `http(s)://` argument are refused. Spark adds
+  `--no-cli-pager`. Name the account's profile (`aws-auth account list`
+  gives it) and the region.
+- `aws-auth` runs `account list`, `status [--account <name>]` and `login
+  --account <name>` (or `--all`). A sign-in uses the member's directory
+  password: an app signs in to one account once in 10 minutes at most, so a
+  sign-in that keeps failing does not lock the member out. Check `status`
+  first.
+- Nothing else of the connector: no `aws configure`, no credentials, no
+  console link.
+
+**Browser** (`browser`): a browser of the app's own on the member's computer
+and network, apart from the assistants' and never shown in Spark's panel. It
+does what an assistant does with `efp browser`, with the same commands, and
+keeps the pages until the app closes.
+
+```js
+const t = await spark.browser.open(url, {aws: 'prod', region: 'ap-east-1'}); // {tab, profile, url, title, loading, window}
+await spark.browser.open(other, {profile: t.profile});      // a second page, signed in the same
+await spark.browser.wait('', {selector: 'table', timeout: 20, tab: t.tab}); // true when it came; 60 seconds at most
+await spark.browser.page(t.tab);                             // the page as text, [n] marking what can be clicked
+await spark.browser.click('[3]', t.tab);                     // or a CSS selector; type, press, scroll alike
+await spark.browser.shot(t.tab, 'app', 'shots/refresh.png'); // {name, size}; {full: true} for the whole page
+await spark.browser.reload(t.tab);
+await spark.browser.window([], {tile: true});                // its pages in windows of their own, side by side; {back: true} hides them
+await spark.browser.command(['scroll', 'bottom', '--tab', String(t.tab)]); // any efp browser command; ['help'] lists them
+await spark.browser.close(t.tab);
+```
+
+- `aws` (with `connector:aws`) opens that account's console signed in:
+  Spark asks the AWS connector for a sign-in link and opens it, so the app
+  never sees it, and the page lands on `url` when it is a console address, or
+  the console's home in `region` (the account's first when left out).
+- The app's pages never open in the member's profiles, which hold what the
+  member and the assistants signed in to: the app's browser has profiles of
+  its own, empty when made and gone when the app is closed. `profile` names
+  one, made when it is not there (left out, the app's first); a console
+  opened with `aws` is in the one named after the account.
+- A click, a key or a form that may send something waits for the member:
+  Spark asks them in a dialog of its own, as it asks for an assistant. In a
+  scheduled run, with no one to ask, the step is refused. A page's own
+  dialogs (alert, confirm) are dismissed; downloads go to `downloads/` in the
+  app's folder.
+- `command` takes the same commands as `efp browser` (open, page, click,
+  type, press, scroll, wait, shot, tabs, tab, close, window...) with
+  `--tab <n>`; it answers what the command says, as text. A picture it takes
+  goes to `shots/` in the app's folder, or to the `.png` path it names there.
+- The member's saved sign-ins (Connectors → This computer → Browser) are
+  for their assistants: an app uses none (`signin` and `logins` are refused).
+
+**Assistants** (`assistant`): an assistant looks at what the app cannot
+judge by itself: a refresh with no progress, a failed run. The app starts a
+conversation of the assistant's and reads how it stands; the member is told
+of each, and finds it in the assistant's conversations, named after the app.
+
+```js
+const list = await spark.assistant.list();                // [{id, name, connected}]
+const c = await spark.assistant.start(list[0].id, 'Why does this refresh wait?',
+  {title: 'web-asg', files: [{folder: 'app', path: 'runs/1/activities.json'}]}); // {assistant, conversation}
+const r = await spark.assistant.reply(c.assistant, c.conversation); // {busy, waiting, text, error}
+```
+
+The message is at most 32 KB, the title 120 characters, and the files 10 of
+20 MB at most, from the app's folders; they go into the assistant's project
+as a message's attachments do. The conversation uses the assistant's own
+model and thinking level. An app starts six conversations an hour at most,
+and reads only those it started (its last 50). `busy` is true while the
+assistant works, `waiting` when it asks the member something; `text` is its
+last answer.
 
 **Phones** (`device`): the phones plugged into the member's computer by USB.
 Only screenshots and screen recordings are reached, never anything else.
@@ -355,10 +464,14 @@ if (info.scheduled) {               // {task: 'pull-evening', name, due}; due is
 The line is at most 500 characters. A page that has not asked `spark.ready`
 within two minutes, or not ended within the longest run, fails or stops. With
 no one watching, `openLink`, `copy`, `pickFolder`, `pickFiles`, `save` and
-`device.remove` are refused (`-32001`); everything else works as in a page
-shown, the folders the member gave the app included. The page is real but
-hidden, so `document.hidden` may be true and timers may run slower: wait on
-promises, not on animation frames.
+`device.remove` are refused (`-32001`), and so is a browser step that may
+send something (Spark has no one to ask); everything else works as in a page
+shown, the folders the member gave the app and conversations with an
+assistant included. The page is real but hidden, so `document.hidden` may be
+true and timers may run slower: wait on promises, not on animation frames,
+and wait once for a long time rather than many times for a short one (a
+hidden page's chain of short timers may fire once a minute). Set the longest
+run above the time the task needs, its report included.
 
 ## What an app cannot do
 
@@ -367,7 +480,8 @@ Spark from the loopback address, under a policy that lets it load only its
 own files:
 
 - no network: `fetch`, images, frames and forms elsewhere are refused, so
-  data leaves only through a connector the member allowed. This is the
+  data leaves only through a connector, the browser or an assistant the
+  member allowed. This is the
   browser's policy and is best effort: a page could still leak a little
   through channels a policy does not cover (DNS prefetching, WebRTC);
 - nothing of Spark's: not its page, its storage or its methods, and no

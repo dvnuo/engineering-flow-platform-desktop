@@ -8,7 +8,7 @@ import (
 	"io/fs"
 )
 
-//go:embed hello phone-screenshots stitch-and-compress upload-evidence
+//go:embed hello phone-screenshots stitch-and-compress upload-evidence asg-refresh-check
 var files embed.FS
 
 // Hello is the example app of docs/APPS.md: storage, a folder, a Jira issue.
@@ -25,6 +25,11 @@ func StitchAndCompress() fs.FS { return sub("stitch-and-compress") }
 // UploadEvidence is the third: each case folder's files reviewed and uploaded
 // to its case in a Zephyr cycle or a Confluence table.
 func UploadEvidence() fs.FS { return sub("upload-evidence") }
+
+// AsgRefreshCheck watches the instance refresh of Auto Scaling groups with
+// the AWS connector, the app's own browser and an assistant, and writes a
+// report to Confluence.
+func AsgRefreshCheck() fs.FS { return sub("asg-refresh-check") }
 
 func sub(dir string) fs.FS {
 	s, err := fs.Sub(files, dir)

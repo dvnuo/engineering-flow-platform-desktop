@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ASG refresh check</title>
+  <link rel="stylesheet" href="./_spark/spark-app.css">
+  <style>
+    .spread { justify-content: space-between; flex-wrap: nowrap; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 14px; }
+    .field { font-weight: 400; color: var(--muted); font-size: 13px; }
+    .field input, .field select { color: var(--text); }
+    label.check { flex-direction: row; align-items: center; gap: 8px; font-weight: 400; }
+    label.check input { margin: 0; min-height: 0; }
+    .col { flex: 0 0 auto; font-size: 12px; }
+    .row .col:nth-child(1) { width: 190px; }
+    .row .col:nth-child(2) { width: 120px; }
+    td { font-size: 13px; vertical-align: top; }
+    .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+    .shots img { width: 100%; height: 130px; object-fit: cover; object-position: top; border: 1px solid var(--border); border-radius: 6px; }
+    pre.log { max-height: 320px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <main id="app" class="page stack"></main>
+  <script src="./_spark/spark-app.js"></script>
+  <script src="./refresh.js"></script>
+  <script src="./i18n.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

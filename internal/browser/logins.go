@@ -39,6 +39,11 @@ import (
 	"engineering-flow-platform-spark/internal/secret"
 )
 
+// errAppSignin says why an app uses no saved sign-in: they are the member's,
+// saved for their assistants.
+var errAppSignin = errors.New("an app uses none of the member's saved sign-ins: they are for the member's assistants. " +
+	"An AWS console opens signed in with open --aws")
+
 // AnyProfile is the profile of a sign-in used in every profile.
 const AnyProfile = "*"
 
@@ -412,6 +417,9 @@ func (m *Manager) pickLogin(agent, profile, host, name string) (savedLogin, erro
 
 // used notes that agent used the sign-in numbered id.
 func (m *Manager) used(id, agent string) {
+	if IsApp(agent) && m.o.Title != nil {
+		agent = m.o.Title(agent, "", "", false) // the app's name, not its session's key
+	}
 	m.loginMu.Lock()
 	defer m.loginMu.Unlock()
 	l := m.loginsLocked()
@@ -441,6 +449,9 @@ func (m *Manager) stopAsking(id string) {
 // loginListing is the sign-ins agent may use, for the assistant: their names
 // and sites, never what is in them.
 func (m *Manager) loginListing(agent string) (string, error) {
+	if IsApp(agent) {
+		return "", errAppSignin
+	}
 	m.loginMu.Lock()
 	l := m.loginsLocked()
 	var mine []savedLogin
@@ -553,12 +564,41 @@ func (m *Manager) filledIn(password string) {
 // told: a page that sends its form with GET puts the password in its address.
 func (m *Manager) scrub(text string) string {
 	m.loginMu.Lock()
-	filled := m.filled
+	filled, tokens := m.filled, m.tokens
 	m.loginMu.Unlock()
 	for _, p := range filled {
 		text = strings.ReplaceAll(text, p, "••••••")
 	}
+	for _, p := range tokens {
+		text = strings.ReplaceAll(text, p, "••••••")
+	}
 	return text
+}
+
+// maxTokens is how many forms of the latest AWS sign-in tokens scrub takes
+// out: a token works once, within minutes, and a page leaves its link as it
+// signs in.
+const maxTokens = 64
+
+// hideToken keeps the sign-in token of an AWS console link, as it is and as an
+// address carries it, so that scrub takes it out of what an assistant or an
+// app is told: a page that does not sign in stays at the link.
+func (m *Manager) hideToken(token string) {
+	if len(token) < 8 {
+		return
+	}
+	m.loginMu.Lock()
+	defer m.loginMu.Unlock()
+	next := slices.Clone(m.tokens)
+	for _, form := range []string{token, url.QueryEscape(token), url.PathEscape(token)} {
+		if !slices.Contains(next, form) {
+			next = append(next, form)
+		}
+	}
+	if len(next) > maxTokens {
+		next = next[len(next)-maxTokens:]
+	}
+	m.tokens = next
 }
 
 // signinStep is what the page asks for now, as the helper reads it.
@@ -584,6 +624,9 @@ func andList(items []string) string {
 // signin signs in in t with a saved sign-in: the one named name, or the only
 // one there is for the page's site.
 func (t *Tab) signin(ctx context.Context, v view, name string) (string, error) {
+	if IsApp(t.agent) {
+		return "", errAppSignin
+	}
 	if err := t.mayAct(); err != nil {
 		return "", err
 	}

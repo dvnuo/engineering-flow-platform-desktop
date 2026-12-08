@@ -30,6 +30,13 @@ in to there; the member sees each step and can take it over at any time.
                                tab in use; --new opens it in a new tab beside it, in
                                the same profile; --profile opens it in a tab of that
                                profile (a new tab unless the one in use is in it)
+  efp browser open --aws <account> [<console page>] [--region <region>]
+                               open the AWS console signed in as one of the member's
+                               AWS accounts (efp aws-auth account list --json), with
+                               the role its command line uses: Spark signs in itself,
+                               in the profile named after the account; the page is
+                               https://<region>.console.aws.amazon.com/... or, left
+                               out, the console's home
   efp browser page             the page as text; [n] marks what can be clicked or
                                typed into
   efp browser click <target> [--force]
@@ -236,14 +243,20 @@ func (b *agentBrowser) command(ctx context.Context, sub string, args []string, s
 	}
 	switch sub {
 	case "open":
-		p, err := parseArgs(args, "new", "profile=")
+		p, err := parseArgs(args, "new", "profile=", "aws=", "region=")
 		if err != nil {
 			return "", err
+		}
+		profile, named := p.flags["profile"]
+		if account, ok := p.flags["aws"]; ok {
+			return b.openAWS(ctx, account, p, targets, profile, named)
+		}
+		if _, ok := p.flags["region"]; ok {
+			return "", errors.New("--region goes with --aws: efp browser open --aws <account> [<console page>] [--region <region>]")
 		}
 		if len(p.words) != 1 {
 			return "", errors.New("name one address: efp browser open https://... [--new] [--profile <name>]")
 		}
-		profile, named := p.flags["profile"]
 		if len(targets) > 0 {
 			if p.has("new") || named {
 				return "", errors.New("--tab opens the page in tabs that are open, each in its own profile: leave out --new and --profile")
@@ -356,7 +369,7 @@ func (b *agentBrowser) open(ctx context.Context, address string, fresh bool, pro
 		in = t.profile // a new tab opens in the profile of the one in use
 	}
 	if named {
-		p, ok := b.m.profileNamed(profile)
+		p, ok := b.lookupProfile(profile)
 		if !ok {
 			// A profile that is not there yet is made, empty: the member signs in
 			// there. Its page needs a tab of its own, so none is made when no
@@ -364,12 +377,10 @@ func (b *agentBrowser) open(ctx context.Context, address string, fresh bool, pro
 			if b.count() >= maxTabs {
 				return "", fmt.Errorf("%d tabs are open, as many as the browser keeps: close one first (efp browser close <n>)", maxTabs)
 			}
-			added, err := b.m.AddProfile(profile, "")
-			if err != nil {
+			if p, err = b.makeProfile(profile); err != nil {
 				return "", err
 			}
-			p = storedProfile{Profile: added}
-			made = fmt.Sprintf("Made the profile %q: it keeps sign-ins of its own, and nothing is signed in in it yet.\n", added.Name)
+			made = fmt.Sprintf("Made the profile %q: it keeps sign-ins of its own, and nothing is signed in in it yet.\n", p.Name)
 		}
 		in = p.ID
 		if t == nil || t.profile != in {
@@ -396,6 +407,39 @@ func (b *agentBrowser) open(ctx context.Context, address string, fresh bool, pro
 		return "", err
 	}
 	return t.open(ctx, u, false)
+}
+
+// openAWS opens the AWS console signed in as one of the member's AWS accounts,
+// at the console page the assistant named or at its home, in a tab of the
+// profile named after the account unless another is named. Spark signs in
+// itself, with the role the account's command line uses: the link it opens
+// with never reaches the assistant.
+func (b *agentBrowser) openAWS(ctx context.Context, account string, p cmdArgs, targets []*Tab, profile string, named bool) (string, error) {
+	account = strings.TrimSpace(account)
+	if account == "" {
+		return "", errors.New("name the AWS account: efp browser open --aws <account> (efp aws-auth account list --json lists them)")
+	}
+	if len(targets) > 0 {
+		return "", errors.New("--aws opens the console in a tab of its own profile: leave out --tab")
+	}
+	if len(p.words) > 1 {
+		return "", errors.New("name at most one console page: efp browser open --aws <account> [https://<region>.console.aws.amazon.com/...]")
+	}
+	destination := ""
+	if len(p.words) == 1 {
+		destination = p.words[0]
+	}
+	if !named {
+		profile, named = account, true
+	}
+	if err := b.mayAct(); err != nil {
+		return "", err
+	}
+	link, err := b.m.consoleLink(ctx, account, p.flags["region"], destination)
+	if err != nil {
+		return "", err
+	}
+	return b.open(ctx, link.String(), p.has("new"), profile, named)
 }
 
 // openIn opens address in each of the tabs, at once, without putting one in
@@ -516,7 +560,7 @@ func (b *agentBrowser) sections(tabs []*Tab, run func(i int, t *Tab) (string, er
 	for i, t := range tabs {
 		head := fmt.Sprintf("Tab [%d]", t.id)
 		if t.profile != "" {
-			head += fmt.Sprintf(" (profile %q)", b.m.profileLabel(t.profile))
+			head += fmt.Sprintf(" (profile %q)", b.profileName(t.profile))
 		}
 		out, err := run(i, t)
 		if err != nil {
@@ -545,6 +589,16 @@ func (b *agentBrowser) profileListing() string {
 			return "none of your tabs"
 		}
 		return "your tabs " + strings.Join(nums, ", ")
+	}
+	if IsApp(b.agent) {
+		lines := []string{"An app's browser has profiles of its own, which go with it (open --profile <name> <address> makes one):"}
+		b.mu.Lock()
+		own := slices.Clone(b.own)
+		b.mu.Unlock()
+		for _, p := range own {
+			lines = append(lines, fmt.Sprintf("  %q: %s", p.Name, tabsIn(p.ID)))
+		}
+		return strings.Join(lines, "\n")
 	}
 	lines := []string{
 		"Each profile keeps sign-ins of its own (efp browser open --profile <name> <address> opens a page in one):",
@@ -882,7 +936,7 @@ func (t *Tab) where() string {
 	}
 	in := ""
 	if profile != "" {
-		in = fmt.Sprintf(" in the profile %q", t.m.profileLabel(profile))
+		in = fmt.Sprintf(" in the profile %q", t.b.profileName(profile))
 	}
 	if open := t.b.count(); open > 1 {
 		line += fmt.Sprintf(" (tab [%d]%s; %d tabs are open)", t.id, in, open)

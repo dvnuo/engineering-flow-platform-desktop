@@ -9,6 +9,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/url"
 	"os"
@@ -53,18 +54,28 @@ func (a *App) browsers() *browser.Manager {
 		return a.web
 	}
 	a.web = browser.New(browser.Options{
-		Dir:       filepath.Join(a.main.Dir(), "browser"),
-		Window:    nativewin.Handle,
-		Emit:      func(s browser.State) { a.emit(evBrowserState, s) },
-		Show:      func(agent string) { a.emit(evBrowserShow, map[string]string{"agent": agent}) },
+		Dir:    filepath.Join(a.main.Dir(), "browser"),
+		Window: nativewin.Handle,
+		Emit:   func(s browser.State) { a.emit(evBrowserState, s) },
+		Show: func(agent string) {
+			if !browser.IsApp(agent) { // an app's browser has no panel to show
+				a.emit(evBrowserShow, map[string]string{"agent": agent})
+			}
+		},
 		Attention: nativewin.Attention,
 		Refuse:    a.refuseAddress,
 		Deliver:   a.deliverDownload,
 		Profiles:  func(p []browser.Profile) { a.emit(evBrowserProfiles, p) },
 		Title:     a.browserTitle,
 		Signed: func(agent, login, site string) {
-			a.emit(evBrowserSigned, map[string]string{"agent": agent, "name": login, "site": site})
+			if !browser.IsApp(agent) {
+				a.emit(evBrowserSigned, map[string]string{"agent": agent, "name": login, "site": site})
+			}
 		},
+		ConsoleSignIn: func(ctx context.Context, account, region, destination string) (string, error) {
+			return a.toolbox().ConsoleSignIn(ctx, account, region, destination)
+		},
+		AppAsk: a.appBrowserAsk,
 	})
 	return a.web
 }
@@ -244,7 +255,11 @@ func (a *App) browserTitle(agent, profile, page string, waiting bool) string {
 	if profile != "" {
 		parts = append(parts, profile)
 	}
-	parts = append(parts, agent)
+	if browser.IsApp(agent) {
+		parts = append(parts, fmt.Sprintf(a.words().appWindow, a.appSessionName(agent)))
+	} else {
+		parts = append(parts, agent)
+	}
 	return strings.Join(parts, " · ")
 }
 
@@ -339,6 +354,9 @@ func (a *App) refuseAddress(u *url.URL) string {
 // deliverDownload puts a finished download into the assistant's project, in
 // its downloads folder, never through a link the sandbox left on the way.
 func (a *App) deliverDownload(agent, name, file string) (string, error) {
+	if browser.IsApp(agent) {
+		return a.deliverAppDownload(agent, name, file)
+	}
 	info, ok := a.data().Agent(agent)
 	if !ok {
 		return "", errors.New("the assistant is gone")

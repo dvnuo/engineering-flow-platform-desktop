@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -17,17 +18,28 @@ import (
 
 // ConnectorRun is one run of a connector's tool for an app.
 type ConnectorRun struct {
-	App       string   // the app's name, for the log
-	Connector string   // the connector, whose tool of the same name runs
-	Args      []string // the tool's arguments
-	Stdin     string   // what the tool reads, when it reads anything
-	Dir       string   // the folder it runs in: the app's own, empty but for what the app put there
+	App       string // the app's name, for the log
+	Connector string // the connector, whose tool of the same name runs
+	// Tool is another tool of the connector's to run in place of that one
+	// (the AWS connector's aws-auth); "" for the connector's own.
+	Tool string
+	Args []string // the tool's arguments
+	// PathsChecked says the caller held the arguments to the tool's own rules,
+	// which keep it to no file outside the app's folders (apps/aws.go): they
+	// are not read as paths, so that text such as /aws/service/... stays text.
+	PathsChecked bool
+	Stdin        string // what the tool reads, when it reads anything
+	Dir          string // the folder it runs in: the app's own, empty but for what the app put there
 	// Allowed are the folders a path among the arguments may lead into: Dir
 	// and the folders the member picked for the app. Any other path is refused.
 	Allowed   []string
 	Timeout   time.Duration // 5 minutes when zero
 	MaxOutput int           // bytes of output and of errors each; 4 MiB when zero
 }
+
+// appTools are the tools an app runs besides a connector's own: the AWS
+// connector's sign-in.
+var appTools = map[string][]string{awsConnector: {awsAuthTool}}
 
 // ConnectorResult is what the tool printed and how it ended.
 type ConnectorResult struct {
@@ -65,14 +77,26 @@ func (c *capped) Write(p []byte) (int, error) {
 // in memory and capped, and a shorter time limit. Every run is logged.
 func (m *Manager) RunConnector(ctx context.Context, run ConnectorRun) (ConnectorResult, error) {
 	tool := run.Connector
-	if !safeName(tool) || !m.connectorTool(tool) {
+	if run.Tool != "" && run.Tool != run.Connector {
+		tool = run.Tool
+		if !slices.Contains(appTools[run.Connector], tool) {
+			return ConnectorResult{}, fmt.Errorf("%s is not a tool an app runs", tool)
+		}
+	}
+	if !safeName(run.Connector) || !safeName(tool) || !m.connectorOffers(run.Connector, tool) {
 		return ConnectorResult{}, fmt.Errorf("%s is not a connector an app can use", tool)
+	}
+	// What is never run for an assistant is not run for an app either.
+	if why := refusedCommand(tool, run.Args); why != "" {
+		return ConnectorResult{}, errors.New(why)
 	}
 	if run.Dir == "" {
 		return ConnectorResult{}, errors.New("the app has no folder to run the tool in")
 	}
-	if place := pathOutside(run.Args, run.Dir, run.Allowed); place != "" {
-		return ConnectorResult{}, fmt.Errorf("%q leads outside the folders this app may use; put the text in the tool's input instead", place)
+	if !run.PathsChecked {
+		if place := pathOutside(run.Args, run.Dir, run.Allowed); place != "" {
+			return ConnectorResult{}, fmt.Errorf("%q leads outside the folders this app may use; put the text in the tool's input instead", place)
+		}
 	}
 	launch, err := m.Lookup(tool)
 	if err != nil {
@@ -149,7 +173,11 @@ func captured(ctx context.Context, launch Launch, tool string, args []string, di
 
 // connectorTool says whether the member's profile has a connector of this id
 // whose own, shown tool carries the same name: the only tool an app may run.
-func (m *Manager) connectorTool(id string) bool {
+func (m *Manager) connectorTool(id string) bool { return m.connectorOffers(id, id) }
+
+// connectorOffers says whether the member's profile has a connector of this
+// id that offers a shown tool of that name.
+func (m *Manager) connectorOffers(id, tool string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.profile == nil {
@@ -160,7 +188,7 @@ func (m *Manager) connectorTool(id string) bool {
 			continue
 		}
 		for _, t := range m.offered(c) {
-			if t.Name == id && !t.Hidden {
+			if t.Name == tool && !t.Hidden {
 				return true
 			}
 		}

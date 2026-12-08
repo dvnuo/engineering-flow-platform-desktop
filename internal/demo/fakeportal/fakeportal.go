@@ -180,7 +180,8 @@ func New() *Server {
 		{"id": "nexus", "title": "Nexus", "about": "Components and artifacts", "configured": false, "source": "", "tools": []string{"nexus"}},
 		{"id": "splunk", "title": "Splunk", "about": "Log searches", "configured": false, "source": "", "tools": []string{"splunk"}},
 		{"id": "pgsql", "title": "PostgreSQL", "about": "Database queries", "configured": false, "source": "", "tools": []string{"pgsql"}},
-		{"id": "aws", "title": "AWS", "about": "Accounts and EKS clusters", "configured": false, "source": "",
+		// Set up, so that ASG refresh check (app-7) has accounts: the demo's aws-auth names three.
+		{"id": "aws", "title": "AWS", "about": "Accounts and EKS clusters", "configured": true, "source": "member",
 			"tools": []string{"aws-auth", "aws", "kubectl"}},
 	}
 
@@ -413,6 +414,8 @@ func sparkApps() []sparkApp {
 				"7e57e71de4c2", exampleapps.StitchAndCompress(), "files"),
 			evidence("app-6", "Upload evidence", "Each case's evidence checked and uploaded to Zephyr or Confluence",
 				"7e57e71de4d3", exampleapps.UploadEvidence(), "files", "model", "connector:jira", "connector:confluence"),
+			evidence("app-7", "ASG refresh check", "An Auto Scaling group's instance refresh watched, with a report on Confluence",
+				"a5e9c0d1f2b7", exampleapps.AsgRefreshCheck(), "connector:aws", "connector:confluence", "browser", "assistant"),
 		}
 	})
 	return sparkList
