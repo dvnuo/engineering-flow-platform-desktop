@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -116,7 +117,16 @@ func (a *App) SaveSchedule(s schedule.Schedule) (ScheduleView, error) {
 		if !ok {
 			return ScheduleView{}, fmt.Errorf("no assistant named %q", s.Agent)
 		}
-		if err := missingFile(info, s.Files); err != nil {
+		// Only a file just attached is looked for: one gone since is the run's
+		// to report, and must not stop the schedule from being switched off.
+		old, _ := st.Schedule(s.ID)
+		added := []schedule.File{}
+		for _, f := range s.Files {
+			if s.ID == "" || old.Agent != s.Agent || !slices.ContainsFunc(old.Files, func(g schedule.File) bool { return g.Path == f.Path }) {
+				added = append(added, f)
+			}
+		}
+		if err := missingFile(info, added); err != nil {
 			return ScheduleView{}, err
 		}
 	}

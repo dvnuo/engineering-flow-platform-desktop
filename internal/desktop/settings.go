@@ -116,13 +116,19 @@ func (a *App) SaveSettings(s store.Settings) (Environment, error) {
 		}
 	}
 	before := a.main.Settings()
-	if before.StartAtSignIn != s.StartAtSignIn {
-		if err := autostart.Set(s.StartAtSignIn); err != nil {
-			return a.Environment(), fmt.Errorf("Spark could not change what starts at sign-in: %w", err)
-		}
-	}
 	if err := a.main.SaveSettings(s); err != nil {
 		return a.Environment(), err
+	}
+	// Stored first: the switch and what Windows or the Mac starts agree,
+	// as the switch is put back when the change cannot be made. The rest of
+	// the settings still take effect.
+	var signIn error
+	if before.StartAtSignIn != s.StartAtSignIn {
+		if err := autostart.Set(s.StartAtSignIn); err != nil {
+			s.StartAtSignIn = before.StartAtSignIn
+			_ = a.main.SaveSettings(s)
+			signIn = fmt.Errorf("Spark could not change what starts at sign-in: %w", err)
+		}
 	}
 	if before.Demo != s.Demo || before.LorPath != s.LorPath {
 		a.shutdown(context.Background())
@@ -141,7 +147,7 @@ func (a *App) SaveSettings(s store.Settings) (Environment, error) {
 	if s.Demo {
 		a.seedDemo()
 	}
-	return a.Environment(), nil
+	return a.Environment(), signIn
 }
 
 // seedDemo gives the demo mode one agent to start with.

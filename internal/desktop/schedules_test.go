@@ -284,6 +284,28 @@ func TestARunGoesWithItsModelAndFiles(t *testing.T) {
 	if run.Outcome != schedule.Failed || !strings.Contains(run.Error, "notes.md") || run.Session != "" {
 		t.Fatalf("with its file gone the run ended as %+v", run)
 	}
+	// It can still be switched off, as the switch on its head saves it.
+	listed := findSchedule(t, a, saved.ID)
+	listed.On = !listed.On
+	if _, err := a.SaveSchedule(listed); err != nil {
+		t.Fatalf("switching a schedule whose file is gone: %v", err)
+	}
+	// Attached again, a file not there is refused.
+	listed.Files = append(listed.Files, schedule.File{Path: "/workspace/uploads/gone.md"})
+	if _, err := a.SaveSchedule(listed); err == nil {
+		t.Fatal("a file newly attached that is not there was saved")
+	}
+}
+
+func findSchedule(t *testing.T, a *App, id string) schedule.Schedule {
+	t.Helper()
+	for _, v := range a.ListSchedules().Schedules {
+		if v.ID == id {
+			return v.Schedule
+		}
+	}
+	t.Fatalf("no schedule %s", id)
+	return schedule.Schedule{}
 }
 
 func TestTheComputerWakesAMinuteBeforeTheFirstRunThatWakesIt(t *testing.T) {

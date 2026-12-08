@@ -19,12 +19,17 @@ export async function loadSchedules() {
 // Each loads its app's page in a frame that is never shown (ScheduledApps.tsx);
 // Go ends the run and says so.
 
+// The runs that ended since the page loaded: one listed by loadAppRuns as it
+// ended is not put back.
+const endedRuns = new Set<string>();
+
 export function addAppRun(run: ScheduledAppView) {
-  if (state.single || state.appRuns.some((r) => r.session === run.session)) return;
+  if (state.single || endedRuns.has(run.session) || state.appRuns.some((r) => r.session === run.session)) return;
   set({ appRuns: [...state.appRuns, run] });
 }
 
 export function endAppRun(session: string) {
+  endedRuns.add(session);
   set({ appRuns: state.appRuns.filter((r) => r.session !== session) });
 }
 

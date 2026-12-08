@@ -415,7 +415,7 @@ function ScheduleForm({ schedule }: { schedule?: ScheduleView }) {
   const models = useModels(forApp ? '' : draft.agent);
   const cron = r.kind === 'cron' ? cleanRule(r).cron ?? '' : '';
   const times = useCronTimes(cron);
-  const cronError = cron && times.for === cron ? times.error ?? '' : '';
+  const cronError = cron && times.for === cron && times.error ? cronProblem(t, times.error) : '';
   const wake = useWake(canWake && draft.wake);
   // The switch of a saved schedule is on its head and takes effect at once: the form leaves it be.
   const same = (a: ScheduleInput) => JSON.stringify({ ...a, on: false, rule: cleanRule(a.rule) });
@@ -547,7 +547,7 @@ function ScheduleForm({ schedule }: { schedule?: ScheduleView }) {
           <div className="grid2">
             <label className="field">
               <span>{t('scheduleAgent')}</span>
-              <select value={draft.agent} data-field="agent" onChange={(e) => change({ agent: e.target.value, files: [] })}>
+              <select value={draft.agent} data-field="agent" onChange={(e) => change({ agent: e.target.value, files: [], model: '', effort: '' })}>
                 {!draft.agent && <option value="" />}
                 {agentList.map((name) => (
                   <option key={name} value={name}>{managed.includes(name) ? name : t('scheduleAgentGone', { name })}</option>
@@ -782,6 +782,13 @@ function ScheduleForm({ schedule }: { schedule?: ScheduleView }) {
       </div>
     </form>
   );
+}
+
+/** Why the Go side refuses a cron expression (internal/schedule/cron.go), in the member's language; a field it cannot read, with Go's own words on which. */
+function cronProblem(t: T, error: string): string {
+  if (/minutes apart/.test(error)) return t('scheduleCronGap');
+  if (/never comes due/.test(error)) return t('scheduleCronNever');
+  return t('scheduleCronBad', { why: error });
 }
 
 /** The models by provider, as the model menu groups them, in the order of the list. */
