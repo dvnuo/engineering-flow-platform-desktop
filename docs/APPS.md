@@ -303,9 +303,11 @@ await spark.browser.close(t.tab);
   Spark asks the AWS connector for a sign-in link and opens it, so the app
   never sees it, and the page lands on `url` when it is a console address, or
   the console's home in `region` (the account's first when left out).
-- `profile` keeps sign-ins apart, as an assistant's named profiles do, and is
-  made when it is not there; a console opened with `aws` is in the profile
-  named after the account, as `efp browser open --aws` puts it.
+- The app's pages never open in the member's profiles, which hold what the
+  member and the assistants signed in to: the app's browser has profiles of
+  its own, empty when made and gone when the app is closed. `profile` names
+  one, made when it is not there (left out, the app's first); a console
+  opened with `aws` is in the one named after the account.
 - A click, a key or a form that may send something waits for the member:
   Spark asks them in a dialog of its own, as it asks for an assistant. In a
   scheduled run, with no one to ask, the step is refused. A page's own
@@ -315,8 +317,8 @@ await spark.browser.close(t.tab);
   type, press, scroll, wait, shot, tabs, tab, close, window...) with
   `--tab <n>`; it answers what the command says, as text. A picture it takes
   goes to `shots/` in the app's folder, or to the `.png` path it names there.
-- Saved sign-ins (Connectors → This computer → Browser) are used only when
-  they were saved for every assistant.
+- The member's saved sign-ins (Connectors → This computer → Browser) are
+  for their assistants: an app uses none (`signin` and `logins` are refused).
 
 **Assistants** (`assistant`): an assistant looks at what the app cannot
 judge by itself: a refresh with no progress, a failed run. The app starts a
