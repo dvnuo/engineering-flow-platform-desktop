@@ -66,10 +66,11 @@ func Shown() bool {
 	return h != 0 && windows.IsWindowVisible(h)
 }
 
-// Attention flashes the window's taskbar button until the window comes forward.
+// Attention flashes the window's taskbar button until the window comes
+// forward; nothing while the window is hidden, which has no button.
 func Attention() {
 	h := ownWindow()
-	if h == 0 {
+	if h == 0 || !windows.IsWindowVisible(h) {
 		return
 	}
 	info := flashInfo{hwnd: h, flags: flashTray | flashUntilForeground}

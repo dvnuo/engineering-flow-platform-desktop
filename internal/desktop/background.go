@@ -28,7 +28,8 @@ type awayState struct {
 	mu     sync.Mutex
 	busy   map[string]bool   // the conversations whose turn goes on, by agent and session
 	titles map[string]string // their names as the sandbox last gave them, by agent and session
-	// tell sends what the member is told; nil for tellAway (tests put their own).
+	// tell decides what the member is told and sends it; nil for tellAway
+	// (tests put their own). Called on the way to the page: it must not wait.
 	tell func(agent, session, body string)
 }
 
@@ -52,15 +53,17 @@ func (a *App) startInBackground() {
 
 func (a *App) toBackground() {
 	w := a.words()
+	// Hidden first, the icon last: a click on the icon comes after both, and
+	// the window it shows is not hidden again behind it.
+	a.inTray.Store(true)
+	if a.ctx != nil {
+		runtime.WindowHide(a.ctx)
+	}
 	if !nativewin.ShowTray(nativewin.TrayWords{Tip: w.trayTip, Open: w.trayOpen, Quit: w.trayQuit}, a.showWindow, a.quitNow) {
 		// With no icon to open it from, Spark ends rather than run unseen.
 		a.quitNow()
 		return
 	}
-	if a.ctx != nil {
-		runtime.WindowHide(a.ctx)
-	}
-	a.inTray.Store(true)
 	if !a.toldBackground.Swap(true) {
 		a.notify(w.backgroundTitle, w.backgroundBody, "", "")
 	}
@@ -100,8 +103,8 @@ func (a *App) heard(event string, payload any) {
 	}
 	switch p := payload.(type) {
 	case chat.SessionUpdate:
-		if event != chat.EvSession {
-			return
+		if event != chat.EvSession || p.Session.ParentID != "" {
+			return // a subagent's is never told of on its own
 		}
 		key := p.Agent + "\x00" + p.Session.ID
 		a.away.mu.Lock()
@@ -131,23 +134,26 @@ func (a *App) heard(event string, payload any) {
 		}
 		a.away.mu.Unlock()
 		if was && !p.Busy && a.inTray.Load() {
-			go tell(p.Agent, p.SessionID, a.words().runDone)
+			tell(p.Agent, p.SessionID, a.words().runDone)
 		}
 	case chat.PermissionRequest:
 		if event == chat.EvPermission && a.inTray.Load() {
-			go tell(p.Agent, p.SessionID, a.words().runWaiting)
+			tell(p.Agent, p.SessionID, a.words().runWaiting)
 		}
 	case chat.QuestionAsked:
 		if event == chat.EvQuestion && a.inTray.Load() {
-			go tell(p.Agent, p.SessionID, a.words().runWaiting)
+			tell(p.Agent, p.SessionID, a.words().runWaiting)
 		}
 	}
 }
 
 // tellAway sends a notification of a conversation, when awayTitle allows one.
+// It decides at once, on the way to the page: a scheduled run that follows the
+// conversation has not yet seen its turn end, and still counts as following
+// it. The notification itself goes out on a goroutine of its own.
 func (a *App) tellAway(agent, session, body string) {
 	if title, ok := a.awayTitle(agent, session); ok {
-		a.notify(title, body, agent, session)
+		go a.notify(title, body, agent, session)
 	}
 }
 

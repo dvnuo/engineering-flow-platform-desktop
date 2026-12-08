@@ -24,9 +24,8 @@ func (t *told) add(agent, session, body string) {
 	t.lines = append(t.lines, agent+"/"+session+": "+body)
 }
 
-// after waits a moment for heard's goroutines, then says what was told.
+// after says what was told: heard calls tell before it returns.
 func (t *told) after() []string {
-	time.Sleep(50 * time.Millisecond)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return slices.Clone(t.lines)
@@ -97,6 +96,10 @@ func TestAwayTitle(t *testing.T) {
 	a.heard(chat.EvSession, chat.SessionUpdate{Agent: "demo", Session: opencode.Session{ID: "s2", Title: "Fresh name"}})
 	if title, _ := a.awayTitle("demo", "s2"); title != "Fresh name" {
 		t.Fatalf("named by an update: %q", title)
+	}
+	a.heard(chat.EvSession, chat.SessionUpdate{Agent: "demo", Session: opencode.Session{ID: "c1", Title: "Subagent", ParentID: "s2"}})
+	if len(a.away.titles) != 1 {
+		t.Fatalf("a subagent's name was kept: %v", a.away.titles)
 	}
 	a.heard(chat.EvSession, chat.SessionUpdate{Agent: "demo", Session: opencode.Session{ID: "s2", Title: "Fresh name"}, Removed: true})
 	if title, _ := a.awayTitle("demo", "s2"); title != "demo" {
