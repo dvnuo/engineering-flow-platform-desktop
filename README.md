@@ -738,7 +738,8 @@ are started and followed on the Portal.
 holds prompts Spark sends to an assistant by itself. Each run opens a new
 conversation with that assistant, named `<name> · MM-DD HH:MM` before its
 first message (OpenCode keeps a name given that early) and marked with a
-clock in the list of conversations. It runs on this computer, in the
+clock in the list of conversations, or sends the prompt into the
+conversation the schedule was set up in (**Replies in**, below). It runs on this computer, in the
 assistant's project folder, with its connectors and tools on this PC, and
 with its model and thinking level as they are at the time, unless the
 schedule names its own (More options).
@@ -750,9 +751,59 @@ as the message box puts it. They belong to the assistant's project, so
 picking another assistant clears them; a run whose file is gone fails and
 says which.
 
+**From a conversation.** The member asks for it in the chat ("every morning
+after I start the computer, sum up yesterday's Jira and Confluence") and the
+assistant runs `efp schedule add "<prompt>" --when "<when>"`, one of Spark's
+own commands (`internal/desktop/schedules_chat.go`, like `efp app` and
+`efp browser`; it needs no Portal sign-in). The tools instructions tell the
+assistant that this is the only way to schedule anything for the member:
+never crontab, `at`, Task Scheduler, sleep loops or background jobs, which do
+not run on Windows or never reach the chat. What it adds is a *proposal*: off,
+shown as a card under the assistant's reply in that conversation and as
+*Waiting for you to confirm* in Scheduled, with the prompt, when it runs and
+where it replies. **Confirm** switches it on as it is; **Change…** opens it in
+Scheduled, where saving it confirms it; **Decline** removes it. Spark notifies
+the member when it cannot tell which conversation the command came from, and
+the assistant cannot run a proposal or switch it on. `--when` takes
+`first-use [from HH:MM] [weekdays|mon,wed]`, `daily HH:MM`,
+`weekdays HH:MM`, `weekly mon,thu HH:MM`, `every 2h [from HH:MM]`,
+`once YYYY-MM-DD HH:MM`, `cron <5 fields>` or
+`watch [every 10m] [for 12h]` (`when.go`); `--reply new` makes each run start
+its own conversation, `--file` sends a file of the project, `--quiet` tells
+the member only of failures, and `--replaces <id>` changes one: the old one
+goes when the new one is confirmed. `efp schedule list` and `show` see the
+assistant's own conversation schedules, never another assistant's or an
+app's task; `pause`, `remove` and `--replaces` change only those it set up
+from the chat (what the member made in Scheduled is theirs to change there),
+and `resume` makes one a proposal again, which the member confirms on its
+card: the assistant never switches a schedule on. Spark finds the
+conversation the command came from as the one whose running shell command is
+`efp schedule` (`chat.Hub.Running`); the command does not wait for the member,
+so the shell's own time limit never cuts it off. Once confirmed, the card
+becomes a line in the conversation that says when it runs and opens it.
+
+**Replies in**: the conversation it was set up in (the default for one made
+from the chat), which keeps what was said before, or a new conversation each
+run. A run that replies in a conversation sends the prompt there with a line
+saying which schedule sent it and when, in the member's language; it waits
+(up to 30 minutes, then is skipped, *you were still working in its
+conversation*) while that conversation is busy or waits for the member,
+letting the computer sleep meanwhile and sending nothing if the schedule is
+removed or switched off; a conversation the member deleted makes the runs
+start their own from then on.
+
 **When**: once at a date and time, every day, weekdays, some days of the
-week, every few hours from a time of day, or a cron expression
-(`internal/schedule`). Times are Hong Kong time, whatever the computer's
+week, every few hours from a time of day, the first use each day, or a cron
+expression (`internal/schedule`). **First use each day** runs once a day, on
+all days or the ones picked, the first time from its time (08:00, say) that
+the member is at the computer while Spark runs: unlocked and with keyboard or
+mouse used in the last minutes. It is its own condition (no *Run only*), a
+time passed is what it waits out (no *Missed runs*), and it wakes nothing. A
+day the member never came is one run with today's when they come back
+before today's time: it waits for that time rather than running twice; a
+computer that cannot tell runs it when due. With *Start Spark when I sign in*
+it runs soon after the member signs in each morning; the card offers to
+switch that on. Times are Hong Kong time, whatever the computer's
 zone. A schedule for once switches itself off when its time comes, whether
 it ran, was skipped or was missed. **Cron** takes the five fields of
 cron(5), minute hour day month weekday, with `*`, lists, ranges, steps,
@@ -1324,7 +1375,7 @@ skills is replaced, when no conversation is busy.
 | `internal/desktop` | the window and the methods the page can call (`window.go.desktop.App`), one file for each part of the interface: `app.go` (the App and its start and end), `run.go` (the window's options, and which program this run is), `settings.go`, `agents.go`, `sessions.go`, `attach.go`, `system.go` (dialogs, the file manager, the taskbar), and the files named below |
 | `internal/desktop/window.go`, `internal/bridge` | a conversation in a window of its own: the second process that draws the window, and the bridge on 127.0.0.1 between it and the main window's process |
 | `internal/nativewin` | what Spark asks of the system about its own window: its handle, the taskbar button's flash, a picture of what it shows, and its icon in the notification area (`tray_windows.go`) |
-| `internal/schedule`, `internal/computer`, `internal/desktop/schedules.go`, `internal/desktop/background.go`, `internal/chat/standing.go` | scheduled conversations: when each is due and what its condition allows, what the computer says of its member and keeping it awake, the runs and watches, the window hidden to the notification area and the notifications |
+| `internal/schedule`, `internal/computer`, `internal/desktop/schedules.go`, `internal/desktop/schedules_chat.go`, `internal/desktop/background.go`, `internal/chat/standing.go` | scheduled conversations: when each is due and what its condition allows, what the computer says of its member and keeping it awake, the runs and watches, `efp schedule` and the proposals it adds, the window hidden to the notification area and the notifications |
 | `internal/attach` | files and folders put into a project: copies under a name not taken yet, what was pasted, a folder made with no link on the way |
 | `internal/desktop/images.go`, `internal/desktop/share.go`, `internal/share` | pictures from the project folder, and the copy of a conversation shared on the Portal |
 | `internal/desktop/files.go`, `internal/desktop/terminal.go`, `internal/terminal` | the Files and Terminal tabs: a folder of the project as the tree lists it, and the shell in the sandbox (the helper `terminal.py` and the lines it speaks) |
@@ -1498,7 +1549,13 @@ condition against a made-up presence, and how a watch's reply is read; the
 desktop's run schedules against the stand-ins (a run in a conversation of
 its own that keeps its name, a watch checked once and switched off, a watch
 the assistant says is over, the runs a Spark that ended left, a missed and a
-busy schedule dealt with once).
+busy schedule dealt with once), and schedules from the chat: what `--when`
+takes, the first use each day (due, waiting for the member, its days),
+`efp schedule` proposing, listing, pausing, resuming, removing and replacing
+against a confirmation, the assistant kept to its own schedules, a run that
+replies in its conversation with the line under its prompt and one that
+starts its own once that conversation is deleted, and the demo assistant's
+shell command found as the conversation a proposal came from.
 The `selfupdate` tests cover the version rules and what the Portal's
 description of a build must hold, every refusal (an older build, a build for
 another kind of computer, a download that was changed, a build that says it
@@ -1694,6 +1751,14 @@ phone, emulator, iPhone or simulator; the member's real Appium and its
 drivers; a real BrowserStack account; the Inspector against a real device;
 a Mac (Xcode, the XCUITest driver and an iPhone's signing were never run);
 a real sandbox and a deployed Portal.
+
+Schedules from the chat (0.37.0) ran in the Go tests, in the browser against
+the stand-ins and in the built app on Windows in demo mode. Not tried: a real
+model choosing `efp schedule` from the instructions (and keeping off
+crontab), real OpenCode's bash tool and the timing of its running state, a
+conversation in its own window (the card shows in the main window only; its
+proposal is confirmed in Scheduled), a real morning's first use after
+sign-in, a Mac.
 
 Spark apps (0.15.0) ran in the built app on Windows against the stand-in
 Portal. Not tried: a Mac (a sandboxed frame from the loopback address in
@@ -2415,5 +2480,21 @@ MCP servers ("MCP servers of [assistant]"), not below it, where it read as
 one of the servers. Tried with the Go tests, `npm run typecheck`, the page in
 the browser against the stand-ins, and the built app on Windows with
 `tools\smoke\drive.js`.
+
+0.37.0 lets the assistant set up a scheduled conversation from the chat (see
+"Scheduled conversations"): asked for something every morning, it runs
+`efp schedule add`, which Spark answers itself, instead of reaching for
+crontab, which a Windows sandbox does not have and which never reached the
+chat. What it adds is a proposal the member confirms on a card under the
+reply; its runs reply in that conversation, with a line saying which
+schedule sent them, or start their own. A new kind, *First use each day*,
+runs the first time each day the member is at the computer from a given time.
+Tried with the Go tests (the demo assistant's shell command proposing one in
+its conversation among them), `npm run typecheck`, the page in the browser
+against the stand-ins, and the built app on Windows with
+`tools\smoke\schedules-chat.js` (the card, a proposal that does not run,
+Scheduled's *Waiting for you to confirm*, the confirm, a run that replied in
+the same conversation). Not tried: a real model following the instructions,
+real OpenCode's bash tool, a real morning after sign-in, a Mac.
 
 The app starts no task.

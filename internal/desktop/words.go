@@ -16,6 +16,8 @@ type words struct {
 	runGaveUp                       string // with the hours a watch may take
 	runTaskDone                     string // an app's task, which said nothing of itself
 	attachedFiles                   string // the composer's label of a message's files (share.AttachedLabels)
+	sentBy                          string // the line under a scheduled prompt: with the schedule's name and the time
+	proposedTitle, proposedBody     string // the notification of a schedule the assistant proposed: with the assistant, and the name
 }
 
 var wordsOf = map[string]words{
@@ -33,6 +35,9 @@ var wordsOf = map[string]words{
 		runGaveUp:       "Still not over after %d hours; the watch stopped.",
 		runTaskDone:     "The task is done.",
 		attachedFiles:   share.AttachedLabels[0],
+		sentBy:          "(Sent by the schedule “%s”, %s, Hong Kong time.)",
+		proposedTitle:   "%s proposes a schedule",
+		proposedBody:    "“%s” starts once you confirm it in Scheduled.",
 	},
 	"zh-Hans": {
 		trayTip:         "Spark – 定时对话在后台运行",
@@ -48,6 +53,9 @@ var wordsOf = map[string]words{
 		runGaveUp:       "盯了 %d 小时还没完成，已停止。",
 		runTaskDone:     "任务已完成。",
 		attachedFiles:   share.AttachedLabels[1],
+		sentBy:          "（由定时任务「%s」发送，香港时间 %s。）",
+		proposedTitle:   "%s 提议了一个定时任务",
+		proposedBody:    "「%s」要在“定时对话”里确认后才会开始。",
 	},
 	"zh-Hant-HK": {
 		trayTip:         "Spark – 定時對話在背景執行",
@@ -63,6 +71,9 @@ var wordsOf = map[string]words{
 		runGaveUp:       "盯了 %d 小時仍未完成，已停止。",
 		runTaskDone:     "任務已完成。",
 		attachedFiles:   share.AttachedLabels[2],
+		sentBy:          "（由定時任務「%s」發送，香港時間 %s。）",
+		proposedTitle:   "%s 提議了一個定時任務",
+		proposedBody:    "「%s」要在「定時對話」裏確認後才會開始。",
 	},
 }
 

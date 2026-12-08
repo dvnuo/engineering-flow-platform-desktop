@@ -1,9 +1,15 @@
 // Scheduled conversations: a prompt Spark sends to an assistant by itself, in
-// a new conversation, at the times the member set (internal/schedule). Times
-// are read in Hong Kong time.
+// a new conversation or one the member chose, at the times the member set
+// (internal/schedule). Times are read in Hong Kong time. An assistant can
+// propose one from the chat (efp schedule); it is off until the member
+// confirms it.
 
-/** How often a schedule comes round; a watch asks again until the assistant says it is over. */
-export type ScheduleKind = 'once' | 'daily' | 'weekdays' | 'weekly' | 'hourly' | 'cron' | 'watch';
+/**
+ * How often a schedule comes round; a watch asks again until the assistant
+ * says it is over; firstuse runs once a day, the first time the member is at
+ * the computer from its time.
+ */
+export type ScheduleKind = 'once' | 'daily' | 'weekdays' | 'weekly' | 'hourly' | 'cron' | 'watch' | 'firstuse';
 
 export interface ScheduleRule {
   kind: ScheduleKind;
@@ -11,7 +17,7 @@ export interface ScheduleRule {
   at: string;
   /** For cron: minute hour day month weekday, in Hong Kong time. */
   cron?: string;
-  /** For weekly: 0 for Sunday to 6 for Saturday. */
+  /** For weekly, and for firstuse when not every day: 0 for Sunday to 6 for Saturday. */
   days?: number[];
   /** For hourly: the hours between runs. */
   hours?: number;
@@ -42,6 +48,8 @@ export interface ScheduleInput {
   /** An app's task in place of a conversation: the app's id on the Portal and the task's id. */
   app: string;
   task: string;
+  /** The conversation each run replies in; '' starts a conversation of its own each run. */
+  session: string;
   rule: ScheduleRule;
   on: boolean;
   /** Wake the computer from sleep for the runs (Windows). */
@@ -80,6 +88,14 @@ export interface ScheduleRun {
 
 export interface ScheduleView extends Required<Omit<ScheduleInput, 'id'>> {
   id: string;
+  /** The conversation the assistant proposed it from; '' when the member made it. */
+  origin: string;
+  /** Set up by the assistant from the chat (efp schedule), which may pause, resume and remove it. */
+  chat: boolean;
+  /** Proposed by the assistant and not confirmed yet: it is off until the member confirms it. */
+  proposed: boolean;
+  /** The schedule a proposal takes the place of once confirmed. */
+  replaces: string;
   created: string;
   last: string;
   /** Newest first, at most 20. */

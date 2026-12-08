@@ -122,6 +122,35 @@ func (r *run) play(text string) string {
 				"Understood, nothing was pushed. The changes are still local; tell me when you want them pushed."))
 		}
 
+	case mentions(text, "每天", "每日", "every morning", "every day") &&
+		!mentions(text, "(sent by the schedule", "（由定时任务", "（由定時任務"):
+		// Something to do on a schedule: Spark's efp schedule proposes it, and
+		// the member confirms it on the card Spark shows. What a run sends back
+		// says which schedule sent it, and is not proposed again.
+		if !r.stream("reasoning", say("这是定时要做的事：用 efp schedule 提议，成员确认后才开始。不能用 crontab。",
+			"這是定時要做的事：用 efp schedule 提議，成員確認後才開始。不能用 crontab。",
+			"This is for a schedule: propose it with efp schedule, which starts once the member confirms. Not crontab.")) {
+			break
+		}
+		prompt := say("汇总昨天 Confluence 和 Jira 上与我有关的更新：新建和更新的页面、分配给我的和我关注的工单，按重要程度列出。",
+			"總結昨天 Confluence 和 Jira 上與我有關的更新：新建和更新的頁面、分配給我和我關注的工單，按重要程度列出。",
+			"Sum up yesterday's Confluence and Jira updates that concern me: pages created and changed, tickets assigned to me or that I watch, most important first.")
+		name := say("每日 Confluence 和 Jira 汇总", "每日 Confluence 和 Jira 總結", "Daily Confluence and Jira sum-up")
+		output, succeeded, going := r.hostTool("Propose a schedule for the member to confirm",
+			"efp", "schedule", "add", prompt, "--when", "first-use from 08:00 weekdays", "--name", name)
+		switch {
+		case !going:
+		case succeeded:
+			r.stream("text", say(
+				"我提议了一个定时任务：工作日每天早上 8 点后你第一次用电脑时，在这个对话里汇总昨天的 Confluence 和 Jira。请在下面的卡片上确认，它才会开始。",
+				"我提議了一個定時任務：工作日每天早上 8 點後你第一次用電腦時，在這個對話裡總結昨天的 Confluence 和 Jira。請在下面的卡片上確認，它才會開始。",
+				"I proposed a schedule: on weekdays, the first time you are at the computer after 08:00, I sum up yesterday's Confluence and Jira here. Confirm it on the card below and it starts."))
+		default:
+			r.stream("text", say("没能提议定时任务：\n\n> "+strings.TrimSpace(output),
+				"未能提議定時任務：\n\n> "+strings.TrimSpace(output),
+				"The schedule could not be proposed:\n\n> "+strings.TrimSpace(output)))
+		}
+
 	case mentions(text, "本机", "本機", "this pc", "my pc", "efp jira"):
 		if !r.stream("reasoning", say("Jira 在成员的网络里，沙盒连不上；用 Spark 在成员电脑上运行的 jira 工具。",
 			"Jira 在成員的網絡裏，沙盒連不上；使用 Spark 在成員電腦上執行的 jira 工具。",

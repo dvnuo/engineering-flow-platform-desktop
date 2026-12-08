@@ -145,7 +145,11 @@ func (r *run) hostTool(description string, argv ...string) (output string, succe
 	output = "efp: Spark is not answering."
 	if r.s.HostFolder != "" {
 		ctx, cancel := context.WithTimeout(r.ctx, time.Minute)
-		answer, err := hosttools.Call(ctx, r.s.HostFolder, argv, "/workspace", nil)
+		asked := argv
+		if len(asked) > 1 && asked[0] == hosttools.Entry {
+			asked = asked[1:] // the shell's "efp <tool> ..." asks Spark for <tool>
+		}
+		answer, err := hosttools.Call(ctx, r.s.HostFolder, asked, "/workspace", nil)
 		cancel()
 		if err == nil {
 			exit, output = answer.Exit, answer.Out+answer.Err

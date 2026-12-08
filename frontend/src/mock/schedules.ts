@@ -1,6 +1,8 @@
 // Scheduled conversations in the stand-in: kept in memory, due times worked
 // out roughly as the Go side does (internal/schedule), and a run that opens a
-// conversation of its own. Nothing comes due by the clock here: Run now and
+// conversation of its own or replies in the one it was set up in. The demo
+// assistant proposes one when asked for something every day (proposeInDemo),
+// and the card in its conversation confirms it. Nothing comes due by the clock here: Run now and
 // Start watching show a run. ?schedules=none starts with none, ?presence=unknown
 // stands for a computer that cannot tell whether its member is there. A
 // scheduled app task loads a small page in the hidden frame, as Spark does,
@@ -21,6 +23,8 @@ export interface ScheduleHost {
   open(agent: string, title: string): Promise<string>;
   send(agent: string, session: string, text: string, model: string, effort: string): Promise<void>;
   busy(agent: string, session: string): boolean;
+  /** Whether the conversation is still there. */
+  has(agent: string, session: string): boolean;
   /** A conversation made when the stand-in started, by its title. */
   seeded(agent: string, title: string): string | undefined;
   /** The apps from the Portal the member allowed, with the tasks they offer. */
@@ -131,7 +135,8 @@ function nextOf(rule: ScheduleRule, after: number): number {
   for (let d = 0; d < 8; d++) {
     const at = fromHK(`${hkClock(after + d * day).slice(0, 10)}T${rule.at}`);
     const weekday = new Date(at + hkOffset).getUTCDay();
-    const fits = rule.kind === 'daily' || (rule.kind === 'weekdays' && weekday >= 1 && weekday <= 5) || (rule.kind === 'weekly' && !!rule.days?.includes(weekday));
+    const fits = rule.kind === 'daily' || (rule.kind === 'weekdays' && weekday >= 1 && weekday <= 5) || (rule.kind === 'weekly' && !!rule.days?.includes(weekday))
+      || (rule.kind === 'firstuse' && (!rule.days?.length || rule.days.includes(weekday)));
     if (at > after && fits) return at;
   }
   return 0;
@@ -170,7 +175,19 @@ export function scheduledCall(session: string, method: string, params: Record<st
 
 const going = (s: ScheduleView) => s.runs[0]?.outcome === 'running' || s.runs[0]?.outcome === 'waiting';
 
-const blank = { model: '', effort: '', files: [], app: '', task: '', wake: false };
+const blank = { model: '', effort: '', files: [], app: '', task: '', wake: false, session: '', origin: '', chat: false, proposed: false, replaces: '' };
+
+/** The line under a scheduled prompt, in the member's language, as internal/desktop/words.go words it. */
+function sentBy(name: string): string {
+  const at = hkClock(Date.now()).replace('T', ' ');
+  const lang = document.documentElement.lang;
+  if (lang === 'zh-Hans') return `（由定时任务「${name}」发送，香港时间 ${at}。）`;
+  if (lang.startsWith('zh')) return `（由定時任務「${name}」發送，香港時間 ${at}。）`;
+  return `(Sent by the schedule “${name}”, ${at}, Hong Kong time.)`;
+}
+
+/** What the demo assistant's efp schedule add does: a proposal from that conversation, replying in it. */
+export let proposeInDemo: ((agent: string, session: string, prompt: string, name: string, rule: ScheduleRule) => ScheduleView) | null = null;
 
 export function demoSchedules(host: ScheduleHost) {
   const now = Date.now();
@@ -204,6 +221,18 @@ export function demoSchedules(host: ScheduleHost) {
       ],
     },
   ];
+
+  proposeInDemo = (agent, session, prompt, name, rule) => {
+    const stamp = iso(Date.now());
+    const s: ScheduleView = {
+      ...blank, id: id('sch'), name, agent, prompt, rule, on: false, when: '', idleMinutes: 10, missed: '', asks: '', notify: true,
+      limitMinutes: 60, session, origin: session, chat: true, proposed: true, created: stamp, last: stamp, runs: [],
+    };
+    schedules = [...schedules, s];
+    tell();
+    emit('schedules:proposed', { agent, session, id: s.id });
+    return view(s);
+  };
 
   const view = (s: ScheduleView): ScheduleView => {
     const next = s.on ? nextOf(s.rule, Math.max(Date.parse(s.last), Date.now() - 60000)) : 0;
@@ -265,13 +294,20 @@ export function demoSchedules(host: ScheduleHost) {
       const own = await host.ready(s.agent);
       const model = s.model || own.model;
       const effort = s.model ? s.effort : own.effort;
-      const title = `${s.name} · ${hkClock(Date.now()).slice(5).replace('T', ' ')}`;
-      const session = await host.open(s.agent, title);
+      if (s.session && !host.has(s.agent, s.session)) s.session = ''; // the member deleted it: the runs start their own
+      let session = s.session;
+      if (session) {
+        // A run waits while the member is working in that conversation.
+        while (host.busy(s.agent, session)) await sleep(400);
+      } else {
+        const title = `${s.name} · ${hkClock(Date.now()).slice(5).replace('T', ' ')}`;
+        session = await host.open(s.agent, title);
+      }
       change({ session });
       const watch = s.rule.kind === 'watch';
       let text = watch
         ? `${s.prompt}\n\n---\nSpark asks this again every ${s.rule.every} minutes, in this conversation, until you say it is over.`
-        : s.prompt;
+        : `${s.prompt}\n\n${sentBy(s.name)}`;
       if (s.files.length) text += `\n\nAttached files:\n${s.files.map((f) => `- ${f.path}`).join('\n')}`;
       await host.send(s.agent, session, text, model, effort);
       await sleep(400);
@@ -298,6 +334,7 @@ export function demoSchedules(host: ScheduleHost) {
   }
 
   function start(s: ScheduleView) {
+    if (s.proposed) throw 'the assistant proposed it and you have not confirmed it yet: confirm it first';
     if (going(s)) throw 'its run before is still going';
     if (s.rule.kind === 'watch') s.on = true;
     const run: ScheduleRun = { id: id('run'), started: iso(Date.now()), outcome: 'running' };
@@ -314,12 +351,19 @@ export function demoSchedules(host: ScheduleHost) {
       checkCron(cronOf(out.rule.cron ?? ''));
     }
     if (mac) out.wake = false;
+    if (out.rule.kind === 'firstuse') {
+      // Being at the computer is its condition, and a time passed is what it waits out.
+      out.when = '';
+      out.missed = '';
+      out.wake = false;
+      if (out.rule.days?.length === 7) delete out.rule.days;
+    }
     if (out.app) {
       if (!out.task) throw 'pick one of the app\'s tasks';
       if (out.rule.kind === 'watch') throw 'an app\'s task cannot be watched until done';
       const task = host.apps().find((a) => a.id === out.app)?.tasks.find((x) => x.id === out.task);
       if (!task) throw 'the app does not offer that task, or you have not allowed it';
-      return { ...out, agent: '', prompt: '', model: '', effort: '', files: [], asks: '', name: out.name.trim() || task.name };
+      return { ...out, agent: '', prompt: '', model: '', effort: '', files: [], asks: '', session: '', name: out.name.trim() || task.name };
     }
     if (!host.agents().includes(out.agent)) throw `no assistant named "${out.agent}"`;
     if (!out.prompt.trim()) throw 'write what to ask';
@@ -341,19 +385,31 @@ export function demoSchedules(host: ScheduleHost) {
       let s: ScheduleView;
       let startWatch: boolean;
       if (!tidy.id) {
-        s = { ...tidy, id: id('sch'), created: stamp, last: stamp, runs: [] };
+        s = { ...tidy, id: id('sch'), created: stamp, last: stamp, runs: [], origin: '', chat: false, proposed: false, replaces: '' };
         if (s.on && s.rule.kind !== 'watch' && !nextOf(s.rule, Date.now())) throw 'that time has passed';
         schedules = [...schedules, s];
         startWatch = s.rule.kind === 'watch' && s.on;
       } else {
         const old = find(tidy.id);
         const moved = JSON.stringify(old.rule) !== JSON.stringify(tidy.rule) || (tidy.on && !old.on);
-        s = { ...old, ...tidy, id: old.id, last: moved ? stamp : old.last };
+        // Saved from the form, a proposal is the member's own: what it replaces goes.
+        s = { ...old, ...tidy, id: old.id, last: moved ? stamp : old.last, proposed: false, replaces: '' };
         if (moved && s.on && s.rule.kind !== 'watch' && !nextOf(s.rule, Date.now())) throw 'that time has passed';
         startWatch = s.rule.kind === 'watch' && s.on && !going(old);
-        schedules = schedules.map((x) => (x.id === s.id ? s : x));
+        schedules = schedules.map((x) => (x.id === s.id ? s : x)).filter((x) => !(old.proposed && x.id === old.replaces));
       }
       if (startWatch) start(s);
+      else tell();
+      return view(s);
+    },
+    async ConfirmSchedule(sid: string) {
+      await sleep(200);
+      const s = find(sid);
+      if (!s.proposed) throw 'it is not waiting to be confirmed';
+      const gone = s.replaces;
+      Object.assign(s, { proposed: false, on: true, replaces: '', last: iso(Date.now()) });
+      schedules = schedules.filter((x) => x.id !== gone);
+      if (s.rule.kind === 'watch') start(s);
       else tell();
       return view(s);
     },

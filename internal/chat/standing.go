@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"slices"
 	"strings"
 
 	"engineering-flow-platform-spark/internal/opencode"
@@ -21,6 +22,61 @@ type Standing struct {
 
 // Waiting says the conversation waits for the member.
 func (s Standing) Waiting() bool { return len(s.Permissions) > 0 || len(s.Questions) > 0 }
+
+// Running lists the conversations in which a shell command (OpenCode's bash
+// tool) whose text holds fragment is running now: a subagent's conversation counts as the one that
+// started it. It is how Spark tells which conversation one of its own
+// commands (efp schedule) was run from.
+func (h *Hub) Running(fragment string) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var found []string
+	for id, s := range h.sessions {
+		if _, sub := h.parents[id]; !s.busy && !sub {
+			continue // a conversation of the member's that is not in a turn runs nothing
+		}
+		for i := len(s.order) - 1; i >= 0; i-- {
+			m := s.messages[s.order[i]]
+			if m == nil {
+				continue
+			}
+			if m.Role != "assistant" {
+				break
+			}
+			hit := false
+			for _, p := range m.Parts {
+				// The shell's command itself: a file written or a subagent's
+				// brief that only mentions it is not it.
+				if p.Type == "tool" && p.Tool == "bash" && (p.Status == "running" || p.Status == "pending") &&
+					(strings.Contains(p.Summary, fragment) || strings.Contains(p.Input, fragment)) {
+					hit = true
+				}
+			}
+			if hit {
+				if root := h.root(id); !slices.Contains(found, root) {
+					found = append(found, root)
+				}
+				break
+			}
+		}
+	}
+	return found
+}
+
+// Has says whether the assistant has the conversation, as the sandbox lists
+// them; known is false when it could not be asked.
+func (h *Hub) Has(sessionID string) (has, known bool) {
+	list, live := h.Sessions()
+	if !live {
+		return false, false
+	}
+	for _, s := range list {
+		if s.ID == sessionID {
+			return true, true
+		}
+	}
+	return false, true
+}
 
 // Standing reads how a conversation stands now.
 func (h *Hub) Standing(sessionID string) Standing {

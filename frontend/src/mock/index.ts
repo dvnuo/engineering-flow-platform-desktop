@@ -29,7 +29,7 @@ import { demoFolder, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview
 import { demoTerminals } from './terminal';
 import { demoBrowser } from './browser';
 import { demoMobile } from './mobile';
-import { demoSchedules, scheduledCall } from './schedules';
+import { demoSchedules, proposeInDemo, scheduledCall } from './schedules';
 import { emit, handlers, id, lorAt, none, query, sleep, type Handler } from './core';
 import { mockForms } from './forms';
 import { assistantTypes, checkKit, kitStatus, kitView, mockList, mockSources } from './kit';
@@ -375,7 +375,24 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
   };
 
   await sleep(500);
-  if (/模拟错误|simulate error/i.test(text)) {
+  const zh = /[一-鿿]/.test(text);
+  if (/每天|每日|every (morning|day)/i.test(text) && !/由定时任务|由定時任務|sent by the schedule/i.test(text)) {
+    // Something to do every day: efp schedule proposes it, and the card under this turn confirms it.
+    await stream('reasoning', zh ? '这是定时要做的事：用 efp schedule 提议，成员确认后才开始。不能用 crontab。' : 'This is for a schedule: propose it with efp schedule, which starts once the member confirms. Not crontab.');
+    const prompt = zh
+      ? '汇总昨天 Confluence 和 Jira 上与我有关的更新：新建和更新的页面、分配给我的和我关注的工单，按重要程度列出。'
+      : "Sum up yesterday's Confluence and Jira updates that concern me: pages created and changed, tickets assigned to me or that I watch, most important first.";
+    const name = zh ? '每日 Confluence 和 Jira 汇总' : 'Daily Confluence and Jira sum-up';
+    const proposed = proposeInDemo?.(agent, sessionId, prompt, name, { kind: 'firstuse', at: '08:00', days: [1, 2, 3, 4, 5] });
+    await tool('bash', `efp schedule add "${prompt}" --when "first-use from 08:00 weekdays" --name "${name}"`,
+      `Proposed schedule ${proposed?.id ?? ''} "${name}": Monday to Friday, the first time the member is at the computer from 08:00 (Hong Kong time); each run replies in this conversation.\n`
+      + 'It does nothing until the member confirms it on the card Spark shows in this conversation. Tell them that in one sentence; do not add it again.\n');
+    if (!c.stop) {
+      await stream('text', zh
+        ? '我提议了一个定时任务：工作日每天早上 8 点后你第一次用电脑时，在这个对话里汇总昨天的 Confluence 和 Jira。请在下面的卡片上确认，它才会开始。'
+        : "I proposed a schedule: on weekdays, the first time you are at the computer after 08:00, I sum up yesterday's Confluence and Jira here. Confirm it on the card below and it starts.");
+    }
+  } else if (/模拟错误|simulate error/i.test(text)) {
     await stream('reasoning', '用户想看出错时的样子。');
     reply.error = '模型服务返回 503：上游暂时不可用（预设的错误）。';
     emit('chat:error', { agent, sessionId, message: reply.error });
@@ -1471,6 +1488,7 @@ const mock: Api = {
     },
     send: (agent, session, text, model, effort) => mock.SendMessage(agent, session, text, model, effort),
     busy: (agent, session) => find(agent, session).busy,
+    has: (agent, session) => conversations(agent).has(session),
     seeded: (agent, title) => [...conversations(agent).values()].find((c) => c.session.title === title)?.session.id,
     apps: () => appList().apps.filter((a) => a.allowed && sampleTasks[a.id]).map((a) => ({ id: a.id, name: a.name, tasks: sampleTasks[a.id] })),
     app(appId) {

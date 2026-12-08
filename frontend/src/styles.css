@@ -686,6 +686,12 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .permission-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 /* In the conversation, right after the step that asks. */
 .thread .permission, .thread .question { margin: 12px 0; }
+/* A schedule the assistant proposed: what it asks, in the member's words, not code. */
+.proposal .permission-head { color: var(--primary); }
+.proposal .permission-tool { font-family: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proposal-prompt { font-family: inherit; max-height: 120px; }
+.proposal-files { color: var(--muted); font-family: var(--mono); font-size: 11.5px; margin: -4px 0 9px; overflow-wrap: anywhere; }
+.proposal-hint { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; color: var(--muted); font-size: 12.5px; margin: -2px 0 9px; }
 /* The key that answers, shown while the card has the keys. */
 .key-hint { display: none; margin-left: 7px; padding: 0 5px; font-size: 10.5px; line-height: 15px; border-bottom-width: 1px; color: var(--muted); }
 .btn.primary .key-hint { background: transparent; border-color: currentColor; color: inherit; opacity: 0.7; }
