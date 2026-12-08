@@ -1,5 +1,7 @@
 // The Scheduled view: prompts Spark sends to an assistant by itself, each run
-// in a new conversation, at the times the member set, or a watch that asks
+// in a new conversation or in the one it was set up from, at the times the
+// member set (or the first time each day they are at the computer), proposed
+// by the assistant from the chat or made here, or a watch that asks
 // again every few minutes in one conversation until the assistant says what
 // it watches is over, or a task an app offers, done with no one watching
 // (internal/desktop/schedules.go, schedules_app.go). Times are Hong Kong time.
@@ -17,11 +19,10 @@ import { IconChevron, IconClock, IconPlus } from '../../icons';
 import { Problem, Spinner } from '../Common';
 import { Header } from '../chat/Chat';
 import { ComposerFile } from '../chat/Images';
+import { confirmSchedule } from '../../store/schedules';
+import { dayName, hkOffset, ruleText, shown, week, type T } from './when';
 
 // --- Hong Kong time ---
-
-const zone = 'Asia/Hong_Kong';
-const hkOffset = 8 * 3600 * 1000;
 
 /** The wall clock in Hong Kong as 2006-01-02T15:04, some minutes from now. */
 function hkClock(minutesAhead = 0): string {
@@ -39,22 +40,6 @@ function todayHK(): number {
   return new Date(Date.now() + hkOffset).getUTCDay();
 }
 
-/** A moment the Go side gave, as the month, day and time in Hong Kong. */
-function shown(lang: Lang, iso: string | undefined, withDate = true): string {
-  if (!iso) return '';
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return iso;
-  return at.toLocaleString(lang, {
-    timeZone: zone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit', ...(withDate ? { month: 'numeric', day: 'numeric' } : {}),
-  });
-}
-
-/** The name of a day of the week, 0 for Sunday. 2026-01-04 was a Sunday. */
-const dayName = (lang: Lang, day: number) => new Date(Date.UTC(2026, 0, 4 + day)).toLocaleDateString(lang, { weekday: 'short', timeZone: 'UTC' });
-
-/** The week as the form lays it out: Monday first. */
-const week = [1, 2, 3, 4, 5, 6, 0];
-
 // --- reading a schedule ---
 
 const kinds: Array<{ kind: ScheduleKind; label: Key }> = [
@@ -62,25 +47,11 @@ const kinds: Array<{ kind: ScheduleKind; label: Key }> = [
   { kind: 'daily', label: 'ruleKindDaily' },
   { kind: 'weekdays', label: 'ruleKindWeekdays' },
   { kind: 'weekly', label: 'ruleKindWeekly' },
+  { kind: 'firstuse', label: 'ruleKindFirstUse' },
   { kind: 'hourly', label: 'ruleKindHourly' },
   { kind: 'cron', label: 'ruleKindCron' },
   { kind: 'watch', label: 'ruleKindWatch' },
 ];
-
-type T = ReturnType<typeof useT>;
-
-/** How the rule reads in a line. */
-function ruleText(t: T, lang: Lang, r: ScheduleRule): string {
-  switch (r.kind) {
-    case 'once': return t('ruleOnce', { at: r.at.replace('T', ' ') });
-    case 'daily': return t('ruleDaily', { at: r.at });
-    case 'weekdays': return t('ruleWeekdays', { at: r.at });
-    case 'weekly': return t('ruleWeekly', { days: week.filter((d) => r.days?.includes(d)).map((d) => dayName(lang, d)).join(' '), at: r.at });
-    case 'hourly': return t('ruleHourly', { hours: String(r.hours ?? 1), at: r.at });
-    case 'cron': return t('ruleCron', { cron: r.cron ?? '' });
-    case 'watch': return t('ruleWatch', { every: String(r.every ?? 10), hours: String(r.for ?? 12) });
-  }
-}
 
 const busy = (s: ScheduleView) => s.runs[0]?.outcome === 'running' || s.runs[0]?.outcome === 'waiting';
 
@@ -89,6 +60,7 @@ function scheduleDot(s: ScheduleView): string {
   const last = s.runs[0];
   if (last?.outcome === 'running') return 'starting';
   if (last?.outcome === 'waiting') return 'starting still';
+  if (s.proposed) return 'starting still';
   if (!s.on) return 'stopped';
   return last?.outcome === 'failed' ? 'error' : 'ready';
 }
@@ -102,7 +74,10 @@ function standing(t: T, lang: Lang, s: ScheduleView): string {
     if (!watch) return t('scheduleRunning');
     return last.nextCheck ? t('scheduleWatchNext', { at: shown(lang, last.nextCheck, false) }) : t('scheduleWatchChecking');
   }
+  if (s.proposed) return t('scheduleProposed');
   if (!s.on) return t('scheduleOff');
+  // Due already, it waits for the member to be at the computer.
+  if (s.rule.kind === 'firstuse' && s.next && Date.parse(s.next) <= Date.now()) return t('scheduleFirstUseDue');
   return s.next ? t('scheduleNext', { at: shown(lang, s.next) }) : t('scheduleOn');
 }
 
@@ -117,7 +92,7 @@ const outcomes: Record<RunOutcome, { label: Key; dot: string }> = {
 };
 
 const reasons: Record<string, Key> = {
-  here: 'whyHere', away: 'whyAway', unknown: 'whyUnknown', busy: 'whyBusy', limit: 'whyLimit', closed: 'whyClosed', gaveup: 'whyGaveUp', off: 'whyOff',
+  here: 'whyHere', away: 'whyAway', unknown: 'whyUnknown', busy: 'whyBusy', limit: 'whyLimit', closed: 'whyClosed', gaveup: 'whyGaveUp', off: 'whyOff', chat: 'whyChat',
 };
 
 /** The schedule shown: the one picked, else the first, else the form of a new one. */
@@ -206,6 +181,11 @@ function ScheduleHead({ schedule: s }: { schedule: ScheduleView }) {
     await saveSchedule({ ...inputOf(s), on: !s.on });
     setSwitching(false);
   };
+  const confirm = async () => {
+    setSwitching(true);
+    await confirmSchedule(s.id);
+    setSwitching(false);
+  };
   return (
     <section className="panel" data-panel={`schedule:${s.id}`} data-on={s.on}>
       <div className="panel-head">
@@ -220,17 +200,26 @@ function ScheduleHead({ schedule: s }: { schedule: ScheduleView }) {
         </div>
         <span className="grow" />
         {switching && <Spinner />}
-        <button
-          type="button" className="btn small" data-action="schedule-run" disabled={going}
-          title={going ? t('scheduleRunGoing') : undefined} onClick={() => void runScheduleNow(s.id)}
-        >
-          {t(watch ? 'scheduleWatchStart' : 'scheduleRunNow')}
-        </button>
-        <button
-          type="button" role="switch" aria-checked={s.on} aria-label={t('enabled')} className="toggle" data-action="schedule-switch"
-          disabled={switching} onClick={() => void flip()}
-        />
+        {s.proposed ? (
+          <button type="button" className="btn small primary" data-action="schedule-confirm" disabled={switching} onClick={() => void confirm()}>
+            {t('scheduleConfirm')}
+          </button>
+        ) : (
+          <>
+            <button
+              type="button" className="btn small" data-action="schedule-run" disabled={going}
+              title={going ? t('scheduleRunGoing') : undefined} onClick={() => void runScheduleNow(s.id)}
+            >
+              {t(watch ? 'scheduleWatchStart' : 'scheduleRunNow')}
+            </button>
+            <button
+              type="button" role="switch" aria-checked={s.on} aria-label={t('enabled')} className="toggle" data-action="schedule-switch"
+              disabled={switching} onClick={() => void flip()}
+            />
+          </>
+        )}
       </div>
+      {s.proposed && <p className="panel-text" data-proposed>{t('scheduleProposedHint', { agent: s.agent })}</p>}
       {watch && going && last?.status && <p className="panel-text" data-watch-status>{last.status}</p>}
     </section>
   );
@@ -242,14 +231,14 @@ function ScheduleHead({ schedule: s }: { schedule: ScheduleView }) {
 function inputOf(s: ScheduleView): ScheduleInput {
   return {
     id: s.id, name: s.name, agent: s.agent, prompt: s.prompt, model: s.model, effort: s.effort, files: s.files ?? [],
-    app: s.app, task: s.task, rule: cleanRule(s.rule), on: s.on, wake: s.wake, when: s.when,
+    app: s.app, task: s.task, session: s.session ?? '', rule: cleanRule(s.rule), on: s.on, wake: s.wake, when: s.when,
     idleMinutes: s.idleMinutes, missed: s.missed, asks: s.asks, notify: s.notify, limitMinutes: s.limitMinutes,
   };
 }
 
 function fresh(agent: string): ScheduleInput {
   return {
-    name: '', agent, prompt: '', model: '', effort: '', files: [], app: '', task: '', rule: { kind: 'daily', at: '09:00' },
+    name: '', agent, prompt: '', model: '', effort: '', files: [], app: '', task: '', session: '', rule: { kind: 'daily', at: '09:00' },
     on: true, wake: false, when: '', idleMinutes: 10, missed: '', asks: '', notify: false, limitMinutes: 60,
   };
 }
@@ -259,6 +248,8 @@ function cleanRule(r: ScheduleRule): ScheduleRule {
   const out: ScheduleRule = { kind: r.kind, at: r.kind === 'watch' || r.kind === 'cron' ? '' : r.at };
   if (r.kind === 'cron') out.cron = (r.cron ?? '').trim().split(/\s+/).filter(Boolean).join(' ');
   if (r.kind === 'weekly') out.days = week.filter((d) => r.days?.includes(d)).sort((a, b) => a - b);
+  // The first use comes round every day unless some are picked: all seven are every day.
+  if (r.kind === 'firstuse' && r.days?.length && r.days.length < 7) out.days = week.filter((d) => r.days?.includes(d)).sort((a, b) => a - b);
   if (r.kind === 'hourly') out.hours = r.hours;
   if (r.kind === 'watch') {
     out.every = r.every;
@@ -273,6 +264,7 @@ function ruleOfKind(kind: ScheduleKind, old: ScheduleRule): ScheduleRule {
   switch (kind) {
     case 'once': return { kind, at: old.kind === 'once' ? old.at : nextHour() };
     case 'weekly': return { kind, at: time, days: old.days?.length ? old.days : [todayHK()] };
+    case 'firstuse': return { kind, at: old.kind === 'daily' || old.kind === 'weekdays' || old.kind === 'weekly' ? time : '08:00', days: old.kind === 'weekdays' ? [1, 2, 3, 4, 5] : old.kind === 'weekly' ? old.days : undefined };
     case 'hourly': return { kind, at: time, hours: old.hours || 2 };
     case 'watch': return { kind, at: '', every: old.every || 10, for: old.for || 12 };
     case 'cron': return { kind, at: '', cron: old.cron || `${Number(time.slice(3, 5))} ${Number(time.slice(0, 2))} * * 1-5` };
@@ -411,6 +403,10 @@ function ScheduleForm({ schedule }: { schedule?: ScheduleView }) {
   const rule = (patch: Partial<ScheduleRule>) => setDraft((d) => ({ ...d, rule: { ...d.rule, ...patch } }));
   const r = draft.rule;
   const watch = r.kind === 'watch';
+  // The first time each day the member is at the computer: being there is its condition, and a time passed is what it waits out.
+  const firstUse = r.kind === 'firstuse';
+  // The conversation the runs can reply in: the one it replies in, or the one the assistant proposed it from.
+  const home = schedule?.session || schedule?.origin || '';
   const apps = useScheduleApps(forApp);
   const models = useModels(forApp ? '' : draft.agent);
   const cron = r.kind === 'cron' ? cleanRule(r).cron ?? '' : '';
@@ -419,7 +415,9 @@ function ScheduleForm({ schedule }: { schedule?: ScheduleView }) {
   const wake = useWake(canWake && draft.wake);
   // The switch of a saved schedule is on its head and takes effect at once: the form leaves it be.
   const same = (a: ScheduleInput) => JSON.stringify({ ...a, on: false, rule: cleanRule(a.rule) });
-  const changed = !schedule || same(draft) !== same(inputOf(schedule));
+  const edited = !!schedule && same(draft) !== same(inputOf(schedule));
+  // A proposal saved from the form is confirmed as it reads there.
+  const changed = !schedule || schedule.proposed || edited;
   const problem = problemOf(schedule ? { ...draft, on: schedule.on } : draft, managed, forApp);
   const agentList = schedule && schedule.agent && !managed.includes(schedule.agent) ? [...managed, schedule.agent] : managed;
   const app = apps.data?.find((a) => a.id === draft.app);
@@ -437,7 +435,7 @@ function ScheduleForm({ schedule }: { schedule?: ScheduleView }) {
   const save = async () => {
     if (problem || cronError || !changed || saving) return;
     setSaving(true);
-    const saved = await saveSchedule({ ...draft, rule: cleanRule(draft.rule), on: schedule ? schedule.on : draft.on });
+    const saved = await saveSchedule({ ...draft, rule: cleanRule(draft.rule), on: schedule ? schedule.on || schedule.proposed : draft.on });
     setSaving(false);
     if (saved) setDraft(inputOf(saved));
   };
@@ -565,7 +563,7 @@ function ScheduleForm({ schedule }: { schedule?: ScheduleView }) {
               rows={5} value={draft.prompt} maxLength={20000} data-field="prompt"
               placeholder={t(watch ? 'scheduleWatchExample' : 'schedulePromptExample')} onChange={(e) => change({ prompt: e.target.value })}
             />
-            <small>{t(watch ? 'scheduleWatchHint' : 'schedulePromptHint')}</small>
+            <small>{t(watch ? 'scheduleWatchHint' : draft.session ? 'schedulePromptHintHere' : 'schedulePromptHint')}</small>
           </label>
           <div className="schedule-files" data-field="files">
             {draft.files.map((f) => (
@@ -611,9 +609,9 @@ function ScheduleForm({ schedule }: { schedule?: ScheduleView }) {
             <input type="datetime-local" value={r.at} min={hkClock()} data-field="at" onChange={(e) => rule({ at: e.target.value })} />
           </label>
         )}
-        {r.kind === 'weekly' && (
+        {(r.kind === 'weekly' || firstUse) && (
           <div className="field inline">
-            <span>{t('scheduleDays')}</span>
+            <span>{t(firstUse ? 'scheduleDaysOptional' : 'scheduleDays')}</span>
             <div className="conn-choices" role="group" aria-label={t('scheduleDays')}>
               {week.map((d) => {
                 const on = !!r.days?.includes(d);
@@ -646,7 +644,7 @@ function ScheduleForm({ schedule }: { schedule?: ScheduleView }) {
         )}
         {r.kind !== 'once' && r.kind !== 'watch' && r.kind !== 'cron' && (
           <label className="field inline">
-            <span>{t(r.kind === 'hourly' ? 'scheduleFrom' : 'scheduleAt')}</span>
+            <span>{t(r.kind === 'hourly' || firstUse ? 'scheduleFrom' : 'scheduleAt')}</span>
             <input type="time" value={r.at} data-field="at" onChange={(e) => rule({ at: e.target.value })} />
           </label>
         )}
@@ -664,6 +662,7 @@ function ScheduleForm({ schedule }: { schedule?: ScheduleView }) {
         )}
         {!watch && <small className="schedule-zone">{t('scheduleZone')}</small>}
       </div>
+      {firstUse && <p className="schedule-times" data-firstuse-hint>{t('scheduleFirstUseHint')}</p>}
       {r.kind === 'cron' && (
         <div className="schedule-times" data-times>
           <span>{t('scheduleCronHint')}</span>{' '}
@@ -675,7 +674,16 @@ function ScheduleForm({ schedule }: { schedule?: ScheduleView }) {
         </div>
       )}
 
-      {!watch && <Condition draft={draft} change={change} />}
+      {!watch && !firstUse && <Condition draft={draft} change={change} />}
+
+      {!forApp && home && (
+        <Choice label={t('scheduleReply')} hint={t('scheduleReplyHint')}>
+          <select value={draft.session ? 'here' : 'new'} data-field="reply" onChange={(e) => change({ session: e.target.value === 'here' ? home : '' })}>
+            <option value="here">{t('scheduleReplyHere')}</option>
+            <option value="new">{t('scheduleReplyNew')}</option>
+          </select>
+        </Choice>
+      )}
 
       <button type="button" className={`disclosure${more ? ' open' : ''}`} aria-expanded={more} onClick={() => setMore(!more)}>
         <IconChevron size={14} />
@@ -683,7 +691,7 @@ function ScheduleForm({ schedule }: { schedule?: ScheduleView }) {
       </button>
       {more && (
         <div className="advanced">
-          {!watch && (
+          {!watch && !firstUse && (
             <Choice label={t('scheduleMissed')} hint={t('scheduleMissedHint')}>
               <select value={draft.missed} data-field="missed" onChange={(e) => change({ missed: e.target.value as ScheduleInput['missed'] })}>
                 <option value="">{t('scheduleMissedRun')}</option>
@@ -737,7 +745,7 @@ function ScheduleForm({ schedule }: { schedule?: ScheduleView }) {
               </span>
             </label>
           )}
-          {(canWake || draft.wake) && (
+          {(canWake || draft.wake) && !firstUse && (
             <>
               <label className="switch" data-field="wake">
                 <input type="checkbox" checked={draft.wake} disabled={!canWake} onChange={(e) => change({ wake: e.target.checked })} />
@@ -766,13 +774,13 @@ function ScheduleForm({ schedule }: { schedule?: ScheduleView }) {
 
       <div className="panel-actions schedule-actions">
         <button type="submit" className="btn primary" data-action="schedule-save" disabled={!!problem || !!cronError || !changed || saving}>
-          {t(schedule ? 'save' : watch && draft.on ? 'scheduleCreateWatch' : 'scheduleCreate')}
+          {t(schedule?.proposed ? (edited ? 'scheduleSaveConfirm' : 'scheduleConfirm') : schedule ? 'save' : watch && draft.on ? 'scheduleCreateWatch' : 'scheduleCreate')}
         </button>
-        {schedule && changed && (
+        {schedule && edited && (
           <button type="button" className="btn ghost" onClick={() => setDraft(inputOf(schedule))}>{t('scheduleDiscard')}</button>
         )}
         {saving && <Spinner />}
-        {problem && changed && <span className="foot-note" data-problem={problem}>{t(problem)}</span>}
+        {problem && (edited || !schedule) && <span className="foot-note" data-problem={problem}>{t(problem)}</span>}
         <span className="grow" />
         {schedule && (
           <button type="button" className="btn danger-text" data-action="schedule-remove" onClick={() => openDialog({ kind: 'remove-schedule', id: schedule.id, name: schedule.name })}>

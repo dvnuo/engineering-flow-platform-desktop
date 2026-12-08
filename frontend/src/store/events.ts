@@ -13,7 +13,7 @@ import { putTools } from './connectors';
 import { agentOf, chatOf, set, state, updateChat } from './core';
 import { dropFromOrder } from './order';
 import { onBrowserState, revealBrowser } from './panel';
-import { addAppRun, endAppRun, openRun, putSchedules } from './schedules';
+import { addAppRun, endAppRun, onProposed, openRun, putSchedules } from './schedules';
 import { onUpdate } from './update';
 import { callAttention, mine, onWindows } from './windows';
 
@@ -90,5 +90,6 @@ export function wire() {
   // The member clicked the notification of a scheduled run.
   on<{ agent: string; session: string }>('schedules:open', ({ agent, session }) => openRun(agent, session));
   on<ScheduledAppView>('schedules:app', addAppRun);
+  on<{ agent: string; session: string; id: string }>('schedules:proposed', onProposed);
   on<{ session: string }>('schedules:app-end', ({ session }) => endAppRun(session));
 }

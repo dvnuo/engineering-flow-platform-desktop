@@ -207,6 +207,8 @@ export interface Api {
   /** Adds a schedule (no id) or changes one; a watch saved switched on starts at once. */
   SaveSchedule(s: ScheduleInput): Promise<ScheduleView>;
   RemoveSchedule(id: string): Promise<void>;
+  /** Switches on a schedule the assistant proposed, as it is; one it replaces goes. */
+  ConfirmSchedule(id: string): Promise<ScheduleView>;
   /** Starts a run at once, whatever the condition says; refuses while its run before goes on. */
   RunScheduleNow(id: string): Promise<void>;
   /** What a schedule's condition would read now. */

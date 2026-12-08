@@ -4,6 +4,7 @@
 import { api, errorText, type ScheduledAppView, type ScheduleInput, type ScheduleList, type ScheduleView } from '../api';
 import { selectAgent } from './agents';
 import { fail, set, state, t, toast } from './core';
+import { mine } from './windows';
 
 export async function loadSchedules() {
   if (state.single) return; // the main window keeps them
@@ -70,6 +71,31 @@ export async function saveSchedule(input: ScheduleInput): Promise<ScheduleView |
     fail(e);
     return null;
   }
+}
+
+/** Switches on a schedule the assistant proposed; says whether it is. */
+export async function confirmSchedule(id: string): Promise<boolean> {
+  try {
+    const saved = await api.ConfirmSchedule(id);
+    const list = state.schedules.data;
+    if (list) {
+      // The one it replaces is gone; schedules:changed says so too.
+      const schedules = list.schedules.filter((s) => s.id !== saved.replaces || s.id === saved.id).map((s) => (s.id === saved.id ? saved : s));
+      putSchedules({ ...list, schedules });
+    }
+    toast(t('scheduleConfirmed'));
+    return true;
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+}
+
+/** An assistant proposed a schedule: its card is in the conversation; one not in view gets a word. */
+export function onProposed(p: { agent: string; session: string; id: string }) {
+  if (state.single) return;
+  const inView = state.view === 'agents' && state.agent === p.agent && state.session === p.session && !!p.session;
+  if (!inView || !mine(p.agent, p.session)) toast(t('scheduleProposedToast', { agent: p.agent }));
 }
 
 export async function removeSchedule(id: string): Promise<boolean> {

@@ -90,6 +90,9 @@ func (a *App) emitSchedules() {
 func (a *App) SaveSchedule(s schedule.Schedule) (ScheduleView, error) {
 	st := a.data()
 	named := strings.TrimSpace(s.Name) != ""
+	// What the member saves is theirs: one the assistant proposed is confirmed
+	// by it. Where it was proposed from is not the form's to change.
+	s.Proposed, s.Origin, s.Replaces = false, "", ""
 	s, err := schedule.Clean(s)
 	if err != nil {
 		return ScheduleView{}, err
@@ -134,6 +137,7 @@ func (a *App) SaveSchedule(s schedule.Schedule) (ScheduleView, error) {
 	watch := s.Rule.Kind == schedule.Watch
 	passed := errors.New("that time has passed")
 	startWatch := false
+	replaces := ""
 	if s.ID == "" {
 		s.ID, s.Created, s.Last, s.Runs = newScheduleID(), now, now, []schedule.Run{}
 		if s.On && !watch && schedule.Next(s.Rule, now).IsZero() {
@@ -146,7 +150,10 @@ func (a *App) SaveSchedule(s schedule.Schedule) (ScheduleView, error) {
 	} else {
 		var refused error
 		saved, ok, err := st.UpdateSchedule(s.ID, func(old *schedule.Schedule) bool {
-			s.Created, s.Runs, s.Last = old.Created, old.Runs, old.Last
+			s.Created, s.Runs, s.Last, s.Origin = old.Created, old.Runs, old.Last, old.Origin
+			if old.Proposed {
+				replaces = old.Replaces // confirmed now: the one it takes the place of goes
+			}
 			if !reflect.DeepEqual(old.Rule, s.Rule) || (s.On && !old.On) {
 				s.Last = now
 				if s.On && !watch && schedule.Next(s.Rule, now).IsZero() {
@@ -169,6 +176,9 @@ func (a *App) SaveSchedule(s schedule.Schedule) (ScheduleView, error) {
 		}
 		s = saved
 	}
+	if old, ok := st.Schedule(replaces); ok && replaces != s.ID && old.Agent == s.Agent && old.App == "" {
+		_ = st.RemoveSchedule(replaces)
+	}
 	if startWatch {
 		if err := a.RunScheduleNow(s.ID); err != nil {
 			return ScheduleView{}, err
@@ -180,6 +190,20 @@ func (a *App) SaveSchedule(s schedule.Schedule) (ScheduleView, error) {
 		a.emitSchedules()
 	}
 	return ScheduleView{Schedule: s, Next: schedule.Upcoming(s, now)}, nil
+}
+
+// ConfirmSchedule switches on a schedule the assistant proposed (efp
+// schedule add): the member's click on its card.
+func (a *App) ConfirmSchedule(id string) (ScheduleView, error) {
+	s, ok := a.data().Schedule(id)
+	if !ok {
+		return ScheduleView{}, errors.New("this schedule is no longer there")
+	}
+	if !s.Proposed {
+		return ScheduleView{Schedule: s, Next: schedule.Upcoming(s, time.Now())}, nil // confirmed already
+	}
+	s.On = true
+	return a.SaveSchedule(s)
 }
 
 // RemoveSchedule deletes a scheduled conversation. A run that goes on ends as
@@ -200,7 +224,12 @@ func (a *App) RunScheduleNow(id string) error {
 	a.closeLeftRuns(st)
 	run := schedule.Run{ID: newScheduleID(), Started: time.Now(), Outcome: schedule.Running}
 	started := false
+	proposed := false
 	one, ok, err := st.UpdateSchedule(id, func(s *schedule.Schedule) bool {
+		if s.Proposed {
+			proposed = true
+			return false
+		}
 		if s.Busy() {
 			return false
 		}
@@ -218,6 +247,8 @@ func (a *App) RunScheduleNow(id string) error {
 		return err
 	case !ok:
 		return errors.New("this schedule is no longer there")
+	case proposed:
+		return errors.New("confirm it first")
 	case !started:
 		return errors.New("its run before is still going")
 	}
@@ -326,6 +357,17 @@ func (a *App) checkSchedules(now time.Time) {
 		if _, _, due := schedule.Due(s, now); !due {
 			continue
 		}
+		if s.Rule.Kind == schedule.FirstUse && !s.Busy() {
+			// It waits for the member, checked again each half minute, rather
+			// than being skipped: nothing is recorded until they are here.
+			if presence == nil {
+				p := computer.Presence()
+				presence = &p
+			}
+			if !schedule.AtComputer(s, *presence) {
+				continue
+			}
+		}
 		run := schedule.Run{ID: newScheduleID(), Started: now, Ended: now}
 		start := false
 		one, ok, err := st.UpdateSchedule(s.ID, func(s *schedule.Schedule) bool {
@@ -422,7 +464,11 @@ func (a *App) runSchedule(st *store.Store, s schedule.Schedule, runID string) {
 	}
 	w := a.words()
 	watch := s.Rule.Kind == schedule.Watch
-	prompt := s.Prompt
+	// Which schedule sent it and when, for the member reading the
+	// conversation and for the assistant, which learns the date from it
+	// ("yesterday" is the day before). After the prompt: one that names a
+	// skill (/name) still starts with it.
+	prompt := s.Prompt + "\n\n" + fmt.Sprintf(w.sentBy, s.Name, time.Now().In(schedule.Zone).Format("2006-01-02 15:04 Mon"))
 	if watch {
 		prompt += fmt.Sprintf(schedule.WatchBrief, s.Rule.Every)
 	}
@@ -437,6 +483,9 @@ func (a *App) runSchedule(st *store.Store, s schedule.Schedule, runID string) {
 	}
 	began := time.Now()
 	h, session, err := r.start(prompt)
+	if errors.Is(err, errRecorded) {
+		return
+	}
 	for {
 		if err != nil {
 			r.fail(err, session)
@@ -543,6 +592,24 @@ func (r *scheduleRun) start(prompt string) (*chat.Hub, string, error) {
 	if r.dropped() {
 		return nil, "", errDropped
 	}
+	if r.s.Session != "" {
+		has, known := h.Has(r.s.Session)
+		if has || !known {
+			if err := r.quiet(h, r.s.Session); err != nil {
+				return h, r.s.Session, err
+			}
+			r.change(func(run *schedule.Run) { run.Session = r.s.Session })
+			return h, r.s.Session, r.send(h, r.s.Session, prompt)
+		}
+		// The member deleted the conversation: the runs start their own now.
+		_, _, _ = r.st.UpdateSchedule(r.s.ID, func(s *schedule.Schedule) bool {
+			changed := s.Session == r.s.Session
+			if changed {
+				s.Session = ""
+			}
+			return changed
+		})
+	}
 	session, err := h.CreateSession()
 	if err != nil {
 		return nil, "", err
@@ -552,6 +619,37 @@ func (r *scheduleRun) start(prompt string) (*chat.Hub, string, error) {
 	_ = h.RenameSession(session.ID, title)
 	r.change(func(run *schedule.Run) { run.Session = session.ID })
 	return h, session.ID, r.send(h, session.ID, prompt)
+}
+
+// errRecorded ends a run whose end start already recorded.
+var errRecorded = errors.New("recorded")
+
+// chatWait is how long a run that replies in a conversation waits for the
+// turn going on in it (the member is working there) before it is skipped.
+var chatWait = 30 * time.Minute
+
+// quiet waits until the conversation a run replies in is not in a turn and
+// waits for nobody, so the prompt is not taken into what goes on there. A
+// conversation that stays busy has the run skipped (errRecorded).
+func (r *scheduleRun) quiet(h *chat.Hub, session string) error {
+	deadline := time.Now().Add(chatWait)
+	for {
+		stand := h.Standing(session)
+		if !stand.Connected {
+			return errors.New("the assistant stopped")
+		}
+		if !stand.Busy && !stand.Waiting() {
+			return nil
+		}
+		if r.dropped() {
+			return errDropped
+		}
+		if time.Now().After(deadline) {
+			r.end(schedule.Skipped, schedule.WhyChat, "")
+			return errRecorded
+		}
+		time.Sleep(followEvery)
+	}
 }
 
 // again asks a watch's question once more, starting the assistant again if

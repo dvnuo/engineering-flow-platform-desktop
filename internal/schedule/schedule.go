@@ -1,6 +1,7 @@
 // Package schedule is what a scheduled conversation is and when it is due:
-// a prompt Spark sends to an assistant by itself, in a new conversation, at
-// the times the member set, or a task a Spark app declares, run with no one
+// a prompt Spark sends to an assistant by itself, in a new conversation or
+// in the one it replies in, at the times the member set (or confirmed, when
+// the assistant proposed it), or a task a Spark app declares, run with no one
 // watching. It holds the rules only; internal/desktop runs them.
 package schedule
 
@@ -25,6 +26,10 @@ const (
 	Weekly   = "weekly"   // on the days picked, at a time
 	Hourly   = "hourly"   // every few hours, from a time of day
 	Cron     = "cron"     // at the times a cron expression gives
+	// FirstUse runs once a day, the first time the member is at the computer
+	// from a time of day on (when they start it, or come back to it): it
+	// waits for them rather than being skipped, and is never let go as missed.
+	FirstUse = "firstuse"
 	// Watch asks again every few minutes, in one conversation, until the
 	// assistant says what it watches is over, or the hours run out. It starts
 	// when it is saved switched on, or by hand, and switches off at its end.
@@ -71,6 +76,7 @@ const (
 	WhyClosed  = "closed"  // Spark ended while it ran
 	WhyGaveUp  = "gaveup"  // a watch ran out of hours before it was over
 	WhyOff     = "off"     // the member switched a watch off
+	WhyChat    = "chat"    // the conversation it replies in stayed in a turn
 )
 
 // Limits and defaults.
@@ -149,8 +155,21 @@ type Schedule struct {
 	// or waits for them.
 	Notify bool `json:"notify"`
 	// Limit is the minutes a run may take before it is stopped.
-	Limit   int       `json:"limitMinutes"`
-	Created time.Time `json:"created"`
+	Limit int `json:"limitMinutes"`
+	// Session is the conversation the runs reply in; empty for a new
+	// conversation each run.
+	Session string `json:"session"`
+	// Origin is the conversation the assistant proposed the schedule from
+	// (efp schedule), where the member confirms it; empty for one the member
+	// made.
+	Origin string `json:"origin"`
+	// Proposed says the assistant proposed it and the member has not
+	// confirmed it yet: it is off, and switches on when they do.
+	Proposed bool `json:"proposed"`
+	// Replaces is a schedule of the same assistant the proposal takes the
+	// place of: it is removed when the member confirms.
+	Replaces string    `json:"replaces"`
+	Created  time.Time `json:"created"`
 	// Last is the latest time the rule came due that was dealt with (run,
 	// skipped or let go), or when the rule was last saved: it is due next at
 	// the first time after it.
@@ -220,6 +239,7 @@ func Clean(s Schedule) (Schedule, error) {
 			return s, errors.New("an app's task cannot be watched until done")
 		}
 		s.Agent, s.Prompt, s.Model, s.Effort, s.Files, s.Asks = "", "", "", "", nil, AsksWait
+		s.Session, s.Origin, s.Proposed, s.Replaces = "", "", false, ""
 		if s.Name == "" {
 			s.Name = s.Task
 		}
@@ -258,10 +278,18 @@ func Clean(s Schedule) (Schedule, error) {
 		return s, err
 	}
 	s.Rule = rule
+	s.Session = strings.TrimSpace(s.Session)
+	s.Origin = strings.TrimSpace(s.Origin)
+	s.Replaces = strings.TrimSpace(s.Replaces)
 	switch s.When {
 	case Anytime, Away, Here:
 	default:
 		return s, fmt.Errorf("unknown condition %q", s.When)
+	}
+	if rule.Kind == FirstUse {
+		// It waits for the member to be at the computer, which is its own
+		// condition; a time that passed while they were not is what it is for.
+		s.When, s.Missed, s.Wake = Anytime, MissedRun, false
 	}
 	if s.Idle <= 0 {
 		s.Idle = DefaultIdle
@@ -368,11 +396,11 @@ func cleanRule(r Rule) (Rule, error) {
 			return r, errors.New("pick the date and time")
 		}
 		r.Days, r.Hours = nil, 0
-	case Daily, Weekdays, Weekly, Hourly:
+	case Daily, Weekdays, Weekly, Hourly, FirstUse:
 		if _, _, ok := clock(r.At); !ok {
 			return r, errors.New("pick the time of day")
 		}
-		if r.Kind == Weekly {
+		if r.Kind == Weekly || r.Kind == FirstUse {
 			days := []int{}
 			for _, d := range r.Days {
 				if d >= 0 && d <= 6 && !slices.Contains(days, d) {
@@ -380,8 +408,11 @@ func cleanRule(r Rule) (Rule, error) {
 				}
 			}
 			slices.Sort(days)
-			if len(days) == 0 {
+			switch {
+			case len(days) == 0 && r.Kind == Weekly:
 				return r, errors.New("pick the days of the week")
+			case len(days) == 0 || len(days) == 7:
+				days = nil // every day
 			}
 			r.Days = days
 		} else {
@@ -441,7 +472,7 @@ func Next(r Rule, after time.Time) time.Time {
 		}
 		n := after.Sub(start)/step + 1
 		return start.Add(n * step)
-	case Daily, Weekdays, Weekly:
+	case Daily, Weekdays, Weekly, FirstUse:
 		hour, minute, ok := clock(r.At)
 		if !ok {
 			return time.Time{}
@@ -463,6 +494,8 @@ func onDay(r Rule, day time.Weekday) bool {
 		return day >= time.Monday && day <= time.Friday
 	case Weekly:
 		return slices.Contains(r.Days, int(day))
+	case FirstUse:
+		return len(r.Days) == 0 || slices.Contains(r.Days, int(day))
 	}
 	return true
 }
@@ -544,6 +577,17 @@ type Presence struct {
 	Known  bool          // false when this computer cannot tell
 	Locked bool          // the screen is locked, or the session is not on the screen
 	Idle   time.Duration // since the keyboard or the mouse was last used
+}
+
+// AtComputer says whether the member is at the computer, for a FirstUse
+// schedule: the screen is unlocked and they used it within the schedule's
+// idle minutes. A computer that cannot tell counts as yes: the run would
+// otherwise never come.
+func AtComputer(s Schedule, p Presence) bool {
+	if !p.Known {
+		return true
+	}
+	return !p.Locked && p.Idle < time.Duration(max(s.Idle, 1))*time.Minute
 }
 
 // Allowed says whether a run due now may go ahead under the schedule's

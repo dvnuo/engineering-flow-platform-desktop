@@ -22,6 +22,7 @@ import { Starters, useStarters, Welcome } from './Starters';
 import { previewClick } from '../panel/Preview';
 import { stateLabel } from '../agents/Sidebar';
 import { DiffView, Markdown, Reasoning, TodoCard, ToolRow, useToolLabel, WorkGroup } from './Tools';
+import { ProposalCard, ScheduleNote, useProposals } from '../schedules/Proposal';
 
 export function ChatView() {
   const t = useT();
@@ -269,7 +270,8 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
 
   // What the agent waits for is brought into view, from where the view is
   // going: the message held at the top, while one is.
-  const waiting = [...chat.permissions.map((p) => p.id), ...chat.questions.map((q) => q.id)].join(' ');
+  const proposals = useProposals(agent.name, useStore((s) => s.session));
+  const waiting = [...chat.permissions.map((p) => p.id), ...chat.questions.map((q) => q.id), ...proposals.filter((s) => s.proposed).map((s) => s.id)].join(' ');
   useLayoutEffect(() => {
     const el = scroller.current;
     const card = el?.querySelector<HTMLElement>('.question, .permission');
@@ -431,6 +433,8 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
           {/* What the agent waits for comes right after the step that asks it. */}
           {chat.questions.map((q) => <QuestionCard key={q.id} request={q} />)}
           {chat.permissions.map((p) => <PermissionCard key={p.id} permission={p} />)}
+          {/* A schedule the assistant proposed here waits for the member too, once the turn is over. */}
+          {!chat.busy && proposals.map((s) => (s.proposed ? <ProposalCard key={s.id} schedule={s} /> : <ScheduleNote key={s.id} schedule={s} />))}
           {(chat.busy || shown.length > 0) && (
             <Presence chat={chat} lastPart={lastPart} agent={agent} quiet={writing} wentWrong={wentWrong} stopped={stopped} />
           )}
