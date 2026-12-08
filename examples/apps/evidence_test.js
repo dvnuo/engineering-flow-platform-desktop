@@ -260,26 +260,39 @@ test("a retest passes when every defect is in a status the member named", () => 
   assert.ok(!U.defectsDone([closed], ""));
 });
 
-test("the retest's evidence is what the defects got after the case was run", () => {
+test("the retest's evidence is what the defects got after their fix", () => {
   assert.strictEqual(U.jiraTime("2026-12-08T10:15:30.000+0800"), Date.UTC(2026, 11, 8, 2, 15, 30));
   assert.strictEqual(U.jiraTime("2026-12-08T10:15:30.000+08:00"), Date.UTC(2026, 11, 8, 2, 15, 30));
   assert.strictEqual(U.jiraTime("yesterday"), 0);
-  const ran = Date.UTC(2026, 11, 8, 2, 0, 0);
-  const at = (minutes) => "2026-12-08T10:" + String(minutes).padStart(2, "0") + ":00.000+0800";
+  const ran = Date.UTC(2026, 11, 7, 7, 0, 0); // 15:00 on the 7th, Hong Kong time
+  const on8 = (time) => "2026-12-08T" + time + ":00.000+0800";
+  const moved = (time, from, to) => ({ created: on8(time), items: [{ field: "assignee" }, { field: "status", fromString: from, toString: to }] });
   const bug1 = U.issueOf({ key: "BUG-1", fields: { status: { name: "Closed" }, attachment: [
-    { id: 11, filename: "failure.png", size: 5, created: "2026-12-07T09:00:00.000+0800" },
-    { id: 12, filename: "retest.PNG", size: 6, created: at(30) },
-    { id: 13, filename: "log.txt", size: 7, created: at(31) },
-    { id: 14, filename: "retest.mp4", size: 8, created: at(20) },
-  ] } });
+    { id: 11, filename: "failure.png", size: 5, created: "2026-12-07T15:02:00.000+0800" }, // filed with it, after the case failed
+    { id: 15, filename: "fixing.png", size: 5, created: on8("09:10") },                    // the developer's, before the fix
+    { id: 12, filename: "retest.PNG", size: 6, created: on8("09:30") },
+    { id: 13, filename: "log.txt", size: 7, created: on8("09:31") },
+    { id: 14, filename: "retest.mp4", size: 8, created: on8("09:25") },
+  ] }, changelog: { histories: [moved("09:40", "Resolved", "Closed"), moved("09:00", "Open", "In Progress"), moved("09:20", "In Progress", "Resolved")] } });
   assert.strictEqual(bug1.status, "Closed");
-  assert.deepStrictEqual(bug1.attachments.map((a) => a.id), ["11", "12", "13", "14"]);
-  const bug2 = U.issueOf({ key: "BUG-2", fields: { attachment: [{ id: 12, filename: "retest.PNG", size: 6, created: at(30) }, { id: 21, filename: "b.jpg", created: at(40) }] } });
-  assert.strictEqual(bug2.status, "");
-  const got = U.retestEvidence([bug1, bug2], ran);
-  assert.deepStrictEqual(got.map((a) => [a.id, a.kind, a.defect]), [["14", "video", "BUG-1"], ["12", "picture", "BUG-1"], ["21", "picture", "BUG-2"]]);
-  assert.deepStrictEqual(U.retestEvidence([bug1], 0), [], "no time the case was run, no evidence");
-  assert.deepStrictEqual(U.issueOf(null), { key: "", status: "", attachments: [] });
+  assert.deepStrictEqual(bug1.attachments.map((a) => a.id), ["11", "15", "12", "13", "14"]);
+  assert.deepStrictEqual(bug1.changes.map((c) => c.to), ["In Progress", "Resolved", "Closed"]);
+  // The fix: the last move to a status that is not a retested one.
+  assert.strictEqual(U.fixedAt(bug1, "Closed, Verified"), Date.parse("2026-12-08T09:20:00+08:00"));
+  assert.strictEqual(U.fixedAt(bug1, "Closed, Resolved"), Date.parse("2026-12-08T09:00:00+08:00"));
+  // Reopened, fixed again: the second fix.
+  const bug2 = U.issueOf({ key: "BUG-2", fields: { status: { name: "verified" }, attachment: [
+    { id: 12, filename: "retest.PNG", size: 6, created: on8("09:30") }, { id: 21, filename: "first try.jpg", created: on8("09:05") }, { id: 22, filename: "b.jpg", created: on8("09:50") },
+  ] }, changelog: { histories: [moved("09:00", "Open", "Resolved"), moved("09:10", "Resolved", "Reopened"), moved("09:45", "Reopened", "Resolved"), moved("09:55", "Resolved", "Verified")] } });
+  const got = U.retestEvidence([bug1, bug2], ran, "Closed, Verified");
+  assert.deepStrictEqual(got.map((a) => [a.id, a.kind, a.defect]), [["14", "video", "BUG-1"], ["12", "picture", "BUG-1"], ["22", "picture", "BUG-2"]]);
+  // A defect whose history does not say when it was fixed gives nothing: what it was filed with is its failure.
+  const quiet = U.issueOf({ key: "BUG-3", fields: { status: { name: "Closed" }, attachment: [{ id: 31, filename: "x.png", created: on8("09:00") }] } });
+  assert.deepStrictEqual(quiet.changes, []);
+  assert.deepStrictEqual(U.retestEvidence([quiet], ran, "Closed"), []);
+  // The case run after the fix: only what came after it.
+  assert.deepStrictEqual(U.retestEvidence([bug1], Date.parse("2026-12-08T09:28:00+08:00"), "Closed").map((a) => a.id), ["12"]);
+  assert.deepStrictEqual(U.issueOf(null), { key: "", status: "", attachments: [], changes: [] });
 });
 
 test("a retest's file is named for its case, the same each time", () => {

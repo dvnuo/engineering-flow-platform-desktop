@@ -67,7 +67,7 @@
     unreadable: "the picture could not be read",
     markHome: "This is the home screen",
     markHomeTitle: "Mark this picture as the phone's home screen, taken between one case and the next: Split by home screen cuts the Inbox at pictures like it.",
-    marked: "Marked. {n} home screens are known: Split by home screen in the Inbox uses them.",
+    marked: "Marked as a home screen. Home screens known: {n}. Split by home screen in the Inbox uses them.",
     forgetHomes: "Forget the marked home screens ({n})",
     forgotHomes: "The marked home screens are forgotten.",
     markFirst: "Mark a home screen first: select a screenshot of the phone's home screen and press This is the home screen.",

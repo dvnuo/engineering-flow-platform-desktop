@@ -541,18 +541,18 @@
   }
 
   // A case's defects read again: their statuses, and the pictures and
-  // recordings put on them since the case was run. issues keeps the defects
-  // read in one go, as one may be linked to several cases.
+  // recordings put on them after their fix. issues keeps the defects read in
+  // one go, as one may be linked to several cases.
   async function checkRetest(e, issues) {
     var item = retestItem(e.key);
     var read = [];
     for (var i = 0; i < e.defects.length; i++) {
       var key = e.defects[i].key;
-      if (!issues[key]) issues[key] = U.issueOf(await tool("jira", ["issue", "get", key, "--fields", "attachment,status"]));
+      if (!issues[key]) issues[key] = U.issueOf(await tool("jira", ["issue", "get", key, "--fields", "attachment,status", "--expand", "changelog"]));
       read.push(issues[key]);
     }
     item.defects = e.defects.map(function (d, i) { return { key: d.key, status: read[i].status || d.status, summary: d.summary }; });
-    item.evidence = U.retestEvidence(read, e.executedOn);
+    item.evidence = U.retestEvidence(read, e.executedOn, state.settings.retestStatuses);
     return item;
   }
 
@@ -989,7 +989,8 @@
             h("input", { id: "retestStatuses", type: "text", value: s.retestStatuses, placeholder: DONE_STATUSES, onchange: function (e) {
               s.retestStatuses = e.target.value.trim() || DONE_STATUSES;
               save();
-              redraw();
+              // Which change was the fix depends on the statuses: the evidence is found again.
+              UI.step(async function () { await checkRetests(); redraw(); });
             } }),
           ]),
         ]),

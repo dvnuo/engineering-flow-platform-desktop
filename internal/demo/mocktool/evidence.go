@@ -19,9 +19,9 @@ import (
 // change written to it is what the next read finds.
 //
 // Three cases ran on 7 December 2026 at 15:00, Hong Kong time: DEMO-202
-// failed on DEMO-313, still being fixed; DEMO-203 failed on DEMO-311, closed
-// since, with two screenshots of the retest; DEMO-204 was blocked by
-// DEMO-312, verified since.
+// failed on DEMO-313, still being fixed; DEMO-203 failed on DEMO-311,
+// resolved and closed since, with two screenshots of the retest; DEMO-204 was
+// blocked by DEMO-312, resolved and verified since.
 
 const demoRan = 1796626800000 // 2026-12-07 15:00 in Hong Kong, in ms
 
@@ -35,25 +35,41 @@ var demoCases = []obj{
 		"executionDefects": []obj{{"defectKey": "DEMO-312", "defectStatus": "Verified", "defectSummary": "Settings close when opened"}}},
 }
 
-// The defects, as `jira issue get --fields attachment,status` gives them:
-// what each was filed with on the 7th, and what its retest added on the 8th.
+// The defects, as `jira issue get --fields attachment,status --expand
+// changelog` gives them: what each was filed with on the 7th, when it was
+// fixed, and what its retest added after.
 var demoDefects = map[string]obj{
 	"DEMO-311": demoIssue("DEMO-311", "Closed", []obj{
 		{"id": "70011", "filename": "DEMO-311 no reset mail.png", "size": 48211, "created": "2026-12-07T15:02:10.000+0800"},
 		{"id": "70012", "filename": "Screenshot_20261208_093012.png", "size": 51200, "created": "2026-12-08T09:30:12.000+0800"},
 		{"id": "70013", "filename": "Screenshot_20261208_093140.png", "size": 49920, "created": "2026-12-08T09:31:40.000+0800"},
 		{"id": "70014", "filename": "retest notes.txt", "size": 120, "created": "2026-12-08T09:32:00.000+0800"},
-	}),
+	}, "2026-12-07T16:00:00.000+0800 Open In Progress", "2026-12-08T09:20:00.000+0800 In Progress Resolved", "2026-12-08T09:35:00.000+0800 Resolved Closed"),
 	"DEMO-312": demoIssue("DEMO-312", "Verified", []obj{
 		{"id": "70021", "filename": "settings closing.png", "size": 40960, "created": "2026-12-07T15:05:00.000+0800"},
-	}),
+		{"id": "70022", "filename": "settings open.png", "size": 41200, "created": "2026-12-08T08:45:00.000+0800"},
+	}, "2026-12-08T08:30:00.000+0800 Open Resolved", "2026-12-08T08:50:00.000+0800 Resolved Verified"),
 	"DEMO-313": demoIssue("DEMO-313", "In Progress", []obj{
 		{"id": "70031", "filename": "prompt twice.png", "size": 39000, "created": "2026-12-07T15:01:00.000+0800"},
-	}),
+	}, "2026-12-08T10:00:00.000+0800 Open In Progress"),
 }
 
-func demoIssue(key, status string, attachments []obj) obj {
-	return obj{"key": key, "fields": obj{"status": obj{"name": status}, "attachment": attachments}}
+// demoIssue is an issue with its status changes, each "time from to" (the
+// statuses one or two words: Open, In Progress, Resolved, Closed, Verified).
+func demoIssue(key, status string, attachments []obj, changes ...string) obj {
+	histories := []obj{}
+	for _, c := range changes {
+		at, rest, _ := strings.Cut(c, " ")
+		from, to := rest, ""
+		for _, s := range []string{"In Progress", "Open", "Resolved", "Closed", "Verified"} {
+			if strings.HasSuffix(rest, " "+s) {
+				from, to = strings.TrimSuffix(rest, " "+s), s
+				break
+			}
+		}
+		histories = append(histories, obj{"created": at, "items": []obj{{"field": "status", "fromString": from, "toString": to}}})
+	}
+	return obj{"key": key, "fields": obj{"status": obj{"name": status}, "attachment": attachments}, "changelog": obj{"histories": histories}}
 }
 
 // demoAttachment is a defect's attachment of that id, or nil.

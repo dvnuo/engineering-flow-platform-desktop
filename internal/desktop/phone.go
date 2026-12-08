@@ -137,7 +137,7 @@ func phoneCommand(ctx context.Context, bridge devices.Bridge, call hosttools.Bui
 		w.Flush()
 		return b.String(), nil
 	case "media":
-		p, err := parseScheduleArgs(call.Args[1:], []string{"--phone", "--limit"}, nil)
+		p, err := parseScheduleArgs(call.Args[1:], []string{"phone", "limit"}, nil)
 		if err != nil {
 			return "", err
 		}
@@ -145,14 +145,14 @@ func phoneCommand(ctx context.Context, bridge devices.Bridge, call hosttools.Bui
 			return "", errors.New("media takes only --phone and --limit")
 		}
 		limit := 20
-		if v := p.one("--limit"); v != "" {
+		if v := p.one("limit"); v != "" {
 			n, err := strconv.Atoi(v)
 			if err != nil || n < 1 || n > 500 {
 				return "", errors.New("--limit is a number from 1 to 500")
 			}
 			limit = n
 		}
-		serial, err := phoneSerial(ctx, bridge, p.one("--phone"))
+		serial, err := phoneSerial(ctx, bridge, p.one("phone"))
 		if err != nil {
 			return "", err
 		}
@@ -178,7 +178,7 @@ func phoneCommand(ctx context.Context, bridge devices.Bridge, call hosttools.Bui
 		}
 		return b.String(), nil
 	case "pull":
-		p, err := parseScheduleArgs(call.Args[1:], []string{"--phone", "--to"}, nil)
+		p, err := parseScheduleArgs(call.Args[1:], []string{"phone", "to"}, nil)
 		if err != nil {
 			return "", err
 		}
@@ -186,14 +186,14 @@ func phoneCommand(ctx context.Context, bridge devices.Bridge, call hosttools.Bui
 			return "", errors.New("name 1 to 100 of the paths efp phone media lists")
 		}
 		to := "/workspace/phone"
-		if v := p.one("--to"); v != "" {
+		if v := p.one("to"); v != "" {
 			to = v
 		}
 		dir, ok := call.Host(to)
 		if !ok {
 			return "", fmt.Errorf("%s is not in /workspace", to)
 		}
-		serial, err := phoneSerial(ctx, bridge, p.one("--phone"))
+		serial, err := phoneSerial(ctx, bridge, p.one("phone"))
 		if err != nil {
 			return "", err
 		}
@@ -222,14 +222,14 @@ func phoneCommand(ctx context.Context, bridge devices.Bridge, call hosttools.Bui
 		}
 		return b.String(), nil
 	case "shot":
-		p, err := parseScheduleArgs(call.Args[1:], []string{"--phone"}, nil)
+		p, err := parseScheduleArgs(call.Args[1:], []string{"phone"}, nil)
 		if err != nil {
 			return "", err
 		}
 		if len(p.words) > 1 {
 			return "", errors.New("shot takes one name at most")
 		}
-		serial, err := phoneSerial(ctx, bridge, p.one("--phone"))
+		serial, err := phoneSerial(ctx, bridge, p.one("phone"))
 		if err != nil {
 			return "", err
 		}

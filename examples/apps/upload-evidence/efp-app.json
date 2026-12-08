@@ -9,7 +9,7 @@
     {
       "id": "retest",
       "name": "Sync defect retests",
-      "description": "In the Zephyr cycle chosen in the app: a failed case whose defects are all retested gets the pictures and recordings added to them, in its folder and on its execution, and passes; a blocked one goes back to Unexecuted."
+      "description": "In the Zephyr cycle chosen in the app: a failed case whose defects are all retested gets the pictures and recordings added to them after the fix, in its folder and on its execution, and passes; a blocked one goes back to Unexecuted."
     }
   ]
 }

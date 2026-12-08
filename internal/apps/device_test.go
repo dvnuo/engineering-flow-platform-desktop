@@ -2,6 +2,7 @@ package apps
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,8 +63,15 @@ func TestPullingAPhonesScreenshotsIntoAFolder(t *testing.T) {
 	w, phone, _ := phoneWorld(t)
 	sess := w.open(t, PermissionFiles, PermissionDevice)
 	got, e := call(t, w, sess, "spark.device.phones", nil)
-	if e != nil || len(got["phones"].([]any)) != 1 {
+	if e != nil || len(got["phones"].([]any)) != 3 {
 		t.Fatalf("%v %v", got, e)
+	}
+	// Each phone says its kind and what it can do.
+	for i, want := range []string{"android true true", "harmony true true", "ios false false"} {
+		p := got["phones"].([]any)[i].(map[string]any)
+		if have := fmt.Sprint(p["platform"], " ", p["canScreenshot"], " ", p["canRemove"]); have != want {
+			t.Errorf("phone %d: %s, want %s", i, have, want)
+		}
 	}
 	got, e = call(t, w, sess, "spark.device.media", map[string]any{"serial": "demo-phone"})
 	if e != nil {
@@ -153,6 +161,15 @@ func TestAScreenshotOfThePhone(t *testing.T) {
 	}
 	if _, e := call(t, w, sess, "spark.device.screenshot", map[string]any{"serial": "demo-phone", "folder": "app", "path": "shots/now.txt"}); e == nil || e.Code != CodeBadParams {
 		t.Fatalf("not a .png: %v", e)
+	}
+	// An iPhone takes one only by its buttons, and keeps its files.
+	if _, e := call(t, w, sess, "spark.device.screenshot", map[string]any{"serial": "demo-iphone", "folder": "app", "path": "shots/i.png"}); e == nil || e.Code != CodeFailed {
+		t.Fatalf("an iPhone's screenshot: %v", e)
+	}
+	media, _ := call(t, w, sess, "spark.device.media", map[string]any{"serial": "demo-iphone"})
+	first := media["files"].([]any)[0].(map[string]any)["path"]
+	if _, e := call(t, w, sess, "spark.device.remove", map[string]any{"serial": "demo-iphone", "paths": []any{first}}); e == nil || e.Code != CodeFailed {
+		t.Fatalf("removed from an iPhone: %v", e)
 	}
 }
 

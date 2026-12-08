@@ -115,29 +115,52 @@
     return isNaN(ms) ? 0 : ms;
   }
 
-  // An issue as `jira issue get --fields attachment,status` gives it: its
-  // status's name and its attachments [{id, name, size, created (ms)}].
+  // An issue as `jira issue get --fields attachment,status --expand
+  // changelog` gives it: its status's name, its attachments [{id, name, size,
+  // created (ms)}] and its status changes [{at (ms), to}], oldest first.
   function issueOf(data) {
     var f = (data && data.fields) || {};
+    var histories = (data && data.changelog && Array.isArray(data.changelog.histories)) ? data.changelog.histories : [];
+    var changes = [];
+    histories.forEach(function (h) {
+      (h && Array.isArray(h.items) ? h.items : []).forEach(function (item) {
+        if (item && item.field === "status") changes.push({ at: jiraTime(h.created), to: String(item.toString || "") });
+      });
+    });
     return {
       key: String((data && data.key) || ""),
       status: String((f.status && f.status.name) || ""),
       attachments: (Array.isArray(f.attachment) ? f.attachment : []).filter(function (a) { return a && a.id !== undefined; }).map(function (a) {
         return { id: String(a.id), name: String(a.filename || ""), size: Number(a.size) || 0, created: jiraTime(a.created) };
       }),
+      changes: changes.filter(function (c) { return c.at; }).sort(function (a, b) { return a.at - b.at; }),
     };
   }
 
+  // When a defect's fix was handed over for its retest: the last time it
+  // moved to a status that is not one of the retested ones (Resolved, say),
+  // or 0 when its history shows none.
+  function fixedAt(issue, statuses) {
+    var done = statusList(statuses), at = 0;
+    (issue.changes || []).forEach(function (c) {
+      if (done.indexOf(c.to.trim().toLowerCase()) < 0) at = Math.max(at, c.at);
+    });
+    return at;
+  }
+
   // The retest's evidence: the pictures and recordings put on the defects
-  // after the case was run (since, ms), oldest first, each once. With no time
-  // the case was run, none: what the defect was filed with is not a retest.
-  function retestEvidence(issues, since) {
-    if (!since) return [];
+  // after their fix (and after the case was run, since, ms), oldest first,
+  // each once. What a defect was filed with shows its failure, not its
+  // retest: a defect whose history does not say when it was fixed gives none.
+  function retestEvidence(issues, since, statuses) {
     var seen = {}, out = [];
     (issues || []).forEach(function (issue) {
+      var fixed = fixedAt(issue, statuses);
+      if (!fixed) return;
+      var after = Math.max(fixed, since || 0);
       issue.attachments.forEach(function (a) {
         var kind = E.kindOf(a.name);
-        if (seen[a.id] || a.created <= since || (kind !== "picture" && kind !== "video")) return;
+        if (seen[a.id] || a.created <= after || (kind !== "picture" && kind !== "video")) return;
         seen[a.id] = true;
         out.push({ id: a.id, name: a.name, size: a.size, created: a.created, kind: kind, defect: issue.key });
       });
@@ -424,7 +447,7 @@
   var api = {
     casesFrom: casesFrom, versionsOf: versionsOf, cyclesOf: cyclesOf, executionsOf: executionsOf, stepsOf: stepsOf, checkPoints: checkPoints,
     retestKind: retestKind, retestCases: retestCases, statusList: statusList, defectDone: defectDone, defectsDone: defectsDone,
-    jiraTime: jiraTime, issueOf: issueOf, retestEvidence: retestEvidence, retestStatus: retestStatus, retestFileName: retestFileName, argText: argText,
+    jiraTime: jiraTime, issueOf: issueOf, fixedAt: fixedAt, retestEvidence: retestEvidence, retestStatus: retestStatus, retestFileName: retestFileName, argText: argText,
     tables: tables, textOf: textOf, escapeXml: escapeXml, statusCell: statusCell, evidenceCell: evidenceCell, editCells: editCells,
     rowsFor: rowsFor, guessColumns: guessColumns,
     reviewLayout: reviewLayout, readReview: readReview, reviewPassed: reviewPassed, reviewKey: reviewKey, reviewPrompt: reviewPrompt,

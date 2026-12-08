@@ -45,9 +45,15 @@ func TestTheDemoAnswersTheUploadEvidenceApp(t *testing.T) {
 	if failed["issueKey"] != "DEMO-203" || failed["executionStatus"] != "2" || failed["executionDefects"].([]any)[0].(map[string]any)["defectKey"] != "DEMO-311" {
 		t.Fatalf("the failed case: %v", failed)
 	}
-	defect := run(t, "jira", "issue", "get", "DEMO-311", "--fields", "attachment,status", "--json")["data"].(map[string]any)["fields"].(map[string]any)
+	issue := run(t, "jira", "issue", "get", "DEMO-311", "--fields", "attachment,status", "--expand", "changelog", "--json")["data"].(map[string]any)
+	defect := issue["fields"].(map[string]any)
 	if defect["status"].(map[string]any)["name"] != "Closed" || len(defect["attachment"].([]any)) != 4 {
 		t.Fatalf("the defect: %v", defect)
+	}
+	changes := issue["changelog"].(map[string]any)["histories"].([]any)
+	fixed := changes[1].(map[string]any)["items"].([]any)[0].(map[string]any)
+	if len(changes) != 3 || fixed["fromString"] != "In Progress" || fixed["toString"] != "Resolved" {
+		t.Fatalf("its changes: %v", changes)
 	}
 	saved := filepath.Join(dir, "retest.png")
 	run(t, "jira", "attachment", "download", "70012", "--output", saved, "--json")
