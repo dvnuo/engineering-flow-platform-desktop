@@ -14,7 +14,7 @@ import (
 	"engineering-flow-platform-spark/internal/hosttools"
 )
 
-// The phones plugged into this computer (the device permission) and the
+// The phones plugged into this computer, of every kind (the device permission), and the
 // member's image model (the model permission), for apps that collect test
 // evidence. A phone's file is named only once the phone lists it among its
 // screenshots and recordings (internal/devices); what is copied lands in a
@@ -48,7 +48,8 @@ func deviceError(err error) error {
 	switch {
 	case errors.As(err, &e):
 		return e
-	case errors.Is(err, devices.ErrNoADB), errors.Is(err, devices.ErrNoPhone), errors.Is(err, devices.ErrNotMedia):
+	case errors.Is(err, devices.ErrNoTools), errors.Is(err, devices.ErrNoADB), errors.Is(err, devices.ErrNoHDC), errors.Is(err, devices.ErrNoApple),
+		errors.Is(err, devices.ErrNoPhone), errors.Is(err, devices.ErrNotMedia):
 		return fail(CodeNotFound, "%s", err.Error())
 	}
 	return fail(CodeFailed, "%s", err.Error())

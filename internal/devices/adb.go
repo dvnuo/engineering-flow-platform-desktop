@@ -189,7 +189,7 @@ func parsePhones(out string) []Phone {
 		if len(fields) < 2 || !ValidSerial(fields[0]) || strings.HasPrefix(line, "List of") {
 			continue
 		}
-		p := Phone{Serial: fields[0], State: fields[1]}
+		p := Phone{Serial: fields[0], State: fields[1], Platform: Android, CanScreenshot: true, CanRemove: true}
 		if p.State == "no" && len(fields) > 2 { // "no permissions (...)" on Linux
 			p.State = "no permissions"
 		}

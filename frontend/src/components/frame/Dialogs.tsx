@@ -398,6 +398,16 @@ function SettingsDialog() {
           />
         </div>
         {env.browser && <BrowserSetting off={env.settings.noBrowser} onPick={(noBrowser) => apply({ noBrowser })} />}
+        <div className="setting" data-setting="phones">
+          <span className="setting-main">
+            <span className="setting-name">{t('phonesSetting')}</span>
+            <small className="setting-hint">{t('phonesSettingHint')}</small>
+          </span>
+          <Segmented
+            label={t('phonesSetting')} value={env.settings.noPhones ? 'off' : 'on'} onPick={(v) => apply({ noPhones: v === 'off' })}
+            options={[{ value: 'on', label: t('browserOn') }, { value: 'off', label: t('browserOff') }]}
+          />
+        </div>
         {env.signIn && (
           <div className="setting" data-setting="sign-in">
             <span className="setting-main">

@@ -20,6 +20,9 @@ func TestMain(m *testing.M) {
 	if os.Getenv(fakeEnv) != "" {
 		os.Exit(fakeADB(os.Args[1:]))
 	}
+	if os.Getenv(fakeHDCEnv) != "" {
+		os.Exit(fakeHDC(os.Args[1:]))
+	}
 	os.Exit(m.Run())
 }
 
@@ -87,7 +90,8 @@ func TestPhonesAndTheirMedia(t *testing.T) {
 	a, log := fake(t)
 	ctx := context.Background()
 	phones, err := a.Phones(ctx)
-	if err != nil || len(phones) != 2 || phones[0] != (Phone{"P1", "Pixel 7", "device"}) || phones[1] != (Phone{"P2", "P2", "unauthorized"}) {
+	if err != nil || len(phones) != 2 || phones[0] != (Phone{Serial: "P1", Model: "Pixel 7", State: "device", Platform: Android, CanScreenshot: true, CanRemove: true}) ||
+		phones[1] != (Phone{Serial: "P2", Model: "P2", State: "unauthorized", Platform: Android, CanScreenshot: true, CanRemove: true}) {
 		t.Fatalf("%+v %v", phones, err)
 	}
 	list, err := a.Media(ctx, "P1")

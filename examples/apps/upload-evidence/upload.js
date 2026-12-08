@@ -51,13 +51,163 @@
     }).sort(function (a, b) { return E.naturalCompare(a.name, b.name); });
   }
 
-  // A cycle's executions: one per case, highest ID first.
+  // Zephyr's own execution statuses, for an answer that does not list its own.
+  var STATUSES = { "1": "PASS", "2": "FAIL", "3": "WIP", "4": "BLOCKED", "-1": "UNEXECUTED" };
+
+  // A cycle's executions: one per case, highest ID first, each with its
+  // status's name (upper case), when it was last run (ms, 0 when never) and
+  // the defects linked to it [{key, status, summary}].
   function executionsOf(data) {
     var list = data && data.executions;
     if (list && !Array.isArray(list)) list = Object.keys(list).map(function (k) { return list[k]; });
+    var names = {};
+    var map = data && data.status;
+    if (map && typeof map === "object") {
+      Object.keys(map).forEach(function (k) {
+        var s = map[k];
+        if (s && s.name) names[String(s.id !== undefined ? s.id : k)] = String(s.name).toUpperCase();
+      });
+    }
     return (list || []).filter(function (e) { return e && e.issueKey; }).map(function (e) {
-      return { id: String(e.id), key: String(e.issueKey), summary: String(e.summary || e.issueSummary || "") };
+      var sid = e.executionStatus === undefined || e.executionStatus === null ? "-1" : String(e.executionStatus);
+      return {
+        id: String(e.id), key: String(e.issueKey), summary: String(e.summary || e.issueSummary || ""),
+        status: names[sid] || STATUSES[sid] || sid,
+        executedOn: Number(e.executedOnVal) || 0,
+        defects: (Array.isArray(e.executionDefects) ? e.executionDefects : []).filter(function (d) { return d && d.defectKey; }).map(function (d) {
+          return { key: String(d.defectKey), status: String(d.defectStatus || ""), summary: String(d.defectSummary || "") };
+        }),
+      };
     }).sort(function (a, b) { return E.compareIds(b.key, a.key); });
+  }
+
+  // ---- defect retests ----------------------------------------------------------------------
+
+  // What a retest can change of an execution: "fail" or "blocked", else "".
+  function retestKind(execution) {
+    var s = String((execution && execution.status) || "").toUpperCase();
+    return /^FAIL(ED)?$/.test(s) ? "fail" : s === "BLOCKED" ? "blocked" : "";
+  }
+
+  // The cases a retest could change: failed or blocked, with a defect linked.
+  function retestCases(executions) {
+    return (executions || []).filter(function (e) { return retestKind(e) && e.defects && e.defects.length; });
+  }
+
+  // The statuses the member wrote ("Closed, Verified"), compared without case.
+  function statusList(text) {
+    return String(text || "").split(/[,，;；\n]/).map(function (s) { return s.trim().toLowerCase(); }).filter(Boolean);
+  }
+
+  // Whether a defect's status is one that says it was retested.
+  function defectDone(defect, statuses) {
+    return statusList(statuses).indexOf(String(defect.status || "").trim().toLowerCase()) >= 0;
+  }
+
+  // Whether every defect of a case says it was retested.
+  function defectsDone(defects, statuses) {
+    return Boolean(defects && defects.length) && defects.every(function (d) { return defectDone(d, statuses); });
+  }
+
+  // A time as Jira writes it ("2026-12-08T10:15:30.000+0800") in ms, 0 when unreadable.
+  function jiraTime(text) {
+    var ms = Date.parse(String(text || "").replace(/([+-]\d\d)(\d\d)$/, "$1:$2"));
+    return isNaN(ms) ? 0 : ms;
+  }
+
+  // An issue as `jira issue get --fields attachment,status --expand
+  // changelog` gives it: its status's name, its attachments [{id, name, size,
+  // created (ms)}] and its status changes [{at (ms), to}], oldest first.
+  function issueOf(data) {
+    var f = (data && data.fields) || {};
+    var histories = (data && data.changelog && Array.isArray(data.changelog.histories)) ? data.changelog.histories : [];
+    var changes = [];
+    histories.forEach(function (h) {
+      (h && Array.isArray(h.items) ? h.items : []).forEach(function (item) {
+        if (item && item.field === "status") changes.push({ at: jiraTime(h.created), to: String(item.toString || "") });
+      });
+    });
+    return {
+      key: String((data && data.key) || ""),
+      status: String((f.status && f.status.name) || ""),
+      attachments: (Array.isArray(f.attachment) ? f.attachment : []).filter(function (a) { return a && a.id !== undefined; }).map(function (a) {
+        return { id: String(a.id), name: String(a.filename || ""), size: Number(a.size) || 0, created: jiraTime(a.created) };
+      }),
+      changes: changes.filter(function (c) { return c.at; }).sort(function (a, b) { return a.at - b.at; }),
+    };
+  }
+
+  // When a defect's fix was handed over for its retest: the last time it
+  // moved to a status that is not one of the retested ones (Resolved, say),
+  // or 0 when its history shows none.
+  function fixedAt(issue, statuses) {
+    var done = statusList(statuses), at = 0;
+    (issue.changes || []).forEach(function (c) {
+      if (done.indexOf(c.to.trim().toLowerCase()) < 0) at = Math.max(at, c.at);
+    });
+    return at;
+  }
+
+  // The retest's evidence: the pictures and recordings put on the defects
+  // after their fix (and after the case was run, since, ms), oldest first,
+  // each once. What a defect was filed with shows its failure, not its
+  // retest: a defect whose history does not say when it was fixed gives none.
+  function retestEvidence(issues, since, statuses) {
+    var seen = {}, out = [];
+    (issues || []).forEach(function (issue) {
+      var fixed = fixedAt(issue, statuses);
+      if (!fixed) return;
+      var after = Math.max(fixed, since || 0);
+      issue.attachments.forEach(function (a) {
+        var kind = E.kindOf(a.name);
+        if (seen[a.id] || a.created <= after || (kind !== "picture" && kind !== "video")) return;
+        seen[a.id] = true;
+        out.push({ id: a.id, name: a.name, size: a.size, created: a.created, kind: kind, defect: issue.key });
+      });
+    });
+    return out.sort(function (a, b) { return a.created - b.created || E.naturalCompare(a.name, b.name); });
+  }
+
+  // The status a retest gives: a failed case passed, a blocked one is to be run again.
+  function retestStatus(kind) { return kind === "fail" ? "PASS" : "UNEXECUTED"; }
+
+  // The name a defect's attachment is kept under in the case's folder: the
+  // case's ID first and no other ID in it (a file is the case its name holds
+  // the ID of), the attachment's id making it the same each time.
+  function retestFileName(caseKey, attachment) {
+    var ext = E.extension(attachment.name);
+    var rest = E.stem(attachment.name);
+    E.jiraIds(rest).forEach(function (id) { rest = rest.split(id).join(" "); });
+    rest = E.safeName(rest).slice(0, 60).replace(/[. ]+$/, "");
+    return E.safeName(caseKey + " retest " + attachment.id + (rest ? " " + rest : "")) + (ext ? "." + ext : "");
+  }
+
+  // Whether a file is a retest's copy, named by retestFileName: it went to
+  // Zephyr when it was copied, and is not uploaded with the others again
+  // unless the member says so.
+  function isRetestFile(name) {
+    return /^[A-Z][A-Z0-9]+-[1-9][0-9]* retest \d+[ .]/.test(String(name || ""));
+  }
+
+  // The names of the files on a Zephyr entity, as `jira zephyr attachment
+  // list` gives them ({data: [{fileName}]}), lower case: a retest's file
+  // already there is not put on its execution twice.
+  function attachedNames(data) {
+    var list = Array.isArray(data) ? data : data && Array.isArray(data.data) ? data.data : [];
+    var names = {};
+    list.forEach(function (a) {
+      var name = a && (a.fileName || a.filename || a.name);
+      if (name) names[String(name).toLowerCase()] = true;
+    });
+    return names;
+  }
+
+  // Text given to a connector's tool as an argument, such as a comment: Spark
+  // reads every argument as a path too, and refuses one leading out of the
+  // folders the app was given, so nothing in it starts at a root, climbs a
+  // folder or follows an @.
+  function argText(text) {
+    return String(text || "").replace(/@/g, " ").replace(/\.{2,}/g, ".").replace(/^[\s\\/]+/, "").slice(0, 1000);
   }
 
   function stepsOf(data) {
@@ -316,6 +466,8 @@
 
   var api = {
     casesFrom: casesFrom, versionsOf: versionsOf, cyclesOf: cyclesOf, executionsOf: executionsOf, stepsOf: stepsOf, checkPoints: checkPoints,
+    retestKind: retestKind, retestCases: retestCases, statusList: statusList, defectDone: defectDone, defectsDone: defectsDone,
+    jiraTime: jiraTime, issueOf: issueOf, fixedAt: fixedAt, retestEvidence: retestEvidence, retestStatus: retestStatus, retestFileName: retestFileName, isRetestFile: isRetestFile, attachedNames: attachedNames, argText: argText,
     tables: tables, textOf: textOf, escapeXml: escapeXml, statusCell: statusCell, evidenceCell: evidenceCell, editCells: editCells,
     rowsFor: rowsFor, guessColumns: guessColumns,
     reviewLayout: reviewLayout, readReview: readReview, reviewPassed: reviewPassed, reviewKey: reviewKey, reviewPrompt: reviewPrompt,

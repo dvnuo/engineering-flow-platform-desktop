@@ -684,19 +684,39 @@ A view that a sign-in to the Portal adds.
 with them, as cards. A Spark app is a fixed flow in a page of its own (a
 form, a few steps, a report), with no chat box. Open runs it here, full-page
 in the main window: the first time, Spark names what it asks to use (folders
-the member picks, the Android phones plugged in, the member's image model, a
+the member picks, the phones plugged in, the member's image model, a
 connector as them) and the member allows it or not. The app reaches past its
 page only by asking Spark, which checks each request
 (`internal/desktop/apps.go`, `internal/apps`).
 
-Phones are reached through the member's own adb, Android's platform-tools,
-which Spark looks for on the PATH, in the Android SDK and where Homebrew puts
-it, and does not carry (Google's licence does not allow handing it on). An
-app sees a phone's screenshots and screen recordings only, in the folders
-phones keep them in, copies them into a folder the member gave it, removes
-them from the member's click, and takes a screenshot (`internal/devices`).
-adb's own server is left running, as Android Studio leaves it. The demo mode
-has a made-up phone. The model is the Image analysis connector's: one
+Phones are reached by their kind's own way (`internal/devices`): an Android
+phone through the member's own adb, Android's platform-tools, which Spark
+looks for on the PATH, in the Android SDK and where Homebrew puts it; a
+HarmonyOS phone through the member's own hdc, from the HarmonyOS SDK's
+toolchains, looked for on the PATH, where the SDK's variables point and where
+DevEco Studio puts it; an iPhone through Apple's own device service (which
+iTunes or Apple Devices installs on Windows, and a Mac has), spoken to
+directly with the pairing the phone made when the member trusted this
+computer. Spark carries none of them (Google's licence does not allow handing
+adb on). An app sees a phone's screenshots and screen recordings only: on
+Android in the folders phones keep them in, on HarmonyOS in the gallery's
+screenshot and screen recording albums (before API 21, which shows no
+albums, the media library's newest pictures and videos), on an iPhone the
+PNG screenshots and MP4 screen recordings of its camera roll. It copies them
+into a folder the member gave it, removes them from the member's click (not
+from an iPhone, nor from a HarmonyOS phone before API 21), and takes a
+screenshot (not of an iPhone, which takes one only by its buttons): each
+phone says its kind and what it can do. adb's and hdc's own servers are left
+running, as Android Studio and DevEco Studio leave them. The demo mode has a
+made-up phone of each kind.
+
+Assistants reach the same phones with `efp phone` in their sandbox, a
+command Spark answers itself, as it answers `efp app`
+(`internal/desktop/phone.go`): `list`, `media` (the newest first), `pull`
+(copied into the project, into `/workspace/phone` unless `--to` names
+another folder of it) and `shot` (a picture of what the phone shows, into
+the project). It removes nothing from a phone. Settings' *Phones* switch
+takes it away from every assistant at once. The model is the Image analysis connector's: one
 picture and a question at a time, answered by `inspect-image` on this
 computer (`internal/hosttools/askimage.go`), counted as one of its runs.
 
@@ -2576,5 +2596,32 @@ in a browser against the stand-ins (pin, unpin, a drag among the others, a
 pinned conversation deleted, Simplified Chinese and English), and the built
 app on Windows with `tools\smoke\pinned.js` (pinned, kept after the page
 loaded again, a second over the first, unpinned, deleted); not on a Mac.
+
+0.41.0 does what 0.39.0 left for later in the test evidence apps. Phones of
+every kind: HarmonyOS phones through the member's hdc and iPhones through
+Apple's own device service, beside Android phones through adb, for every app
+with the phone permission and for assistants with the new `efp phone`, which
+Settings can switch off (see "Apps"). *Phone screenshots* splits its Inbox
+by home screen: the member marks a screenshot of the phone's home screen
+once, and each run of screenshots between two home screens goes to the next
+case folder still empty, in the order the cases are run; a picture whose
+look (a difference hash) is neither near a marked home screen nor far from
+one is asked of the member's image model, and the member checks the groups
+before anything moves. *Upload evidence* syncs defect retests: a failed or
+blocked case of the Zephyr cycle whose defects are all in a retested status
+(*Closed* or *Verified* unless the member names others) gets the pictures and
+recordings put on its defects after their fix (their last move to another
+status) copied into its folder and onto its execution, and passes (a blocked
+one goes back to Unexecuted, to be run again): by hand in its new *Defect
+retests* view, or as its scheduled task *Sync defect retests*. The Portal
+names the phone permission's three kinds from Portal #592. Tried with
+the Go tests (stand-ins for hdc, and for Apple's service speaking its own
+protocols, the pairing's TLS among them), the apps' node tests, the pages in
+a browser against a stand-in SDK, and the built app on Windows with
+`tools\smoke\retests.js` (the switch, a phone of each kind, the retest task
+run in its hidden frame through the Jira connector's stand-in and Spark's
+check of its arguments, the retest's pictures kept in the case folders). Not
+tried: a real HarmonyOS phone (with the albums of API 21 or without), a real
+iPhone, a real Zephyr or Jira, a real model, a Mac.
 
 The app starts no task.

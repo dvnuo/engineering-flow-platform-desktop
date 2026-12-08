@@ -144,6 +144,9 @@ func (a *App) SaveSettings(s store.Settings) (Environment, error) {
 	if before.NoBrowser != s.NoBrowser {
 		a.browserSwitched(s.NoBrowser)
 	}
+	if before.NoPhones != s.NoPhones {
+		a.phonesSwitched()
+	}
 	if s.Demo {
 		a.seedDemo()
 	}

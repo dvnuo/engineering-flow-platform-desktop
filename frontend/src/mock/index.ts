@@ -38,7 +38,7 @@ import { samplePage, trialPage } from './pages';
 export let settings: Settings = {
   lorPath: query.get('lor') === 'missing' ? '' : lorAt,
   workspaceRoot: 'C:\\workspace', demo: false, language: query.get('lang') ?? '', theme: query.get('theme') ?? '',
-  portalUrl: '', noBrowser: false, startAtSignIn: false,
+  portalUrl: '', noBrowser: false, noPhones: false, startAtSignIn: false,
 };
 
 let appVersion = '0.31.1';
@@ -684,7 +684,11 @@ function appCall(method: string, params: Record<string, unknown>): unknown {
     case 'spark.files.folders': return { folders: [{ id: 'f1', name: 'evidence', path: 'C:\\Users\\demo\\evidence' }] };
     case 'spark.connector.run':
       return { out: JSON.stringify({ key: 'DEMO-1', summary: 'Login fails on the second try', status: 'In Progress' }, null, 2), err: '', exit: 0, truncated: false };
-    case 'spark.device.phones': return { phones: [{ serial: 'demo-phone', model: 'Demo phone', state: 'device' }] };
+    case 'spark.device.phones': return { phones: [
+      { serial: 'demo-phone', model: 'Demo phone', state: 'device', platform: 'android', canScreenshot: true, canRemove: true },
+      { serial: 'demo-harmony', model: 'Demo HarmonyOS phone', state: 'device', platform: 'harmony', canScreenshot: true, canRemove: true },
+      { serial: 'demo-iphone', model: 'Demo iPhone', state: 'device', platform: 'ios', canScreenshot: false, canRemove: false },
+    ] };
     case 'spark.device.media':
       return { files: [{ path: '/sdcard/DCIM/Screenshots/Screenshot_1.png', name: 'Screenshot_1.png', size: 2048, modified: utc(minutesAgo(3)), kind: 'picture' }] };
     case 'spark.device.pull':

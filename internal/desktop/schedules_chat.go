@@ -131,7 +131,7 @@ func parseScheduleArgs(list []string, valued, plain []string) (scheduleArgs, err
 				return out, fmt.Errorf("--%s takes no value", name)
 			}
 		default:
-			return out, fmt.Errorf("there is no option --%s here; efp schedule --help lists them", name)
+			return out, fmt.Errorf("there is no option --%s here; --help lists them", name)
 		}
 		out.flags[name] = append(out.flags[name], value)
 	}

@@ -24,6 +24,7 @@ type Settings struct {
 	Theme         string `json:"theme"`         // light or dark; empty follows the system
 	PortalURL     string `json:"portalUrl"`     // the EFP Portal to take connector settings from; empty for the build's own
 	NoBrowser     bool   `json:"noBrowser"`     // assistants may not use the browser beside their conversation
+	NoPhones      bool   `json:"noPhones"`      // assistants may not reach the phones plugged into this computer (efp phone)
 	StartAtSignIn bool   `json:"startAtSignIn"` // Spark starts in the background when the member signs in to the computer
 }
 

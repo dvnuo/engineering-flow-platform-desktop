@@ -13,6 +13,7 @@ import (
 	"engineering-flow-platform-spark/internal/bridge"
 	"engineering-flow-platform-spark/internal/browser"
 	"engineering-flow-platform-spark/internal/chat"
+	"engineering-flow-platform-spark/internal/devices"
 	"engineering-flow-platform-spark/internal/hosttools"
 	"engineering-flow-platform-spark/internal/nativewin"
 	"engineering-flow-platform-spark/internal/platform"
@@ -69,6 +70,10 @@ type App struct {
 
 	mobileMu   sync.Mutex
 	mobileHost *mobileHost // the Mobile tab's recording core and Inspector server; see mobile.go
+
+	phoneMu    sync.Mutex
+	phoneDemo  *devices.Demo  // the demo's made-up phones, once asked for (under phoneMu); see phone.go
+	phoneEvery *devices.Every // the phones of every kind plugged in, once asked for (under phoneMu)
 
 	schedMu  sync.Mutex
 	liveRuns map[string]bool // the scheduled runs this process follows, by id (under schedMu); see schedules.go

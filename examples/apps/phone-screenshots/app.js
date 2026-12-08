@@ -1,15 +1,17 @@
 /* app.js: Phone screenshots. Copies a test run's screenshots and recordings
-   from an Android phone into the evidence folder's Inbox (pictures from
-   another phone are imported there by hand), and sorts them into a folder
-   per case. Stitch and compress and Upload evidence take it from there. */
+   from a phone (Android, HarmonyOS or iPhone) into the evidence folder's
+   Inbox, and sorts them into a folder per case: by hand, or cut at the
+   screenshots of the phone's home screen taken between one case and the next
+   (split.js). Stitch and compress and Upload evidence take it from there. */
 (function () {
   "use strict";
-  var E = window.Evidence, UI = window.UI, T = window.AppText;
+  var E = window.Evidence, UI = window.UI, T = window.AppText, S = window.Split;
   var h = UI.h, INBOX = E.INBOX;
 
   var state = {
     lang: "en",
-    settings: { rootId: "" },
+    // homes: the home screens the member marked, [{hash, name}], the newest first.
+    settings: { rootId: "", homes: [] },
     root: null,
     inboxCount: 0,
     folders: [], // [{name, count}]
@@ -19,9 +21,10 @@
     selected: [],
     phones: [],
     serial: "",
-    noADB: false,
+    noTools: false,
     autoPull: false,
     pulled: {},
+    split: null, // the Inbox cut at its home screens, while the member checks it: {groups: [{files, to}], homes, unanswered}
   };
   var dragNames = null; // the files being dragged onto a folder
 
@@ -102,14 +105,20 @@
     return p && p.state === "device" ? p : null;
   }
 
+  // A phone's name and kind, as the list of phones shows it.
+  function phoneLabel(p) {
+    var kind = t(p.platform === "harmony" ? "kindHarmony" : p.platform === "ios" ? "kindIPhone" : "kindAndroid");
+    return p.state === "device" ? t("phoneKind", { model: p.model, kind: kind }) : t("phoneState", { model: p.model, state: p.state });
+  }
+
   async function refreshPhones() {
     try {
       state.phones = await spark.device.phones();
-      state.noADB = false;
+      state.noTools = false;
     } catch (err) {
       state.phones = [];
       if (err.code === -32002) {
-        state.noADB = true;
+        state.noTools = true;
         return;
       }
       throw err;
@@ -137,7 +146,7 @@
 
   async function clearPhone() {
     var p = usable();
-    if (!p) return;
+    if (!p || p.canRemove === false) return;
     var media = await spark.device.media(p.serial);
     if (!media.length) {
       UI.say(t("clearPhoneNone"));
@@ -155,7 +164,7 @@
 
   async function screenshot() {
     var p = usable();
-    if (!p) return;
+    if (!p || p.canScreenshot === false) return;
     var now = new Date();
     var name = "Screenshot_" + E.hkDay(now) + "-" + E.hkTime(now).split(":").join("") + "-" + String(now.getTime()).slice(-3) + ".png";
     await spark.files.mkdir(state.root.id, INBOX);
@@ -217,6 +226,125 @@
     renderMain();
   }
 
+  // ---- home screens ----------------------------------------------------------------------
+
+  // A picture from an address of Spark's: asked for with CORS, so that a
+  // canvas it is drawn on can still be read.
+  function loadImage(url) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = function () { resolve(img); };
+      img.onerror = function () { reject(new Error(t("unreadable"))); };
+      img.src = url;
+    });
+  }
+
+  var hashes = {}; // a picture's hash, by its folder, name, size and time
+
+  // The hash of a picture's look, its top (the clock) left out.
+  async function hashFile(dir, f) {
+    var key = dir + "|" + f.name + "|" + f.size + "|" + f.modified;
+    if (hashes[key]) return hashes[key];
+    var img = await loadImage(await E.url(state.root, dir, f));
+    var w = S.GRID_W * 4, ht = S.GRID_H * 4;
+    var canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = ht;
+    var g = canvas.getContext("2d", { willReadFrequently: true });
+    var top = Math.round(img.naturalHeight * S.TOP);
+    g.drawImage(img, 0, top, img.naturalWidth, img.naturalHeight - top, 0, 0, w, ht);
+    hashes[key] = S.hashOf(S.greyOf(g.getImageData(0, 0, w, ht).data, w, ht));
+    return hashes[key];
+  }
+
+  async function markHome() {
+    var f = state.files.filter(function (x) { return x.name === state.selected[0]; })[0];
+    if (!f || state.selected.length !== 1 || f.kind !== "picture") return;
+    state.settings.homes = S.mark(state.settings.homes, await hashFile(state.current, f), f.name);
+    await save();
+    UI.say(t("marked", { n: state.settings.homes.length }));
+  }
+
+  async function forgetHomes() {
+    state.settings.homes = [];
+    await save();
+    UI.say(t("forgotHomes"));
+  }
+
+  // Cuts the Inbox at its home screens and shows the groups for the member
+  // to check: a picture near a marked home screen is one, a far one is not,
+  // and the image model says for one in between.
+  async function planSplit() {
+    if (!state.settings.homes.length) {
+      UI.say(t("markFirst"), "bad");
+      return;
+    }
+    var files = await E.media(state.root, INBOX);
+    if (!files.length) {
+      UI.say(t("inboxEmpty"));
+      return;
+    }
+    var verdict = {}, unsure = [];
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      UI.say(t("splitLooking", { i: i + 1, n: files.length }), "progress");
+      if (f.kind !== "picture" || /\.heic$/i.test(f.name)) continue;
+      var hash = await hashFile(INBOX, f).catch(function () { return ""; });
+      var said = hash ? S.judge(S.nearest(hash, state.settings.homes)) : "other";
+      if (said === "home") verdict[f.name] = true;
+      if (said === "unsure") unsure.push(f);
+    }
+    var unanswered = 0;
+    for (var j = 0; j < unsure.length; j++) {
+      UI.say(t("splitAsking", { i: j + 1, n: unsure.length }), "progress");
+      try {
+        var r = await spark.model.ask(S.QUESTION, { folder: state.root.id, path: E.rel(INBOX, unsure[j].name) });
+        var yes = S.readYes(r.answer);
+        if (yes === null) unanswered++;
+        if (yes) verdict[unsure[j].name] = true;
+      } catch (err) {
+        // The model cannot be asked (not allowed, no Image analysis connector): the rest are not asked either.
+        unanswered += unsure.length - j;
+        break;
+      }
+    }
+    var cut = S.groupsOf(files, function (x) { return Boolean(verdict[x.name]); });
+    if (!cut.homes.length) {
+      UI.say(t("splitNone"), "bad");
+      return;
+    }
+    await refreshFolders();
+    var to = S.assign(cut.groups.length, state.folders);
+    state.split = {
+      groups: cut.groups.map(function (g, k) { return { files: g, to: to[k] }; }),
+      homes: cut.homes, unanswered: unanswered,
+    };
+    state.current = INBOX;
+    state.selected = [];
+    UI.say(unanswered ? t("splitUnanswered", { n: unanswered }) : "", unanswered ? "bad" : "");
+  }
+
+  // Moves each group into the case folder the member left it with.
+  async function applySplit() {
+    var plan = state.split;
+    if (!plan) return;
+    var moved = 0, folders = {};
+    for (var i = 0; i < plan.groups.length; i++) {
+      var g = plan.groups[i];
+      if (!g.to) continue;
+      var there = (await E.list(state.root, g.to).catch(function () { return []; })).map(function (e) { return e.name; });
+      var names = E.uniqueNames(g.files.map(function (f) { return f.name; }), there);
+      for (var k = 0; k < g.files.length; k++) {
+        await spark.files.move(state.root.id, E.rel(INBOX, g.files[k].name), E.rel(g.to, names[k]));
+        moved++;
+      }
+      folders[g.to] = true;
+    }
+    state.split = null;
+    UI.say(t("splitDone", { n: moved, m: Object.keys(folders).length }));
+  }
+
   // ---- drawing ---------------------------------------------------------------------------
 
   function render() {
@@ -242,20 +370,23 @@
     }
     children.push(h("span", { class: "grow" }));
     if (state.root) {
-      var ready = Boolean(usable());
+      var p = usable();
+      var ready = Boolean(p);
       var phones = state.phones.length
-        ? state.phones.map(function (p) { return UI.option(p.serial, p.state === "device" ? p.model : t("phoneState", { model: p.model, state: p.state }), p.serial === state.serial); })
-        : [UI.option("", state.noADB ? t("noADBShort") : t("noPhone"), true)];
+        ? state.phones.map(function (x) { return UI.option(x.serial, phoneLabel(x), x.serial === state.serial); })
+        : [UI.option("", state.noTools ? t("noToolsShort") : t("noPhone"), true)];
       var more = h("button", { class: "ghost icon-only", title: t("more"), "aria-label": t("more") }, [UI.icon("more")]);
       more.addEventListener("click", function () {
         UI.menu(more, [
-          { text: t("refreshPhones"), onclick: function () { UI.step(async function () { await refreshPhones(); renderBar(); if (state.noADB) UI.say(t("noADB"), "bad"); }); } },
-          { text: t("clearPhone"), danger: true, disabled: !ready, onclick: function () { UI.step(clearPhone); } },
+          { text: t("refreshPhones"), onclick: function () { UI.step(async function () { await refreshPhones(); renderBar(); if (state.noTools) UI.say(t("noTools"), "bad"); }); } },
+          { text: t("forgetHomes", { n: state.settings.homes.length }), disabled: !state.settings.homes.length, onclick: function () { UI.step(forgetHomes); } },
+          { text: p && p.canRemove === false ? t("clearPhoneNot") : t("clearPhone"), danger: true, disabled: !ready || p.canRemove === false, onclick: function () { UI.step(clearPhone); } },
         ]);
       });
+      var canShoot = ready && p.canScreenshot !== false;
       children.push(
         h("select", { title: t("phone"), "aria-label": t("phone"), disabled: !state.phones.length, onchange: function (e) { state.serial = e.target.value; renderBar(); } }, phones),
-        h("button", { title: t("shootTitle"), disabled: !ready, onclick: function () { UI.step(async function () { await screenshot(); await reload(); }); } }, [UI.icon("camera"), t("shoot")]),
+        h("button", { title: ready && !canShoot ? t("cannotShoot") : t("shootTitle"), disabled: !canShoot, onclick: function () { UI.step(async function () { await screenshot(); await reload(); }); } }, [UI.icon("camera"), t("shoot")]),
         h("button", { class: "primary", title: t("pullTitle"), disabled: !ready, onclick: function () { UI.step(async function () { await pullNew(false); await reload(); }); } }, [UI.icon("download"), t("pull")]),
         h("label", { class: "check", title: t("autoPullTitle") }, [
           h("input", { type: "checkbox", checked: state.autoPull, disabled: !ready, onchange: function (e) { state.autoPull = e.target.checked; } }),
@@ -344,6 +475,8 @@
   }
 
   function renderMain() {
+    if (state.split && state.current === INBOX) return renderSplit();
+    state.split = null;
     var n = state.selected.length, all = state.files.length;
     var inbox = state.current === INBOX;
     var head = h("div", { class: "head" }, [
@@ -352,6 +485,10 @@
         h("span", { class: "sub", text: inbox ? t("inboxSub") : t("folderSub") }),
       ]),
       h("span", { class: "muted nowrap", text: t("files", { n: all }) }),
+      inbox && all ? h("button", {
+        class: "small", title: state.settings.homes.length ? t("splitHomeTitle") : t("markFirst"),
+        onclick: function () { UI.step(async function () { await planSplit(); render(); }); },
+      }, [UI.icon("split"), t("splitHome")]) : null,
       all ? h("button", { class: "ghost small", text: n === all ? t("clearSelection") : t("selectAll"), onclick: function () { selectAll(n !== all); } }) : null,
     ]);
     var content = h("div", { class: "content" }, [
@@ -365,8 +502,66 @@
     content.scrollTop = scroll;
   }
 
+  // The Inbox cut at its home screens: a group a case, each with the case
+  // folder it goes to, for the member to check before anything moves.
+  function renderSplit() {
+    var plan = state.split;
+    var targets = state.folders.map(function (f) { return f.name; });
+    var span = function (files) {
+      var first = files[0].modified, last = files[files.length - 1].modified;
+      return (first ? E.hkTime(new Date(first)) : "") + (last && last !== first ? "–" + E.hkTime(new Date(last)) : "");
+    };
+    var strip = function (dir, files) {
+      var shown = files.slice(0, 8).map(function (f) {
+        return h("figure", { class: "tile small", title: f.name, ondblclick: function () { E.url(state.root, dir, f).then(function (u) { UI.view(u, f.kind, f.name); }); } }, [
+          E.thumb(state.root, dir, f),
+          f.kind !== "picture" ? h("span", { class: "kind", text: t("video") }) : null,
+        ]);
+      });
+      if (files.length > 8) shown.push(h("span", { class: "muted more-count", text: "+" + (files.length - 8) }));
+      return h("div", { class: "strip" }, shown);
+    };
+    var rows = plan.groups.map(function (g, i) {
+      var pick = h("select", { "aria-label": t("splitTo"), onchange: function (e) { g.to = e.target.value; renderMain(); } },
+        [UI.option("", t("leaveInInbox"), !g.to)].concat(targets.map(function (name) { return UI.option(name, name, name === g.to); })));
+      return h("section", { class: "split-group" + (g.to ? "" : " idle") }, [
+        h("div", { class: "row" }, [
+          h("strong", { text: t("splitGroup", { i: i + 1, n: g.files.length }) }),
+          h("span", { class: "muted", text: span(g.files) }),
+          h("span", { class: "grow" }),
+          h("span", { class: "muted", text: t("splitTo") }),
+          pick,
+        ]),
+        strip(INBOX, g.files),
+      ]);
+    });
+    var going = plan.groups.filter(function (g) { return g.to; }).length;
+    var head = h("div", { class: "head" }, [
+      h("div", { class: "heading" }, [
+        h("h2", { text: t("splitTitle") }),
+        h("span", { class: "sub", text: t("splitSub", { g: plan.groups.length, h: plan.homes.length }) }),
+      ]),
+    ]);
+    var content = h("div", { class: "content" }, [
+      h("section", { class: "split-group homes" }, [
+        h("div", { class: "row" }, [h("strong", { text: t("splitHomes", { n: plan.homes.length }) })]),
+        strip(INBOX, plan.homes),
+      ]),
+    ].concat(rows));
+    var bar = h("div", { class: "actions-bar" }, [
+      h("strong", { text: t("splitGoing", { n: going, g: plan.groups.length }) }),
+      h("span", { class: "grow" }),
+      h("button", { text: t("cancel"), onclick: function () { state.split = null; renderMain(); } }),
+      h("button", { class: "primary", text: t("splitApply"), disabled: !going, onclick: function () {
+        UI.step(async function () { await applySplit(); await reload(); });
+      } }),
+    ]);
+    UI.fill($("main"), [head, content, bar]);
+  }
+
   function actions() {
     var n = state.selected.length;
+    var one = n === 1 ? state.files.filter(function (f) { return f.name === state.selected[0]; })[0] : null;
     var targets = [INBOX].concat(state.folders.map(function (f) { return f.name; })).filter(function (f) { return f !== state.current; });
     var move = h("select", { "aria-label": t("moveTo"), onchange: function (e) {
       var to = e.target.value;
@@ -386,6 +581,9 @@
         });
       } }),
       h("button", { text: t("rename"), disabled: n !== 1, onclick: function () { UI.step(async function () { await renameOne(); await reload(); }); } }),
+      h("button", { text: t("markHome"), title: t("markHomeTitle"), disabled: !one || one.kind !== "picture", onclick: function () {
+        UI.step(async function () { await markHome(); renderBar(); });
+      } }),
     ]);
   }
 
@@ -415,9 +613,9 @@
         renderMain();
       }
       if (ticks % 5 === 0) {
-        var phones = JSON.stringify([state.phones, state.noADB]);
+        var phones = JSON.stringify([state.phones, state.noTools]);
         await refreshPhones();
-        if (JSON.stringify([state.phones, state.noADB]) !== phones) renderBar();
+        if (JSON.stringify([state.phones, state.noTools]) !== phones) renderBar();
       }
     });
   }
@@ -449,9 +647,10 @@
     } catch (err) {
       state.root = null;
     }
+    if (!Array.isArray(state.settings.homes)) state.settings.homes = [];
     await refreshPhones().catch(function () {});
     render();
-    if (state.noADB) UI.say(t("noADB"), "bad");
+    if (state.noTools) UI.say(t("noTools"), "bad");
     document.addEventListener("keydown", onKey);
     setInterval(tick, 4000);
   }

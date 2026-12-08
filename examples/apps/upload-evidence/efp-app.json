@@ -1,8 +1,15 @@
 {
   "name": "Upload evidence",
-  "description": "Finds each case's evidence by its Jira ID, has the model check it against the case's check points, and uploads it to Zephyr or Confluence with its status.",
+  "description": "Finds each case's evidence by its Jira ID, has the model check it against the case's check points, and uploads it to Zephyr or Confluence with its status. Syncs the retests of fixed defects back to their cases.",
   "icon": "icon.png",
   "type": "spark",
   "entry": "index.html",
-  "permissions": ["files", "model", "connector:jira", "connector:confluence"]
+  "permissions": ["files", "model", "connector:jira", "connector:confluence"],
+  "scheduled": [
+    {
+      "id": "retest",
+      "name": "Sync defect retests",
+      "description": "In the Zephyr cycle chosen in the app: a failed case whose defects are all retested gets the pictures and recordings added to them after the fix, in its folder and on its execution, and passes; a blocked one goes back to Unexecuted."
+    }
+  ]
 }

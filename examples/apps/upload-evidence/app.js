@@ -10,21 +10,27 @@
   var h = UI.h, INBOX = E.INBOX, LIMIT = E.LIMIT;
   var MODEL_BYTES = 2800 * 1024;
   var TARGET = "target"; // the list's first item: where to upload
+  var RETEST = "retest"; // the second, with Zephyr: the cases a fixed defect lets pass
+  // The statuses of a defect that say it was retested and fixed, unless the member says others.
+  var DONE_STATUSES = "Closed, Verified";
 
   var state = {
     lang: "en",
     settings: {
       rootId: "", target: "zephyr", review: true, attachIssue: false,
       zephyr: { project: "", versionId: "", cycleId: "" }, confluence: { url: "" }, pages: {},
+      retestStatuses: DONE_STATUSES,
     },
     root: null,
     folders: [],
     zephyr: { versions: [], cycles: [], executions: [], projectId: "", loaded: false },
+    // The defects of the cycle's failed and blocked cases, as last read: key -> {defects, evidence, done, problem, synced}.
+    retest: { checked: false, items: {} },
     confluence: null,
     cases: [],
     several: [],
     signature: "",
-    open: TARGET, // TARGET, a case's ID, or "missing:" and the ID of a case with no evidence
+    open: TARGET, // TARGET, RETEST, a case's ID, or "missing:" and the ID of a case with no evidence
   };
 
   function t(key, vars) { return T.t(state.lang, key, vars); }
@@ -60,8 +66,9 @@
     // drew holds it, and a step running on it must see what the member chose.
     state.cases = Object.keys(got.found).sort(function (a, b) { return E.compareIds(b, a); }).map(function (id) {
       var c = old[id] || {
-        id: id, files: [], include: true, status: "pass", defect: "", checks: "",
-        review: null, done: "", problem: "", uploaded: false,
+        // A case holding only what a retest sync copied went up then: left out until the member checks it.
+        id: id, files: [], include: !got.found[id].every(function (f) { return U.isRetestFile(f.name); }),
+        status: "pass", defect: "", checks: "", review: null, done: "", problem: "", uploaded: false,
       };
       c.files = got.found[id].map(function (f) {
         var was = c.files.filter(function (g) { return g.dir === f.dir && g.name === f.name; })[0];
@@ -145,6 +152,7 @@
     state.zephyr.projectId = projectId;
     state.zephyr.executions = U.executionsOf(await tool("jira", ["zephyr", "execution", "list", "--cycle-id", c.id, "--project-id", projectId, "--version-id", z.versionId || "-1"]));
     state.zephyr.loaded = true;
+    state.retest = { checked: false, items: {} };
   }
 
   // Whether the cases of the target are known: a cycle's loaded, or a page read.
@@ -510,6 +518,179 @@
     UI.say(stuck ? t("uploadStuck", { n: sent, m: stuck }) : t("uploadDone", { n: sent }), stuck ? "bad" : "");
   }
 
+  // ---- defect retests ----------------------------------------------------------------------
+
+  // A case failed or was blocked by a defect; when the defect is fixed and
+  // retested, its tester puts the pictures or recordings of the retest on the
+  // defect. Here they are copied into the case's folder and onto its
+  // execution, and the case's status follows: a failed case passes, a blocked
+  // one is to be run again.
+
+  // The cycle's cases a retest could change.
+  function retestCandidates() {
+    return state.settings.target === "zephyr" && state.zephyr.loaded ? U.retestCases(state.zephyr.executions) : [];
+  }
+
+  function retestItem(key) {
+    if (!state.retest.items[key]) state.retest.items[key] = { defects: null, evidence: [], done: "", problem: "", synced: "" };
+    return state.retest.items[key];
+  }
+
+  // What can go to Zephyr: the files not over its limit.
+  function usable(evidence) {
+    return evidence.filter(function (a) { return a.size <= LIMIT; });
+  }
+
+  // A case's defects read again: their statuses, and the pictures and
+  // recordings put on them after their fix. issues keeps the defects read in
+  // one go, as one may be linked to several cases.
+  async function checkRetest(e, issues) {
+    var item = retestItem(e.key);
+    var read = [];
+    for (var i = 0; i < e.defects.length; i++) {
+      var key = e.defects[i].key;
+      if (!issues[key]) issues[key] = U.issueOf(await tool("jira", ["issue", "get", key, "--fields", "attachment,status", "--expand", "changelog"]));
+      read.push(issues[key]);
+    }
+    item.defects = e.defects.map(function (d, i) { return { key: d.key, status: read[i].status || d.status, summary: d.summary }; });
+    item.evidence = U.retestEvidence(read, e.executedOn, state.settings.retestStatuses);
+    return item;
+  }
+
+  async function checkRetests() {
+    var issues = {};
+    var list = retestCandidates();
+    for (var i = 0; i < list.length; i++) {
+      var item = retestItem(list[i].key);
+      item.problem = "";
+      try {
+        await checkRetest(list[i], issues);
+      } catch (err) {
+        item.problem = t("failed", { error: UI.message(err) });
+      }
+    }
+    state.retest.checked = true;
+  }
+
+  // Whether a case's retest can be written: every defect in a retested
+  // status, and for a failed case, evidence of the retest.
+  function retestReady(e) {
+    var item = state.retest.items[e.key];
+    if (!item || !item.defects || item.synced || item.problem) return false;
+    if (!U.defectsDone(item.defects, state.settings.retestStatuses)) return false;
+    return U.retestKind(e) === "blocked" || usable(item.evidence).length > 0;
+  }
+
+  // One case's retest written to Zephyr: its defects read again, their new
+  // pictures and recordings kept in the case's folder and put on the
+  // execution, then its new status, with a comment naming the defects.
+  async function syncRetest(e) {
+    var item = await checkRetest(e, {});
+    var kind = U.retestKind(e);
+    if (!U.defectsDone(item.defects, state.settings.retestStatuses)) throw new Error(t("retestWaiting"));
+    var files = usable(item.evidence);
+    if (kind === "fail" && !files.length) throw new Error(t("retestNoEvidence"));
+    if (files.length) {
+      if (!state.root) throw new Error(t("retestNeedRoot"));
+      var folder = E.folderOf(state.folders, e.key);
+      if (!folder) {
+        folder = E.caseFolderName(e.key, e.summary);
+        await spark.files.mkdir(state.root.id, folder);
+        state.folders = await E.caseFolders(state.root);
+      }
+      var have = {};
+      (await E.list(state.root, folder)).forEach(function (x) { have[x.name.toLowerCase()] = true; });
+      // An earlier sync that stopped half way kept some in the folder and put
+      // some on the execution: the same attachment has the same name, so
+      // neither is done twice.
+      var on = U.attachedNames(await tool("jira", ["zephyr", "attachment", "list", "--entity-type", "execution", "--entity-id", e.id]));
+      var paths = [];
+      for (var i = 0; i < files.length; i++) {
+        var name = U.retestFileName(e.key, files[i]);
+        var path = E.abs(state.root, folder, name);
+        if (!have[name.toLowerCase()]) await tool("jira", ["attachment", "download", files[i].id, "--output", path]);
+        if (!on[name.toLowerCase()]) paths.push(path);
+      }
+      for (var j = 0; j < paths.length; j++) {
+        await tool("jira", ["zephyr", "attachment", "upload", "--entity-type", "execution", "--entity-id", e.id, "--file", paths[j]]);
+      }
+    }
+    var status = U.retestStatus(kind);
+    var comment = U.argText(t("retestComment", {
+      defects: item.defects.map(function (d) { return d.key + " " + d.status; }).join(", "), n: files.length,
+    }));
+    await tool("jira", ["zephyr", "execution", "update-status", e.id, "--status", status, "--comment", comment]);
+    e.status = status;
+    item.synced = status;
+    return status;
+  }
+
+  // The cases' retests written one after another: {done: ["KEY → STATUS"], stuck: ["KEY: problem"]}.
+  async function syncRetests(list, shown) {
+    var done = [], stuck = [];
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i], item = retestItem(e.key);
+      item.problem = "";
+      item.done = t("syncing");
+      if (shown) redraw();
+      try {
+        done.push(e.key + " → " + (await syncRetest(e)));
+      } catch (err) {
+        item.problem = t("failed", { error: UI.message(err) });
+        stuck.push(e.key + ": " + UI.message(err));
+      }
+      item.done = "";
+      if (shown) redraw();
+    }
+    return { done: done, stuck: stuck };
+  }
+
+  // The member's sync: more than one is said once before any goes.
+  async function syncChosen(list) {
+    if (list.length > 1) {
+      var lines = list.map(function (e) { return e.key + " · " + e.status + " → " + U.retestStatus(U.retestKind(e)); }).join("\n");
+      if (!(await UI.ask(t("retestAsk", { n: list.length, list: lines }), { title: t("retestSyncAll", { n: list.length }), yes: t("retestSync") }))) return;
+    }
+    var r = await syncRetests(list, true);
+    if (state.root) await scanCases();
+    // A case whose retest passed went up from here: not to be uploaded again with the others.
+    list.forEach(function (e) {
+      var c = state.retest.items[e.key].synced ? caseOf(e.key) : null;
+      if (!c) return;
+      c.include = false;
+      if (e.status === "PASS") {
+        c.status = "pass";
+        c.uploaded = true;
+      }
+    });
+    redraw();
+    UI.say(r.stuck.length ? t("retestSyncStuck", { n: r.done.length, m: r.stuck.length }) : t("retestSyncDone", { n: r.done.length }), r.stuck.length ? "bad" : "");
+  }
+
+  // A scheduled run: no one sees the page. The retests ready in the cycle the
+  // member chose last are written, and the run says what it did.
+  async function runTask(task) {
+    try {
+      if (task.task !== "retest") throw new Error(t("noSuchTask", { task: task.task }));
+      var s = state.settings, z = s.zephyr;
+      if (s.target !== "zephyr" || !z.project || !z.cycleId) throw new Error(t("retestNeedCycle"));
+      state.root = await E.find(s.rootId).catch(function () { return null; });
+      if (state.root) state.folders = await E.caseFolders(state.root);
+      state.zephyr.cycles = U.cyclesOf(await tool("jira", ["zephyr", "cycle", "list", "--project", z.project, "--version-id", z.versionId || "-1"]));
+      if (!cycle()) throw new Error(t("retestCycleGone"));
+      await loadExecutions();
+      var list = retestCandidates();
+      await checkRetests();
+      var ready = list.filter(retestReady);
+      var r = await syncRetests(ready, false);
+      var line = t("retestRan", { n: r.done.length, list: r.done.join(", ") || "-", m: list.length - ready.length });
+      if (r.stuck.length) throw new Error(line + " " + t("retestStuck", { list: r.stuck.join("; ") }));
+      await spark.schedule.done(line.slice(0, 500));
+    } catch (err) {
+      await spark.schedule.fail(UI.message(err).slice(0, 500));
+    }
+  }
+
   // ---- drawing ---------------------------------------------------------------------------
 
   function redraw() {
@@ -570,6 +751,10 @@
     renderSide();
     renderMain();
     $("main").querySelector(".content").scrollTop = 0;
+    // The defects are read the first time the retests are looked at.
+    if (what === RETEST && !state.retest.checked && retestCandidates().length) {
+      UI.step(async function () { await checkRetests(); redraw(); });
+    }
   }
 
   function statusPill(c) {
@@ -585,6 +770,12 @@
       UI.icon("target"),
       h("span", { class: "text" }, [h("span", { class: "name", text: t("target") }), h("span", { class: "sub", text: targetText() })]),
     ]));
+    if (state.settings.target === "zephyr") {
+      list.push(h("button", { class: "item" + (state.open === RETEST ? " on" : ""), onclick: function () { show(RETEST); } }, [
+        UI.icon("retest"),
+        h("span", { class: "text" }, [h("span", { class: "name", text: t("retests") }), h("span", { class: "sub", text: retestSub() })]),
+      ]));
+    }
     var all = state.cases.length && state.cases.every(function (c) { return c.include; });
     list.push(h("div", { class: "group" }, [
       h("span", { class: "grow", text: t("withEvidence", { n: state.cases.length }) }),
@@ -631,7 +822,7 @@
     var keep = $("main").querySelector(".content");
     var scroll = keep ? keep.scrollTop : 0;
     var c = caseOf(state.open);
-    var parts = state.open === TARGET ? targetPane() : c ? casePane(c) : missingPane(state.open.replace(/^missing:/, ""));
+    var parts = state.open === TARGET ? targetPane() : state.open === RETEST ? retestPane() : c ? casePane(c) : missingPane(state.open.replace(/^missing:/, ""));
     UI.fill($("main"), parts);
     var content = $("main").querySelector(".content");
     if (content) content.scrollTop = scroll;
@@ -762,6 +953,100 @@
     ];
   }
 
+  // The retests in a few words, under the list's item.
+  function retestSub() {
+    if (!state.zephyr.loaded) return t("retestsLater");
+    var list = retestCandidates();
+    if (!state.retest.checked) return t("casesCount", { n: list.length });
+    return t("retestsCount", { n: list.length, m: list.filter(retestReady).length });
+  }
+
+  // When a case was run, in Hong Kong time: 2026-12-08 10:15.
+  function hkWhen(ms) {
+    var d = new Date(ms), day = E.hkDay(d);
+    return day.slice(0, 4) + "-" + day.slice(4, 6) + "-" + day.slice(6) + " " + E.hkTime(d).slice(0, 5);
+  }
+
+  function retestPane() {
+    var s = state.settings;
+    var list = retestCandidates(), ready = list.filter(retestReady);
+    var buttons = [];
+    var body;
+    if (s.target !== "zephyr" || !state.zephyr.loaded) {
+      body = [UI.empty("retest", t("retestNeedCycleTitle"), t("retestNeedCycle"), [
+        h("button", { onclick: function () { show(TARGET); } }, [UI.icon("target"), t("target")]),
+      ])];
+    } else {
+      if (list.length) {
+        buttons.push(
+          h("button", { class: "ghost icon-only", title: t("retestCheck"), "aria-label": t("retestCheck"), onclick: function () {
+            UI.step(async function () { await checkRetests(); redraw(); });
+          } }, [UI.icon("refresh")]),
+          h("button", { class: "primary", disabled: !ready.length, onclick: function () { UI.step(function () { return syncChosen(ready); }); } },
+            [UI.icon("retest"), t("retestSyncAll", { n: ready.length })]));
+      }
+      body = [
+        h("div", { class: "section stack" }, [
+          h("p", { class: "muted", style: "margin: 0", text: t("retestText") }),
+          h("div", { class: "fields" }, [
+            h("label", { for: "retestStatuses", text: t("retestStatuses") }),
+            h("input", { id: "retestStatuses", type: "text", value: s.retestStatuses, placeholder: DONE_STATUSES, onchange: function (e) {
+              s.retestStatuses = e.target.value.trim() || DONE_STATUSES;
+              save();
+              // Which change was the fix depends on the statuses: the evidence is found again.
+              UI.step(async function () { await checkRetests(); redraw(); });
+            } }),
+          ]),
+        ]),
+        list.length ? null : h("p", { class: "muted", text: t("retestNone") }),
+      ].concat(list.map(retestCard));
+    }
+    return [head(t("retests"), t("retestsSub"), buttons), h("div", { class: "content" }, body)];
+  }
+
+  function retestCard(e) {
+    var item = state.retest.items[e.key] || {};
+    var kind = U.retestKind(e);
+    var evidence = item.evidence || [];
+    var big = evidence.length - usable(evidence).length;
+    var pill;
+    if (item.problem) pill = h("span", { class: "pill bad", text: t("problem") });
+    else if (item.done) pill = h("span", { class: "pill", text: item.done });
+    else if (item.synced) pill = h("span", { class: "pill ok", text: t("retestSynced", { status: item.synced }) });
+    else if (!item.defects) pill = h("span", { class: "pill", text: t("retestUnchecked") });
+    else if (retestReady(e)) pill = h("span", { class: "pill ok", text: t("retestReady") });
+    else pill = h("span", { class: "pill warn", text: t("retestWaitingShort") });
+    var note = null;
+    if (item.problem) {
+      note = h("p", { class: "notice bad", text: item.problem });
+    } else if (item.defects && !item.synced && kind === "fail" && U.defectsDone(item.defects, state.settings.retestStatuses) && !usable(evidence).length) {
+      note = h("p", { class: "notice warn", text: t("retestNoEvidence") });
+    }
+    var when = e.executedOn ? " · " + t("retestRunAt", { time: hkWhen(e.executedOn) }) : "";
+    return h("div", { class: "section stack" }, [
+      h("div", { class: "row" }, [
+        h("strong", { text: e.key }),
+        h("span", { class: "grow muted", text: e.summary }),
+        pill,
+      ]),
+      h("span", { class: "muted", text: t("retestFromTo", { from: e.status, to: U.retestStatus(kind) }) + when }),
+      h("ul", { style: "margin: 0; padding-left: 20px" }, (item.defects || e.defects).map(function (d) {
+        var done = U.defectDone(d, state.settings.retestStatuses);
+        return h("li", {}, [
+          h("strong", { text: d.key }), " · ",
+          h("span", { class: done ? "ok" : "warn", text: d.status || "?" }),
+          d.summary ? h("span", { class: "muted", text: " · " + d.summary }) : null,
+        ]);
+      })),
+      item.defects ? h("span", { text: evidence.length ? t("retestEvidence", { n: evidence.length, list: evidence.map(function (a) { return a.name; }).join(", ") }) : t("retestNoNew") }) : null,
+      big ? h("span", { class: "bad", text: t("retestTooBig", { n: big }) }) : null,
+      note,
+      h("div", { class: "row" }, [
+        h("button", { disabled: !retestReady(e), onclick: function () { UI.step(function () { return syncChosen([e]); }); } }, [UI.icon("upload"), t("retestSync")]),
+      ]),
+    ]);
+  }
+
   function casePane(c) {
     var words = wordsOf(c.id);
     var big = function (f) { return f.size > LIMIT; };
@@ -855,9 +1140,10 @@
   async function start() {
     var info = await spark.ready;
     state.lang = spark.context.language || "en";
-    spark.onContext(function (ctx) { state.lang = ctx.language; render(); });
     var saved = await spark.storage.get("settings");
     if (saved && typeof saved === "object") Object.keys(saved).forEach(function (k) { state.settings[k] = saved[k]; });
+    if (info.scheduled) return runTask(info.scheduled);
+    spark.onContext(function (ctx) { state.lang = ctx.language; render(); });
     try {
       state.root = (info.permissions || []).indexOf("files") >= 0 ? await E.find(state.settings.rootId) : null;
       if (state.root) await scanCases();

@@ -11,6 +11,7 @@ const APPS = ["phone-screenshots", "stitch-and-compress", "upload-evidence"];
 const E = require("./phone-screenshots/shared/evidence.js");
 const S = require("./stitch-and-compress/stitch.js");
 const U = require("./upload-evidence/upload.js");
+const P = require("./phone-screenshots/split.js");
 
 let failed = 0;
 function test(name, fn) {
@@ -34,7 +35,7 @@ test("each app's shared files are the same", () => {
 
 test("each app's page, manifest and files", () => {
   const permissions = {
-    "phone-screenshots": ["files", "device"],
+    "phone-screenshots": ["files", "device", "model"],
     "stitch-and-compress": ["files"],
     "upload-evidence": ["files", "model", "connector:jira", "connector:confluence"],
   };
@@ -226,6 +227,93 @@ test("what the Jira tool answers is read", () => {
   assert.deepStrictEqual(U.stepsOf({ stepBeanCollection: [1] }), [1]);
 });
 
+test("a cycle's failed and blocked cases with defects are the retests", () => {
+  const list = U.executionsOf({
+    status: { "2": { id: 2, name: "Fail" }, "7": { id: 7, name: "BLOCKED" } },
+    executions: [
+      { id: 1, issueKey: "DEMO-1", executionStatus: "2", executedOnVal: 1765160000000, executionDefects: [{ defectKey: "BUG-1", defectStatus: "Closed", defectSummary: "s" }, { defectSummary: "no key" }] },
+      { id: 2, issueKey: "DEMO-2", executionStatus: "7", executionDefects: [{ defectKey: "BUG-2", defectStatus: "Open" }] },
+      { id: 3, issueKey: "DEMO-3", executionStatus: "4", executionDefects: [{ defectKey: "BUG-3" }] },
+      { id: 4, issueKey: "DEMO-4", executionStatus: "2" },
+      { id: 5, issueKey: "DEMO-5", executionStatus: "1", executionDefects: [{ defectKey: "BUG-5" }] },
+      { id: 6, issueKey: "DEMO-6" },
+    ],
+  });
+  const by = Object.fromEntries(list.map((e) => [e.key, e]));
+  // The answer's own names first, Zephyr's when it has none.
+  assert.deepStrictEqual(list.map((e) => e.status), ["UNEXECUTED", "PASS", "FAIL", "BLOCKED", "BLOCKED", "FAIL"]);
+  assert.deepStrictEqual(by["DEMO-1"].defects, [{ key: "BUG-1", status: "Closed", summary: "s" }]);
+  assert.strictEqual(by["DEMO-1"].executedOn, 1765160000000);
+  assert.strictEqual(by["DEMO-2"].executedOn, 0);
+  assert.deepStrictEqual(U.retestCases(list).map((e) => [e.key, U.retestKind(e), U.retestStatus(U.retestKind(e))]),
+    [["DEMO-3", "blocked", "UNEXECUTED"], ["DEMO-2", "blocked", "UNEXECUTED"], ["DEMO-1", "fail", "PASS"]]);
+  assert.strictEqual(U.retestKind({ status: "FAILED" }), "fail");
+});
+
+test("a retest passes when every defect is in a status the member named", () => {
+  assert.deepStrictEqual(U.statusList(" Closed，Verified;\nDone ,"), ["closed", "verified", "done"]);
+  const closed = { status: "CLOSED" }, open = { status: "Open" }, resolved = { status: "Resolved" };
+  assert.ok(U.defectsDone([closed, { status: " verified " }], "Closed, Verified"));
+  assert.ok(!U.defectsDone([closed, open], "Closed, Verified"));
+  assert.ok(!U.defectsDone([resolved], "Closed, Verified"), "resolved is not retested");
+  assert.ok(!U.defectsDone([], "Closed"));
+  assert.ok(!U.defectsDone([closed], ""));
+});
+
+test("the retest's evidence is what the defects got after their fix", () => {
+  assert.strictEqual(U.jiraTime("2026-12-08T10:15:30.000+0800"), Date.UTC(2026, 11, 8, 2, 15, 30));
+  assert.strictEqual(U.jiraTime("2026-12-08T10:15:30.000+08:00"), Date.UTC(2026, 11, 8, 2, 15, 30));
+  assert.strictEqual(U.jiraTime("yesterday"), 0);
+  const ran = Date.UTC(2026, 11, 7, 7, 0, 0); // 15:00 on the 7th, Hong Kong time
+  const on8 = (time) => "2026-12-08T" + time + ":00.000+0800";
+  const moved = (time, from, to) => ({ created: on8(time), items: [{ field: "assignee" }, { field: "status", fromString: from, toString: to }] });
+  const bug1 = U.issueOf({ key: "BUG-1", fields: { status: { name: "Closed" }, attachment: [
+    { id: 11, filename: "failure.png", size: 5, created: "2026-12-07T15:02:00.000+0800" }, // filed with it, after the case failed
+    { id: 15, filename: "fixing.png", size: 5, created: on8("09:10") },                    // the developer's, before the fix
+    { id: 12, filename: "retest.PNG", size: 6, created: on8("09:30") },
+    { id: 13, filename: "log.txt", size: 7, created: on8("09:31") },
+    { id: 14, filename: "retest.mp4", size: 8, created: on8("09:25") },
+  ] }, changelog: { histories: [moved("09:40", "Resolved", "Closed"), moved("09:00", "Open", "In Progress"), moved("09:20", "In Progress", "Resolved")] } });
+  assert.strictEqual(bug1.status, "Closed");
+  assert.deepStrictEqual(bug1.attachments.map((a) => a.id), ["11", "15", "12", "13", "14"]);
+  assert.deepStrictEqual(bug1.changes.map((c) => c.to), ["In Progress", "Resolved", "Closed"]);
+  // The fix: the last move to a status that is not a retested one.
+  assert.strictEqual(U.fixedAt(bug1, "Closed, Verified"), Date.parse("2026-12-08T09:20:00+08:00"));
+  assert.strictEqual(U.fixedAt(bug1, "Closed, Resolved"), Date.parse("2026-12-08T09:00:00+08:00"));
+  // Reopened, fixed again: the second fix.
+  const bug2 = U.issueOf({ key: "BUG-2", fields: { status: { name: "verified" }, attachment: [
+    { id: 12, filename: "retest.PNG", size: 6, created: on8("09:30") }, { id: 21, filename: "first try.jpg", created: on8("09:05") }, { id: 22, filename: "b.jpg", created: on8("09:50") },
+  ] }, changelog: { histories: [moved("09:00", "Open", "Resolved"), moved("09:10", "Resolved", "Reopened"), moved("09:45", "Reopened", "Resolved"), moved("09:55", "Resolved", "Verified")] } });
+  const got = U.retestEvidence([bug1, bug2], ran, "Closed, Verified");
+  assert.deepStrictEqual(got.map((a) => [a.id, a.kind, a.defect]), [["14", "video", "BUG-1"], ["12", "picture", "BUG-1"], ["22", "picture", "BUG-2"]]);
+  // A defect whose history does not say when it was fixed gives nothing: what it was filed with is its failure.
+  const quiet = U.issueOf({ key: "BUG-3", fields: { status: { name: "Closed" }, attachment: [{ id: 31, filename: "x.png", created: on8("09:00") }] } });
+  assert.deepStrictEqual(quiet.changes, []);
+  assert.deepStrictEqual(U.retestEvidence([quiet], ran, "Closed"), []);
+  // The case run after the fix: only what came after it.
+  assert.deepStrictEqual(U.retestEvidence([bug1], Date.parse("2026-12-08T09:28:00+08:00"), "Closed").map((a) => a.id), ["12"]);
+  assert.deepStrictEqual(U.issueOf(null), { key: "", status: "", attachments: [], changes: [] });
+});
+
+test("a retest's file is named for its case, the same each time", () => {
+  assert.strictEqual(U.retestFileName("DEMO-3", { id: "12", name: "BUG-1 after fix.PNG" }), "DEMO-3 retest 12 after fix.png");
+  assert.strictEqual(U.retestFileName("DEMO-3", { id: "13", name: "IMG-4410.jpg" }), "DEMO-3 retest 13.jpg");
+  assert.strictEqual(U.retestFileName("DEMO-3", { id: "14", name: "a:b?.mp4" }), "DEMO-3 retest 14 a b.mp4");
+  assert.deepStrictEqual(E.jiraIds(E.stem(U.retestFileName("DEMO-3", { id: "15", name: "DEMO-9 and BUG-2.png" }))), ["DEMO-3"]);
+  assert.ok(U.isRetestFile(U.retestFileName("DEMO-3", { id: "12", name: "a.png" })));
+  assert.ok(U.isRetestFile("DEMO-3 retest 12.png"));
+  assert.ok(!U.isRetestFile("DEMO-3 retested.png"));
+  assert.ok(!U.isRetestFile("Screenshot DEMO-3 retest 12.png"));
+  // A comment goes to the tool as an argument: it leads nowhere as a path.
+  assert.strictEqual(U.argText("/ ..\\x @me"), ".\\x  me");
+  assert.strictEqual(U.argText("Retest: BUG-1 Closed. Evidence: 2 files."), "Retest: BUG-1 Closed. Evidence: 2 files.");
+  // What an execution already has: a retest's file found there is not put on it again.
+  const on = U.attachedNames({ data: [{ fileId: "9", fileName: "DEMO-3 Retest 12.PNG" }, { fileId: "10" }] });
+  assert.deepStrictEqual(on, { "demo-3 retest 12.png": true });
+  assert.deepStrictEqual(U.attachedNames(null), {});
+  assert.deepStrictEqual(U.attachedNames([{ name: "a.mp4" }]), { "a.mp4": true });
+});
+
 const PAGE = [
   "<p>Intro &amp; notes</p>",
   "<table><tbody>",
@@ -316,6 +404,59 @@ test("check points and the question", () => {
   assert.deepStrictEqual(checks, ["Home shows", "Tap"]);
   const prompt = U.reviewPrompt("DEMO-1", checks, 4);
   assert.ok(prompt.indexOf("1. Home shows") > 0 && prompt.indexOf("4 screenshot") > 0 && prompt.indexOf('"missing"') > 0);
+});
+
+test("a picture's look is hashed and compared", () => {
+  // A grid that gets brighter to the right: every cell darker than its neighbour.
+  const rising = [];
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 9; x++) rising.push(x * 10 + y);
+  assert.strictEqual(P.hashOf(rising), "ffffffffffffffff");
+  assert.strictEqual(P.hashOf(rising.map((v) => 255 - v)), "0000000000000000");
+  assert.strictEqual(P.distance("ffffffffffffffff", "0000000000000000"), 64);
+  assert.strictEqual(P.distance("f0f0f0f0f0f0f0f0", "f0f0f0f0f0f0f0f1"), 1);
+  assert.throws(() => P.hashOf([1, 2, 3]));
+  // Averaged from pixels: a 18 by 8 image, black in its first four cells, white after.
+  const w = 18, h = 8, rgba = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = x < 8 ? 0 : 255; rgba.set([v, v, v, 255], (y * w + x) * 4); }
+  const grey = P.greyOf(rgba, w, h);
+  assert.strictEqual(grey.length, 72);
+  assert.ok(grey[0] === 0 && grey[8] === 255);
+  assert.strictEqual(P.hashOf(grey), "1010101010101010", "only the fourth cell is darker than the one on its right");
+});
+
+test("home screens are told by how near a marked one is", () => {
+  const marked = P.mark([], "ffff0000ffff0000", "home.png");
+  assert.strictEqual(P.nearest("ffff0000ffff0001", marked), 1);
+  assert.strictEqual(P.judge(P.nearest("ffff0000ffff0001", marked)), "home");
+  assert.strictEqual(P.judge(P.nearest("0000ffff0000ffff", marked)), "other");
+  assert.strictEqual(P.judge(16), "unsure");
+  assert.strictEqual(P.nearest("ffff", []), 64);
+  // Marking one as good as one marked does not add it twice; at most eight are kept, the newest first.
+  assert.strictEqual(P.mark(marked, "ffff0000ffff0001", "again.png").length, 1);
+  let many = [];
+  for (let i = 0; i < 10; i++) many = P.mark(many, i.toString(16).repeat(16), "h" + i);
+  assert.strictEqual(many.length, 8);
+  assert.strictEqual(many[0].name, "h9");
+});
+
+test("the Inbox is cut at its home screens", () => {
+  const files = ["h1", "a", "b", "h2", "h3", "c", "d", "e", "h4", "f"].map((name) => ({ name }));
+  const cut = P.groupsOf(files, (f) => f.name[0] === "h");
+  assert.deepStrictEqual(cut.groups.map((g) => g.map((f) => f.name).join("")), ["ab", "cde", "f"]);
+  assert.deepStrictEqual(cut.homes.map((f) => f.name), ["h1", "h2", "h3", "h4"]);
+  assert.deepStrictEqual(P.groupsOf([], () => false), { groups: [], homes: [] });
+  // Groups go to the case folders holding nothing yet, in the order the cases are run; the rest stay.
+  const folders = [{ name: "DEMO-204 Out", count: 0 }, { name: "DEMO-203 Reset", count: 3 }, { name: "DEMO-202 Finger", count: 0 }];
+  assert.deepStrictEqual(P.assign(3, folders), ["DEMO-204 Out", "DEMO-202 Finger", ""]);
+});
+
+test("the model's yes or no is read", () => {
+  assert.strictEqual(P.readYes("Yes."), true);
+  assert.strictEqual(P.readYes(" no, it shows an app"), false);
+  assert.strictEqual(P.readYes("**Yes**"), true);
+  assert.strictEqual(P.readYes("是的"), true);
+  assert.strictEqual(P.readYes("It might be"), null);
+  assert.strictEqual(P.readYes(""), null);
 });
 
 if (failed) {
