@@ -84,7 +84,7 @@ func TestAConnectorIsChangedFromTheApp(t *testing.T) {
 	saved, err = d.m.SaveConnector(ctx, "jira", map[string]any{
 		"rows": map[string]any{"jira": []any{map[string]any{"key": after.Key, "values": after.Values, "clear": []string{"token"}}}},
 	})
-	if err != nil || readForm(t, saved.Connector).Items[1].Rows[0].Set["token"] {
+	if err != nil || saved.Level != "success" || readForm(t, saved.Connector).Items[1].Rows[0].Set["token"] {
 		t.Fatalf("cleared: %s %v", saved.Connector, err)
 	}
 	if _, err := d.m.SaveConnector(ctx, "jira", map[string]any{"rows": map[string]any{"jira": []any{map[string]any{"values": map[string]any{"url": "x"}}}}}); err == nil ||

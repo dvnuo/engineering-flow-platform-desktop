@@ -38,10 +38,12 @@ function draftOf(form: ConnectorForm): Draft {
   return draft;
 }
 
-/** values without the secrets left empty: those keep what is stored. */
-function sent(values: Record<string, FormValue>, fields: FormField[]): Record<string, FormValue> {
+/** values without the secrets left empty: those keep what is stored. said tells which
+ * secrets the Portal reported as set or not; a Portal that does not say clears on a
+ * sent blank, so those blanks are still sent. */
+function sent(values: Record<string, FormValue>, fields: FormField[], said: (name: string) => boolean): Record<string, FormValue> {
   const secret = new Set(fields.filter((f) => f.kind === 'secret').map((f) => f.name));
-  return Object.fromEntries(Object.entries(values).filter(([name, v]) => !(secret.has(name) && v === '')));
+  return Object.fromEntries(Object.entries(values).filter(([name, v]) => !(secret.has(name) && v === '' && said(name))));
 }
 
 /** The set of names with name in it or not. */
@@ -143,10 +145,10 @@ export function ConnectorSettings({ id }: { id: string }) {
     try {
       const fields = form.items.filter(isField);
       const body: ConnectorBody = {
-        values: sent(draft.values, fields),
+        values: sent(draft.values, fields, (name) => fields.find((f) => f.name === name)?.set !== undefined),
         rows: Object.fromEntries(Object.entries(draft.rows).map(([kind, cards]) => {
           const layout = form.items.find((item): item is FormRows => isRows(item) && item.name === kind)?.fields ?? [];
-          return [kind, cards.map((c) => ({ key: c.key, values: sent(c.values, layout), ...(c.clear.length ? { clear: c.clear } : {}) }))];
+          return [kind, cards.map((c) => ({ key: c.key, values: sent(c.values, layout, (name) => c.set[name] !== undefined),...(c.clear.length ? { clear: c.clear } : {}) }))];
         })),
         ...(draft.clear.length ? { clear: draft.clear } : {}),
       };
