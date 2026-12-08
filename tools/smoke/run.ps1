@@ -57,13 +57,34 @@ if ($Leave) {
   "pictures: $Run\shots"
   return
 }
-# The main window is closed as a person closes it; the windows of one
-# conversation end with it.
+# The main window is closed as a person closes it, which leaves Spark in the
+# notification area; then Spark is quit from its icon's menu, as a person
+# quits it, and the windows of one conversation end with it.
+Add-Type -Namespace SparkSmoke -Name Tray -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
+'@
+function Send-TrayQuit([int]$Id) {
+  # Quit in the icon's menu (WM_COMMAND 2), to the icon's window of that process.
+  $h = [IntPtr]::Zero
+  while ($true) {
+    $h = [SparkSmoke.Tray]::FindWindowEx([IntPtr]::Zero, $h, 'SparkTray', $null)
+    if ($h -eq [IntPtr]::Zero) { return $false }
+    $owner = [uint32]0
+    [void][SparkSmoke.Tray]::GetWindowThreadProcessId($h, [ref]$owner)
+    if ($owner -eq $Id) { return [SparkSmoke.Tray]::PostMessage($h, 0x0111, [IntPtr]2, [IntPtr]::Zero) }
+  }
+}
 $proc.CloseMainWindow() | Out-Null
+$until = (Get-Date).AddSeconds(10)
+$quit = $false
+while (-not $quit -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 300; $quit = Send-TrayQuit $proc.Id }
+"quit from the icon's menu: $quit"
 $until = (Get-Date).AddSeconds(10)
 while ((Get-Process -Name $name -ErrorAction SilentlyContinue) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 300 }
 $left = @(Get-Process -Name $name -ErrorAction SilentlyContinue)
-"still running 10 s after the main window was closed: $($left.Count)"
+"still running 10 s after Quit: $($left.Count)"
 $left | Stop-Process -Force -ErrorAction SilentlyContinue
 if (Test-Path $report) { Get-Content $report -Encoding UTF8 } else { 'no report was written' }
 "pictures: $Run\shots"

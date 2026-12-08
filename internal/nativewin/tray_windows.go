@@ -12,8 +12,7 @@ import (
 )
 
 // The icon in the notification area, shown while Spark's window is hidden
-// and Spark goes on running for its scheduled conversations
-// (internal/desktop). It lives on a thread of its own, with a hidden window
+// and Spark goes on running (internal/desktop, background.go). It lives on a thread of its own, with a hidden window
 // of its own that hears the icon's clicks: Wails' window and its message
 // loop are left alone.
 
@@ -56,6 +55,7 @@ const (
 	wmNull         = 0x0000
 	wmDestroy      = 0x0002
 	wmContextMenu  = 0x007B
+	wmCommand      = 0x0111
 	wmLButtonUp    = 0x0202
 	wmRButtonUp    = 0x0205
 	wmApp          = 0x8000
@@ -151,6 +151,13 @@ func ShowTray(words TrayWords, open, quit func()) bool {
 	}
 	trayShown = t
 	return true
+}
+
+// TrayShown says the icon is in the notification area.
+func TrayShown() bool {
+	trayMu.Lock()
+	defer trayMu.Unlock()
+	return trayShown != nil
 }
 
 // HideTray takes the icon away, if it is shown.
@@ -301,6 +308,16 @@ func trayWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			go t.open()
 		case wmRButtonUp, wmContextMenu:
 			t.menu()
+		}
+		return 0
+	case msg == wmCommand && t != nil:
+		// A pick from the icon's menu as Windows sends one when it is not
+		// returned: the smoke runner quits Spark so (tools/smoke/run.ps1).
+		switch wParam & 0xFFFF {
+		case trayMenuOpen:
+			go t.open()
+		case trayMenuQuit:
+			go t.quit()
 		}
 		return 0
 	case msg == wmTrayEnd:

@@ -18,6 +18,7 @@ import (
 
 	"engineering-flow-platform-spark/internal/chat"
 	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/nativewin"
 
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -28,12 +29,15 @@ import (
 // EFP_DESKTOP_SMOKE_SCRIPT runs in the page once it has loaded, drives the
 // interface as a user would, and reports through Report into the file named
 // by EFP_DESKTOP_SMOKE_REPORT.
-type Smoke struct{ mu sync.Mutex }
+type Smoke struct{}
+
+// reporting keeps the lines of the report whole, from the page and from Go.
+var reporting sync.Mutex
 
 // Report appends one line to the report file.
 func (s *Smoke) Report(line string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	reporting.Lock()
+	defer reporting.Unlock()
 	f, err := os.OpenFile(os.Getenv("EFP_DESKTOP_SMOKE_REPORT"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return
@@ -112,6 +116,31 @@ func (s *Smoke) WebDriverPost(address, body string) string {
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 	return fmt.Sprintf("%d %s", resp.StatusCode, data)
+}
+
+// smokeNoticed puts each system notification Spark sends in the report, as
+// "NOTICE title | body": a script cannot read the system's notifications.
+func smokeNoticed(title, body string) {
+	line := title + " | " + body
+	reporting.Lock()
+	noticed = append(noticed, line)
+	reporting.Unlock()
+	(&Smoke{}).Report("NOTICE " + line)
+}
+
+var noticed []string // the notifications sent, as "title | body" (under reporting)
+
+// Noticed lists the notifications Spark sent so far, as "title | body".
+func (s *Smoke) Noticed() []string {
+	reporting.Lock()
+	defer reporting.Unlock()
+	return append([]string{}, noticed...)
+}
+
+// WindowShown says whether Spark's window is shown, and its icon is in the
+// notification area: "window=true tray=false".
+func (s *Smoke) WindowShown() string {
+	return fmt.Sprintf("window=%v tray=%v", nativewin.Shown(), nativewin.TrayShown())
 }
 
 func hooks(o *options.App) { hooksFrom(o, "EFP_DESKTOP_SMOKE_SCRIPT") }

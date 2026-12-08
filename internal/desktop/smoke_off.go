@@ -8,3 +8,4 @@ import "github.com/wailsapp/wails/v2/pkg/options"
 func hooks(*options.App)       {}
 func windowHooks(*options.App) {}
 func smokePick() string        { return "" }
+func smokeNoticed(_, _ string) {}
