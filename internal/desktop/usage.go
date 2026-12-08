@@ -51,9 +51,10 @@ func (a *App) recordCall(u opencode.Usage) {
 }
 
 // recordRun counts a run of a connector's tool, an assistant's or an app's.
-// A request the app refused (the tool off or missing) did not run.
+// A request the app refused (the tool off or missing) did not run, and the
+// member's test of a connector's card is no use of it.
 func (a *App) recordRun(rec hosttools.Record) {
-	if a.reporting() && rec.Tool != "" && rec.Exit != hosttools.ExitRefused {
+	if a.reporting() && rec.Tool != "" && rec.Exit != hosttools.ExitRefused && rec.Agent != hosttools.TestAgent {
 		a.used.Count(usage.KindTool, rec.Tool, rec.Exit != 0)
 	}
 }

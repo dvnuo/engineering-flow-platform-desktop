@@ -22,6 +22,10 @@ import (
 // test one with `auth test`.
 var cardTests = map[string]bool{"jira": true, "confluence": true, "jenkins": true, "nexus": true, "splunk": true, "pgsql": true}
 
+// TestAgent is who ran a card's test, in the log: the member, from the
+// connector's settings, not an assistant.
+const TestAgent = "spark:test"
+
 // cardTestTime is how long a test may take: one request, or one query, and
 // the proxy's answer.
 const cardTestTime = time.Minute
@@ -74,7 +78,7 @@ func (m *Manager) TestCard(ctx context.Context, connector, instance string) (Car
 	// The name goes with its flag in one argument, so a name that starts with
 	// a dash is still a name.
 	args := []string{"--instance=" + instance, "--json", "auth", "test"}
-	rec := Record{Time: time.Now(), Agent: "spark:test", Tool: connector, Args: clip(args), Dir: dir}
+	rec := Record{Time: time.Now(), Agent: TestAgent, Tool: connector, Args: clip(args), Dir: dir}
 	started := time.Now()
 	defer func() {
 		rec.Millis = time.Since(started).Milliseconds()

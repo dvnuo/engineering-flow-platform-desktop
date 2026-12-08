@@ -70,7 +70,8 @@ function TestResult({ test }: { test: Tested }) {
   if (!r) return null;
   if (r.ok) {
     return (
-      <span className={`conn-test-result ${r.anonymous ? 'bad' : 'ok'}`} data-test-result={r.anonymous ? 'anonymous' : 'ok'}>
+      // Without a sign-in is how a card meant for anonymous reads works, so it is not an error.
+      <span className={`conn-test-result${r.anonymous ? '' : ' ok'}`} data-test-result={r.anonymous ? 'anonymous' : 'ok'}>
         {r.anonymous ? t('connTestAnonymous') : r.who ? t('connTestOkAs', { who: r.who }) : t('connTestOk')}
       </span>
     );
@@ -164,11 +165,18 @@ export function ConnectorSettings({ id, ready = false }: { id: string; ready?: b
 
   // A card is tested by its saved name, on this computer. Why it cannot be, or "";
   // inline: said beside the button, as what is true of this card alone.
-  const testBlock = (card: Card): { why: string; inline: boolean } => {
+  const testBlock = (rows: FormRows, card: Card): { why: string; inline: boolean } => {
     if (!ready) return { why: t('connTestNotReady'), inline: false };
     if (dirty) return { why: t('connTestSaveFirst'), inline: false };
     if (draft.values[`${id}_enabled`] === false || card.values.enabled === false) return { why: t('connTestOff'), inline: true };
-    if (!String(card.values.name ?? '').trim()) return { why: t('connTestNoName'), inline: true };
+    const name = String(card.values.name ?? '').trim().toLowerCase();
+    if (!name) return { why: t('connTestNoName'), inline: true };
+    // The tool names instances ignoring case, and the Portal renames a repeated one for it.
+    if (draft.rows[rows.name].filter((c) => String(c.values.name ?? '').trim().toLowerCase() === name).length > 1) {
+      return { why: t('connTestSameName'), inline: true };
+    }
+    // The Portal hands the tools no instance without an address.
+    if (rows.fields.some((f) => f.name === 'url') && !String(card.values.url ?? '').trim()) return { why: t('connTestNoAddress'), inline: true };
     return { why: '', inline: false };
   };
   const runTest = async (name: string) => {
@@ -183,9 +191,9 @@ export function ConnectorSettings({ id, ready = false }: { id: string; ready?: b
     // A form shown anew since (saved, another connector) has its own tests.
     if (generation.current === at) setTests((all) => ({ ...all, [name]: next }));
   };
-  const testRow = (card: Card) => {
+  const testRow = (rows: FormRows, card: Card) => {
     const name = String(card.values.name ?? '').trim();
-    const block = testBlock(card);
+    const block = testBlock(rows, card);
     const test = name ? tests[name] : undefined;
     return (
       <div className="conn-test" data-test-card={name}>
@@ -195,7 +203,8 @@ export function ConnectorSettings({ id, ready = false }: { id: string; ready?: b
         >
           {t('connTest')}
         </button>
-        {test ? <TestResult test={test} /> : block.inline && <span className="conn-test-result">{block.why}</span>}
+        {/* Once the tool is off or gone (switched off, signed out), what a test said no longer holds. */}
+        {test && ready ? <TestResult test={test} /> : block.inline && <span className="conn-test-result">{block.why}</span>}
       </div>
     );
   };
@@ -382,7 +391,7 @@ export function ConnectorSettings({ id, ready = false }: { id: string; ready?: b
                       set: card.set[f.name], cleared: card.clear.includes(f.name), clear: (on) => clearCard(item.name, n, f.name, on),
                     }))}
                   </div>
-                  {TESTED.has(item.name) && item.name === id && testRow(card)}
+                  {TESTED.has(item.name) && item.name === id && testRow(item, card)}
                 </div>
               ))}
               {form.editable && (
