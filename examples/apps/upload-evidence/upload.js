@@ -182,6 +182,13 @@
     return E.safeName(caseKey + " retest " + attachment.id + (rest ? " " + rest : "")) + (ext ? "." + ext : "");
   }
 
+  // Whether a file is a retest's copy, named by retestFileName: it went to
+  // Zephyr when it was copied, and is not uploaded with the others again
+  // unless the member says so.
+  function isRetestFile(name) {
+    return /^[A-Z][A-Z0-9]+-[1-9][0-9]* retest \d+[ .]/.test(String(name || ""));
+  }
+
   // Text given to a connector's tool as an argument, such as a comment: Spark
   // reads every argument as a path too, and refuses one leading out of the
   // folders the app was given, so nothing in it starts at a root, climbs a
@@ -447,7 +454,7 @@
   var api = {
     casesFrom: casesFrom, versionsOf: versionsOf, cyclesOf: cyclesOf, executionsOf: executionsOf, stepsOf: stepsOf, checkPoints: checkPoints,
     retestKind: retestKind, retestCases: retestCases, statusList: statusList, defectDone: defectDone, defectsDone: defectsDone,
-    jiraTime: jiraTime, issueOf: issueOf, fixedAt: fixedAt, retestEvidence: retestEvidence, retestStatus: retestStatus, retestFileName: retestFileName, argText: argText,
+    jiraTime: jiraTime, issueOf: issueOf, fixedAt: fixedAt, retestEvidence: retestEvidence, retestStatus: retestStatus, retestFileName: retestFileName, isRetestFile: isRetestFile, argText: argText,
     tables: tables, textOf: textOf, escapeXml: escapeXml, statusCell: statusCell, evidenceCell: evidenceCell, editCells: editCells,
     rowsFor: rowsFor, guessColumns: guessColumns,
     reviewLayout: reviewLayout, readReview: readReview, reviewPassed: reviewPassed, reviewKey: reviewKey, reviewPrompt: reviewPrompt,

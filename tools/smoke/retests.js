@@ -80,6 +80,10 @@
     expect(iphone.error, 'an iPhone takes no screenshot');
     await app.AppClose(phone.session);
 
+    // The Jira connector switched on, as the member does under Connectors: its tool is fetched.
+    await app.SetToolConnector('jira', true);
+    await until('the Jira tool', async () => ((await app.ToolsStatus()).connectors.find((c) => c.id === 'jira') || {}).state === 'ready', 60000);
+
     // Upload evidence: the folder and the cycle given as its page gives them.
     const upload = await opened('app-6');
     const folder = (await call(upload.session, 'spark.files.pickFolder', { title: 'Evidence' })).folder;
@@ -93,7 +97,7 @@
 
     // Its task, picked in the schedule form and run by hand.
     nav('schedules');
-    one('[data-action="schedule-new"]').click();
+    (await until('the new schedule button', () => one('[data-action="schedule-new"]'))).click();
     await until('a new form', () => one('[data-what="app"]'));
     one('[data-what="app"]').click();
     await until('the apps', () => one('[data-field="app"]') && [...one('[data-field="app"]').options].some((o) => o.value === 'app-6'));

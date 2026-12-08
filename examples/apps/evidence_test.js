@@ -300,6 +300,10 @@ test("a retest's file is named for its case, the same each time", () => {
   assert.strictEqual(U.retestFileName("DEMO-3", { id: "13", name: "IMG-4410.jpg" }), "DEMO-3 retest 13.jpg");
   assert.strictEqual(U.retestFileName("DEMO-3", { id: "14", name: "a:b?.mp4" }), "DEMO-3 retest 14 a b.mp4");
   assert.deepStrictEqual(E.jiraIds(E.stem(U.retestFileName("DEMO-3", { id: "15", name: "DEMO-9 and BUG-2.png" }))), ["DEMO-3"]);
+  assert.ok(U.isRetestFile(U.retestFileName("DEMO-3", { id: "12", name: "a.png" })));
+  assert.ok(U.isRetestFile("DEMO-3 retest 12.png"));
+  assert.ok(!U.isRetestFile("DEMO-3 retested.png"));
+  assert.ok(!U.isRetestFile("Screenshot DEMO-3 retest 12.png"));
   // A comment goes to the tool as an argument: it leads nowhere as a path.
   assert.strictEqual(U.argText("/ ..\\x @me"), ".\\x  me");
   assert.strictEqual(U.argText("Retest: BUG-1 Closed. Evidence: 2 files."), "Retest: BUG-1 Closed. Evidence: 2 files.");

@@ -66,8 +66,9 @@
     // drew holds it, and a step running on it must see what the member chose.
     state.cases = Object.keys(got.found).sort(function (a, b) { return E.compareIds(b, a); }).map(function (id) {
       var c = old[id] || {
-        id: id, files: [], include: true, status: "pass", defect: "", checks: "",
-        review: null, done: "", problem: "", uploaded: false,
+        // A case holding only what a retest sync copied went up then: left out until the member checks it.
+        id: id, files: [], include: !got.found[id].every(function (f) { return U.isRetestFile(f.name); }),
+        status: "pass", defect: "", checks: "", review: null, done: "", problem: "", uploaded: false,
       };
       c.files = got.found[id].map(function (f) {
         var was = c.files.filter(function (g) { return g.dir === f.dir && g.name === f.name; })[0];
