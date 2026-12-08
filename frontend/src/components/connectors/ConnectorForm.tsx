@@ -2,6 +2,8 @@
 // (its fields, their labels in the member's language, the stored values) and
 // stores what is sent back the way its own Connectors page does. The app draws
 // whatever the Portal sends, so a new connector or field needs no change here.
+// A credential is never sent: the form says whether one is stored, the member
+// types a new one or clears it, and one left empty keeps what is stored.
 
 import { useEffect, useMemo, useState } from 'react';
 import { api, errorText, type ConnectorBody, type ConnectorForm, type FormField, type FormRows, type FormValue } from '../../api';
@@ -9,24 +11,43 @@ import { toast, useStore, useT } from '../../store';
 import { IconAlert, IconX } from '../../icons';
 import { Spinner } from '../Common';
 
-type Card = { key: Record<string, string>; values: Record<string, FormValue> };
+type Card = { key: Record<string, string>; values: Record<string, FormValue>; set: Record<string, boolean>; clear: string[] };
 
 interface Draft {
   values: Record<string, FormValue>;
   rows: Record<string, Card[]>;
+  clear: string[]; // the form's secrets to empty when saved
+}
+
+/** What the form says of a secret field, and how the member clears one. */
+interface SecretState {
+  set?: boolean; // undefined: a Portal that does not say
+  cleared: boolean;
+  clear: (on: boolean) => void;
 }
 
 const isRows = (item: { kind: string }): item is FormRows => item.kind === 'rows';
 const isField = (item: { kind: string }): item is FormField => !['rows', 'note', 'heading'].includes(item.kind);
 
 function draftOf(form: ConnectorForm): Draft {
-  const draft: Draft = { values: {}, rows: {} };
+  const draft: Draft = { values: {}, rows: {}, clear: [] };
   for (const item of form.items) {
-    if (isRows(item)) draft.rows[item.name] = item.rows.map((r) => ({ key: { ...r.key }, values: { ...r.values } }));
+    if (isRows(item)) draft.rows[item.name] = item.rows.map((r) => ({ key: { ...r.key }, values: { ...r.values }, set: { ...r.set }, clear: [] }));
     else if (isField(item)) draft.values[item.name] = item.value ?? '';
   }
   return draft;
 }
+
+/** values without the secrets left empty: those keep what is stored. said tells which
+ * secrets the Portal reported as set or not; a Portal that does not say clears on a
+ * sent blank, so those blanks are still sent. */
+function sent(values: Record<string, FormValue>, fields: FormField[], said: (name: string) => boolean): Record<string, FormValue> {
+  const secret = new Set(fields.filter((f) => f.kind === 'secret').map((f) => f.name));
+  return Object.fromEntries(Object.entries(values).filter(([name, v]) => !(secret.has(name) && v === '' && said(name))));
+}
+
+/** The set of names with name in it or not. */
+const toggled = (names: string[], name: string, on: boolean) => (on ? [...names.filter((n) => n !== name), name] : names.filter((n) => n !== name));
 
 function blank(field: FormField): FormValue {
   if (field.kind === 'toggle') return field.name === 'enabled';
@@ -93,8 +114,16 @@ export function ConnectorSettings({ id }: { id: string }) {
   const addCard = (rows: FormRows) => {
     const values: Record<string, FormValue> = {};
     for (const f of rows.fields) values[f.name] = blank(f);
-    setDraft({ ...draft, rows: { ...draft.rows, [rows.name]: [...draft.rows[rows.name], { key: {}, values }] } });
+    setDraft({ ...draft, rows: { ...draft.rows, [rows.name]: [...draft.rows[rows.name], { key: {}, values, set: {}, clear: [] }] } });
   };
+  // Clearing a secret drops what was typed into it; undoing leaves it empty, which keeps it.
+  const clearValue = (name: string, on: boolean) =>
+    setDraft({ ...draft, values: { ...draft.values, [name]: '' }, clear: toggled(draft.clear, name, on) });
+  const clearCard = (kind: string, index: number, name: string, on: boolean) =>
+    setDraft({
+      ...draft,
+      rows: { ...draft.rows, [kind]: draft.rows[kind].map((c, i) => (i === index ? { ...c, values: { ...c.values, [name]: '' }, clear: toggled(c.clear, name, on) } : c)) },
+    });
   const removeCard = (kind: string, index: number) =>
     setDraft({ ...draft, rows: { ...draft.rows, [kind]: draft.rows[kind].filter((_, i) => i !== index) } });
 
@@ -114,7 +143,15 @@ export function ConnectorSettings({ id }: { id: string }) {
     setBusy(true);
     setRefused('');
     try {
-      const body: ConnectorBody = { values: draft.values, rows: draft.rows };
+      const fields = form.items.filter(isField);
+      const body: ConnectorBody = {
+        values: sent(draft.values, fields, (name) => fields.find((f) => f.name === name)?.set !== undefined),
+        rows: Object.fromEntries(Object.entries(draft.rows).map(([kind, cards]) => {
+          const layout = form.items.find((item): item is FormRows => isRows(item) && item.name === kind)?.fields ?? [];
+          return [kind, cards.map((c) => ({ key: c.key, values: sent(c.values, layout, (name) => c.set[name] !== undefined),...(c.clear.length ? { clear: c.clear } : {}) }))];
+        })),
+        ...(draft.clear.length ? { clear: draft.clear } : {}),
+      };
       const saved = await api.SaveConnector(id, body);
       show(saved.connector);
       if (saved.level === 'success') toast(t('connSaved'));
@@ -140,9 +177,43 @@ export function ConnectorSettings({ id }: { id: string }) {
     }
   };
 
-  const input = (field: FormField, value: FormValue | undefined, set: (v: FormValue) => void, at: string) => {
+  // What an empty secret field says in place of the credential, which is never sent.
+  const secretNote = (field: FormField, secret: SecretState) => {
+    if (secret.set === undefined) return field.placeholder;
+    if (!form.editable) {
+      if (!secret.set) return t('connSecretNotSet');
+      return form.managed && form.group ? t('connSecretSetBy', { group: form.group }) : t('connSecretSetByDefault');
+    }
+    if (secret.cleared) return t('connSecretCleared');
+    return secret.set ? t('connSecretKept') : field.placeholder || t('connSecretNotSet');
+  };
+
+  const input = (field: FormField, value: FormValue | undefined, set: (v: FormValue) => void, at: string, secret?: SecretState) => {
     const label = <span>{field.label}</span>;
     const hint = field.hint && <small>{field.hint}</small>;
+    if (field.kind === 'secret' && secret) {
+      const typed = String(value ?? '');
+      return (
+        <label className="field" key={at}>
+          {label}
+          <span className="secret-row">
+            <input
+              type="password" value={secret.cleared ? '' : typed} placeholder={secretNote(field, secret)} title={secretNote(field, secret)}
+              spellCheck={false} autoComplete="new-password" disabled={!editable || secret.cleared} data-field={field.name}
+              data-secret={secret.cleared ? 'cleared' : secret.set ? 'set' : secret.set === false ? 'unset' : ''}
+              onChange={(e) => set(e.target.value)}
+            />
+            {editable && secret.set && !typed && !secret.cleared && (
+              <button type="button" className="link-btn" data-action={`clear-${field.name}`} onClick={() => secret.clear(true)}>{t('connSecretClear')}</button>
+            )}
+            {editable && secret.cleared && (
+              <button type="button" className="link-btn" data-action={`undo-${field.name}`} onClick={() => secret.clear(false)}>{t('connSecretUndo')}</button>
+            )}
+          </span>
+          {hint}
+        </label>
+      );
+    }
     switch (field.kind) {
       case 'toggle':
         return (
@@ -234,7 +305,9 @@ export function ConnectorSettings({ id }: { id: string }) {
                     )}
                   </div>
                   <div className="conn-grid">
-                    {item.fields.map((f) => input(f, card.values[f.name], (v) => setCard(item.name, n, f.name, v), `${item.name}.${n}.${f.name}`))}
+                    {item.fields.map((f) => input(f, card.values[f.name], (v) => setCard(item.name, n, f.name, v), `${item.name}.${n}.${f.name}`, {
+                      set: card.set[f.name], cleared: card.clear.includes(f.name), clear: (on) => clearCard(item.name, n, f.name, on),
+                    }))}
                   </div>
                 </div>
               ))}
@@ -245,7 +318,9 @@ export function ConnectorSettings({ id }: { id: string }) {
           );
         }
         if (!isField(item)) return null;
-        return input(item, draft.values[item.name], (v) => setValue(item.name, v), item.name);
+        return input(item, draft.values[item.name], (v) => setValue(item.name, v), item.name, {
+          set: item.set, cleared: draft.clear.includes(item.name), clear: (on) => clearValue(item.name, on),
+        });
       })}
       {refused && <div className="callout error selectable"><IconAlert size={16} /><div>{refused}</div></div>}
       {form.editable && (

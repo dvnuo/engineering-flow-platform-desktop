@@ -21,7 +21,7 @@
 
 import type {
   AgentChoice, AgentView, Api, AppCard, AppDraft, AppList, AppOpening, AppRelease, AppTask, AppVisibility, Attachment,
-  ConnectorForm, Environment, FormField, FormItem, FormValue, ManagedApp, ManagedView, McpServer, Message, Part,
+  ConnectorForm, Environment, FormField, FormItem, FormRows, FormValue, ManagedApp, ManagedView, McpServer, Message, Part,
   Permission, Published, PublishReady, PublishStep, QuestionRequest, SearchHit, SearchResult, Session,
   Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState, WindowTarget,
 } from '../api';
@@ -856,12 +856,18 @@ function describeMock(id: string): ConnectorForm {
   const f = mockForms[id];
   const shown = f.managed && f.mode === 'system' ? f.group : f.own;
   const editable = !f.managed || f.mode === 'custom';
+  // As the Portal: a credential is never sent; set says whether one is stored.
+  const secret = (fields: FormField[], name: string) => fields.find((x) => x.name === name)?.kind === 'secret';
   const hide = (fields: FormField[], values: Record<string, FormValue>) =>
-    Object.fromEntries(Object.entries(values).map(([k, v]) => [k, !editable && fields.find((x) => x.name === k)?.kind === 'secret' ? '' : v]));
+    Object.fromEntries(Object.entries(values).map(([k, v]) => [k, secret(fields, k) ? '' : v]));
+  const setOf = (fields: FormField[], values: Record<string, FormValue>) =>
+    Object.fromEntries(fields.filter((x) => x.kind === 'secret').map((x) => [x.name, String(values[x.name] ?? '').trim() !== '']));
   const items = f.items.map((item): FormItem => {
-    if (item.kind === 'rows') return { ...item, rows: (shown.rows[item.name] ?? []).map((r) => ({ key: r.key, values: hide(item.fields, r.values) })) };
+    if (item.kind === 'rows') return { ...item, rows: (shown.rows[item.name] ?? []).map((r) => ({ key: r.key, values: hide(item.fields, r.values), set: setOf(item.fields, r.values) })) };
     if (item.kind === 'note' || item.kind === 'heading') return item;
-    return { ...item, value: hide([item], { [item.name]: shown.values[item.name] ?? '' })[item.name] };
+    const value = shown.values[item.name] ?? '';
+    if (item.kind === 'secret') return { ...item, value: '', set: String(value).trim() !== '' };
+    return { ...item, value };
   });
   const row = toolRows.find((c) => c.id === id);
   return { id, title: row?.title ?? id, about: '', mode: f.mode, managed: f.managed, editable, group: 'Demo team', defaults: f.managed, items };
@@ -978,9 +984,25 @@ const mock: Api = {
       const at = cards.findIndex((c) => !String(c.values.name ?? '').trim());
       if (at >= 0) throw `${kind[0].toUpperCase()}${kind.slice(1)} instance ${at + 1} needs a name.`;
     }
+    // A blank credential keeps what is stored, as one left out; clear empties it.
+    const fields = f.items.filter((x): x is FormField => x.kind !== 'rows' && x.kind !== 'note' && x.kind !== 'heading');
+    const keep = (layout: FormField[], given: Record<string, FormValue>, stored: Record<string, FormValue>, clear: string[] = []) => {
+      const out = { ...given };
+      for (const x of layout.filter((x) => x.kind === 'secret')) out[x.name] = clear.includes(x.name) ? '' : out[x.name] ? out[x.name] : stored[x.name] ?? '';
+      return out;
+    };
     f.own = {
-      values: { ...f.own.values, ...body.values },
-      rows: { ...f.own.rows, ...Object.fromEntries(Object.entries(body.rows).map(([k, cards]) => [k, cards.map((c) => ({ key: { name: String(c.values.name ?? ''), url: String(c.values.url ?? '') }, values: c.values }))])) },
+      values: keep(fields, { ...f.own.values, ...body.values }, f.own.values, body.clear),
+      rows: {
+        ...f.own.rows,
+        ...Object.fromEntries(Object.entries(body.rows).map(([k, cards]) => {
+          const layout = (f.items.find((x) => x.kind === 'rows' && x.name === k) as FormRows | undefined)?.fields ?? [];
+          return [k, cards.map((c) => {
+            const was = (f.own.rows[k] ?? []).find((r) => Object.entries(c.key).length > 0 && Object.entries(c.key).every(([n, v]) => r.key[n] === v));
+            return { key: { name: String(c.values.name ?? ''), url: String(c.values.url ?? '') }, values: keep(layout, c.values, was?.values ?? {}, c.clear) };
+          })];
+        })),
+      },
     };
     mockConnectorChanged(id);
     return { level: 'success', message: 'Saved.', connector: describeMock(id) };

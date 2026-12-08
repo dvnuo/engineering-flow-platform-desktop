@@ -425,10 +425,12 @@ every 15 minutes, and when Refresh is pressed in the Connectors view.
 settings, as the Portal's Connectors page has them, and the member changes
 them there (the Portal's `/api/desktop/connectors/{id}`, its
 `DESKTOP_CONTRACT.md` section 13). The Portal lays the form out, in the
-member's language and with their values (the secrets of a connector of
-their own too, shown masked; a field emptied and saved clears it; a
-connector that follows the group shows its secrets empty), and stores what
-the app sends the way its own page does; the app draws whatever form comes, so a new connector or field needs
+member's language and with their values, and stores what the app sends
+the way its own page does. Secrets never come back, not even the member's
+own: the Portal only says whether one is set, so a token field reads
+"Set by <group>; not shown", "Saved, not shown; empty keeps it" or "Not
+set". A secret field left empty keeps what is stored, a new value replaces
+it, and **Clear** (with Undo until the save) empties it. The app draws whatever form comes, so a new connector or field needs
 no change in the app. A connector that follows the group's defaults is
 shown read-only, with **Make it my own** to customize it, and **Follow the
 group's default again** goes back. After a change the app asks for the connectors
