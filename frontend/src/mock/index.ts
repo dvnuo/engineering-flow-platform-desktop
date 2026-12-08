@@ -1015,6 +1015,21 @@ const mock: Api = {
     mockConnectorChanged(id);
     return { level: 'success', message: 'Done.', connector: describeMock(id) };
   },
+  async TestConnectorCard(id, instance) {
+    await sleep(900);
+    const row = toolRows.find((c) => c.id === id);
+    if (!row || !mockForms[id]) throw `${id} has no instances Spark can test`;
+    if (row.state !== 'ready') throw `${id} is switched off. The member can switch the ${row.title} connector on in Spark, under Connectors`;
+    // The tool reads the saved cards, the switched-off ones left out, as the Portal hands them over.
+    const f = mockForms[id];
+    const card = ((f.mode === 'system' ? f.group : f.own).rows[id] ?? [])
+      .find((c) => c.values.enabled !== false && String(c.values.url ?? '').trim() && String(c.values.name ?? '').trim() === instance.trim());
+    if (!card) return { ok: false, message: `No ${id} instance is named ${instance}.`, hint: `Run ${id} auth list --json to see the instances.` };
+    if (/fail/i.test(String(card.values.url)) || !String(card.values.token ?? '').trim()) {
+      return { ok: false, message: `${row.title} answered 401 Unauthorized: the credentials were refused.`, hint: 'Check the API token and the email on this card.' };
+    }
+    return { ok: true, who: 'Demo Member' };
+  },
   async SaveSettings(s) {
     if (s.lorPath && !/(\.exe|\/lor)$/i.test(s.lorPath)) throw `${s.lorPath} is not a file`;
     settings = { ...s };

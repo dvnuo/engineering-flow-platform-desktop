@@ -84,6 +84,9 @@ func Main(name string, args []string, stdout, stderr io.Writer) int {
 	if name == "mobile-auto" && has("record", "serve") {
 		return recordServe(args, stdout, stderr)
 	}
+	if has("auth", "test") {
+		return authTest(name, flag(args, "instance"), say, fail)
+	}
 	switch {
 	case has("version"):
 		return say(obj{"version": "0.1.0-demo", "commit": "demo", "date": "2026-12-04"})
@@ -119,4 +122,41 @@ func Main(name string, args []string, stdout, stderr io.Writer) int {
 		return say(obj{"job": "demo/main", "last_build": obj{"number": 412, "result": "SUCCESS", "duration_seconds": 318}})
 	}
 	return say(obj{"tool": name, "arguments": args, "note": "A made-up answer of the demo mode."})
+}
+
+// authTest signs in to an instance of the configuration file, as the tools'
+// `auth test` does: the named one, else the default. One the file lacks, one
+// whose credential does not resolve and one at an address with "fail" in it
+// are refused, the way a real tool says it.
+func authTest(name, instance string, say func(any) int, fail func(code, message string) int) int {
+	var config map[string]json.RawMessage
+	var section struct {
+		DefaultInstance string `json:"default_instance"`
+		Instances       []obj  `json:"instances"`
+	}
+	data, err := os.ReadFile(os.Getenv("EFP_CONFIG"))
+	if err != nil || json.Unmarshal(data, &config) != nil {
+		return fail("config_missing", "No configuration file was found.")
+	}
+	_ = json.Unmarshal(config[name], &section)
+	if instance == "" {
+		instance = section.DefaultInstance
+	}
+	for _, inst := range section.Instances {
+		if found, _ := inst["name"].(string); !strings.EqualFold(found, instance) {
+			continue
+		}
+		address, _ := inst["base_url"].(string)
+		auth, _ := json.Marshal(inst["auth"])
+		for _, ref := range reference.FindAllStringSubmatch(string(auth), -1) {
+			if os.Getenv(ref[1]) == "" {
+				return fail("auth_missing", fmt.Sprintf("The credential of %s instance %s is not set.", name, instance))
+			}
+		}
+		if strings.Contains(address, "fail") {
+			return fail("auth_failed", fmt.Sprintf("%s answered 401 Unauthorized: the credentials were refused.", address))
+		}
+		return say(obj{"authenticated": true, "displayName": "Demo Member", "base_url": address})
+	}
+	return fail("instance_not_found", fmt.Sprintf("No %s instance is named %s.", name, instance))
 }

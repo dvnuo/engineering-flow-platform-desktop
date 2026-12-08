@@ -12,7 +12,7 @@ export type { AssistantType, KitChoice, KitSkill, KitStatus, StarterAsk, Starter
 export type { FileEntry, FileList, Preview, PreviewKind, Sheet, TerminalExit, TerminalOutput, TerminalView } from './panel';
 export type { BrowserAsk, BrowserBox, BrowserDialog, BrowserLogin, BrowserLoginInput, BrowserProfile, BrowserState, BrowserTabInfo, ProfileColor } from './browser';
 export { anyProfile, profileColors } from './browser';
-export type { ConnectorBody, ConnectorForm, ConnectorSaved, FormField, FormItem, FormRows, FormValue, HostTool, McpServer, ToolConnector, ToolsStatus } from './connectors';
+export type { CardTest, ConnectorBody, ConnectorForm, ConnectorSaved, FormField, FormItem, FormRows, FormValue, HostTool, McpServer, ToolConnector, ToolsStatus } from './connectors';
 export type { AppAnswer, AppCard, AppDraft, AppError, AppFolder, AppGrant, AppList, AppOpening, AppRelease, AppVisibility, ManagedApp, ManagedView, PublishReady, PublishStep, Published } from './apps';
 export type { ShareScope, ShareState } from './portal';
 export type {

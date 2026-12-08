@@ -438,6 +438,17 @@ again, so the tools on this PC get it at once. A connector the Portal does
 not offer as a form (or a Portal older than that) shows a link to the
 Portal's page instead.
 
+**Testing an instance.** Each instance card of Jira, Confluence, Jenkins,
+Nexus, Splunk and PostgreSQL has its own **Test**. It runs on this PC, the
+way the assistant reaches the instance: the connector's tool with the saved
+settings, `<tool> --instance=<name> --json auth test`, and shows whom the
+instance signed in, or the tool's own reason and hint when it refused. The
+Portal's Connectors page tests from the Portal's network instead, which may
+reach places this PC does not, and the other way round. A card is tested once
+it is saved (the tool reads what the Portal last sent), while the connector is
+switched on here, and not when the card is switched off, since the assistant
+does not use it. Each test is a line in `tools.log`.
+
 **Switching a connector on** downloads its tools from the Portal (size and
 SHA-256 checked) into `%LocalAppData%\Spark\tools\<tool>\<build>`.
 Nothing is downloaded before that, and nothing is bundled with the app. A

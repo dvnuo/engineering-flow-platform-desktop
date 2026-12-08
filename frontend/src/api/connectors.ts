@@ -63,6 +63,18 @@ export interface ConnectorBody {
   clear?: string[];
 }
 
+/** How a test of one instance card on this computer ended. */
+export interface CardTest {
+  ok: boolean;
+  /** Whom the instance took the member for, when it says. */
+  who?: string;
+  /** It answered, but as to a visitor who did not sign in. */
+  anonymous?: boolean;
+  /** Why it failed, as the tool puts it. */
+  message?: string;
+  hint?: string;
+}
+
 export interface McpServer {
   name: string;
   /** connected, disabled, failed, needs_auth or needs_client_registration. */

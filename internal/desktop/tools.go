@@ -220,6 +220,14 @@ func (a *App) SetConnectorMode(id, mode string) (portalapi.ConnectorSaved, error
 	return a.toolbox().SetConnectorMode(ctx, id, mode)
 }
 
+// TestConnectorCard tries one instance card of a connector on this computer,
+// with the connector's own tool and the settings last saved.
+func (a *App) TestConnectorCard(id, instance string) (hosttools.CardTest, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	return a.toolbox().TestCard(ctx, id, instance)
+}
+
 // PortalSignIn opens the Portal's approval page in the browser and waits for
 // the member to answer there.
 func (a *App) PortalSignIn() (hosttools.Status, error) {

@@ -60,7 +60,48 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// authTestHelper answers `auth test` as the tools do: it signs in to the
+// instance --instance= names when the configuration file has it and its
+// credential resolves. "garbled" ends the way a broken tool does, without an
+// answer.
+func authTestHelper(args []string) int {
+	instance := ""
+	for _, a := range args {
+		if v, ok := strings.CutPrefix(a, "--instance="); ok {
+			instance = v
+		}
+	}
+	if instance == "garbled" {
+		fmt.Fprintln(os.Stderr, "panic: something broke")
+		return 2
+	}
+	var config map[string]json.RawMessage
+	var section struct {
+		Instances []struct {
+			Name string         `json:"name"`
+			Auth map[string]any `json:"auth"`
+		} `json:"instances"`
+	}
+	data, _ := os.ReadFile(os.Getenv("EFP_CONFIG"))
+	_ = json.Unmarshal(data, &config)
+	_ = json.Unmarshal(config["jira"], &section)
+	for _, inst := range section.Instances {
+		token, _ := inst.Auth["token"].(string)
+		if inst.Name == instance && os.Getenv(strings.Trim(token, "${}")) != "" {
+			fmt.Printf("{\n  \"ok\": true,\n  \"instance\": %q,\n  \"data\": {\"displayName\": \"Demo Member\"}\n}\n", instance)
+			return 0
+		}
+	}
+	out, _ := json.Marshal(map[string]any{"ok": false, "error": map[string]any{
+		"code": "instance_not_found", "message": "No jira instance is named " + instance + ".", "hint": "Run jira auth list --json."}})
+	fmt.Println(string(out))
+	return 1
+}
+
 func helper(args []string) int {
+	if len(args) > 3 && args[2] == "auth" && args[3] == "test" {
+		return authTestHelper(args)
+	}
 	if len(args) > 0 && args[0] == "inspect" {
 		return inspectHelper(args)
 	}
