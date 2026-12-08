@@ -119,13 +119,16 @@ func Main(b Build) int {
 		Mac: &mac.Options{TitleBar: mac.TitleBarDefault()},
 	}
 	if onWindows {
-		// While a scheduled conversation is on, closing hides the window to
-		// the notification area (background.go).
+		// Closing hides the window to the notification area (background.go).
 		opts.OnBeforeClose = app.beforeClose
+	} else {
+		// The red button hides Spark, as a Mac app does; the Dock icon brings
+		// it back, and Quit in the Dock icon's menu ends it.
+		opts.HideWindowOnClose = true
 	}
-	// Started at sign-in: on Windows straight to the notification area, or
-	// to an end when no schedule needs Spark (background.go); a Mac, with no
-	// such area, starts with its window in the Dock.
+	// Started at sign-in: on Windows straight to the notification area
+	// (background.go); a Mac, with no such area, starts with its window in
+	// the Dock.
 	if autostart.Started(os.Args[1:]) {
 		app.background = true
 		if onWindows {

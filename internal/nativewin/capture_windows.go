@@ -58,6 +58,9 @@ func Capture() (*image.RGBA, error) {
 	if h == 0 {
 		return nil, errors.New("Spark's window was not found")
 	}
+	if !windows.IsWindowVisible(h) {
+		return nil, errors.New("Spark's window is hidden in the notification area: the member has to open it for a picture")
+	}
 	if minimized, _, _ := procIsIconic.Call(uintptr(h)); minimized != 0 {
 		return nil, errors.New("Spark's window is minimized: the member has to bring it back for a picture")
 	}

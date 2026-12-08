@@ -4,6 +4,7 @@ package desktop
 
 import (
 	"fmt"
+	"os"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -50,6 +51,28 @@ func (s *Smoke) WindowAt(x, y, scale float64) string {
 		}
 	}
 	return fmt.Sprintf("spark %s", first)
+}
+
+// ClickTray clicks Spark's icon in the notification area as the member
+// does: the icon's message, left button up, to the window that hears it
+// (internal/nativewin, tray_windows.go). It says whether there was an icon.
+func (s *Smoke) ClickTray() bool {
+	const wmTrayIcon, wmLButtonUp = 0x8000 + 1, 0x0202
+	class, _ := windows.UTF16PtrFromString("SparkTray")
+	find := user32Smoke.NewProc("FindWindowExW")
+	// This process's own: another Spark on the computer has one too.
+	for hwnd := uintptr(0); ; {
+		hwnd, _, _ = find.Call(0, hwnd, uintptr(unsafe.Pointer(class)), 0)
+		if hwnd == 0 {
+			return false
+		}
+		var pid uint32
+		if _, err := windows.GetWindowThreadProcessId(windows.HWND(hwnd), &pid); err != nil || pid != uint32(os.Getpid()) {
+			continue
+		}
+		r, _, _ := user32Smoke.NewProc("PostMessageW").Call(hwnd, wmTrayIcon, 0, wmLButtonUp)
+		return r != 0
+	}
 }
 
 func smokeClass(w uintptr) string {

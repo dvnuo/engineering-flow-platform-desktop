@@ -76,12 +76,14 @@ type App struct {
 	appRuns  scheduledApps   // scheduled app runs going now; see schedules_app.go
 	waking   waker           // the timer that wakes the computer for a schedule; see wake.go
 
-	// background is set when Spark was started at sign-in: it goes straight
-	// to the notification area, or ends when no schedule needs it (background.go).
+	// background is set when Spark was started at sign-in: on Windows it goes
+	// straight to the notification area (background.go).
 	background bool
 
 	quitting       atomic.Bool // Spark is being ended on purpose: closing does not hide it (background.go)
 	toldBackground atomic.Bool // the member was told Spark went on in the background
+	inTray         atomic.Bool // the window is hidden, with Spark's icon in the notification area
+	away           awayState   // what the member hears of meanwhile (background.go)
 	notifyOnce     sync.Once
 	notifyReady    bool                   // the system's notifications can be sent (set in notifyOnce)
 	lang           atomic.Pointer[string] // the page's language, for what Spark says outside it (words.go)
@@ -152,6 +154,7 @@ func (a *App) shutdown(context.Context) {
 }
 
 func (a *App) emit(event string, payload any) {
+	a.heard(event, payload)
 	if a.ctx != nil {
 		runtime.EventsEmit(a.ctx, event, payload)
 	}

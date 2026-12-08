@@ -884,13 +884,8 @@ the power plan's *Allow wake timers*, which the form reads
 a computer shut down or hibernated is not woken. On a Mac the choice is not
 offered: scheduling a wake needs an administrator.
 
-**In the background.** Schedules need Spark running. On Windows, while a
-schedule is on with a time to come or a run goes on, closing the window
-hides it and leaves Spark's icon in the notification area: a click on it
-opens Spark, and its menu opens or quits it; starting Spark again shows the
-window too. The first time, a notification says so. On a Mac closing the
-window quits Spark as before (Wails takes the red button and Cmd+Q the same
-way), so schedules run while Spark is open, minimised or not.
+**In the background.** Schedules need Spark running. Closing the window
+does not end Spark; see [Closing the window](#closing-the-window).
 
 **Start Spark when I sign in** (Settings, off by default) starts Spark with
 `--background` when the member signs in to the computer: a value `Spark`
@@ -899,9 +894,35 @@ Windows, a LaunchAgent `~/Library/LaunchAgents/com.efp.spark.plist` (through
 `open -g -a`) on a Mac (`internal/autostart`). Switched off, both are taken
 away; while it is on, the path is written again at each start, so it follows
 an update or a move. Started so on Windows, Spark opens no window: it waits
-in the notification area when a schedule needs it and quits otherwise. On a
-Mac it opens minimised. Starting Spark again by hand shows the window as
-always; a second start with `--background` does not.
+in the notification area. On a Mac it opens minimised. Starting Spark again
+by hand shows the window as always; a second start with `--background` does
+not.
+
+## Closing the window
+
+Closing Spark's window does not end Spark (`internal/desktop/background.go`).
+What goes on keeps going: a reply being written, scheduled conversations,
+open apps, terminals and the browser beside a conversation.
+
+- **Windows.** The page's close button, Alt+F4 or the taskbar's Close hide
+  the window and put Spark's icon in the notification area
+  (`internal/nativewin/tray_windows.go`). A click on the icon opens Spark;
+  its menu opens or quits it. Starting Spark again shows the window too. The
+  first time in each run of Spark, a notification says how to quit.
+- **While hidden there**, the member hears through the system's
+  notifications of a reply that is ready and of an assistant that asks for an
+  answer or a permission, titled with the conversation's name; a click opens
+  that conversation. Not of a conversation shown in a window of its own, nor
+  of one a scheduled run follows, which tells of itself.
+- **A Mac.** The red button hides Spark (Wails' `HideWindowOnClose`); its
+  Dock icon brings it back and Quit in that icon's menu ends it. No
+  notifications of replies: Spark does not learn there that it was hidden.
+- **Quitting.** Quit in the icon's menu ends Spark, as does an update that
+  replaces the build, and signing out of the computer or shutting it down.
+
+The browser's pages stay in the hidden window, so an assistant can still use
+them. A picture of Spark's window (`efp app`) cannot be taken until the
+member opens it again: the assistant is told so.
 
 ## The browser beside a conversation
 
@@ -1715,6 +1736,17 @@ window closed, a schedule that comes due meanwhile. `-Leave` leaves Spark in
 the notification area, so its icon can be tried: a click opens Spark, the
 window closed again brings the icon back, and Quit in its menu ends Spark.
 
+`-Script tools\smoke\tray.js` closes the window with no schedule on and a
+reply being written: Spark must go to the notification area, the reply must
+end there and be told of in a notification named after the conversation, an
+assistant asking for a permission must be told of too, a click on the icon
+(the icon's own message, sent to its window) must bring the window back and
+take the icon away, and a turn that ends while the window is shown must not
+be told of. Each notification Spark sends is put in the report as a
+`NOTICE` line. At the end of every script `run.ps1` closes the window as a
+person does and then picks Quit in the icon's menu (the menu's command,
+sent to the icon's window), and checks that nothing of Spark is left running.
+
 An update of the built app is driven the same way. It needs a Portal that
 offers a newer build (`tools\e2e\portal.py` serves the Portal's own code
 from a folder its `scripts/prepare-desktop-tools.sh` filled), and a smoke
@@ -1759,6 +1791,13 @@ crontab), real OpenCode's bash tool and the timing of its running state, a
 conversation in its own window (the card shows in the main window only; its
 proposal is confirmed in Scheduled), a real morning's first use after
 sign-in, a Mac.
+
+Closing the window to the notification area (0.38.0) ran in the Go tests and
+in the built app on Windows in demo mode (`tools\smoke\tray.js`). Not tried:
+a click on a real notification (the smoke reads what was sent, not the
+system's toast), a real sandbox's turns, the browser beside a conversation
+opening a page while the window is hidden, a Mac (the red button, the Dock
+icon and Quit in its menu were never run there).
 
 Spark apps (0.15.0) ran in the built app on Windows against the stand-in
 Portal. Not tried: a Mac (a sandboxed frame from the loopback address in
@@ -2496,5 +2535,13 @@ against the stand-ins, and the built app on Windows with
 Scheduled's *Waiting for you to confirm*, the confirm, a run that replied in
 the same conversation). Not tried: a real model following the instructions,
 real OpenCode's bash tool, a real morning after sign-in, a Mac.
+
+0.38.0 keeps Spark running when its window is closed (see "Closing the
+window"), schedule or none: on Windows the window goes to the notification
+area, where the icon opens Spark again and its menu quits it, and while it is
+there a reply that is ready, or an assistant that asks for something, comes
+as a system notification that opens the conversation. Started at sign-in,
+Spark now always waits there. On a Mac the red button hides Spark. Tried
+with the Go tests and the built app on Windows with `tools\smoke\tray.js`.
 
 The app starts no task.

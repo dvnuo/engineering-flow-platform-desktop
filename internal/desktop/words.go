@@ -3,7 +3,8 @@ package desktop
 import "engineering-flow-platform-spark/internal/share"
 
 // What Spark itself says outside its page: the icon in the notification area
-// and the system's notifications of scheduled conversations. The page tells
+// and the system's notifications, of scheduled conversations and of replies
+// while the window is hidden. The page tells
 // the language it shows (UseLanguage); until it has, English.
 
 type words struct {
@@ -22,11 +23,11 @@ type words struct {
 
 var wordsOf = map[string]words{
 	"en": {
-		trayTip:         "Spark – scheduled conversations keep running",
+		trayTip:         "Spark – keeps running in the background",
 		trayOpen:        "Open Spark",
 		trayQuit:        "Quit Spark",
 		backgroundTitle: "Spark is still running",
-		backgroundBody:  "Your scheduled conversations go on. To quit Spark, right-click its icon in the notification area.",
+		backgroundBody:  "Conversations go on, and a notification tells you when a reply is ready. To quit Spark, right-click its icon in the notification area.",
 		runTitle:        "Scheduled: %s",
 		runDone:         "The reply is ready.",
 		runWaiting:      "The assistant is waiting for your answer.",
@@ -40,11 +41,11 @@ var wordsOf = map[string]words{
 		proposedBody:    "“%s” starts once you confirm it in Scheduled.",
 	},
 	"zh-Hans": {
-		trayTip:         "Spark – 定时对话在后台运行",
+		trayTip:         "Spark – 在后台运行",
 		trayOpen:        "打开 Spark",
 		trayQuit:        "退出 Spark",
 		backgroundTitle: "Spark 仍在运行",
-		backgroundBody:  "定时对话会继续运行。要退出 Spark，请右键点通知区域里的 Spark 图标。",
+		backgroundBody:  "对话会继续运行，回复好了会通知你。要退出 Spark，请右键点通知区域里的 Spark 图标。",
 		runTitle:        "定时：%s",
 		runDone:         "回复已经好了。",
 		runWaiting:      "助手在等你回答。",
@@ -58,11 +59,11 @@ var wordsOf = map[string]words{
 		proposedBody:    "「%s」要在“定时对话”里确认后才会开始。",
 	},
 	"zh-Hant-HK": {
-		trayTip:         "Spark – 定時對話在背景執行",
+		trayTip:         "Spark – 在背景執行",
 		trayOpen:        "打開 Spark",
 		trayQuit:        "結束 Spark",
 		backgroundTitle: "Spark 仍在執行",
-		backgroundBody:  "定時對話會繼續執行。要結束 Spark，請在通知區域的 Spark 圖示上按右鍵。",
+		backgroundBody:  "對話會繼續執行，回覆好了會通知你。要結束 Spark，請在通知區域的 Spark 圖示上按右鍵。",
 		runTitle:        "定時：%s",
 		runDone:         "回覆已經好了。",
 		runWaiting:      "助手正在等你回答。",

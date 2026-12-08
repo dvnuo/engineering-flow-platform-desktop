@@ -18,3 +18,9 @@ func ShowTray(TrayWords, func(), func()) bool { return false }
 
 // HideTray has nothing to take away here.
 func HideTray() {}
+
+// TrayShown is false here: there is no icon.
+func TrayShown() bool { return false }
+
+// Shown is not known here; the smoke builds that ask run on Windows.
+func Shown() bool { return false }
