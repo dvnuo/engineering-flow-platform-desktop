@@ -14,7 +14,9 @@ import (
 // Default connectors until the member makes it theirs; HEET; BrowserStack; and
 // Nexus, not set up yet. The other
 // connectors answer 404, as a connector the Portal does not let the app
-// change, so the app's way back to the Portal page is shown too.
+// change, so the app's way back to the Portal page is shown too. As on the
+// Portal, a credential is never sent: `set` says whether one is stored, a blank
+// one sent back keeps it, and `clear` empties it.
 
 type formState struct {
 	values obj
@@ -167,6 +169,19 @@ func secretField(fields []obj, name string) bool {
 	return false
 }
 
+// isSet says whether a credential is stored.
+func isSet(v any) bool {
+	text, _ := v.(string)
+	return strings.TrimSpace(text) != ""
+}
+
+// blankSecret says whether a sent value is a credential left alone: shown
+// empty, and sent back so.
+func blankSecret(fl obj, v any) bool {
+	text, isText := v.(string)
+	return fl["kind"] == "secret" && isText && strings.TrimSpace(text) == ""
+}
+
 func (s *Server) describeForm(id string, f *connectorForm) obj {
 	st, own := f.current(), f.editable()
 	items := []obj{}
@@ -180,14 +195,17 @@ func (s *Server) describeForm(id string, f *connectorForm) obj {
 			fields := item["fields"].([]obj)
 			rows := []obj{}
 			for _, row := range st.rows[item["name"].(string)] {
-				key, values := obj{}, obj{}
+				key, values, set := obj{}, obj{}, obj{}
 				for _, id := range f.ids[item["name"].(string)] {
 					key[id] = row[id]
 				}
 				for _, fl := range fields {
 					name := fl["name"].(string)
 					v, ok := row[name]
-					if !ok || (!own && fl["kind"] == "secret") {
+					if fl["kind"] == "secret" {
+						set[name] = isSet(v)
+					}
+					if !ok || fl["kind"] == "secret" {
 						v = ""
 						if fl["kind"] == "toggle" {
 							v = false
@@ -195,14 +213,15 @@ func (s *Server) describeForm(id string, f *connectorForm) obj {
 					}
 					values[name] = v
 				}
-				rows = append(rows, obj{"key": key, "values": values})
+				rows = append(rows, obj{"key": key, "values": values, "set": set})
 			}
 			out["rows"] = rows
 		case "note", "heading":
 			delete(out, "name")
 		default:
 			v := st.values[item["name"].(string)]
-			if item["kind"] == "secret" && !own {
+			if item["kind"] == "secret" {
+				out["set"] = isSet(v)
 				v = ""
 			}
 			if v == nil {
@@ -264,10 +283,12 @@ func (s *Server) saveConnector(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Values obj `json:"values"`
+		Values obj      `json:"values"`
+		Clear  []string `json:"clear"`
 		Rows   map[string][]struct {
-			Key    obj `json:"key"`
-			Values obj `json:"values"`
+			Key    obj      `json:"key"`
+			Values obj      `json:"values"`
+			Clear  []string `json:"clear"`
 		} `json:"rows"`
 	}
 	data, _ := io.ReadAll(io.LimitReader(r.Body, 512<<10))
@@ -292,13 +313,48 @@ func (s *Server) saveConnector(w http.ResponseWriter, r *http.Request) {
 			fields[item["name"].(string)] = item
 		}
 	}
+	// cleared checks what clear names: credentials of the form or card, not also given.
+	cleared := func(names []string, layout []obj, values obj, what string) (map[string]bool, bool) {
+		out := map[string]bool{}
+		for _, name := range names {
+			var fl obj
+			for _, one := range layout {
+				if one["name"] == name {
+					fl = one
+				}
+			}
+			if fl == nil || fl["kind"] != "secret" {
+				refuse(w, http.StatusBadRequest, name+" is not a credential of "+what)
+				return nil, false
+			}
+			if v, given := values[name]; given && !blankSecret(fl, v) {
+				refuse(w, http.StatusBadRequest, name+" is both given and cleared")
+				return nil, false
+			}
+			out[name] = true
+		}
+		return out, true
+	}
+	layout := []obj{}
+	for _, fl := range fields {
+		layout = append(layout, fl)
+	}
+	wiped, ok := cleared(body.Clear, layout, body.Values, id)
+	if !ok {
+		return
+	}
 	next := copyState(f.own)
 	for name, v := range body.Values {
 		if fields[name] == nil {
 			refuse(w, http.StatusBadRequest, name+" is not a field of "+id)
 			return
 		}
-		next.values[name] = v
+		if !blankSecret(fields[name], v) {
+			next.values[name] = v
+		}
+	}
+	for name := range wiped {
+		next.values[name] = ""
 	}
 	for name, cards := range body.Rows {
 		layout, known := kinds[name]
@@ -308,9 +364,18 @@ func (s *Server) saveConnector(w http.ResponseWriter, r *http.Request) {
 		}
 		rows := []obj{}
 		for i, card := range cards {
+			gone, ok := cleared(card.Clear, layout, card.Values, name)
+			if !ok {
+				return
+			}
 			row := obj{}
 			for k, v := range card.Values {
 				row[k] = v
+			}
+			for _, fl := range layout {
+				if n := fl["name"].(string); blankSecret(fl, row[n]) {
+					delete(row, n) // left alone: kept below
+				}
 			}
 			// A credential the app did not send is kept from the stored card its key names.
 			for _, old := range f.own.rows[name] {
@@ -326,6 +391,9 @@ func (s *Server) saveConnector(w http.ResponseWriter, r *http.Request) {
 						row[fl["name"].(string)] = old[fl["name"].(string)]
 					}
 				}
+			}
+			for n := range gone {
+				row[n] = ""
 			}
 			if n, _ := row["name"].(string); strings.TrimSpace(n) == "" {
 				refuse(w, http.StatusUnprocessableEntity, fmt.Sprintf("%s instance %d needs a name.", strings.ToUpper(id[:1])+id[1:], i+1))

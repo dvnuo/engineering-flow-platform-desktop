@@ -15,7 +15,9 @@ export interface FormField {
   choices_from?: string;
   min?: number;
   max?: number;
+  /** A secret's value is never sent; set says whether one is stored (the group's when the connector follows it). */
   value?: FormValue;
+  set?: boolean;
 }
 
 export type FormValue = string | boolean | string[];
@@ -27,7 +29,8 @@ export interface FormRows {
   title: string;
   add: string;
   fields: FormField[];
-  rows: { key: Record<string, string>; values: Record<string, FormValue> }[];
+  /** set: which of a card's secrets are stored, by field name; their values are never sent. */
+  rows: { key: Record<string, string>; values: Record<string, FormValue>; set?: Record<string, boolean> }[];
 }
 
 export type FormItem = FormField | FormRows | { kind: 'note'; label: string } | { kind: 'heading'; label: string };
@@ -52,10 +55,12 @@ export interface ConnectorSaved {
   connector: ConnectorForm;
 }
 
-/** What a save sends: the fields, and the cards of each kind in their order. */
+/** What a save sends: the fields, and the cards of each kind in their order. A secret left
+ * out (or blank) keeps what is stored; clear names the secrets to empty. */
 export interface ConnectorBody {
   values: Record<string, FormValue>;
-  rows: Record<string, { key: Record<string, string>; values: Record<string, FormValue> }[]>;
+  rows: Record<string, { key: Record<string, string>; values: Record<string, FormValue>; clear?: string[] }[]>;
+  clear?: string[];
 }
 
 export interface McpServer {

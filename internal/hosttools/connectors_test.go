@@ -18,9 +18,11 @@ type formJSON struct {
 		Kind  string `json:"kind"`
 		Name  string `json:"name"`
 		Value any    `json:"value"`
+		Set   *bool  `json:"set"`
 		Rows  []struct {
-			Key    map[string]any `json:"key"`
-			Values map[string]any `json:"values"`
+			Key    map[string]any  `json:"key"`
+			Values map[string]any  `json:"values"`
+			Set    map[string]bool `json:"set"`
 		} `json:"rows"`
 	} `json:"items"`
 }
@@ -62,11 +64,11 @@ func TestAConnectorIsChangedFromTheApp(t *testing.T) {
 		t.Fatalf("the Jira form: %s", raw)
 	}
 	row := jira.Items[1].Rows[0]
-	if row.Values["token"] != "made-up-jira-token" {
-		t.Fatalf("the member's own token is shown to them: %v", row.Values)
+	// A credential is never sent, the member's own included: the form says it is stored.
+	if row.Values["token"] != "" || !row.Set["token"] {
+		t.Fatalf("the member's own token: %v, set %v", row.Values, row.Set)
 	}
-	values := row.Values
-	delete(values, "token") // not sent: kept
+	values := row.Values // the blank token sent back as it was shown: kept
 	values["url"] = "https://jira2.demo.example"
 	saved, err := d.m.SaveConnector(ctx, "jira", map[string]any{
 		"rows": map[string]any{"jira": []any{map[string]any{"key": row.Key, "values": values}}},
@@ -74,9 +76,16 @@ func TestAConnectorIsChangedFromTheApp(t *testing.T) {
 	if err != nil || saved.Level != "success" {
 		t.Fatalf("saved: %+v %v", saved, err)
 	}
-	after := readForm(t, saved.Connector).Items[1].Rows[0].Values
-	if after["url"] != "https://jira2.demo.example" || after["token"] != "made-up-jira-token" {
-		t.Fatalf("after the save: %v", after)
+	after := readForm(t, saved.Connector).Items[1].Rows[0]
+	if after.Values["url"] != "https://jira2.demo.example" || !after.Set["token"] {
+		t.Fatalf("after the save: %+v", after)
+	}
+	// clear empties it.
+	saved, err = d.m.SaveConnector(ctx, "jira", map[string]any{
+		"rows": map[string]any{"jira": []any{map[string]any{"key": after.Key, "values": after.Values, "clear": []string{"token"}}}},
+	})
+	if err != nil || readForm(t, saved.Connector).Items[1].Rows[0].Set["token"] {
+		t.Fatalf("cleared: %s %v", saved.Connector, err)
 	}
 	if _, err := d.m.SaveConnector(ctx, "jira", map[string]any{"rows": map[string]any{"jira": []any{map[string]any{"values": map[string]any{"url": "x"}}}}}); err == nil ||
 		err.Error() != "Jira instance 1 needs a name." {
@@ -98,7 +107,7 @@ func TestAConnectorOfTheGroupIsCustomizedFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	wiki := readForm(t, raw)
-	if wiki.Mode != "system" || wiki.Editable || wiki.Items[1].Rows[0].Values["token"] != "" {
+	if wiki.Mode != "system" || wiki.Editable || wiki.Items[1].Rows[0].Values["token"] != "" || !wiki.Items[1].Rows[0].Set["token"] {
 		t.Fatalf("the group's connector: %s", raw)
 	}
 	if _, err := d.m.SaveConnector(ctx, "confluence", map[string]any{"values": map[string]any{"confluence_enabled": false}}); err == nil {
@@ -109,7 +118,7 @@ func TestAConnectorOfTheGroupIsCustomizedFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	mine := readForm(t, saved.Connector)
-	if mine.Mode != "custom" || !mine.Editable || mine.Items[1].Rows[0].Values["token"] != "made-up-confluence-token" {
+	if mine.Mode != "custom" || !mine.Editable || !mine.Items[1].Rows[0].Set["token"] {
 		t.Fatalf("made the member's own: %s", saved.Connector)
 	}
 	if got := sourceOf(d.m, "confluence"); got != "member" {
