@@ -1,23 +1,4 @@
-// What a member signed in to the EFP Portal has there besides apps: tasks and shared conversations.
-
-
-/** One of the member's tasks on the Portal. */
-export interface PortalTask {
-  id: string;
-  title: string;
-  /** queued, running, done, failed, blocked, stale, cancelled, pending_restart or cancel_failed. */
-  status: string;
-  assistant: string;
-  /** UTC, as the Portal writes a time. */
-  created: string;
-  updated: string;
-  page: string;
-}
-
-export interface PortalTasks {
-  page: string;
-  tasks: PortalTask[];
-}
+// What a member signed in to the EFP Portal has there besides apps: shared conversations.
 
 /** Who may open a shared conversation's link: the member's group, every member signed in to the Portal, or anyone. */
 export type ShareScope = 'group' | 'members' | 'anyone';

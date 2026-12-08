@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react';
 import {
   errorText, windowShows, type AgentKitView, type AgentView, type AppCard, type AppDraft, type AppList, type AppOpening,
   type Attachment, type BrowserState, type Command, type Environment, type McpServer, type Message, type MobileItem, type MobileRecording, type MobileReplay, type Models,
-  type Permission, type PortalTasks, type Preview, type Published, type PublishStep, type QuestionRequest, type ScheduledAppView, type ScheduleList,
+  type Permission, type Preview, type Published, type PublishStep, type QuestionRequest, type ScheduledAppView, type ScheduleList,
   type Session, type ToolsStatus, type UpdateState, type WindowTarget,
 } from '../api';
 import { systemLang, translate, type Key, type Lang } from '../i18n';
@@ -65,9 +65,9 @@ export type Dialog =
 /**
  * What the rail switches between: the agents with their conversations, the
  * scheduled conversations, the connectors, and for a member who signed in to
- * the EFP Portal their apps and tasks there.
+ * the EFP Portal their apps there.
  */
-export type View = 'agents' | 'schedules' | 'connectors' | 'apps' | 'tasks';
+export type View = 'agents' | 'schedules' | 'connectors' | 'apps';
 
 /** A list read from the Portal: what came last, and whether it is being asked for. */
 export interface Listing<T> {
@@ -126,13 +126,11 @@ export interface State {
   icons: Record<string, string>; // app id -> its icon as a data: address
   making: AppDraft[]; // the apps being made on this computer
   publish: PublishRun | null; // the publication the Publish dialog shows
-  tasks: Listing<PortalTasks>;
   schedules: Listing<ScheduleList>;
   appRuns: ScheduledAppView[]; // scheduled app runs going now: their pages load in frames never shown
   view: View;
   connector: string; // what is open in the Connectors view: "portal", "tool:<id>" or "mcp:<name>"; '' for the first there is
   app: string; // the app that is open in the Apps view
-  task: string; // the task that is open in the Tasks view
   schedule: string; // the schedule open in the Scheduled view; 'new' for one being made, '' for the first there is
   seed: { nonce: number }; // the composer takes the focus when this changes
   drafts: Record<string, Draft>; // by chatKey
@@ -277,8 +275,8 @@ export let state: State = {
   booted: false, env: null, lang: systemLang(), dark: false,
   agents: [], agentsError: '', agent: '', session: '',
   sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, tools: null, toolsBusy: '', update: null,
-  kits: {}, apps: noListing, running: null, opening: '', icons: {}, making: [], publish: null, tasks: noListing, schedules: noListing, appRuns: [],
-  view: 'agents', connector: '', app: '', task: '', schedule: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,
+  kits: {}, apps: noListing, running: null, opening: '', icons: {}, making: [], publish: null, schedules: noListing, appRuns: [],
+  view: 'agents', connector: '', app: '', schedule: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,
   dialog: null, toasts: [], pane: true, single: null, elsewhere: {}, order: {}, panel: null, preview: null, trial: null,
   browsers: {}, find: null, indexed: {}, mobile: {}, mobileLibrary: {},
 };

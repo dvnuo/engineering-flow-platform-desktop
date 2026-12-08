@@ -11,7 +11,7 @@ import type { ConnectorBody, ConnectorForm, ConnectorSaved, McpServer, ToolsStat
 import type { KitChoice, StarterAsk, StarterList, StarterSource } from './kit';
 import type { AppiumStatus, LocalReport, MobileAnswer, MobileItem, MobilePlatform, MobileProvider, MobileStatus } from './mobile';
 import type { FileList, Preview, TerminalView } from './panel';
-import type { PortalTasks, ShareScope, ShareState } from './portal';
+import type { ShareScope, ShareState } from './portal';
 import type { PresenceView, ScheduleApp, ScheduledAppView, ScheduleInput, ScheduleList, ScheduleRule, ScheduleView, WakeView } from './schedules';
 
 export interface Api {
@@ -112,8 +112,6 @@ export interface Api {
   AppRollBack(id: string): Promise<ManagedView>;
   /** Deletes the app on the Portal; its repository stays. */
   AppDelete(id: string): Promise<void>;
-  /** The member's own tasks on the Portal; needs the sign-in. */
-  PortalTasks(): Promise<PortalTasks>;
   /** The lists a starter card's field may pick from; none while Spark is not signed in to the Portal. */
   StarterSources(): Promise<StarterSource[]>;
   /** One such list: the member's recent work, which the Portal reads with their own connector settings. */

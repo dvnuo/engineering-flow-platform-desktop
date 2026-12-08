@@ -22,7 +22,7 @@
 import type {
   AgentChoice, AgentView, Api, AppCard, AppDraft, AppList, AppOpening, AppRelease, AppTask, AppVisibility, Attachment,
   ConnectorForm, Environment, FormField, FormItem, FormValue, ManagedApp, ManagedView, McpServer, Message, Part,
-  Permission, PortalTasks, Published, PublishReady, PublishStep, QuestionRequest, SearchHit, SearchResult, Session,
+  Permission, Published, PublishReady, PublishStep, QuestionRequest, SearchHit, SearchResult, Session,
   Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState, WindowTarget,
 } from '../api';
 import { demoFolder, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './files';
@@ -829,25 +829,6 @@ async function publishMock(draftId: string, visibility: AppVisibility | ''): Pro
   return copy({ app: m.app, release: r });
 }
 
-function portalTasks(): PortalTasks {
-  if (!portalSignedIn) throw 'sign in to the EFP Portal first';
-  const kind = query.get('tasks');
-  if (kind === 'fail') throw 'this EFP Portal does not offer that to Spark yet (it answered 404)';
-  const at = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString().replace(/\.\d+Z$/, 'Z');
-  const task = (n: number, title: string, status: string, assistant: string, created: number, updated: number) =>
-    ({ id: `task-${n}`, title, status, assistant, created: at(created), updated: at(updated), page: `${portalAt}/app#/tasks/task-${n}` });
-  return {
-    page: `${portalAt}/app#/tasks`,
-    tasks: kind === 'none' ? [] : [
-      task(5, 'Review the login change', 'running', 'Reviewer', 6, 1),
-      task(4, 'Summarise this week\'s incidents', 'queued', 'Ops helper', 25, 25),
-      task(3, 'Draft the release notes for 4.2', 'done', 'Writer', 26 * 60, 25 * 60),
-      task(2, 'Migrate the nightly export job', 'failed', 'Reviewer', 3 * 24 * 60, 3 * 24 * 60 - 20),
-      task(1, 'Re-index the knowledge base', 'paused_by_admin', 'Ops helper', 5 * 24 * 60, 5 * 24 * 60),
-    ],
-  };
-}
-
 // --- a connector's settings, changed from the app: the forms the Portal lays out ---
 
 function describeMock(id: string): ConnectorForm {
@@ -1162,10 +1143,6 @@ const mock: Api = {
         d.published = 0;
       }
     });
-  },
-  async PortalTasks() {
-    await sleep(350);
-    return portalTasks();
   },
   async StarterSources() {
     await sleep(150);
