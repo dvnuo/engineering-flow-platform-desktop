@@ -9,6 +9,7 @@ import type { BrowserBox, BrowserState } from './browser';
 import type { Attachment, SearchResult, Session, SessionList, Transcript } from './chat';
 import type { ConnectorBody, ConnectorForm, ConnectorSaved, McpServer, ToolsStatus } from './connectors';
 import type { KitChoice, StarterAsk, StarterList, StarterSource } from './kit';
+import type { AppiumStatus, LocalReport, MobileAnswer, MobileItem, MobilePlatform, MobileStatus } from './mobile';
 import type { FileList, Preview, TerminalView } from './panel';
 import type { PortalTasks, ShareScope, ShareState } from './portal';
 import type { PresenceView, ScheduleApp, ScheduledAppView, ScheduleInput, ScheduleList, ScheduleRule, ScheduleView, WakeView } from './schedules';
@@ -222,6 +223,29 @@ export interface Api {
   ScheduledAppRuns(): Promise<ScheduledAppView[]>;
   /** The language the page shows, for what Spark says outside it (notifications, the notification-area icon). */
   UseLanguage(lang: string): Promise<void>;
+  /** Whether the Mobile tab can start: the BrowserStack connector, its account and the phones of this computer. */
+  MobileStatus(): Promise<MobileStatus>;
+  /**
+   * A command of mobile-auto's recording core (devices.list, session.start, segment.done, ...); wait is how long
+   * a job command may wait, in seconds. A build to install is a file of the project or one picked with MobilePickBuild.
+   */
+  MobileRun(agent: string, command: string, params: Record<string, unknown>, wait: number): Promise<MobileAnswer>;
+  /** Asks the member for a build of the app on this computer; "" when they cancelled. */
+  MobilePickBuild(platform: MobilePlatform): Promise<string>;
+  /** The Appium Inspector attached to a recording's session; "" when this build has none. */
+  MobileInspector(recording: string, session: string): Promise<string>;
+  /** Writes a file under mobile/ in the assistant's project; encoding is base64 for bytes. Returns its path in the sandbox. */
+  MobileWrite(agent: string, path: string, data: string, encoding: 'text' | 'base64'): Promise<string>;
+  /** Reads a text file under mobile/ in the assistant's project. */
+  MobileRead(agent: string, path: string): Promise<string>;
+  /** The recordings, scripts and replays in the assistant's project, the newest first. */
+  MobileLibrary(agent: string): Promise<MobileItem[]>;
+  /** Looks at what a phone of this computer needs: adb, the Android SDK, Java, Node.js, Appium and its drivers, Xcode. */
+  LocalDevicesCheck(): Promise<LocalReport>;
+  /** What Appium's own check of a driver (uiautomator2, xcuitest) said. */
+  AppiumDoctor(driver: string): Promise<string>;
+  AppiumStart(): Promise<AppiumStatus>;
+  AppiumStop(): Promise<AppiumStatus>;
 }
 
 /**

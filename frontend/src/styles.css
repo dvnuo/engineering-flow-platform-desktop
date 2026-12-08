@@ -152,6 +152,11 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .drag-top, .overlay-drag { position: fixed; top: 0; left: 0; right: 138px; height: var(--bar); }
 
 .window-controls { position: fixed; top: 0; right: 0; z-index: 200; display: flex; }
+/* Strips along the right and bottom edges (Window.tsx): over every frame, so the
+   pointer at an edge stays this page's and the window resizes from there. */
+.resize-edge { position: fixed; z-index: 2147483000; background: transparent; }
+.resize-edge.right { top: 0; right: 0; bottom: 0; }
+.resize-edge.bottom { left: 0; right: 0; bottom: 0; }
 .window-controls button { width: 46px; height: 32px; display: flex; align-items: center; justify-content: center; border: none; background: none; color: var(--text); padding: 0; }
 .window-controls button:hover { background: var(--active); }
 .window-controls button.close:hover { background: #e81123; color: #ffffff; }
@@ -1136,6 +1141,93 @@ body.resizing iframe { pointer-events: none; }
 .files-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .files-note { display: flex; align-items: center; gap: 6px; min-height: 24px; padding-right: 10px; color: var(--faint); font-size: 12px; }
 .files-note.error { color: var(--bad); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The Mobile tab (Mobile.tsx): the start of a recording, the device held
+   for it with the Inspector under its bar, and what was made of it. Kept drawn
+   while another tab is shown, so the Inspector keeps its place. */
+.mobile-tab { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
+.mobile-tab.hidden { display: none; }
+.mobile-cover { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.mobile-cover p { margin: 0; max-width: 360px; }
+.mobile-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.mobile-form { padding: 14px 16px 4px; }
+.mobile-lead { margin: 0 0 14px; color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+.mobile-field-head { display: flex !important; align-items: center; gap: 4px; }
+.mobile-field-head .icon-btn.sm { width: 22px; height: 22px; }
+.mobile-app-id { margin-top: 8px; font-family: var(--mono); font-size: 12.5px; }
+.mobile-build { display: flex; align-items: center; gap: 8px; margin-top: 8px; min-width: 0; }
+.mobile-build-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12.5px; }
+.mobile-run { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.mobile-head { display: flex; align-items: center; gap: 7px; height: 38px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
+.mobile-device { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+.mobile-head .tag { flex: 0 0 auto; white-space: nowrap; }
+.mobile-hold { color: var(--muted); font-size: 12px; text-decoration: none; }
+.mobile-starting { display: flex; align-items: center; gap: 8px; padding: 8px 12px; color: var(--muted); font-size: 12.5px; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
+.mobile-bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--border); background: var(--sunken); flex: 0 0 auto; flex-wrap: wrap; }
+.mobile-segment { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; color: var(--muted); }
+.mobile-segment b { color: var(--text); font-weight: 600; font-family: var(--mono); font-size: 12px; }
+.mobile-rec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); animation: pulse 1.6s ease-in-out infinite; flex: 0 0 auto; }
+.mobile-bar .btn.small { display: inline-flex; align-items: center; gap: 5px; }
+.btn.small.on { background: var(--accent-soft); border-color: var(--border-strong); }
+.mobile-sheet { padding: 10px 12px 12px; border-bottom: 1px solid var(--border); flex: 0 0 auto; animation: unfold 0.12s ease-out; }
+.mobile-sheet .field { margin-bottom: 8px; }
+.mobile-sheet .panel-actions { margin-top: 8px; }
+.mobile-small { display: block; color: var(--faint); font-size: 12px; line-height: 1.45; }
+.mobile-small.bad { color: var(--bad); }
+.mobile-small.warn { color: var(--warn); }
+.mobile-note { padding: 6px 12px; font-size: 12.5px; line-height: 1.45; color: var(--muted); border-bottom: 1px solid var(--border); flex: 0 0 auto; overflow-wrap: anywhere; user-select: text; }
+.mobile-note.good { color: var(--text); background: var(--accent-soft); }
+.mobile-note.bad { color: var(--bad); background: var(--bad-soft); }
+.mobile-run > .callout { margin: 8px 12px 0; flex: 0 0 auto; }
+.mobile-saved { padding: 4px 8px 6px 12px; border-bottom: 1px solid var(--border); flex: 0 1 auto; max-height: 30%; overflow-y: auto; }
+.mobile-section { display: flex; align-items: center; gap: 6px; margin: 4px 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+.mobile-item { display: flex; align-items: center; gap: 7px; min-height: 30px; font-size: 12.5px; }
+.mobile-item > svg { color: var(--faint); flex: 0 0 auto; }
+.mobile-item-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 12px; }
+.mobile-item .row-fact { white-space: nowrap; font-size: 12px; }
+.mobile-item .link-btn.row-fact { color: var(--faint); }
+.mobile-item .btn.small { display: inline-flex; align-items: center; gap: 5px; }
+.mobile-replaying { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; }
+.mobile-replaying .btn.small { display: inline-flex; align-items: center; gap: 5px; }
+.mobile-replay-done { display: flex; align-items: center; gap: 6px; margin: 8px 12px 0; padding: 6px 8px 6px 12px; border-radius: 9px; background: var(--accent-soft); font-size: 12.5px; flex: 0 0 auto; }
+.mobile-replay-done.failed { background: var(--bad-soft); color: var(--bad); }
+.mobile-sheet .mobile-replay-done { margin: 10px 0 0; }
+.mobile-secret { margin-top: 6px; }
+.mobile-library { padding: 4px 16px 16px; border-top: 1px solid var(--border); margin-top: 12px; }
+.mobile-library .mobile-section { margin: 8px 0 4px; }
+.mobile-library .tag { flex: 0 0 auto; }
+.mobile-library .mobile-item-name { flex: 0 0 auto; max-width: 50%; }
+.mobile-library .row-fact { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mobile-inspector { flex: 1 1 auto; min-height: 200px; width: 100%; border: none; border-top: 1px solid var(--border); margin-top: 8px; background: #fff; }
+
+/* The phones of this computer, in the BrowserStack connector's card (LocalDevices.tsx). */
+.ld-head { display: flex; align-items: center; gap: 7px; }
+.ld-head .btn.small { display: inline-flex; align-items: center; gap: 5px; font-weight: 400; }
+.ld-rows { display: flex; flex-direction: column; margin-top: 12px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.ld-row { display: flex; align-items: flex-start; gap: 9px; padding: 8px 12px; font-size: 13px; }
+.ld-row + .ld-row { border-top: 1px solid var(--border); }
+.ld-icon { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; color: var(--faint); }
+.ld-icon.ok { color: var(--ok); }
+.ld-icon.bad { color: var(--bad); background: var(--bad-soft); }
+.ld-icon.warn { color: var(--warn); }
+.ld-icon.off::before { content: ''; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--faint); }
+.ld-main { flex: 1 1 auto; min-width: 0; }
+.ld-main small { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.ld-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ld-name > span:first-child { flex: 0 0 auto; }
+.ld-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 12px; }
+.ld-command { margin-left: 2px; padding: 1px 6px; border-radius: 5px; background: var(--code-bg); font-family: var(--mono); font-size: 11.5px; cursor: copy; }
+.ld-phones { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.ld-phones li { display: flex; align-items: center; gap: 7px; }
+.ld-server { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 13px; }
+.ld-server .btn.small { display: inline-flex; align-items: center; gap: 5px; }
+.ld-error { display: block; margin-top: 6px; color: var(--bad); font-size: 12px; overflow-wrap: anywhere; }
+.ld-log { display: block; margin-top: 4px; color: var(--faint); font-size: 12px; overflow-wrap: anywhere; }
+.ld-doctors { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.ld-doctors .btn.small { display: inline-flex; align-items: center; gap: 5px; }
+.ld-doctor { margin-top: 10px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.ld-doctor-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 12px; background: var(--sunken); font-size: 12px; color: var(--muted); }
+.ld-doctor pre { margin: 0; max-height: 260px; overflow: auto; padding: 8px 12px; font: 11.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* the Terminal tab */
 .terminal-tab { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }

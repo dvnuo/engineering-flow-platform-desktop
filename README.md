@@ -54,6 +54,14 @@ Needs Go 1.26 or newer and Node.js (20.19+ or 22.12+) with npm. The Wails
 build tool is pinned in `go.mod` and runs as `go tool wails`, so there is
 nothing else to install, and no C compiler is needed.
 
+The frontend's `prebuild` step puts the Appium Inspector's web build (the
+`dist-browser` folder of the npm package `appium-inspector-plugin`, Apache-2.0,
+a pinned version) into `internal/mobilehost/inspector/dist`, where Go embeds it
+for the Mobile tab; it comes from the npm registry this machine is set up for,
+and nothing in it is run while building. `SPARK_INSPECTOR_TGZ=<file>` takes the
+package from a tarball instead, and `SPARK_INSPECTOR_SKIP=1` builds without the
+Inspector (the Mobile tab then replays but does not record).
+
 ```
 go tool wails build      # -> build\bin\Spark.exe
 go tool wails dev        # the app with live reload
@@ -164,6 +172,15 @@ conversation placed in it, and conversations started since come on top, the
 latest first, until one is dragged too. *Sort by time* at its top goes back
 to the latest first. The order is kept on this computer (the app's
 `localStorage`), one for each assistant.
+
+**Resizing.** On Windows the window has no frame: the page draws its three
+buttons and resizes the window when the pointer presses within a few pixels
+of an edge (Wails's runtime watches the pointer). A frame of another page
+against the right or bottom edge (an app in the App tab, the Mobile tab's
+Inspector, a page in Preview) would take the pointer there, so two
+transparent strips lie over everything along those edges and keep it the
+page's (`components/frame/Window.tsx`); the Browser tab's page, a window of its
+own, stops short of the edges instead.
 
 **A window of its own.** A conversation opens in a window of its own, from
 its menu in the list or the button at the top of the conversation, so that
@@ -511,6 +528,31 @@ where a link anywhere stops it.
 What it observes stays on this PC; the agent takes a screenshot into the
 project to look at the screen, as `.spark\TOOLS.md` says. A Portal offers
 BrowserStack to Spark 0.30.0 and later.
+
+**Phones of this computer.** The same connector also reaches the phones,
+emulators and simulators connected to this computer, when its settings on the
+Portal switch Local devices on (offered to Spark 0.36.0 and later; a member
+with Local devices and no BrowserStack account gets a connector that reaches
+only these). mobile-auto drives them through Appium, and lists them with adb
+and, on a Mac, Xcode's tools. None of these is Spark's to hand on (Google's
+licence keeps adb from being passed on, Xcode comes from Apple, Appium and its
+drivers are an npm install), so they are the member's own: Spark finds them
+(PATH, `ANDROID_HOME` / `ANDROID_SDK_ROOT`, the usual install folders,
+`JAVA_HOME`), and runs the member's Appium itself, on the loopback address
+only, on a port of its own, when a command may reach a phone of this
+computer; it stops Appium when Spark quits or no session has used it for 15
+minutes. mobile-auto is told where Appium answers and where adb is
+(`local_devices.appium_url`, `local_devices.adb` in its file of settings).
+The connector's card has a check of this computer: adb, the phones adb sees
+(and one that waits for the member to allow USB debugging), the Android SDK,
+Java, Node.js, Appium and its UiAutomator2 driver, and on a Mac Xcode, its
+simulators and the XCUITest driver; each missing piece says how to get it,
+with the command to copy where there is one. The card also starts and stops
+Appium, shows its log, and runs Appium's own check of a driver
+(`appium driver doctor`). An iPhone is signed with the Apple Team ID and the
+WebDriverAgent bundle id from the connector's settings. iPhones and iOS
+simulators need a Mac with Xcode; on Windows the phones of this computer are
+Android ones alone (BrowserStack's iPhones are offered there as anywhere).
 
 **Network.** The tools use this PC's proxy settings (Windows' own, a proxy
 script included), turned into `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` for
@@ -901,6 +943,57 @@ pointer to resize the window by. Each assistant has tabs of its own, and
 only the tab in use is shown. It needs no Portal sign-in. On a Mac it needs macOS 11 or later; below
 that the tab is not shown and `efp browser` says it is not available.
 
+## The Mobile tab
+
+The phone button beside a conversation (the main window only) opens the
+Mobile tab while the member is signed in and the BrowserStack connector is on
+and set up, with an account, the phones of this computer, or both. In it the
+member starts an app on a phone and uses it through the Appium Inspector,
+which comes with Spark; what they do is recorded, saved into the assistant's
+project, compiled into a test script and replayed, and the assistant is told
+where each result is.
+
+- **Start.** Devices from this computer or BrowserStack, the platform, the
+  device (any phone, or one of the list), and the app: on this computer a
+  build picked from this computer (an `.apk`; an `.ipa`, or a simulator's
+  `.app` zipped) or the package name / bundle id of an app already installed;
+  on BrowserStack one of the member's uploaded builds, or a build uploaded from
+  here. The first recording may be named. The device starts and the app is
+  installed, which can take minutes; BrowserStack holds a device for a time,
+  shown in the tab's head, which the member can extend.
+- **Record.** The Inspector shows the device and its elements; every tap and
+  every text typed through it is an action of the current recording. Save
+  writes what was done since the last save into the project as
+  `mobile/recordings/<name>.wdlog.json`, under the name chosen, and goes on
+  into the next recording on the same device, as it is. A name already in the
+  project is replaced, after a warning. Finish lets the device go; when the
+  current recording holds actions not saved, it asks first.
+- **Compile.** A saved recording compiles into a test script and the report
+  that grades it, `mobile/scripts/<platform>/<name>.yaml` and `.report.json`.
+- **Replay.** A recording or a script of the device's platform replays on the
+  device, from the app restarted, the app reset, or the screen as it is. What
+  it types that the recording kept secret (a password) is asked for when the
+  replay needs it, used for that replay and never saved. The result, its
+  report and what it collected go to `mobile/replays/<id>/`; the device is
+  given back to the Inspector afterwards.
+- **The assistant.** A saved recording, a compiled script and a finished
+  replay each put a line into the message box, which the member sends: the
+  file's path, and for a replay how many parts passed and where one failed.
+  The list under the start form shows what the project's `mobile/` holds.
+
+The work is done by mobile-auto's recording core (`mobile-auto record
+serve`), which Spark runs as the connector's tool, in the job the connector
+keeps (so it ends with the connector's settings, when it is switched off, and
+at sign-out). It listens on the loopback address and answers only a caller
+that shows the key Spark gave it; Spark's Go side is its only caller. The
+Inspector is served from a loopback server of Spark's, which passes its
+WebDriver calls on to the core and adds the key: the Inspector page never sees
+it. A command the core runs for long (starting a device, a replay) is answered
+as a job, which Spark follows until it ends. The tab is drawn again from the
+core's state, asked every few seconds, so a recording survives the page being
+loaded again. Recording a phone of this computer needs the member's Appium
+(see "Tools on this PC").
+
 ## Usage on the Portal
 
 Spark tells the EFP Portal how much it is used, so that the Portal's Usage
@@ -1251,6 +1344,7 @@ skills is replaced, when no conversation is busy.
 | `internal/desktop/apps.go`, `internal/desktop/appmake.go`, `internal/apps`, `internal/apppublish`, `frontend/src/apphost.ts` | Spark apps: download and check, the loopback server their frames load from, what they may ask for (storage, files, phones, the image model, connectors) and the permissions; phones through `internal/devices`; the SDK is `internal/apps/sdk`, the guide `docs/APPS.md` (given to an assistant that makes an app, through `docs/embed.go`), an example `examples/apps/hello` |
 | `internal/appdev`, `internal/desktop/appdev.go`, `internal/hosttools/builtin.go`, `internal/hosttools/shot.go`, `internal/apps/folderfs.go`, `internal/apps/sdk/dev.js`, `frontend/src/trial.ts`, `frontend/src/components/panel/Trial.tsx` | an app being made, tried beside its assistant's conversation: `efp app` (a command Spark answers itself), the picture of the window, the folder read as publishing sends it, the helper in its pages, the App tab with its errors and the member's marks |
 | `internal/desktop/browser.go`, `internal/browser`, `frontend/src/components/panel/Browser.tsx` | the browser beside a conversation: `efp browser`, the page laid over the Browser tab (WebView2 on Windows, driven through the DevTools protocol, `view_windows.go`; WKWebView on a Mac, `view_darwin.go`, `webkit*.go`, with the keys of `webkit.js`), the helper it reads pages with (`internal/browser/helper.js`), what the member allows |
+| `internal/desktop/mobile.go`, `internal/mobilehost`, `internal/localdevices`, `internal/hosttools/localdevices.go`, `internal/hosttools/background.go`, `frontend/src/components/panel/Mobile.tsx`, `frontend/src/components/connectors/LocalDevices.tsx`, `frontend/scripts/fetch-inspector.mjs` | the Mobile tab and the phones of this computer: mobile-auto's recording core run for the tab and followed through its jobs, the Inspector (fetched when building, embedded) and the loopback server between it and the core, the member's Appium and adb found, checked, started and stopped, and the check in the connector's card |
 | `internal/selfupdate`, `internal/desktop/update.go` | the app's own updates: the check, the download and what is checked of it, the swap and the restart |
 | `internal/desktop/usage.go`, `internal/usage` | what was used, kept until the Portal has it (see "Usage on the Portal") |
 | `internal/version` | the version, in one place |
@@ -1510,6 +1604,16 @@ reply and opens each file in the Preview tab, with pictures of the page
 workbook and the document; the csv is written again while it is shown and
 must be shown anew.
 
+`-Script tools\smoke\mobile.js` drives the Mobile tab with the demo's
+stand-ins: BrowserStack switched on with the phones of this computer, the
+check in its card, the stand-in Appium started, checked (`driver doctor`) and
+stopped, then a recording on the stand-in emulator with an app already
+installed, the bundled Inspector attached to it, a save refused while nothing
+was done, then a tap sent to the address the Inspector was given (Spark's
+loopback server passes it on to the recording core, as it does the
+Inspector's), the save, the compile, the replay of the script, Finish, and
+the project's `mobile/` listed.
+
 `-Script tools\smoke\panel.js` drives the panel beside the conversation:
 the demo's assistant writes a report, Files lists the output folder (and not
 `.spark`) and opens the csv in Preview, and Terminal runs the demo sandbox's
@@ -1583,6 +1687,15 @@ that reached nothing; on Windows a stand-in helper outlived its command and
 ended with the connector's settings. Not tried: a real BrowserStack account
 and device, the real keeper and BrowserStack Local, a Mac, a real sandbox, a
 deployed Portal.
+
+The Mobile tab and the phones of this computer (0.36.0) ran in the Go tests
+(Appium's start, idleness and stop against a stand-in, the check, the
+settings mobile-auto gets, the recording core's jobs), in the browser against
+the stand-ins, and in the built app on Windows in demo mode. Not tried: a real
+phone, emulator, iPhone or simulator; the member's real Appium and its
+drivers; a real BrowserStack account; the Inspector against a real device;
+a Mac (Xcode, the XCUITest driver and an iPhone's signing were never run);
+a real sandbox and a deployed Portal.
 
 Spark apps (0.15.0) ran in the built app on Windows against the stand-in
 Portal. Not tried: a Mac (a sandboxed frame from the loopback address in
@@ -2275,5 +2388,26 @@ schedules were on, a second start showed none, and with no schedule it ended.
 Not tried: a Mac (the LaunchAgent and the minimised start never ran), the
 computer really asleep and woken (`powercfg /waketimers` needs an
 administrator), a real sandbox, model and Portal.
+
+0.36.0 adds the Mobile tab (see "The Mobile tab") and the phones of this
+computer to the BrowserStack connector (see "Tools on this PC"): a device of
+BrowserStack's or of this computer, used through the Appium Inspector that
+comes with Spark, recorded into the assistant's project, compiled into a test
+script and replayed, with a check of this computer in the connector's card
+and the member's own Appium run by Spark. The Portal offers Local devices to
+0.36.0 and later (Portal #590); mobile-auto's recording core and its local
+provider come with the tools (tools #108). The window's right and bottom
+edges resize it again beside a frame of another page (the App tab, the
+Inspector, Preview), which took the pointer there before. Tried with the Go
+tests, `npm run typecheck`, the page in the browser against the stand-ins,
+and the built app on Windows with `tools\smoke\mobile.js` (the check,
+Appium started, checked and stopped, a recording on the stand-in emulator
+through the bundled Inspector, a tap through the Inspector's address, the
+save, the compile, the replay, the project's `mobile/`; the edges beside the
+Inspector are the page's) and `tools\smoke	rial.js` (the edges beside an
+app's frame). Not tried: a real phone, emulator, iPhone or simulator, the
+member's real Appium, a real BrowserStack account, a Mac, a real sandbox and
+a deployed Portal; the edges were checked through the page, not with a real
+pointer.
 
 The app starts no task.

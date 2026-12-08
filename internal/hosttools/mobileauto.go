@@ -1,9 +1,10 @@
 package hosttools
 
 // mobile-auto, the BrowserStack connector's tool, drives real Android and iOS
-// devices in BrowserStack's cloud: it uploads a build, starts a device,
-// observes the screen, taps and types, and records and replays tests. Four
-// things set it apart from the connectors' other tools.
+// devices in BrowserStack's cloud, and the member's own phones, emulators and
+// simulators on this computer (localdevices.go): it uploads a build, starts a
+// device, observes the screen, taps and types, and records and replays tests.
+// Four things set it apart from the connectors' other tools.
 //
 // It outlives its own commands. A device it holds for the agent is kept alive
 // by a helper it starts in the background, and a private network by
@@ -212,13 +213,15 @@ func (m *Manager) mobileAutoLocked(c Connector, launch *Launch) error {
 		return fmt.Errorf("the EFP Portal's settings for %s could not be read", c.Title)
 	}
 	if _, ok := config[mobileAutoTool].(map[string]any); !ok {
-		return fmt.Errorf("the EFP Portal's settings for %s hold no BrowserStack account", c.Title)
+		return fmt.Errorf("the EFP Portal's settings for %s hold no BrowserStack account and no phones of this computer", c.Title)
 	}
 	filled := withSecrets(config, c.Secrets)
 	if unfilled(filled) {
 		// mobile-auto would take the reference itself for the access key.
 		return fmt.Errorf("the EFP Portal's settings for %s name a credential it did not send. Sign in again", c.Title)
 	}
+	section, _ := filled.(map[string]any)[mobileAutoTool].(map[string]any)
+	local := m.localDevicesLocked(section)
 	data, err := json.MarshalIndent(filled, "", "  ") // JSON, which mobile-auto's YAML reader takes as it is
 	if err != nil {
 		return err
@@ -246,6 +249,9 @@ func (m *Manager) mobileAutoLocked(c Connector, launch *Launch) error {
 		"MOBILE_AUTO_STATE_DIR="+filepath.Join(state, mobileAutoTool),
 	)
 	launch.Hold = m.holderLocked(c.ID)
+	if local != nil {
+		launch.Prepare = m.appiumFor(section, local, filled, path)
+	}
 	return nil
 }
 

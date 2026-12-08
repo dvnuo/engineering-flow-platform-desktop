@@ -33,6 +33,11 @@ type Launch struct {
 	// a command (mobile-auto's helpers) until the connector's settings change,
 	// it is switched off, or the member signs out.
 	Hold *holder
+	// Prepare, when set, is run with the tool's arguments before it starts
+	// (mobile-auto: the member's Appium, for a phone on this computer). What
+	// goes wrong is told on the tool's error output and the tool runs anyway:
+	// it says itself what it could not reach.
+	Prepare func(ctx context.Context, args []string) error
 }
 
 // Record is one line of the log of what was run.
@@ -260,6 +265,12 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 		return refuse(req, "the answer could not be written: "+err.Error())
 	}
 	defer errOut.Close()
+
+	if launch.Prepare != nil {
+		if err := launch.Prepare(ctx, args); err != nil {
+			fmt.Fprintf(errOut, "efp: %v\n", err)
+		}
+	}
 
 	cmd := exec.Command(launch.Path, args...)
 	cmd.Dir, cmd.Env = dir, launch.Env

@@ -81,6 +81,9 @@ func Main(name string, args []string, stdout, stderr io.Writer) int {
 	if code, ok := evidence(name, args, has, say, fail); ok {
 		return code
 	}
+	if name == "mobile-auto" && has("record", "serve") {
+		return recordServe(args, stdout, stderr)
+	}
 	switch {
 	case has("version"):
 		return say(obj{"version": "0.1.0-demo", "commit": "demo", "date": "2026-12-04"})

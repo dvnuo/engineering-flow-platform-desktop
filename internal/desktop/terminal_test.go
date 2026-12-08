@@ -12,6 +12,7 @@ import (
 
 	"engineering-flow-platform-spark/internal/chat"
 	"engineering-flow-platform-spark/internal/demo/mocklor"
+	"engineering-flow-platform-spark/internal/demo/mocktool"
 	"engineering-flow-platform-spark/internal/store"
 	"engineering-flow-platform-spark/internal/terminal"
 )
@@ -21,6 +22,13 @@ import (
 func TestMain(m *testing.M) {
 	if os.Getenv(mockEnv) == "1" {
 		os.Exit(mocklor.Main(os.Args[1:], os.Stdout, os.Stderr))
+	}
+	// The demo's tools and its Appium (mobile_test.go).
+	if name := os.Getenv(mockToolEnv); name != "" {
+		os.Exit(mocktool.Main(name, os.Args[1:], os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == mockAppiumArg {
+		os.Exit(mocktool.Appium(os.Args[2:], os.Stdout, os.Stderr))
 	}
 	os.Exit(m.Run())
 }

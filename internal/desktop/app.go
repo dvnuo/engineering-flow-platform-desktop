@@ -67,6 +67,9 @@ type App struct {
 
 	web *browser.Manager // the browser beside each conversation, once one was asked for (under browserMu); see browser.go
 
+	mobileMu   sync.Mutex
+	mobileHost *mobileHost // the Mobile tab's recording core and Inspector server; see mobile.go
+
 	schedMu  sync.Mutex
 	liveRuns map[string]bool // the scheduled runs this process follows, by id (under schedMu); see schedules.go
 	runGen   atomic.Int64    // goes up when the hubs are dropped: runs started before stop with them

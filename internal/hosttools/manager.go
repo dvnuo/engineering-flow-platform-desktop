@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"engineering-flow-platform-spark/internal/localdevices"
 	"engineering-flow-platform-spark/internal/portalapi"
 	"engineering-flow-platform-spark/internal/secret"
 	"engineering-flow-platform-spark/internal/sysproxy"
@@ -60,6 +61,9 @@ type ConnectorStatus struct {
 	Error    string       `json:"error"`
 	Size     int64        `json:"size"` // what switching it on downloads, in bytes
 	Tools    []ToolStatus `json:"tools"`
+	// LocalDevices says the connector's settings switch on the phones of this
+	// computer (mobile-auto's local_devices).
+	LocalDevices bool `json:"localDevices"`
 }
 
 // ToolStatus is one tool of a connector.
@@ -91,6 +95,10 @@ type Manager struct {
 	// its environment: the demo mode has no real tools to run.
 	Stand    string
 	StandEnv func(tool string) []string
+
+	// Appium, when set, is the member's Appium that Spark runs for the phones
+	// of this computer (localdevices.go).
+	Appium *localdevices.Appium
 
 	mu        sync.Mutex
 	sess      portalapi.Session
@@ -477,6 +485,9 @@ func (m *Manager) applyLocked() {
 			}
 		}
 	}
+	if m.Appium != nil && !m.localDevicesWantedLocked() {
+		m.Appium.Stop()
+	}
 }
 
 // SetEnabled is the connector's switch. Switching on fetches the connector's
@@ -614,7 +625,8 @@ func (m *Manager) Status() Status {
 		st.SettingsURL = m.portal + st.SettingsURL
 	}
 	for _, c := range m.profile.Connectors {
-		row := ConnectorStatus{ID: c.ID, Title: c.Title, About: c.About, Source: c.Source, On: m.on[c.ID], Tools: []ToolStatus{}}
+		row := ConnectorStatus{ID: c.ID, Title: c.Title, About: c.About, Source: c.Source, On: m.on[c.ID], Tools: []ToolStatus{},
+			LocalDevices: c.hasLocalDevices()}
 		offered := m.offered(c)
 		whole := len(offered) > 0
 		for _, t := range offered {

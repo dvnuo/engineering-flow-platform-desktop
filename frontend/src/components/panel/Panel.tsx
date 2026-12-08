@@ -2,16 +2,18 @@
 // assistant's project, a preview of a file or of a block of a reply, a
 // terminal in the assistant's sandbox, and the assistant's browser (in the
 // main window, on a computer that has its engine); a fifth, App, while an app
-// the assistant makes is tried beside it (Trial.tsx). Its width is kept.
+// the assistant makes is tried beside it (Trial.tsx), and Mobile while the
+// BrowserStack connector is on (Mobile.tsx), in the main window. Its width is kept.
 // Escape closes it, but not from the terminal, which takes Escape itself, nor
 // from the app, whose own keys come first.
 
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import type { AgentView } from '../../api';
 import { closePanel, getState, openPanel, useStore, useT, type Panel } from '../../store';
-import { IconEye, IconFiles, IconGlobe, IconGrid, IconTerminal, IconX } from '../../icons';
+import { IconEye, IconFiles, IconGlobe, IconGrid, IconPhone, IconTerminal, IconX } from '../../icons';
 import { BrowserTab } from './Browser';
 import { FilesTab } from './Files';
+import { MobileTab, useMobileOn } from './Mobile';
 import { PreviewTab } from './Preview';
 import { TerminalTab } from './Terminal';
 import { TrialTab } from './Trial';
@@ -24,11 +26,12 @@ function keptWidth(): number {
   return Number.isFinite(kept) && kept >= MIN_WIDTH ? kept : 520;
 }
 
-const TABS: { panel: Panel; label: 'panelFiles' | 'panelPreview' | 'panelTerminal' | 'panelBrowser' | 'panelApp'; icon: typeof IconFiles }[] = [
+const TABS: { panel: Panel; label: 'panelFiles' | 'panelPreview' | 'panelTerminal' | 'panelBrowser' | 'panelApp' | 'panelMobile'; icon: typeof IconFiles }[] = [
   { panel: 'files', label: 'panelFiles', icon: IconFiles },
   { panel: 'preview', label: 'panelPreview', icon: IconEye },
   { panel: 'terminal', label: 'panelTerminal', icon: IconTerminal },
   { panel: 'browser', label: 'panelBrowser', icon: IconGlobe },
+  { panel: 'mobile', label: 'panelMobile', icon: IconPhone },
   { panel: 'app', label: 'panelApp', icon: IconGrid },
 ];
 
@@ -39,16 +42,24 @@ export function SidePanel({ agent }: { agent: AgentView }) {
   const trying = useStore((s) => s.trial?.agent === agent.name);
   // The browser's page is a window of the main window's alone.
   const browsing = useStore((s) => s.env?.browser === true && !s.single);
-  const panel = (shown === 'app' && !trying) || (shown === 'browser' && !browsing) ? null : shown;
-  const tabs = TABS.filter((x) => (x.panel !== 'app' || trying) && (x.panel !== 'browser' || browsing));
+  // The Mobile tab, while the BrowserStack connector is on: its Inspector is served to the main window.
+  const mobile = useMobileOn();
+  const panel = (shown === 'app' && !trying) || (shown === 'browser' && !browsing) || (shown === 'mobile' && !mobile) ? null : shown;
+  const tabs = TABS.filter((x) => (x.panel !== 'app' || trying) && (x.panel !== 'browser' || browsing) && (x.panel !== 'mobile' || mobile));
   const [width, setWidth] = useState(keptWidth);
   const aside = useRef<HTMLElement>(null);
   // The terminal stays drawn while another tab is shown, so that a program
   // full-screen in it (an editor, top) is as it was on coming back.
   const [terminalOpen, setTerminalOpen] = useState(false);
+  // So does the Mobile tab, so that the Inspector keeps where it was.
+  const [mobileOpen, setMobileOpen] = useState(false);
   useEffect(() => {
     if (panel === 'terminal') setTerminalOpen(true);
-    if (!panel) setTerminalOpen(false);
+    if (panel === 'mobile') setMobileOpen(true);
+    if (!panel) {
+      setTerminalOpen(false);
+      setMobileOpen(false);
+    }
   }, [panel]);
 
   useEffect(() => {
@@ -56,7 +67,7 @@ export function SidePanel({ agent }: { agent: AgentView }) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || getState().dialog || document.querySelector('.menu')) return;
       const at = document.activeElement;
-      if (!aside.current?.contains(at) || at?.closest('.term-host') || at?.closest('.trial textarea')) return;
+      if (!aside.current?.contains(at) || at?.closest('.term-host') || at?.closest('.trial textarea') || at?.closest('.mobile-inspector')) return;
       e.preventDefault();
       closePanel();
     };
@@ -64,7 +75,7 @@ export function SidePanel({ agent }: { agent: AgentView }) {
     return () => document.removeEventListener('keydown', onKey);
   }, [panel]);
 
-  // A narrow panel names only the tab it shows: five do not fit with their names.
+  // A narrow panel names only the tab it shows: five or six do not fit with their names.
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
     const el = aside.current;
@@ -120,6 +131,7 @@ export function SidePanel({ agent }: { agent: AgentView }) {
         {panel === 'preview' && <PreviewTab />}
         {(terminalOpen || panel === 'terminal') && <TerminalTab key={`terminal:${agent.name}`} agent={agent} shown={panel === 'terminal'} />}
         {panel === 'browser' && <BrowserTab key={`browser:${agent.name}`} agent={agent} />}
+        {mobile && (mobileOpen || panel === 'mobile') && <MobileTab key={`mobile:${agent.name}`} agent={agent} shown={panel === 'mobile'} />}
         {panel === 'app' && <TrialTab />}
       </div>
     </aside>

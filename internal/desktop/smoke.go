@@ -6,10 +6,13 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -90,6 +93,25 @@ func (s *Smoke) Write(path, text string) string {
 		return err.Error()
 	}
 	return ""
+}
+
+// WebDriverPost sends a WebDriver call to the address the Mobile tab gives
+// its Inspector (Spark's loopback server), as the Inspector sends a tap: a
+// script cannot reach into the Inspector's frame, which is of another origin.
+// It says the status and the start of the answer.
+func (s *Smoke) WebDriverPost(address, body string) string {
+	u, err := url.Parse(address)
+	if err != nil || u.Hostname() != "127.0.0.1" {
+		return "error: not an address of this computer's loopback server"
+	}
+	client := &http.Client{Timeout: time.Minute, Transport: &http.Transport{Proxy: nil}}
+	resp, err := client.Post(address, "application/json", strings.NewReader(body))
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+	return fmt.Sprintf("%d %s", resp.StatusCode, data)
 }
 
 func hooks(o *options.App) { hooksFrom(o, "EFP_DESKTOP_SMOKE_SCRIPT") }

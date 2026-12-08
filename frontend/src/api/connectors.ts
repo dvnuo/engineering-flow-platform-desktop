@@ -90,6 +90,8 @@ export interface ToolConnector {
   /** What switching it on still has to download, in bytes. */
   size: number;
   tools: HostTool[];
+  /** Its settings switch on the phones of this computer (the BrowserStack connector's). */
+  localDevices?: boolean;
 }
 
 export interface ToolsStatus {
