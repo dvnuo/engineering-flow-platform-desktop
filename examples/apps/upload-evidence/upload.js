@@ -189,6 +189,19 @@
     return /^[A-Z][A-Z0-9]+-[1-9][0-9]* retest \d+[ .]/.test(String(name || ""));
   }
 
+  // The names of the files on a Zephyr entity, as `jira zephyr attachment
+  // list` gives them ({data: [{fileName}]}), lower case: a retest's file
+  // already there is not put on its execution twice.
+  function attachedNames(data) {
+    var list = Array.isArray(data) ? data : data && Array.isArray(data.data) ? data.data : [];
+    var names = {};
+    list.forEach(function (a) {
+      var name = a && (a.fileName || a.filename || a.name);
+      if (name) names[String(name).toLowerCase()] = true;
+    });
+    return names;
+  }
+
   // Text given to a connector's tool as an argument, such as a comment: Spark
   // reads every argument as a path too, and refuses one leading out of the
   // folders the app was given, so nothing in it starts at a root, climbs a
@@ -454,7 +467,7 @@
   var api = {
     casesFrom: casesFrom, versionsOf: versionsOf, cyclesOf: cyclesOf, executionsOf: executionsOf, stepsOf: stepsOf, checkPoints: checkPoints,
     retestKind: retestKind, retestCases: retestCases, statusList: statusList, defectDone: defectDone, defectsDone: defectsDone,
-    jiraTime: jiraTime, issueOf: issueOf, fixedAt: fixedAt, retestEvidence: retestEvidence, retestStatus: retestStatus, retestFileName: retestFileName, isRetestFile: isRetestFile, argText: argText,
+    jiraTime: jiraTime, issueOf: issueOf, fixedAt: fixedAt, retestEvidence: retestEvidence, retestStatus: retestStatus, retestFileName: retestFileName, isRetestFile: isRetestFile, attachedNames: attachedNames, argText: argText,
     tables: tables, textOf: textOf, escapeXml: escapeXml, statusCell: statusCell, evidenceCell: evidenceCell, editCells: editCells,
     rowsFor: rowsFor, guessColumns: guessColumns,
     reviewLayout: reviewLayout, readReview: readReview, reviewPassed: reviewPassed, reviewKey: reviewKey, reviewPrompt: reviewPrompt,

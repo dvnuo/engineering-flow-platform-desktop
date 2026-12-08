@@ -600,13 +600,16 @@
       }
       var have = {};
       (await E.list(state.root, folder)).forEach(function (x) { have[x.name.toLowerCase()] = true; });
+      // An earlier sync that stopped half way kept some in the folder and put
+      // some on the execution: the same attachment has the same name, so
+      // neither is done twice.
+      var on = U.attachedNames(await tool("jira", ["zephyr", "attachment", "list", "--entity-type", "execution", "--entity-id", e.id]));
       var paths = [];
       for (var i = 0; i < files.length; i++) {
         var name = U.retestFileName(e.key, files[i]);
         var path = E.abs(state.root, folder, name);
-        // Kept by an earlier sync that stopped half way: the same attachment, the same name.
         if (!have[name.toLowerCase()]) await tool("jira", ["attachment", "download", files[i].id, "--output", path]);
-        paths.push(path);
+        if (!on[name.toLowerCase()]) paths.push(path);
       }
       for (var j = 0; j < paths.length; j++) {
         await tool("jira", ["zephyr", "attachment", "upload", "--entity-type", "execution", "--entity-id", e.id, "--file", paths[j]]);

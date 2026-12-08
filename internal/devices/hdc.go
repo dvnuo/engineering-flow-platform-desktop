@@ -593,9 +593,10 @@ func (h *HDC) Screenshot(ctx context.Context, serial string, to io.Writer) error
 	stamp := strconv.FormatInt(time.Now().UnixNano(), 36)
 	jpg := harmonyTmp + "/spark-shot-" + stamp + ".jpeg"
 	out, err := h.shell(ctx, time.Minute, serial, "snapshot_display -f "+quote(jpg)+" 2>&1")
+	// Whatever it said, it may have written the file: it goes.
+	defer func() { _, _ = h.shell(context.WithoutCancel(ctx), 30*time.Second, serial, "rm -f "+quote(jpg)) }()
 	lower := strings.ToLower(out)
 	if err == nil && !strings.Contains(lower, "fail") && !strings.Contains(lower, "error") && !strings.Contains(lower, "not found") {
-		defer func() { _, _ = h.shell(context.WithoutCancel(ctx), 30*time.Second, serial, "rm -f "+quote(jpg)) }()
 		var buf bytes.Buffer
 		if err := h.receive(ctx, serial, jpg, &buf); err != nil {
 			return err

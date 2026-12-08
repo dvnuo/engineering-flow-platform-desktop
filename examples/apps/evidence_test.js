@@ -307,6 +307,11 @@ test("a retest's file is named for its case, the same each time", () => {
   // A comment goes to the tool as an argument: it leads nowhere as a path.
   assert.strictEqual(U.argText("/ ..\\x @me"), ".\\x  me");
   assert.strictEqual(U.argText("Retest: BUG-1 Closed. Evidence: 2 files."), "Retest: BUG-1 Closed. Evidence: 2 files.");
+  // What an execution already has: a retest's file found there is not put on it again.
+  const on = U.attachedNames({ data: [{ fileId: "9", fileName: "DEMO-3 Retest 12.PNG" }, { fileId: "10" }] });
+  assert.deepStrictEqual(on, { "demo-3 retest 12.png": true });
+  assert.deepStrictEqual(U.attachedNames(null), {});
+  assert.deepStrictEqual(U.attachedNames([{ name: "a.mp4" }]), { "a.mp4": true });
 });
 
 const PAGE = [

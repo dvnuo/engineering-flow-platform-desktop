@@ -226,6 +226,9 @@ type pairing struct {
 // errNotTrusted is the answer for a phone that does not trust this computer.
 var errNotTrusted = errors.New("the iPhone does not trust this computer yet: unlock it, open the Apple Devices app (or iTunes, or the Finder on a Mac) and tap Trust on the phone")
 
+// errLocked is the answer of a phone that is locked.
+var errLocked = errors.New("the iPhone is locked: unlock it and try again")
+
 // pairingOf is the phone's pairing: from usbmuxd, or from Apple's folder on Windows.
 func (d *IOS) pairingOf(ctx context.Context, udid string) (pairing, error) {
 	var data []byte
@@ -297,7 +300,7 @@ func (l *lockdown) call(req map[string]any) (map[string]any, error) {
 func lockdownProblem(e string) error {
 	switch e {
 	case "PasswordProtected", "DeviceLocked":
-		return errors.New("the iPhone is locked: unlock it and try again")
+		return errLocked
 	case "InvalidHostID", "SessionInactive", "InvalidPairRecord", "PairingDialogResponsePending", "UserDeniedPairing":
 		return errNotTrusted
 	}
@@ -388,9 +391,13 @@ func (d *IOS) Phones(ctx context.Context) ([]Phone, error) {
 		phone := Phone{Serial: p.udid, Model: "iPhone", State: "device", Platform: IPhone}
 		l, done, err := d.session(ctx, p)
 		if err != nil {
-			phone.State = "unauthorized"
-			if !errors.Is(err, errNotTrusted) {
+			switch {
+			case errors.Is(err, errNotTrusted):
+				phone.State = "unauthorized"
+			case errors.Is(err, errLocked):
 				phone.State = "locked"
+			default:
+				phone.State = "offline" // the cable, a timeout or another refusal: plugging it in again helps
 			}
 		} else {
 			if name := l.value("DeviceName"); name != "" {
@@ -471,8 +478,11 @@ func (d *IOS) Media(ctx context.Context, serial string) ([]Media, error) {
 	}
 	defer done()
 	folders, err := a.readDir("/DCIM")
-	if err != nil {
+	if errors.Is(err, ErrNotMedia) {
 		return []Media{}, nil // a phone with no pictures has no DCIM
+	}
+	if err != nil {
+		return nil, err
 	}
 	list := []Media{}
 	for _, folder := range folders {
@@ -480,8 +490,11 @@ func (d *IOS) Media(ctx context.Context, serial string) ([]Media, error) {
 			continue
 		}
 		names, err := a.readDir("/DCIM/" + folder)
+		if errors.Is(err, ErrNotMedia) {
+			continue // gone since /DCIM was listed
+		}
 		if err != nil {
-			continue
+			return nil, err
 		}
 		for _, name := range names {
 			file := "/DCIM/" + folder + "/" + name
@@ -489,7 +502,13 @@ func (d *IOS) Media(ctx context.Context, serial string) ([]Media, error) {
 				continue
 			}
 			info, err := a.fileInfo(file)
-			if err != nil || info.dir {
+			if errors.Is(err, ErrNotMedia) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			if info.dir {
 				continue
 			}
 			list = append(list, Media{Path: file, Name: name, Size: info.size, Modified: info.modified, Kind: KindOf(name)})

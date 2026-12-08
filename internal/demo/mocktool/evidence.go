@@ -219,6 +219,9 @@ func evidence(name string, args []string, has func(...string) bool, say func(any
 			{"orderId": 1, "step": "Open the app on " + issue, "data": "", "result": "The sign-in page shows"},
 			{"orderId": 2, "step": "Sign in as the demo member", "data": "demo / ******", "result": "The home page shows the member's name"},
 		}}), true
+	case name == "jira" && has("zephyr", "attachment", "list"):
+		// The demo's executions start with nothing on them.
+		return say(obj{"data": []obj{}}), true
 	case name == "jira" && (has("zephyr", "attachment", "upload") || has("issue", "attachment", "upload")):
 		return say(obj{"uploaded": true}), true
 	case name == "jira" && has("issue", "get") && strings.Contains(flag(args, "fields"), "attachment"):
