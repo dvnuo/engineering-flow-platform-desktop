@@ -4,7 +4,10 @@
 // one part of the page, and this file names what components may use.
 
 export { agentOf, chatKey, chatOf, dismissToast, emptyDraft, fail, getState, openDialog, toast, useStore, useT } from './core';
-export type { Chat, Dialog, Draft, FindRequest, Listing, McpOf, Panel, Pending, PreviewSource, PreviewState, PublishRun, SessionsOf, State, Toast, Trial, TrialMark, View } from './core';
+export type {
+  Chat, Dialog, Draft, FindRequest, Listing, McpOf, MobileReplayDone, MobileRun, MobileSaved, Panel, Pending, PreviewSource, PreviewState, PublishRun, SessionsOf,
+  State, Toast, Trial, TrialMark, View,
+} from './core';
 export { boot, saveSettings } from './boot';
 export { openApp, openConnector, openTask, setView, togglePane } from './views';
 export { closePanel, openPanel, patchTrial, putBrowser, setTrial, showPreview, togglePanel } from './panel';
@@ -20,4 +23,8 @@ export { allowApp, closeApp, endPublish, forgetApp, forgetDraft, keepMaking, loa
 export { loadKit, saveKit } from './kit';
 export { loadSchedules, openRun, openSchedule, removeSchedule, runScheduleNow, saveSchedule } from './schedules';
 export { checkForUpdate, installUpdate, updating } from './update';
+export {
+  compileRecording, compiledMessage, dropRecording, extendRecording, finishRecording, loadMobileLibrary, MOBILE_NAME, mobileCall, MobileError, mobileText,
+  recordingMessage, replayMessage, resumeRecording, saveAgain, saveRecording, startRecording, startReplay, stopReplay, tellAssistant,
+} from './mobile';
 export { chatMarkdown, compactChat, exportChat, forkChat, redoChat, renameChat, sessionTitle, shownMessages, undoChat } from './slash';

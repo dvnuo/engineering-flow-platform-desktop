@@ -96,6 +96,7 @@ func (a *App) toolbox() *hosttools.Manager {
 		}
 		m.Open(a.portalAddress())
 	}
+	m.Appium = a.newAppium(m.DataDir, s.Demo)
 	a.tools = m
 	a.mu.Unlock()
 	go func() { _ = m.Refresh(context.Background()) }()
@@ -157,8 +158,13 @@ func (a *App) resetTools() {
 	m := a.tools
 	a.tools = nil
 	a.mu.Unlock()
+	// The recording core lets go of its devices through Appium: it ends first.
+	a.stopMobile()
 	if m != nil {
 		m.Close()
+		if m.Appium != nil {
+			m.Appium.Stop()
+		}
 	}
 }
 

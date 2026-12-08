@@ -15,6 +15,10 @@ export type { ConnectorBody, ConnectorForm, ConnectorSaved, FormField, FormItem,
 export type { AppAnswer, AppCard, AppDraft, AppError, AppFolder, AppGrant, AppList, AppOpening, AppRelease, AppVisibility, ManagedApp, ManagedView, PublishReady, PublishStep, Published } from './apps';
 export type { PortalTask, PortalTasks, ShareScope, ShareState } from './portal';
 export type {
+  AppiumStatus, LocalPhone, LocalReport, LocalRow, MobileAnswer, MobileApp, MobileDevice, MobileItem, MobilePlatform, MobileProblem, MobileProvider,
+  MobileRecording, MobileReplay, MobileStatus,
+} from './mobile';
+export type {
   AppTask, PresenceView, RunOutcome, ScheduleApp, ScheduledAppView, ScheduleFile, ScheduleInput, ScheduleKind, ScheduleList, ScheduleRule,
   ScheduleRun, ScheduleView, ScheduleWhen, WakeView,
 } from './schedules';

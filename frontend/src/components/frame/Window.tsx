@@ -34,6 +34,8 @@ export function WindowControls() {
 
   if (isMac) return null;
   return (
+    <>
+    <ResizeEdges maximized={maximized} />
     <div className="window-controls">
       <button type="button" tabIndex={-1} title={t('minimize')} onClick={appWindow.minimize}>
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5.5h10" stroke="currentColor" fill="none" /></svg>
@@ -49,5 +51,32 @@ export function WindowControls() {
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0 0 10" stroke="currentColor" fill="none" /></svg>
       </button>
     </div>
+    </>
+  );
+}
+
+type WailsFlags = { enableResize?: boolean; borderThickness?: number };
+
+/**
+ * Strips along the right and bottom edges, over everything in the page. The
+ * window has no frame: it is resized by this page, which watches for the
+ * pointer within a few pixels of an edge (Wails's runtime). A frame of another
+ * page lying against an edge (an app in the App tab, the Mobile tab's
+ * Inspector, a page in Preview) would take the pointer there, and the edge
+ * would neither show the resize cursor nor resize. The strips keep those
+ * pixels this page's own. Nothing lies against the top and left edges but the
+ * page itself; a maximised window is not resized from its edges.
+ */
+function ResizeEdges({ maximized }: { maximized: boolean }) {
+  const flags = (window as { wails?: { flags?: WailsFlags } }).wails?.flags;
+  if (!flags?.enableResize || maximized) return null;
+  // As wide as Wails's own edge, no wider: a scrollbar against the edge keeps
+  // the rest of its width.
+  const size = flags.borderThickness ?? 6;
+  return (
+    <>
+      <div className="resize-edge right" style={{ width: size }} aria-hidden="true" />
+      <div className="resize-edge bottom" style={{ height: size }} aria-hidden="true" />
+    </>
   );
 }

@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import {
   errorText, windowShows, type AgentKitView, type AgentView, type AppCard, type AppDraft, type AppList, type AppOpening,
-  type Attachment, type BrowserState, type Command, type Environment, type McpServer, type Message, type Models,
+  type Attachment, type BrowserState, type Command, type Environment, type McpServer, type Message, type MobileItem, type MobileRecording, type MobileReplay, type Models,
   type Permission, type PortalTasks, type Preview, type Published, type PublishStep, type QuestionRequest, type ScheduledAppView, type ScheduleList,
   type Session, type ToolsStatus, type UpdateState, type WindowTarget,
 } from '../api';
@@ -152,6 +152,44 @@ export interface State {
   browsers: Record<string, BrowserState>; // by agent: its browser, as its Browser tab shows it
   find: FindRequest | null; // what the find bar of the conversation opened from a search looks for
   indexed: Record<string, number>; // by agent: counts the times more of its conversations became searchable
+  mobile: Record<string, MobileRun>; // by agent: the recording its Mobile tab holds (mobile.ts)
+  mobileLibrary: Record<string, MobileItem[]>; // by agent: the recordings, scripts and replays in its project
+}
+
+/** A recording the Mobile tab holds for an assistant, and what was made of it. */
+export interface MobileRun {
+  recording: MobileRecording;
+  /** What was saved from it, in order. */
+  saved: MobileSaved[];
+  /** A recording the core handed over that could not be written into the project: kept to save again. */
+  unsaved: { name: string; log: unknown; actions: number; error: string } | null;
+  /** The replay running, or the last one. */
+  replay: MobileReplay | null;
+  /** How the last replay ended, once its report was written. */
+  replayDone: MobileReplayDone | null;
+  /** What is being done: save, compile, extend, finish, replay. */
+  busy: string;
+  note: { text: string; tone: '' | 'good' | 'bad' } | null;
+  /** The Inspector attached to the recording's session; '' until it is ready, or in a build without one. */
+  inspector: string;
+}
+
+export interface MobileSaved {
+  name: string;
+  path: string;
+  actions: number;
+  secrets: number;
+  script: { name: string; path: string; grade: string } | null;
+}
+
+export interface MobileReplayDone {
+  id: string;
+  status: string;
+  /** The report in the project. */
+  path: string;
+  failure: { segment: string; step: string } | null;
+  passed: number;
+  total: number;
 }
 
 /**
@@ -210,7 +248,7 @@ export interface PublishRun {
 }
 
 /** The tabs of the panel beside the conversation. */
-export type Panel = 'files' | 'preview' | 'terminal' | 'app' | 'browser';
+export type Panel = 'files' | 'preview' | 'terminal' | 'app' | 'browser' | 'mobile';
 
 /** What the preview panel is asked to show: a file of a project folder, or a block of a reply. */
 export type PreviewSource =
@@ -242,7 +280,7 @@ export let state: State = {
   kits: {}, apps: noListing, running: null, opening: '', icons: {}, making: [], publish: null, tasks: noListing, schedules: noListing, appRuns: [],
   view: 'agents', connector: '', app: '', task: '', schedule: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,
   dialog: null, toasts: [], pane: true, single: null, elsewhere: {}, order: {}, panel: null, preview: null, trial: null,
-  browsers: {}, find: null, indexed: {},
+  browsers: {}, find: null, indexed: {}, mobile: {}, mobileLibrary: {},
 };
 
 const listeners = new Set<() => void>();

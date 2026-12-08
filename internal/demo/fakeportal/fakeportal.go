@@ -175,7 +175,7 @@ func New() *Server {
 		{"id": "browserstack", "title": "BrowserStack", "about": "Real mobile devices for app tests", "configured": true, "source": "member",
 			"tools":   []string{"mobile-auto"},
 			"hosts":   []string{"https://api-cloud.browserstack.com", "https://hub.browserstack.com", "https://local-downloads.browserstack.com"},
-			"config":  obj{"version": 1, "mobile-auto": obj{"default_provider": "browserstack", "defaults": obj{"platform": "android", "network_mode": "public"}, "browserstack": obj{"username": "demo", "access_key": "${EFPD_S1}"}}},
+			"config":  obj{"version": 1, "mobile-auto": obj{"default_provider": "browserstack", "defaults": obj{"platform": "android", "network_mode": "public"}, "browserstack": obj{"username": "demo", "access_key": "${EFPD_S1}"}, "local_devices": obj{"enabled": true}}},
 			"secrets": obj{"EFPD_S1": "made-up-browserstack-key"}},
 		{"id": "nexus", "title": "Nexus", "about": "Components and artifacts", "configured": false, "source": "", "tools": []string{"nexus"}},
 		{"id": "splunk", "title": "Splunk", "about": "Log searches", "configured": false, "source": "", "tools": []string{"splunk"}},

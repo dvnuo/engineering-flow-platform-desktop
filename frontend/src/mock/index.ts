@@ -28,6 +28,7 @@ import type {
 import { demoFolder, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './files';
 import { demoTerminals } from './terminal';
 import { demoBrowser } from './browser';
+import { demoMobile } from './mobile';
 import { demoSchedules, scheduledCall } from './schedules';
 import { emit, handlers, id, lorAt, none, query, sleep, type Handler } from './core';
 import { mockForms } from './forms';
@@ -579,7 +580,8 @@ let toolRows: ToolConnector[] = [
   toolRow('github', 'GitHub', 'Repositories, issues and pull requests', 'member', 'off', ['gh'], 14.5 * (1 << 20)),
   toolRow('jenkins', 'Jenkins', 'Jobs, builds and logs', 'platform', 'off', ['jenkins'], 13.1 * (1 << 20)),
   toolRow('heet', 'HEET', 'HEET requests', 'member', 'off', ['heet'], 12.6 * (1 << 20)),
-  toolRow('browserstack', 'BrowserStack', 'Real mobile devices for app tests', 'member', 'off', ['mobile-auto'], 19.7 * (1 << 20)),
+  // Its settings switch on the phones of this computer too.
+  { ...toolRow('browserstack', 'BrowserStack', 'Real mobile devices for app tests', 'member', 'off', ['mobile-auto'], 19.7 * (1 << 20)), localDevices: true },
   toolRow('nexus', 'Nexus', 'Components and artifacts', '', 'not_set_up', ['nexus'], 12.9 * (1 << 20)),
   toolRow('splunk', 'Splunk', 'Log searches', '', 'not_set_up', ['splunk'], 14 * (1 << 20)),
   toolRow('pgsql', 'PostgreSQL', 'Database queries', '', 'not_set_up', ['pgsql'], 15.3 * (1 << 20)),
@@ -1473,6 +1475,7 @@ const mock: Api = {
     tellWindows();
   },
   ...demoBrowser(),
+  ...demoMobile(() => ({ signedIn: portalSignedIn, row: toolRows.find((c) => c.id === 'browserstack') })),
   ...demoSchedules({
     agents: () => agents.filter((a) => a.managed).map((a) => a.name),
     async ready(name) {

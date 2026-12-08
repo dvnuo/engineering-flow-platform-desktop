@@ -17,6 +17,7 @@ import type { Key } from '../../i18n';
 import { IconAlert, IconChevronDown, IconPlug, IconRefresh } from '../../icons';
 import { megabytes, Menu, Spinner } from '../Common';
 import { ConnectorSettings } from './ConnectorForm';
+import { LocalDevicesCheck } from './LocalDevices';
 import { Header } from '../chat/Chat';
 
 const PORTAL = 'portal';
@@ -372,6 +373,8 @@ function ToolPanel({ connector: c }: { connector: ToolConnector }) {
         <li>{t('toolNoteSwitch')}</li>
         <li>{t('toolNoteAll')}</li>
       </ul>
+      {/* The phones of this computer, when its settings switch them on. */}
+      {c.localDevices && c.on && <LocalDevicesCheck />}
       {/* Its settings, changed here and stored on the Portal. */}
       <ConnectorSettings id={c.id} />
     </section>

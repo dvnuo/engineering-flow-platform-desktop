@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -52,6 +53,9 @@ func Main(b Build) int {
 	}
 	if os.Getenv(mockEnv) == "1" {
 		return mocklor.Main(os.Args[1:], os.Stdout, os.Stderr)
+	}
+	if len(os.Args) > 1 && os.Args[1] == mockAppiumArg {
+		return mocktool.Appium(os.Args[2:], os.Stdout, os.Stderr)
 	}
 	// A window of one conversation is this same program again, started by
 	// the main window (window.go, internal/bridge).
@@ -139,19 +143,29 @@ func Main(b Build) int {
 }
 
 // framePolicy lets Spark's own page hold frames of Spark apps and of the
-// preview panel only, served by the apps' own server (internal/apps).
+// preview panel only, served by the apps' own server (internal/apps), and of
+// the Mobile tab's Appium Inspector, served by a server of its own
+// (internal/mobilehost).
 func framePolicy(app *App) assetserver.Middleware {
-	frames := ""
+	var frames []string
 	if h, err := app.appsHost(); err == nil {
-		frames = h.server.Origin()
+		frames = append(frames, h.server.Origin())
 	}
-	return framesFrom(frames)
+	frames = append(frames, app.mobile().server.Origin())
+	return framesFrom(frames...)
 }
 
-// framesFrom lets a page hold frames from that origin only, none when it is
-// empty: a frame cannot be led to another address, not by a link in a PDF it
+// framesFrom lets a page hold frames from those origins only, none when there
+// is none: a frame cannot be led to another address, not by a link in a PDF it
 // shows either.
-func framesFrom(origin string) assetserver.Middleware {
+func framesFrom(origins ...string) assetserver.Middleware {
+	var named []string
+	for _, o := range origins {
+		if o != "" {
+			named = append(named, o)
+		}
+	}
+	origin := strings.Join(named, " ")
 	if origin == "" {
 		origin = "'none'"
 	}

@@ -97,6 +97,13 @@
     const r = one('.trial-host iframe.app-frame').getBoundingClientRect();
     await report('window: ' + window.innerWidth + 'x' + window.innerHeight + ' at ratio ' + window.devicePixelRatio
       + ' | frame: ' + [r.left, r.top, r.width, r.height].map(Math.round).join(','));
+    // The window is resized from its edges by this page: the app's frame must
+    // not take the pointer there (the strips of Window.tsx lie over it).
+    const at = (x, y) => { const e = document.elementFromPoint(x, y); return e ? (e.getAttribute('class') || e.tagName) : 'none'; };
+    const edges = { right: at(window.innerWidth - 2, r.top + r.height / 2), bottom: at(r.left + r.width / 2, window.innerHeight - 2), inside: at(r.left + r.width / 2, r.top + r.height / 2) };
+    await report('edges beside the app: ' + JSON.stringify(edges));
+    expect(/app-frame/.test(edges.inside), 'the frame is under the pointer inside it');
+    expect(/resize-edge right/.test(edges.right) && /resize-edge bottom/.test(edges.bottom), 'the edges stay this page\'s');
     // The marks' picture takes the same picture, into the uploads folder.
     const marks = await window.go.desktop.App.AppTrialPicture(agent.name, { x: r.left, y: r.top, width: r.width, height: r.height, scale: window.devicePixelRatio });
     await report('MARKS ' + marks.path);

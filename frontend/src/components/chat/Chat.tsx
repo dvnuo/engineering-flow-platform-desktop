@@ -7,7 +7,7 @@ import {
 } from '../../store';
 import {
   IconAlert, IconArrowDown, IconCheck, IconChevron, IconCopy, IconEdit, IconFiles, IconFolder, IconFork, IconHelp, IconPlus, IconRefresh, IconShare,
-  IconShield, IconGlobe, IconGrid, IconTerminal, IconWindow,
+  IconShield, IconGlobe, IconGrid, IconPhone, IconTerminal, IconWindow,
 } from '../../icons';
 import { Mark, type MarkState } from '../../brand';
 import { isMac } from '../../platform';
@@ -17,6 +17,7 @@ import { Composer } from './Composer';
 import { FindBar, type FindStart } from './Find';
 import { Attached, FileChip } from './Images';
 import { SidePanel } from '../panel/Panel';
+import { useMobileOn } from '../panel/Mobile';
 import { Starters, useStarters, Welcome } from './Starters';
 import { previewClick } from '../panel/Preview';
 import { stateLabel } from '../agents/Sidebar';
@@ -85,6 +86,7 @@ export function Header({ title, agent, session }: { title: string; agent?: Agent
   const panel = useStore((s) => s.panel);
   const trying = useStore((s) => s.trial?.agent ?? '');
   const browsing = useStore((s) => s.env?.browser === true);
+  const mobile = useMobileOn();
   return (
     <header className="topbar">
       <div className="topbar-title" title={title}>{title}</div>
@@ -135,6 +137,14 @@ export function Header({ title, agent, session }: { title: string; agent?: Agent
               data-action="browser" onClick={() => togglePanel('browser')}
             >
               <IconGlobe />
+            </button>
+          )}
+          {mobile && (
+            <button
+              type="button" className={`icon-btn${panel === 'mobile' ? ' on' : ''}`} title={t('mobileButton')} aria-pressed={panel === 'mobile'}
+              data-action="mobile" onClick={() => togglePanel('mobile')}
+            >
+              <IconPhone />
             </button>
           )}
           {trying === agent.name && !single && (
