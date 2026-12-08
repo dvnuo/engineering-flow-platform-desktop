@@ -108,6 +108,9 @@ func helper(args []string) int {
 	if len(args) > 0 && args[0] == "appium-fake" {
 		return appiumHelper(args[1:])
 	}
+	if isConsoleCall(args) {
+		return consoleHelper(args)
+	}
 	dir, _ := os.Getwd()
 	fmt.Printf("dir=%s\n", dir)
 	fmt.Printf("secret=%s\n", os.Getenv("TOOL_SECRET"))

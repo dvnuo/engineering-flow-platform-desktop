@@ -412,6 +412,9 @@ func (m *Manager) pickLogin(agent, profile, host, name string) (savedLogin, erro
 
 // used notes that agent used the sign-in numbered id.
 func (m *Manager) used(id, agent string) {
+	if IsApp(agent) && m.o.Title != nil {
+		agent = m.o.Title(agent, "", "", false) // the app's name, not its session's key
+	}
 	m.loginMu.Lock()
 	defer m.loginMu.Unlock()
 	l := m.loginsLocked()
@@ -553,12 +556,41 @@ func (m *Manager) filledIn(password string) {
 // told: a page that sends its form with GET puts the password in its address.
 func (m *Manager) scrub(text string) string {
 	m.loginMu.Lock()
-	filled := m.filled
+	filled, tokens := m.filled, m.tokens
 	m.loginMu.Unlock()
 	for _, p := range filled {
 		text = strings.ReplaceAll(text, p, "••••••")
 	}
+	for _, p := range tokens {
+		text = strings.ReplaceAll(text, p, "••••••")
+	}
 	return text
+}
+
+// maxTokens is how many forms of the latest AWS sign-in tokens scrub takes
+// out: a token works once, within minutes, and a page leaves its link as it
+// signs in.
+const maxTokens = 64
+
+// hideToken keeps the sign-in token of an AWS console link, as it is and as an
+// address carries it, so that scrub takes it out of what an assistant or an
+// app is told: a page that does not sign in stays at the link.
+func (m *Manager) hideToken(token string) {
+	if len(token) < 8 {
+		return
+	}
+	m.loginMu.Lock()
+	defer m.loginMu.Unlock()
+	next := slices.Clone(m.tokens)
+	for _, form := range []string{token, url.QueryEscape(token), url.PathEscape(token)} {
+		if !slices.Contains(next, form) {
+			next = append(next, form)
+		}
+	}
+	if len(next) > maxTokens {
+		next = next[len(next)-maxTokens:]
+	}
+	m.tokens = next
 }
 
 // signinStep is what the page asks for now, as the helper reads it.

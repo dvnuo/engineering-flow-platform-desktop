@@ -52,6 +52,10 @@ func refusedCommand(tool string, args []string) string {
 		return inspectImageRefused(args)
 	case mobileAutoTool:
 		return mobileAutoRefused(args)
+	case awsAuthTool:
+		return awsAuthRefused(args)
+	case awsTool:
+		return awsRefused(args)
 	}
 	return ""
 }

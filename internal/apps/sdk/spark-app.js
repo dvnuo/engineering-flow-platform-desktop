@@ -70,6 +70,11 @@
     return { folder: folder, path: path || "" };
   }
 
+  // A browser command's arguments, on one tab when one is named.
+  function onTab(args, tab) {
+    return tab ? args.concat(["--tab", String(tab)]) : args;
+  }
+
   var spark = {
     call: call,
     get context() { return { theme: context.theme, language: context.language }; },
@@ -146,6 +151,61 @@
         image = image || {};
         return call("spark.model.ask", { prompt: String(prompt), image: where(image.folder, image.path) });
       },
+    },
+    // The app's own browser, as an assistant's (the browser permission). Each
+    // tab is a number; what takes a tab acts on the tab in use without one.
+    browser: {
+      // Any of efp browser's commands, as an assistant runs it: what it says, as text.
+      command: function (args) {
+        return call("spark.browser.command", { args: (args || []).map(String) }).then(function (r) { return r.output; });
+      },
+      // Opens a page in a new tab (or in options.tab), and waits for it: {tab, profile, url, title, loading, window}.
+      // options.aws opens that AWS account's console, signed in (with connector:aws); options.region its region.
+      open: function (url, options) {
+        options = options || {};
+        return call("spark.browser.open", { url: url || "", profile: options.profile || "", aws: options.aws || "", region: options.region || "", tab: options.tab || 0 });
+      },
+      tabs: function () { return call("spark.browser.tabs").then(function (r) { return r.tabs; }); },
+      // Waits for a text (or options.selector) to show, or with options.gone to go: true when it came to that.
+      wait: function (text, options) {
+        options = options || {};
+        return call("spark.browser.wait", { tab: options.tab || 0, text: text || "", selector: options.selector || "", gone: Boolean(options.gone), timeout: options.timeout || 0 })
+          .then(function (r) { return r.found; });
+      },
+      // Saves a picture of the page as a .png in one of the app's folders: {name, size}.
+      shot: function (tab, folder, path, options) {
+        options = options || {};
+        var p = where(folder, path); p.tab = tab || 0; p.full = Boolean(options.full);
+        return call("spark.browser.shot", p);
+      },
+      reload: function (tab) { return call("spark.browser.reload", { tab: tab || 0 }); },
+      // Puts tabs (every one when none is named) in windows of their own on the member's screen; options.tile lays them side by side, options.back puts them out of sight again.
+      window: function (tabs, options) {
+        options = options || {};
+        return call("spark.browser.window", { tabs: tabs || [], tile: Boolean(options.tile), back: Boolean(options.back) });
+      },
+      close: function (tab) { return call("spark.browser.close", { tab: tab || 0 }); },
+      // The page as text, [n] marking what can be clicked or typed into; then click, type, press and scroll as an assistant does.
+      page: function (tab) { return spark.browser.command(onTab(["page"], tab)); },
+      click: function (target, tab) { return spark.browser.command(onTab(["click", target], tab)); },
+      type: function (target, text, options) {
+        options = options || {};
+        return spark.browser.command(onTab(["type", target, text].concat(options.enter ? ["--enter"] : []), options.tab));
+      },
+      press: function (key, tab) { return spark.browser.command(onTab(["press", key], tab)); },
+      scroll: function (where, tab) { return spark.browser.command(onTab(["scroll", where], tab)); },
+    },
+    // The member's assistants (the assistant permission).
+    assistant: {
+      // Each {id, name, connected}.
+      list: function () { return call("spark.assistant.list").then(function (r) { return r.assistants; }); },
+      // A new conversation of the assistant's with the app's words and files from its folders ([{folder, path}]): {assistant, conversation}.
+      start: function (assistant, prompt, options) {
+        options = options || {};
+        return call("spark.assistant.start", { assistant: assistant, prompt: String(prompt), title: options.title || "", files: options.files || [] });
+      },
+      // How a conversation the app started stands: {busy, waiting, text, error}.
+      reply: function (assistant, conversation) { return call("spark.assistant.reply", { assistant: assistant, conversation: conversation }); },
     },
     ui: {
       openLink: function (url) { return call("spark.ui.openLink", { url: String(url) }); },

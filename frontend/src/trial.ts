@@ -87,10 +87,11 @@ export function assistantDriving() {
   return driving > 0 || performance.now() < drivenUntil;
 }
 
-/** Calls that reach the member's files, phones, connectors and model. */
+/** Calls that reach the member's files, phones, connectors, model, browser and assistants. */
 export function reachesTheMember(method: string) {
   return method.startsWith('spark.files.') || method.startsWith('spark.device.') ||
-    method === 'spark.connector.run' || method === 'spark.model.ask';
+    method === 'spark.connector.run' || method === 'spark.model.ask' ||
+    method.startsWith('spark.browser.') || method.startsWith('spark.assistant.');
 }
 
 /** Whether a call of the tried app is held back, and why, in words for the assistant. */

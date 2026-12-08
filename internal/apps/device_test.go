@@ -205,7 +205,7 @@ func TestAskingTheModelAboutAPicture(t *testing.T) {
 
 func TestTheNewPermissionsAreKnown(t *testing.T) {
 	known := strings.Join(Known(), ",")
-	if !strings.HasPrefix(known, "files,device,model,connector:jira") {
+	if !strings.HasPrefix(known, "files,device,model,browser,assistant,connector:jira") || !strings.HasSuffix(known, ",connector:aws") {
 		t.Fatalf("known %s", known)
 	}
 	if got := Declared([]string{"connector:jira", "model", "device", "camera"}); strings.Join(got, ",") != "device,model,connector:jira" {

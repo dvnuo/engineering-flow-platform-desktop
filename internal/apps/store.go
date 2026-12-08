@@ -306,6 +306,54 @@ func (s *Store) StorageSet(id, key string, value json.RawMessage) error {
 	return writeBytes(s.storagePath(id), data)
 }
 
+// ---- the conversations an app started (assistant.go) ----------------------------------
+
+// maxHandOffsKept is how many of an app's conversations Spark remembers: the
+// ones it may still read.
+const maxHandOffsKept = 50
+
+type handOff struct {
+	Assistant    string    `json:"assistant"`
+	Conversation string    `json:"conversation"`
+	At           time.Time `json:"at"`
+}
+
+func (s *Store) handOffsPath(id string) string { return filepath.Join(s.DataDir(id), "handoffs.json") }
+
+func (s *Store) readHandOffs(id string) []handOff {
+	var list []handOff
+	if data, err := os.ReadFile(s.handOffsPath(id)); err == nil {
+		_ = json.Unmarshal(data, &list)
+	}
+	return list
+}
+
+// AddHandOff remembers a conversation the app started.
+func (s *Store) AddHandOff(id, assistant, conversation string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := append(s.readHandOffs(id), handOff{Assistant: assistant, Conversation: conversation, At: time.Now().UTC()})
+	if len(list) > maxHandOffsKept {
+		list = list[len(list)-maxHandOffsKept:]
+	}
+	return writeJSON(s.handOffsPath(id), list)
+}
+
+// HandedOff says whether the app started this conversation.
+func (s *Store) HandedOff(id, assistant, conversation string) bool {
+	if assistant == "" || conversation == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, h := range s.readHandOffs(id) {
+		if h.Assistant == assistant && h.Conversation == conversation {
+			return true
+		}
+	}
+	return false
+}
+
 func writeJSON(path string, value any) error {
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {

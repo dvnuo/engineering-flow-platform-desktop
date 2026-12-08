@@ -1,0 +1,15 @@
+{
+  "name": "ASG refresh check",
+  "description": "Watches the instance refresh of Auto Scaling groups in your AWS accounts: records the AMI it rolls out, follows it on the command line and in the console, asks an assistant when it makes no progress, and leaves a report with pictures on Confluence.",
+  "icon": "icon.png",
+  "type": "spark",
+  "entry": "index.html",
+  "permissions": ["connector:aws", "connector:confluence", "browser", "assistant"],
+  "scheduled": [
+    {
+      "id": "watch-refresh",
+      "name": "Watch the refresh",
+      "description": "Signs in to the groups' accounts, records the AMI each refresh rolls out, waits for the refreshes to start, watches them to the end, and writes the report to Confluence. Set it to the time the refresh starts."
+    }
+  ]
+}

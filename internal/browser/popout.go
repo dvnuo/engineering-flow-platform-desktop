@@ -116,6 +116,7 @@ func (t *Tab) windowTitle() (string, bool) {
 		waiting = true
 	}
 	t.b.mu.Unlock()
+	page = t.m.scrub(page) // an AWS console's sign-in link, while it signs in
 	profile := ""
 	if t.profile != "" {
 		profile = t.m.profileLabel(t.profile)

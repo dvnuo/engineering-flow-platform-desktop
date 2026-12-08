@@ -87,6 +87,14 @@ func Main(name string, args []string, stdout, stderr io.Writer) int {
 	if has("auth", "test") {
 		return authTest(name, flag(args, "instance"), say, fail)
 	}
+	if name == "aws-auth" {
+		if code, ok := awsAuth(args, has, say, fail); ok {
+			return code
+		}
+	}
+	if name == "aws" && len(words) >= 2 {
+		return awsCLI(awsWords(args), stdout, stderr)
+	}
 	switch {
 	case has("version"):
 		return say(obj{"version": "0.1.0-demo", "commit": "demo", "date": "2026-12-04"})
@@ -99,6 +107,10 @@ func Main(name string, args []string, stdout, stderr io.Writer) int {
 			{"key": "DEMO-131", "summary": "Nightly export misses the last hour", "status": "To Do"},
 			{"key": "DEMO-140", "summary": "Upgrade the build image", "status": "In Review"},
 		}})
+	case name == "confluence" && has("page", "create"):
+		// As Confluence answers a new page (ASG refresh check's report).
+		return say(obj{"id": "880777", "type": "page", "title": flag(args, "title"),
+			"_links": obj{"base": "https://confluence.demo.example", "webui": "/pages/viewpage.action?pageId=880777"}})
 	case name == "confluence":
 		return say(obj{"results": []obj{
 			{"id": "880231", "title": "Release checklist", "space": "DEMO"},

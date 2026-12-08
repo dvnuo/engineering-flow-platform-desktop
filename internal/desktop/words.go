@@ -20,6 +20,10 @@ type words struct {
 	sentBy                          string // the line under a scheduled prompt: with the schedule's name and the time
 	proposedTitle, proposedBody     string // the notification of a schedule the assistant proposed: with the assistant, and the name
 	browserWaiting                  string // the title of a page's window of its own while the assistant waits for the member
+	handOffBy                       string // the line under an app's words to an assistant: with the app's name and the time
+	handOffTitle, handOffBody       string // the notification of a conversation an app started: with the app, and the assistant
+	appWindow                       string // the last part of the title of an app's page in a window of its own: with the app
+	appAskTitle, appAskBody         string // Spark's question when an app would do what may send something: with the app; the step and the site
 }
 
 var wordsOf = map[string]words{
@@ -41,6 +45,12 @@ var wordsOf = map[string]words{
 		proposedTitle:   "%s proposes a schedule",
 		proposedBody:    "“%s” starts once you confirm it in Scheduled.",
 		browserWaiting:  "Waiting for you in Spark",
+		handOffBy:       "(Sent by the app “%s”, %s, Hong Kong time.)",
+		handOffTitle:    "%s asks an assistant",
+		handOffBody:     "%s is looking at what the app sent. Click to open the conversation.",
+		appWindow:       "App: %s",
+		appAskTitle:     "%s would act in a page",
+		appAskBody:      "The app would %s on %s, which may send something.\nAllow it this once?",
 	},
 	"zh-Hans": {
 		trayTip:         "Spark – 在后台运行",
@@ -60,6 +70,12 @@ var wordsOf = map[string]words{
 		proposedTitle:   "%s 提议了一个定时任务",
 		proposedBody:    "「%s」要在“定时对话”里确认后才会开始。",
 		browserWaiting:  "在 Spark 里等你确认",
+		handOffBy:       "（由应用「%s」发送，香港时间 %s。）",
+		handOffTitle:    "%s 请助手分析",
+		handOffBody:     "%s 正在查看应用发来的内容。点这里打开对话。",
+		appWindow:       "应用：%s",
+		appAskTitle:     "%s 要在网页上操作",
+		appAskBody:      "应用要在 %[2]s 上执行：%[1]s。这一步可能会发送内容。\n允许这一次吗？",
 	},
 	"zh-Hant-HK": {
 		trayTip:         "Spark – 在背景執行",
@@ -79,6 +95,12 @@ var wordsOf = map[string]words{
 		proposedTitle:   "%s 提議了一個定時任務",
 		proposedBody:    "「%s」要在「定時對話」裏確認後才會開始。",
 		browserWaiting:  "在 Spark 裏等你確認",
+		handOffBy:       "（由應用程式「%s」發送，香港時間 %s。）",
+		handOffTitle:    "%s 請助手分析",
+		handOffBody:     "%s 正在查看應用程式發來的內容。按這裏打開對話。",
+		appWindow:       "應用程式：%s",
+		appAskTitle:     "%s 要在網頁上操作",
+		appAskBody:      "應用程式要在 %[2]s 上執行：%[1]s。這一步可能會傳送內容。\n允許這一次嗎？",
 	},
 }
 

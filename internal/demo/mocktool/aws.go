@@ -1,0 +1,125 @@
+package mocktool
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+)
+
+// The AWS connector's tools in demo mode: aws-auth with three accounts that
+// are signed in, its console link (written to --output only when Spark asked
+// for it; the console page, unsigned), and the AWS command line's answers for an Auto Scaling group whose
+// instance refresh is halfway (examples/apps/asg-refresh-check).
+
+var demoAccounts = []obj{
+	{"name": "dev", "account_id": "111111111111", "profile": "efp-dev", "regions": []string{"ap-east-1"}, "enabled": true},
+	{"name": "stage", "account_id": "222222222222", "profile": "efp-stage", "regions": []string{"ap-east-1"}, "enabled": true},
+	{"name": "prod", "account_id": "333333333333", "profile": "efp-prod", "regions": []string{"ap-east-1"}, "enabled": true},
+}
+
+func awsAuth(args []string, has func(...string) bool, say func(any) int, fail func(code, message string) int) (int, bool) {
+	switch {
+	case has("account", "list"):
+		return say(obj{"accounts": demoAccounts}), true
+	case has("status"):
+		// As aws-auth status says it: a profile for each account, present and not expired.
+		list := []obj{}
+		for _, a := range demoAccounts {
+			if want := flag(args, "account"); want == "" || want == a["name"] {
+				list = append(list, obj{"profile": a["profile"], "account": a["name"], "account_id": a["account_id"], "region": "ap-east-1",
+					"present": true, "source": "credentials", "expired": false, "seconds_remaining": 3000,
+					"expires_at": time.Now().Add(50 * time.Minute).UTC().Format(time.RFC3339)})
+			}
+		}
+		return say(obj{"provider": "adfs", "profiles": list, "present_count": len(list), "expired_count": 0}), true
+	case has("login"):
+		return say(obj{"account": flag(args, "account"), "signed_in": true}), true
+	case has("console"):
+		if os.Getenv("EFP_AWS_CONSOLE_SIGNIN") != "1" {
+			return fail("console_not_here", "aws-auth console is run only by the desktop app"), true
+		}
+		account, out := flag(args, "account"), flag(args, "output")
+		if account == "" || out == "" {
+			return fail("usage", "name --account and --output"), true
+		}
+		region := flag(args, "region")
+		if region == "" {
+			region = "ap-east-1"
+		}
+		destination := flag(args, "destination")
+		if destination == "" {
+			destination = "https://" + region + ".console.aws.amazon.com/console/home?region=" + region
+		}
+		// The demo has no token for AWS's sign-in to take, and sends none: its
+		// link is the console page itself, which asks to sign in.
+		if err := os.WriteFile(out, []byte(destination), 0o600); err != nil {
+			return fail("output_failed", err.Error()), true
+		}
+		return say(obj{"account": account, "region": region, "destination": destination, "output": out,
+			"expires_at": time.Now().Add(15 * time.Minute).UTC().Format(time.RFC3339)}), true
+	}
+	return 0, false
+}
+
+// awsWords are the service and the command of an AWS command line: the first
+// two words that are not an option or an option's value.
+func awsWords(args []string) []string {
+	plain := map[string]bool{"--no-cli-pager": true, "--no-paginate": true, "--no-cli-auto-prompt": true}
+	var words []string
+	for i := 0; i < len(args) && len(words) < 2; i++ {
+		a := args[i]
+		if strings.HasPrefix(a, "--") {
+			if !strings.Contains(a, "=") && !plain[a] {
+				i++ // its value
+			}
+			continue
+		}
+		words = append(words, a)
+	}
+	return words
+}
+
+// awsCLI answers the AWS command line in its own form: plain JSON.
+func awsCLI(words []string, stdout, stderr io.Writer) int {
+	print := func(v any) int {
+		out, _ := json.MarshalIndent(v, "", "    ")
+		fmt.Fprintln(stdout, string(out))
+		return 0
+	}
+	started := time.Now().Add(-12 * time.Minute).UTC().Format(time.RFC3339)
+	switch strings.Join(words, " ") {
+	case "sts get-caller-identity":
+		return print(obj{"UserId": "AROADEMO:demo", "Account": "111111111111", "Arn": "arn:aws:sts::111111111111:assumed-role/Demo/demo"})
+	case "autoscaling describe-instance-refreshes":
+		return print(obj{"InstanceRefreshes": []obj{{
+			"InstanceRefreshId": "08b91cf7-8fa6-48af-b6a6-d227f40f1b9b", "AutoScalingGroupName": "web-asg",
+			"Status": "InProgress", "StatusReason": "Waiting for instances to warm up before continuing.",
+			"StartTime": started, "PercentageComplete": 50, "InstancesToUpdate": 2,
+			"DesiredConfiguration": obj{"LaunchTemplate": obj{"LaunchTemplateName": "web", "Version": "7"}},
+		}}})
+	case "autoscaling describe-auto-scaling-groups":
+		return print(obj{"AutoScalingGroups": []obj{{
+			"AutoScalingGroupName": "web-asg", "DesiredCapacity": 4, "MinSize": 2, "MaxSize": 6,
+			"LaunchTemplate": obj{"LaunchTemplateName": "web", "Version": "7"},
+			"Instances": []obj{
+				{"InstanceId": "i-0aaa1111", "LifecycleState": "InService", "HealthStatus": "Healthy", "LaunchTemplate": obj{"Version": "7"}},
+				{"InstanceId": "i-0aaa2222", "LifecycleState": "InService", "HealthStatus": "Healthy", "LaunchTemplate": obj{"Version": "7"}},
+				{"InstanceId": "i-0bbb3333", "LifecycleState": "InService", "HealthStatus": "Healthy", "LaunchTemplate": obj{"Version": "6"}},
+				{"InstanceId": "i-0bbb4444", "LifecycleState": "Pending", "HealthStatus": "Healthy", "LaunchTemplate": obj{"Version": "7"}},
+			},
+		}}})
+	case "ec2 describe-launch-template-versions":
+		return print(obj{"LaunchTemplateVersions": []obj{{"LaunchTemplateName": "web", "VersionNumber": 7,
+			"LaunchTemplateData": obj{"ImageId": "ami-0demo2026120800001", "InstanceType": "t3.medium"}}}})
+	case "ec2 describe-images":
+		return print(obj{"Images": []obj{{"ImageId": "ami-0demo2026120800001", "Name": "web-golden-2026-12-08", "CreationDate": "2026-12-08T02:00:00.000Z"}}})
+	case "autoscaling describe-scaling-activities":
+		return print(obj{"Activities": []obj{{"ActivityId": "a1", "Description": "Launching a new EC2 instance: i-0bbb4444",
+			"StatusCode": "InProgress", "StartTime": started, "Cause": "At 2026-12-08T16:00:00Z an instance was launched in response to an instance refresh."}}})
+	}
+	fmt.Fprintln(stderr, "\naws: [demo] no made-up answer for: aws "+strings.Join(words, " "))
+	return 254
+}

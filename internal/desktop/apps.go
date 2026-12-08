@@ -75,8 +75,11 @@ func (a *App) dispatcher(h *appHost) *apps.Dispatcher {
 		Dialogs: appDialogs{a},
 		Devices: a.phones(),
 		Model:   toolRunner{a},
-		Private: []string{a.main.Dir(), tools.DataDir, tools.BinDir},
-		Home:    home,
+		Browser: appBrowser{a},
+		// The assistants of the data in use now, as the toolbox's.
+		Assistants: appAssistants{a},
+		Private:    []string{a.main.Dir(), tools.DataDir, tools.BinDir},
+		Home:       home,
 	}
 	h.dispatchers[dir] = d
 	return d

@@ -553,30 +553,7 @@ func (r *scheduleRun) fail(err error, session string) {
 }
 
 // ready connects the assistant, or waits for the start under way.
-func (r *scheduleRun) ready(h *chat.Hub) error {
-	if err := h.Connect(); err != nil { // returns at once when a start is under way
-		return err
-	}
-	deadline := time.Now().Add(startWait)
-	for {
-		status := h.Status()
-		switch status.State {
-		case chat.StateReady:
-			return nil
-		case chat.StateError:
-			if status.Detail == "" {
-				status.Detail = "the assistant could not start"
-			}
-			return errors.New(status.Detail)
-		case chat.StateStopped:
-			return errors.New("the assistant was stopped")
-		}
-		if time.Now().After(deadline) {
-			return errors.New("the assistant did not start within 5 minutes")
-		}
-		time.Sleep(time.Second)
-	}
-}
+func (r *scheduleRun) ready(h *chat.Hub) error { return hubReady(context.Background(), h) }
 
 // errDropped ends a run whose assistants Spark dropped (fail records it as closed).
 var errDropped = errors.New("Spark dropped its assistants")

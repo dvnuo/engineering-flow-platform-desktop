@@ -41,14 +41,18 @@ const (
 	connectorOutput  = 4 << 20
 )
 
-// Connectors an app may run: those whose tool does what its name says. The
-// GitHub, AWS and PostgreSQL tools reach far more (any API call, a cluster,
-// any SQL) and wait for rules of their own.
-var Connectors = []string{"jira", "confluence", "jenkins", "nexus", "heet", "splunk"}
+// Connectors an app may run: those whose tool does what its name says, and
+// AWS, held to commands that read (aws.go). The GitHub and PostgreSQL tools
+// reach far more (any API call, any SQL) and wait for rules of their own.
+var Connectors = []string{"jira", "confluence", "jenkins", "nexus", "heet", "splunk", "aws"}
+
+// awsAuth is how an app names the AWS connector's sign-in tool, aws-auth:
+// a connector of its own to the app, allowed with connector:aws.
+const awsAuth = "aws-auth"
 
 // Known is every permission an app may name, in the order Spark shows them.
 func Known() []string {
-	known := []string{PermissionFiles, PermissionDevice, PermissionModel}
+	known := []string{PermissionFiles, PermissionDevice, PermissionModel, PermissionBrowser, PermissionAssistant}
 	for _, c := range Connectors {
 		known = append(known, connectorPrefix+c)
 	}
@@ -97,13 +101,19 @@ type Dispatcher struct {
 	Dialogs Dialogs
 	Devices devices.Bridge // the phones plugged in (the device permission)
 	Model   Asker          // the member's image model (the model permission)
+	Browser Browser        // Spark's browser (the browser permission)
+	// Assistants are the member's assistants (the assistant permission).
+	Assistants Assistants
 	// Folders no app is given, nor any folder inside or around them: Spark's own data.
 	Private []string
 	// Home is the member's home folder: an app may have folders inside it, never it or one around it.
 	Home string
 
-	mu   sync.Mutex
-	runs map[string]int // tools running now, per app
+	mu       sync.Mutex
+	runs     map[string]int         // tools running now, per app
+	browsing map[string]bool        // sessions whose browser closes with them (browser.go)
+	logins   logins                 // the AWS sign-ins apps asked for lately (aws.go)
+	started  map[string][]time.Time // the conversations each app started lately (assistant.go)
 }
 
 // Call runs one method for the app open in sess.
@@ -183,6 +193,13 @@ func (d *Dispatcher) Call(ctx context.Context, sess *Session, method string, par
 
 	case "spark.model.ask":
 		return d.ask(ctx, sess, params)
+
+	case "spark.browser.command", "spark.browser.open", "spark.browser.tabs", "spark.browser.wait", "spark.browser.shot",
+		"spark.browser.reload", "spark.browser.window", "spark.browser.close":
+		return d.browse(ctx, sess, method, params)
+
+	case "spark.assistant.list", "spark.assistant.start", "spark.assistant.reply":
+		return d.assistant(ctx, sess, method, params)
 	}
 	return nil, fail(CodeUnknownMethod, "Spark has no method %s", method)
 }
@@ -774,15 +791,19 @@ func (d *Dispatcher) runConnector(ctx context.Context, sess *Session, params jso
 	if err := decode(params, &p); err != nil {
 		return nil, err
 	}
+	connector, tool := p.Connector, ""
+	if connector == awsAuth {
+		connector, tool = "aws", awsAuth
+	}
 	known := false
 	for _, c := range Connectors {
-		known = known || c == p.Connector
+		known = known || c == connector
 	}
 	if !known {
 		return nil, fail(CodeNotAllowed, "an app cannot use the %q connector", p.Connector)
 	}
-	if !sess.Allowed(connectorPrefix + p.Connector) {
-		return nil, fail(CodeNotAllowed, "this app was not allowed to use %s", p.Connector)
+	if !sess.Allowed(connectorPrefix + connector) {
+		return nil, fail(CodeNotAllowed, "this app was not allowed to use %s", connector)
 	}
 	if len(p.Args) > maxArgs || len(p.Stdin) > maxStdinBytes {
 		return nil, fail(CodeBadParams, "too many arguments, or too much input")
@@ -792,10 +813,34 @@ func (d *Dispatcher) runConnector(ctx context.Context, sess *Session, params jso
 			return nil, fail(CodeBadParams, "an argument is too long, or holds a NUL")
 		}
 	}
+	// The AWS connector's tools are held to rules of their own (aws.go).
+	checked, login := false, ""
+	switch {
+	case tool == awsAuth:
+		call, err := awsAuthArgs(p.Args)
+		if err != nil {
+			return nil, fail(CodeNotAllowed, "%s", err.Error())
+		}
+		if call.login {
+			login = call.account
+		}
+		checked = true
+	case connector == "aws":
+		args, err := awsArgs(p.Args)
+		if err != nil {
+			return nil, fail(CodeNotAllowed, "%s", err.Error())
+		}
+		p.Args, checked = args, true
+	}
 	if err := d.startRun(sess); err != nil {
 		return nil, err
 	}
 	defer d.endRun(sess)
+	if login != "" {
+		if why := d.logins.allow(sess.App, login, time.Now()); why != "" {
+			return nil, fail(CodeFailed, "%s", why)
+		}
+	}
 
 	work := d.Store.WorkDir(sess.App)
 	if err := os.MkdirAll(work, 0o700); err != nil {
@@ -814,14 +859,16 @@ func (d *Dispatcher) runConnector(ctx context.Context, sess *Session, params jso
 	stop := context.AfterFunc(sess.Ctx, cancel)
 	defer stop()
 	result, err := d.Tools.RunConnector(run, hosttools.ConnectorRun{
-		App:       sess.Name,
-		Connector: p.Connector,
-		Args:      p.Args,
-		Stdin:     p.Stdin,
-		Dir:       work,
-		Allowed:   allowed,
-		Timeout:   connectorTimeout,
-		MaxOutput: connectorOutput,
+		App:          sess.Name,
+		Connector:    connector,
+		Tool:         tool,
+		Args:         p.Args,
+		PathsChecked: checked,
+		Stdin:        p.Stdin,
+		Dir:          work,
+		Allowed:      allowed,
+		Timeout:      connectorTimeout,
+		MaxOutput:    connectorOutput,
 	})
 	if err != nil {
 		return nil, fail(CodeFailed, "%s", err.Error())

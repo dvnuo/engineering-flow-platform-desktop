@@ -461,7 +461,7 @@ func TestADeveloperFolderIsReadLikeTheBundle(t *testing.T) {
 		`{"name": "Mine", "type": "static"}`,
 		`{"name": "Mine", "type": "spark", "entry": "main.py"}`,
 		`{"name": "Mine", "type": "spark", "entry": "../index.html"}`,
-		`{"name": "Mine", "type": "spark", "permissions": ["connector:aws"]}`,
+		`{"name": "Mine", "type": "spark", "permissions": ["connector:github"]}`,
 		`{"type": "spark"}`,
 	} {
 		write(bad)
