@@ -267,10 +267,17 @@ func wide(r rune) bool {
 
 // searchText is what a message says that can be searched: its text and the
 // names of the files it carries, on one line.
-func searchText(m opencode.Message) string {
+func searchText(m opencode.Message) string { return saidIn(m, false) }
+
+// Said is what a message says, on one line and without markdown's marks:
+// its text, the names of the files it carries, and what Spark sent folded
+// under a message of its own (an assistant's reply to work handed to it).
+func Said(m opencode.Message) string { return saidIn(m, true) }
+
+func saidIn(m opencode.Message, notes bool) string {
 	var b strings.Builder
 	for _, p := range m.Parts {
-		if (p.Type == "text" || p.Type == "file") && p.Text != "" {
+		if (p.Type == "text" || p.Type == "file" || notes && p.Type == "note") && p.Text != "" {
 			b.WriteString(p.Text)
 			b.WriteByte('\n')
 		}

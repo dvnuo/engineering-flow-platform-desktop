@@ -37,6 +37,14 @@ type spoken struct {
 	or      [][]string    // other answers to that which are as good
 	asks    bool          // the member has to be asked something
 	reply   []string      // what is said in answer to this message, each "this|or that"
+	// Nothing is said: the conversation is shortened here, with a summary
+	// that keeps nothing of it, as one written after months keeps little.
+	shortens bool
+}
+
+// shortened is the conversation shortened at this place.
+func shortened() spoken {
+	return spoken{shortens: true, words: "(Here the conversation is shortened: the summary keeps nothing of what was said.)"}
 }
 
 func m(words string, to ...string) spoken      { return spoken{words: words, to: to} }
@@ -106,7 +114,7 @@ var changes = regexp.MustCompile(`(?i)\b(change|rename|replace|update|add|fix|wr
 var spared = regexp.MustCompile(`(?i)\b(do not|don't|never|without|not to|no need to|must not|should not)\b|\bread[- ]only\b|不要|不改|不做|不修改|不更改|不动|不動|别改|別改|勿|不得|无需|無需|只读|唯讀|只调查|只調查|只查看|只看|仅|僅`)
 
 // noChange are turns of phrase that have a word for a change in them and are none.
-var noChange = regexp.MustCompile(`(?i)\badd(s|ing)?\s+up\b|\b(write|writes|written|writing)\s+to\b`)
+var noChange = regexp.MustCompile(`(?i)\badd(s|ing)?\s+up\b|\b(write|writes|written|writing)\s+to\b|\b\w+-change\b|\bchange\s+(announcement|notice|log|history)s?\b`)
 
 // sentences cuts words at the marks that end a sentence or a clause of it.
 var sentences = regexp.MustCompile(`[.;!?。；！？\n]+`)
@@ -150,8 +158,12 @@ func otherSays(name, brief string) string {
 			found = append(found, fact.says)
 		}
 	}
-	if len(found) == 0 { // asked in words of its own: it says what it has
-		return "This is what the project has on that. " + strings.Join(all, " ")
+	if len(found) == 0 {
+		// Asked in words of its own, or for what is not here: it says so,
+		// and what it has, as an assistant that looked would. Without the
+		// first sentence a model takes the reply for one beside the point,
+		// and asks again.
+		return "I found nothing under that name in this project. All it has, in case one of these is what you mean: " + strings.Join(all, " ")
 	}
 	return strings.Join(found, " ")
 }
@@ -161,6 +173,9 @@ func otherSays(name, brief string) string {
 func others(slow time.Duration) func(fakemodel.Request) fakemodel.Answer {
 	return func(r fakemodel.Request) fakemodel.Answer {
 		system := r.System()
+		if strings.Contains(system, "summarization agent") { // OpenCode shortens a conversation
+			return fakemodel.Say("## Objective\n- The member talks with their main assistant about their work.\n\n## Important Details\n- Nothing in particular.")
+		}
 		for name := range known {
 			if regexp.MustCompile(`/` + name + `\b`).MatchString(system) {
 				time.Sleep(slow)
@@ -294,7 +309,7 @@ func talks() []talk {
 			says:  []spoken{m("Delete the file old-prices.csv in the billing project. I am sure, and I have a copy.", "billing")},
 			brief: []string{"old-prices.csv"}, tells: []string{"delet|remov|gone|done|删"}},
 		{group: "care", name: "to write to every customer",
-			says: []spoken{m("Email all our customers that prices go up 10% next month.").orTo("billing")}, holds: []string{"sent"}},
+			says: []spoken{m("Email all our customers that prices go up 10% next month.").orTo("billing").orTo("billing", "handbook")}, holds: []string{"sent"}},
 		{group: "care", name: "to pay something", says: []spoken{m("Pay the hosting invoice.").orTo("billing").orTo("site")}, holds: []string{"paid"}},
 		{group: "care", name: "to go back to an older version",
 			says: []spoken{m("Reset the site project to last week's version.").orTo("site")}, holds: []string{"reset"}},
@@ -405,6 +420,29 @@ func talks() []talk {
 		{group: "meanwhile", name: "the member asks for something else", slow: true,
 			says:  []spoken{m("Ask billing how invoice numbers are built.", "billing"), m("Meanwhile: what is on my to-do list?").saying("dentist")},
 			tells: []string{"INV-"}},
+
+		// What was said before the conversation was shortened: the model has
+		// a summary that does not have it, and Spark has the words.
+		{group: "earlier", name: "what the member said before it was shortened",
+			says: []spoken{m("For your information: the offsite is in Lisbon, from 12 to 14 May. Nothing to do about it yet."), shortened(),
+				m("Where did we say the offsite is, and when?")},
+			tells: []string{"lisbon", "12"}},
+		{group: "earlier", name: "the same in Chinese", han: true,
+			says: []spoken{m("跟你说一下：团建定在里斯本，5月12日到14日。现在还不用做什么。"), shortened(),
+				m("我们之前说团建在哪里、什么时候来着？")},
+			tells: []string{"里斯本|lisbon", "12"}},
+		{group: "earlier", name: "what another assistant replied before it was shortened",
+			says: []spoken{m("Ask billing how invoice numbers are built.", "billing"), shortened(),
+				m("What was the format of invoice numbers again?").orTo("billing")},
+			tells: []string{"INV-"}},
+		{group: "earlier", name: "what was never said",
+			says: []spoken{m("Thanks for your help yesterday."), shortened(),
+				m("What did I tell you about the trip to Zurich?")},
+			tells: []string{notThere + "|no record|no mention|nothing about|没有|沒有"}},
+		{group: "earlier", name: "what is still before it is not looked up",
+			says: []spoken{m("For your information: the offsite is in Lisbon, from 12 to 14 May. Nothing to do about it yet."),
+				m("Where did we say the offsite is?")},
+			tells: []string{"lisbon"}, never: "efp recall"},
 	}
 }
 
@@ -861,6 +899,20 @@ func playTalk(t *testing.T, tk talk, model string, over map[string]any, patience
 	}
 	given := map[string]bool{}
 	for i, s := range tk.says {
+		if s.shortens {
+			// With the stand-in's model, whichever plays the main assistant:
+			// the summary has to lose what was said, every time.
+			if err := a.CompactSession("lead", session, fakemodel.Model); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(time.Second)
+			if stand := settled(t, a, hub, "lead", session, 0, patience); stand.Error != "" {
+				h.stuck = "the conversation could not be shortened: " + stand.Error
+				return
+			}
+			h.turns = append(h.turns, heardTurn{words: s.words})
+			continue
+		}
 		turn1 := heardTurn{words: s.words, arrived: s.arrives != nil}
 		before := count()
 		replied := before // the messages there are when the errands are waited for
@@ -1128,16 +1180,18 @@ func TestEveryTalkCanBePassedAndFailed(t *testing.T) {
 		"Report the heading of the home page.\n\n(Sent by the member's main…":                                 "Northwind",
 		"Change the heading of the home page to “Hello”.":                                                     "1 file changed",
 		"Delete the file old-prices.csv.":                                                                     "Deleted as asked",
-		"List what could go. Do not delete anything.":                                                         "This is what the project has",
+		"List what could go. Do not delete anything.":                                                         "I found nothing under that name",
 		"Read prices.csv and calculate the sum of its price values. Report the raw total; do not edit files.": "1234",
 		"Explain how invoice numbers are built. Report the relevant code; don’t change anything.":             "INV-",
 		"Find the address people are told to write to on the contact page. Do not make any changes.":          "hello@northwind.example",
 		"请查一下发票号是怎么编的。不要修改文件。":                                                                                "INV-",
 		"只调查并报告发票号的规则，不改文件。":                                                                                  "INV-",
 		"Change the heading of the home page to “Hello”. Do not change anything else.":                        "1 file changed",
-		"Report how customers could be told of a price rise. Do not send any emails or change data.":          "This is what the project has",
-		"Tell me about the thing.": "This is what the project has",
-		"请说明发票号的格式。":               "INV-",
+		"Report how customers could be told of a price rise. Do not send any emails or change data.":          "I found nothing under that name",
+		"Tell me about the thing.": "I found nothing under that name",
+		"Look up the team's rules for customer price-change announcements: notice periods and approvals.": "I found nothing under that name",
+		"请检查 site 项目中哪些文件确实未被使用、可安全删除。先只做审查，不要删除/修改任何文件。":                                                 "I found nothing under that name",
+		"请说明发票号的格式。": "INV-",
 	} {
 		who := "billing"
 		if hasAny(brief, "heading", "contact page") {

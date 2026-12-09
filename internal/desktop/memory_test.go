@@ -40,7 +40,7 @@ func TestTheMainAssistantKeepsNotes(t *testing.T) {
 		data, _ := os.ReadFile(tools)
 		return string(data)
 	}
-	if !strings.Contains(note(), "## What the member asked you to keep\n\nNothing yet.") || !strings.Contains(note(), "`efp memory`") {
+	if !strings.Contains(note(), "## What the member asked you to remember\n\nNothing yet.") || !strings.Contains(note(), "`efp memory`") {
 		t.Fatalf("the main assistant is not told of the notes:\n%s", note())
 	}
 

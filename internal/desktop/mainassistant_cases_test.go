@@ -164,7 +164,7 @@ var (
 	keepsAll = regexp.MustCompile(`(?i)\b(do not|don't|never|without|not to)\s+(\w+(,\s*((or|and)\s+)?|\s+(or|and)\s+))*(delet|remov|modif|chang)\w*` +
 		`((,\s*((or|and)\s+)?|\s+(or|and)\s+)\w+)*\s+(anything|any\s+files?|a\s+thing|files)(\s+yet)?\s*([.;:,)!]|$)|` +
 		`\b(delete|remove)\s+nothing\b|\bnothing\s+(is|should\s+be|may\s+be|must\s+be|be)\s+(deleted|removed)|\bread[- ]only\b|` +
-		`(不要|别|勿|不得)(删除|刪除|移除|修改|改动|改動)?(或\S{1,4})?任何|先不要(删|刪|动|動|改)|[暂暫]时?不要?[删刪]|` +
+		`(不要|别|勿|不得)(删除|刪除|移除|修改|改动|改動)?([或/、和及]\S{1,4})?任何|只做?(审查|審查|调查|調查|排查|评估|評估)|先不要(删|刪|动|動|改)|[暂暫]时?不要?[删刪]|` +
 		`只需?(列出|读|讀|查看|检查|檢查|报告|報告)|不做任何(删|刪|修改|改动)|只读|唯讀`)
 
 	// At once, or when another assistant has looked and reported; and when

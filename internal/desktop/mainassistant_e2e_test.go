@@ -651,3 +651,66 @@ func TestANoteIsBeforeTheModelOnItsNextTurn(t *testing.T) {
 		t.Errorf("the notes are %+v", list)
 	}
 }
+
+// TestWhatWasSaidIsFoundAfterTheConversationWasShortened is about what a
+// compaction leaves: on a real OpenCode the model is then given a summary in
+// place of what was said, and efp recall still finds the member's words,
+// because OpenCode keeps the messages themselves.
+func TestWhatWasSaidIsFoundAfterTheConversationWasShortened(t *testing.T) {
+	const told = "The offsite is in Lisbon, from 12 to 14 May. Nothing to do about it yet."
+	model, err := fakemodel.Start(func(r fakemodel.Request) fakemodel.Answer {
+		switch {
+		case r.Last().Role == "tool":
+			return fakemodel.Say("From the record: " + r.Last().Text)
+		case strings.Contains(r.Said(), "Where did we say"):
+			return fakemodel.Shell(`efp recall "offsite"`)
+		}
+		return fakemodel.Say("Noted.") // also the summary: it keeps nothing
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer model.Close()
+	t.Setenv("OPENCODE_DISABLE_MODELS_FETCH", "true")
+	a, _ := realApp(t, model.Config())
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	h := connected(t, a, "lead")
+	session, err := a.CreateSession("lead")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn(t, a, "lead", session.ID, told, 2*time.Minute)
+	turn(t, a, "lead", session.ID, "And the budget for travel is 4,000 EUR.", 2*time.Minute)
+	if err := a.CompactSession("lead", session.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	settled(t, a, h, "lead", session.ID, 0, 2*time.Minute)
+
+	stand := turn(t, a, "lead", session.ID, "Where did we say the offsite is?", 2*time.Minute)
+	// The model was not given the member's words again: only Spark has them.
+	var asked *fakemodel.Request
+	for _, r := range model.Asked() {
+		if r.Last().Role == "user" && strings.Contains(r.Said(), "Where did we say") {
+			asked = &r
+		}
+	}
+	if asked == nil {
+		t.Fatal("the model was not asked")
+	}
+	for _, m := range asked.Messages {
+		if m.Role != "system" && strings.Contains(m.Text, "Lisbon") {
+			t.Fatalf("the shortened conversation still has the member's words before the model (%s): %q", m.Role, m.Text)
+		}
+	}
+	if !strings.Contains(asked.System(), "`efp recall") {
+		t.Errorf("the main assistant is not told of efp recall:\n%s", asked.System())
+	}
+	if !strings.Contains(stand.Reply, "Lisbon, from 12 to 14 May") || !strings.Contains(stand.Reply, "the member") {
+		t.Errorf("after the conversation was shortened, efp recall gave %q", stand.Reply)
+	}
+	if strings.Contains(stand.Reply, "Where did we say") {
+		t.Errorf("the question of now is among what was found: %q", stand.Reply)
+	}
+}

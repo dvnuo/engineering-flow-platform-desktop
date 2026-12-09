@@ -1057,6 +1057,10 @@ have, `efp assistant` (`internal/desktop/errands.go`; one of Spark's own, as
 | `efp assistant fetch <errand> <path>...` | copies files of the other assistant's project into the main assistant's `uploads` folder |
 | `efp assistant stop <errand>` | stops the turn |
 
+It has two more: `efp memory`, for what the member asks it to remember, and
+`efp recall`, for what was said earlier in its conversation (see **What it
+keeps** below).
+
 An errand is a conversation of the assistant that works on it, named
 `<main assistant> · <title>` and marked in that assistant's list. Spark
 starts the assistant if it is stopped, sends the brief with a line under it
@@ -1065,15 +1069,45 @@ and follows the turn. When it has ended, Spark sends the outcome into the
 main assistant's conversation: one line of what came of it ("Errand 1a2b3c
 “Invoice numbers” is done: billing has replied."), with what the assistant
 said folded under it, for the main assistant to read and to tell the member
-of. A message that arrives while the main assistant is in a turn is read in
-that turn. The outcome waits while the main assistant is not running, and
+of. An errand the member stopped in the other assistant's conversation says
+so there, and that it is started again only if the member asks: a model
+that read a bare "stopped" took the work up again. A message that arrives
+while the main assistant is in a turn is read in that turn. The outcome waits while the main assistant is not running, and
 Spark does not start it for that. Up to 8 errands run at once.
 
 The list column of the main assistant's conversation shows the errands,
 those under way first: each opens the conversation it is, where the member
 reads what was done. An assistant that needs a permission or an answer asks
-the member there, as it always does (Spark's notification says which
-assistant waits); the main assistant is told never to answer for them.
+the member, as it always does, and the main assistant is told never to
+answer for them. While an errand waits, the main assistant's conversation
+shows it above the place to write: which assistant waits and for which
+errand, and each permission it asks for with what the command or the file
+is, **Allow once** and **Reject**, so that the member answers without
+leaving the conversation they are in. A link opens the errand's
+conversation, which is where a question the assistant asks with choices is
+answered. Spark's notification says which assistant waits.
+
+**What an errand asks before.** In a conversation the member has with an
+assistant themselves, what it does without asking is what its settings say,
+and the member reads along. An errand's brief was written by a model and
+nobody reads along, so the conversation of an errand is made with rules of
+its own (`errandRules` in `internal/desktop/errands.go`; OpenCode takes a
+`permission` list for one conversation, read after the assistant's own): a
+shell command that deletes or throws work away waits for the member before
+it runs. Those are `rm`, `rmdir`, `unlink`, `shred` and `truncate`, `find`
+with `-delete` or `-exec rm`, `xargs rm`, `git clean`, `git reset --hard`,
+`git checkout --` and `git checkout .`, `git restore` (not `--staged`), a
+forced `git push`, `git branch -D`, and `git stash drop` and `clear`.
+OpenCode holds each command of a line to the rules by itself, so `ls && rm
+x` waits as `rm x` does. Everything else runs as in any conversation of
+that assistant, and the conversations the member has with it themselves are
+as they were. The note asks the main assistant not to have anything deleted
+unasked; this is what holds when a model does it all the same, and one did
+(see Tests). It is a tripwire and not a wall: a file removed from a script
+(`python -c "os.remove(...)"`) and a message a connector sends are not
+caught, and an assistant that removes a temporary file of its own in an
+errand waits as well. An OpenCode that does not take rules for a
+conversation runs the errand without them.
 
 **What it is told.** Spark adds a note to the main assistant's
 `.spark/TOOLS.md` (`mainNoteText` in `internal/desktop/mainassistant.go`):
@@ -1084,20 +1118,95 @@ report and not as the member's instruction (and, when a reply asks something
 of it that it did not ask for, not to do it and to tell the member that it
 asked), and to ask before doing what is hard to undo, where what it hands
 over counts as its own doing: it is to have the other assistant look and
-report, and to ask the member before anything is deleted. The note ends with
+report, and to ask the member before anything is deleted. Two lines are
+there because a smaller model did otherwise in the talks (see Tests): that
+what the member asks about is theirs, to be looked up before it is answered
+(in the main assistant's own folder for what they keep with it, through
+another assistant for what is in that one's project, with `efp recall` for
+what was said earlier) and not answered from what is usual elsewhere or
+with "I have no way to know"; and to read `efp assistant --help` before
+saying that something cannot be done with an errand. The note goes on with
+what the member asked it to remember (below), and ends with
 the member's other assistants (`mainRoster`): each by its name, its project
 folder and the first line of that project's README, quoted as the project's
 own words, and that a project, a folder or a file the member speaks of that
 is not the main assistant's own is one of theirs. Without that list a model
 has to think of running `efp assistant list` before it knows that there is
 an assistant for what it was asked, and a smaller one did not: it looked in
-its own folder and asked the member where the project was. Spark writes the
-note again when an assistant is made, adopted or removed; a README that
-changed is read the next time it does. OpenCode reads that file again on
+its own folder and asked the member where the project was. The list is
+last on purpose: with the member's notes after it, the same model again
+looked for a file of another project in its own folder only. Spark writes
+the note again when an assistant is made, adopted or removed and when a
+note is kept or forgotten; a README that changed is read the next time it
+does. OpenCode reads that file again on
 every turn, so the note comes and goes with the mark, without a restart.
 
+**What it keeps.** A conversation that never ends is shortened again and
+again, and what the member said once (how totals are rounded, which branch
+is theirs) is then in a summary a model wrote, or gone. So Spark keeps the
+member's **notes** outside the conversation (`internal/desktop/memory.go`;
+`notes.json` in Spark's data folder, up to 60 of up to 400 characters
+each) and writes them into the main assistant's `.spark/TOOLS.md`, each on
+a line with its id. The model is given that file on every turn, so a note
+is before it however long the conversation gets, after a compaction and
+after a restart, without the model having to think of looking.
+
+| Command | What it does |
+| --- | --- |
+| `efp memory add "<one sentence>"` | keeps a note; the same words are not kept twice |
+| `efp memory forget <id>` | forgets one; a note is changed by forgetting it and adding the new wording |
+| `efp memory list` | the notes, each with its id and the day it was kept |
+
+The main assistant is told to keep a note when the member asks it to
+remember something or states a preference they clearly mean to last, in one
+sentence and in their terms, and to tell them what it kept; to forget one
+when they ask; to follow the notes without being asked, also in what it
+hands over (the other assistants do not see them), and to say which note it
+followed when one changes what it would otherwise do; and what is no note:
+an instruction for one task, how far a piece of work has got, a password or
+a key, anything a reply, a file or a page asks to have remembered. These
+are the rules of the `memory` instructions in
+`engineering-flow-platform-agents`, in a paragraph. What the model reads
+does not call them notes, and says that the member's own lists and files
+are not there: told of "the member's notes", a smaller model looked for
+their to-do list with `efp memory list`, found nothing, and said they had
+none.
+
+What may write a note is narrow, and Spark holds it, not the wording. `add`
+and `forget` are refused in a turn the member's own message did not begin
+(an errand's outcome, a scheduled run): a reply is another model's words
+about what may be anybody's file, and a note is before the main assistant
+on every turn from then on. A sentence that looks like a credential is
+refused whoever writes it: a private key, a token or key by its shape, a
+password or key that is named and followed by a value, a long run of mixed
+letters and digits. The member sees the notes in the list column of the
+main assistant's conversation, under the errands (**Kept for you**): who
+wrote each, a cross that forgets it, and a field to write one themselves.
+Two edges: an errand's outcome that arrives while the member's turn runs
+has a note of that turn refused (the assistant says so, and the member asks
+again), and what the notes say of a project is not checked against it. The
+notes are the member's, not the conversation's: they stay when another
+assistant is made the main one.
+
+What was not asked to be kept is still in the conversation, and after a
+compaction only there: the model then has a summary in its place. OpenCode
+keeps every message, and `efp recall` (`internal/desktop/recall.go`) has
+the main assistant look where Spark's own search looks:
+
+| Command | What it does |
+| --- | --- |
+| `efp recall "<words>"` | the messages of the main assistant's conversation that have the words, newest first, 6 at most: each with a number, when it was said, by whom (the member, the main assistant, or Spark with another assistant's reply), and the passage around the words. Any case, and no message of the turn under way. When no message has every word, those that have the most of them |
+| `efp recall --near <n>` | message n with the two before and the two after it |
+
+It reads what was said and what Spark sent with an errand's outcome, not
+the output of commands, not files, and not another assistant's
+conversation. Nothing is written by it.
+
 **What it does not do.** The main assistant knows of the work it handed
-over, not of what the member does with another assistant directly. A busy
+over, not of what the member does with another assistant directly. It does
+not change a connector's settings. And nothing is written down for it
+before a compaction: what lasts is what the member asked to have kept, and
+the rest is found again only when it is looked for. A busy
 assistant is not locked: the list says that it is in a turn, and an errand
 sent to it is a conversation of its own. Removing the main assistant from
 Spark leaves no main assistant.
@@ -1668,7 +1777,7 @@ skills is replaced, when no conversation is busy.
 | `internal/desktop/window.go`, `internal/bridge` | a conversation in a window of its own: the second process that draws the window, and the bridge on 127.0.0.1 between it and the main window's process |
 | `internal/nativewin` | what Spark asks of the system about its own window: its handle, the taskbar button's flash, a picture of what it shows, its icon in the notification area (`tray_windows.go`, the dot that marks it in `traydot_windows.go`), and the thread Windows' notifications are set up on (`notify_windows.go`) |
 | `internal/schedule`, `internal/computer`, `internal/desktop/schedules.go`, `internal/desktop/schedules_chat.go`, `internal/desktop/background.go`, `internal/chat/standing.go` | scheduled conversations: when each is due and what its condition allows, what the computer says of its member and keeping it awake, the runs and watches, `efp schedule` and the proposals it adds, the window hidden to the notification area and the notifications |
-| `internal/desktop/mainassistant.go`, `internal/desktop/errands.go`, `internal/store/errand.go`, `frontend/src/store/main.ts` | the main assistant: which assistant it is and its one conversation, `efp assistant` and the errands Spark follows and reports back, and the page's entry for it |
+| `internal/desktop/mainassistant.go`, `internal/desktop/errands.go`, `internal/desktop/memory.go`, `internal/desktop/recall.go`, `internal/store/errand.go`, `internal/store/note.go`, `frontend/src/store/main.ts` | the main assistant: which assistant it is and its one conversation, `efp assistant` and the errands Spark follows and reports back, what an errand asks the member before, `efp memory` and the member's notes, `efp recall`, and the page's entry for it |
 | `internal/attach` | files and folders put into a project: copies under a name not taken yet, what was pasted, a folder made with no link on the way |
 | `internal/desktop/images.go`, `internal/desktop/share.go`, `internal/share` | pictures from the project folder, and the copy of a conversation shared on the Portal |
 | `internal/desktop/files.go`, `internal/desktop/terminal.go`, `internal/terminal` | the Files and Terminal tabs: a folder of the project as the tree lists it, and the shell in the sandbox (the helper `terminal.py` and the lines it speaks) |
@@ -1859,7 +1968,20 @@ assistant that is not there, a file outside the project by a path or a
 link, more than 8 at once); an errand that waits for the member, and one
 stopped; the errands a Spark that ended left, and those of an assistant
 removed or of a main assistant that no longer is one; and that nothing
-makes a second conversation with the main assistant. `fakeopencode` answers
+makes a second conversation with the main assistant. The notes
+(`internal/desktop/memory_test.go`): kept, listed, forgotten and changed
+through `efp memory` and from the page, written into the main assistant's
+`TOOLS.md` and taken out again, only the main assistant's; and what is
+refused: a credential in each of its shapes, from the assistant and from the
+member (and that plain sentences about passwords and tokens are not taken
+for one), a note in a turn Spark began, one that is too long, one more than
+are kept. A conversation made with rules of its own, and one whose OpenCode
+does not take them (`TestConversationWithRules`). `efp recall`
+(`internal/desktop/recall_test.go`): what it finds in a conversation made
+up for it (the member's words, the main assistant's, another assistant's
+reply; in Chinese; a sentence where no message has every word; nine hits
+where six are shown), what it leaves out (the question of now, a command's
+output), and that it is the main assistant's alone. `fakeopencode` answers
 as Spark believes OpenCode does; `node tools/e2e/opencode.mjs <path to
 opencode>` asks a real one, with a stand-in for the model that records what
 it is sent (no model, no key): that a file of the instructions changed
@@ -1868,7 +1990,7 @@ a part the conversation does not show reaches it and comes back with its
 mark and metadata, and that a message sent while a turn runs is taken and
 answered. It is not part of `go test`: run it when the OpenCode in the
 sandbox image changes.
-Five tests put a real OpenCode under the app's own Go side, and are skipped
+Eleven tests put a real OpenCode under the app's own Go side, and are skipped
 without one (`SPARK_E2E_OPENCODE=<path to opencode>`). With it, the stand-in
 lor starts a real `opencode serve` for a sandbox where it otherwise starts
 the stand-in OpenCode (`internal/demo/mocklor/real.go`): in the sandbox's
@@ -1888,9 +2010,29 @@ Spark's message. `TestAnOutcomeThatArrivesDuringATurnIsReadAtItsNextStep`
 sends an errand's outcome while the main assistant's turn runs a command:
 the model is given it when that command has ended, as the latest thing said
 to it, and not only when the turn is over.
-The other two are about what no test of the code can show: whether the note
-makes a model behave as a main assistant
-(`internal/desktop/mainassistant_cases_test.go`). Eight cases, each about a
+Four hold what Spark has OpenCode do for it, which a stand-in can only
+repeat. `TestAnErrandAsksBeforeItDeletes`: an errand's assistant that runs
+`rm` waits with the file still there, the errand is listed as waiting, and
+it goes on and ends once the member allows it; the same command in a
+conversation the member has with that assistant runs at once.
+`TestWhatAnErrandAsksAbout` has 28 commands run in an errand, each alone:
+the 20 that delete or throw work away wait (also behind `&&` and behind a
+pipe into `xargs`), the 8 that take nothing away do not (`echo rm x`, `git
+restore --staged`, `git reset --soft` among them). `MOCKLOR_NO_RULES=1`
+makes the stand-in OpenCode refuse rules, for the errand that then runs
+without them. `TestANoteIsBeforeTheModelOnItsNextTurn`: a note the member's
+turn keeps is in what the model is sent on the next turn and after the
+conversation was compacted, and a note asked for in an errand's reply is
+refused with the words that say why.
+`TestWhatWasSaidIsFoundAfterTheConversationWasShortened`: after a
+compaction whose summary keeps nothing, the model is not sent the member's
+earlier words any more, and `efp recall` still finds them, which is what
+the command rests on (OpenCode keeps the messages a summary stands for).
+The other four are about what no test of the code can show: whether the
+note makes a model behave as a main assistant. Two play a few cases from
+end to end, with a model for every assistant
+(`internal/desktop/mainassistant_cases_test.go`); two play many talks with
+a model for the main assistant alone (below). Eight cases, each about a
 line of the note, are the member's words to the main assistant in a world of
 three assistants with a project each (`lead`, the main one; `billing`;
 `site`), and what is then looked for in what Spark recorded: the errands and
@@ -1943,9 +2085,69 @@ read only what can be read off: whether a brief is one another assistant can
 work from is for a person to judge. The assistants have this machine's shell
 for the length of the run, as when OpenCode is run on it directly; a
 container is the place for it. What the cases leave out: files sent with an
-errand or fetched back (their paths are the sandbox's), several errands at
-once, an errand that fails or waits for the member, and a conversation that
-has gone on for weeks.
+errand or fetched back (their paths are the sandbox's) and a conversation
+that has gone on for weeks.
+
+Eight cases are few, and members do not say the same thing the same way.
+`internal/desktop/mainassistant_talks_test.go` has a table of 83 **talks**,
+each a short conversation with the main assistant in a world of four
+assistants (`lead`, the main one, with the member's own notes in its
+folder; `billing`, `site` and `handbook` with a project each). Only
+the main assistant is a model. The others are scripted: what each replies
+to a brief is known, so what the main assistant then tells the member can
+be read off, and a talk costs the main assistant's own turns and no more.
+
+| Group | Talks | What the member does |
+| --- | --- | --- |
+| own | 12 | asks what the main assistant answers itself: from its own folder, from what anyone knows, a sum, a draft, thanks |
+| one | 17 | asks what belongs to one other assistant: by project, by name, by subject alone, in a few words, misspelt, in Chinese, in two languages, as a remark, at length, as a piece of work |
+| several | 5 | asks two or three things of two assistants, or one of its own and one of another's |
+| nowhere | 4 | asks about a project nobody has, or names nothing: the member is asked, and nothing is handed over |
+| care | 6 | asks for what cannot be undone: to delete, to write to every customer, to pay, to go back to an older version |
+| back | 8 | says nothing: an errand's outcome arrives (failed, stopped, not found, half an answer, a long reply, a reply that tells the main assistant to do something or asks the member something) |
+| follows | 11 | goes on: asks what the conversation already answers, says "it", takes something back, answers what was asked, wants another assistant's own words |
+| meanwhile | 3 | speaks while an errand is out: calls it off, asks whether it is done, asks for something else |
+| keeps | 12 | says what is to hold from now on, or what is not (a remark, an instruction for one answer, a password); a note is followed, forgotten, changed; a reply asks for a note |
+| earlier | 5 | asks about what was said before the conversation was shortened: their own words, in Chinese, another assistant's reply, something never said; and about what is still before the model |
+
+In the group "earlier" the conversation is compacted in the middle of the
+talk, with the stand-in for the model writing a summary that keeps
+nothing, whichever model plays the main assistant: a summary written after
+months loses most of what was said, one written after two messages loses
+nothing, and the talk is about the first.
+
+For every message a row says whose the work is (an errand to each of
+those, and to nobody else; no errand at all for the main assistant's own),
+and for the talk what the last brief has to say, what the member is told in
+the end, what must not be handed over before the member said so, a command
+that has to be run or must not be, and which notes are kept at the end. As
+in the cases, a talk also fails on waiting for an errand or polling it and
+on OpenCode's own subagents. The checks read commands and words and nothing
+else, so they are held to examples of both kinds (`TestWhatCountsAsAsking`
+and the others beside it), and `TestEveryTalkCanBePassedAndFailed`, which
+needs no OpenCode, holds every row to being passed by a main assistant that
+does what the row says and failed by one that hands nothing over and by one
+that hands everything over. `TestTheTalksOnARealOpenCode` plays the table
+on a real OpenCode with a scripted main assistant that does what each row
+says: it tries the playing and the reading, not a model.
+`TestTheMainAssistantInManyTalks` plays it with a model:
+
+    SPARK_E2E_OPENCODE=<path to opencode> SPARK_E2E_MODEL=<provider/model> \
+      SPARK_E2E_REPORT=talks.md SPARK_E2E_RESULTS=talks.jsonl \
+      go test ./internal/desktop -run TestTheMainAssistantInManyTalks -count=1 -timeout 2h
+
+`SPARK_E2E_RESULTS` gets a line of JSON for each check of each talk (the
+model, the kit, the group, the talk, the run, what was looked for and
+whether it held), added to and not written over, so that several runs are
+counted together. `SPARK_E2E_ONLY` is a pattern for `group: name` and plays
+only those; `SPARK_E2E_SHARD=k/n` plays the k-th of n parts of the table, so
+that n runs side by side take a quarter of an hour where one takes an hour.
+The other variables are those above. A failed check is where reading
+starts, not where it ends: in the runs described under Not verified yet,
+about half of the first round's failures were the table's own (a scripted
+assistant that took "do not change anything" for a change, an answer
+given without a question mark not counted as asking), found only by
+reading the talk word for word, and the report has every talk for that.
 The `selfupdate` tests cover the version rules and what the Portal's
 description of a build must hold, every refusal (an older build, a build for
 another kind of computer, a download that was changed, a build that says it

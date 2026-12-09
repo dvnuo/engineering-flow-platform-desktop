@@ -1,0 +1,265 @@
+package desktop
+
+// efp recall: what was said earlier in the main assistant's one conversation.
+//
+// A conversation that goes on for months is shortened again and again:
+// OpenCode compacts it when the model's window fills, and the model then has
+// a summary in place of what was said. What the member asked to have kept is
+// in their notes (memory.go) and holds; everything else is only as good as
+// the summary. But OpenCode keeps the messages themselves, and Spark shows
+// them: efp recall has the main assistant look there too, so that "what did
+// we say about the offsite" is answered from the record and not from a
+// summary of it.
+//
+// It only reads, and only the main assistant's own conversation: what the
+// member said, what it said, and what Spark sent with an errand's outcome.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"engineering-flow-platform-spark/internal/chat"
+	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/opencode"
+	"engineering-flow-platform-spark/internal/schedule"
+)
+
+const recallHelp = `efp recall: what was said earlier in this conversation. When the conversation
+gets long it is shortened, and you then have a summary in place of the older
+messages. They are all still kept, and this finds them.
+
+  efp recall "<words>"
+      the messages that have those words, newest first: when, who said it,
+      and the passage around the words. Few words find more: a name, a
+      number, the thing itself, in the language it was said in.
+  efp recall --near <n>
+      message n (the number a message is found under) with the ones said
+      just before and after it
+
+It reads what the member said, what you said, and what other assistants
+replied to errands. It does not read files or another assistant's
+conversation. What the member asked you to remember (efp memory) you are
+shown on every turn, and need not look for.`
+
+const (
+	recallHits    = 6   // messages shown for a search
+	recallPassage = 700 // characters of a message shown for a hit
+	recallBefore  = 200 // of those, before the first word found
+	recallNear    = 2   // messages shown before and after the one asked for
+	recallWhole   = 1500
+)
+
+// recallBuiltin is efp recall: the main assistant's alone.
+func (a *App) recallBuiltin(agent string) hosttools.Builtin {
+	return hosttools.Builtin{
+		Command: hosttools.Command{
+			Name: "recall", ViaEntry: true,
+			About: "find what was said earlier in this conversation, also what a summary now stands for (`efp recall \"<words>\"`)",
+		},
+		Off: func() bool { return !a.isMain(agent) },
+		Run: func(ctx context.Context, call hosttools.BuiltinCall) int {
+			if len(call.Args) == 0 || call.Args[0] == "help" || call.Args[0] == "--help" || call.Args[0] == "-h" {
+				_, _ = io.WriteString(call.Stdout, recallHelp+"\n")
+				return 0
+			}
+			out, err := a.recallCommand(agent, call.Args)
+			if out != "" {
+				_, _ = io.WriteString(call.Stdout, strings.TrimRight(out, "\n")+"\n")
+			}
+			if err != nil {
+				fmt.Fprintf(call.Stderr, "efp recall: %v\n", err)
+				return 1
+			}
+			return 0
+		},
+	}
+}
+
+// recalled is one message of the conversation as recall reads it.
+type recalled struct {
+	n     int // its place among the messages that say something, from 1
+	when  int64
+	who   string
+	text  string
+	lower string
+}
+
+func (a *App) recallCommand(agent string, args []string) (string, error) {
+	if !a.isMain(agent) {
+		return "", errors.New("only the member's main assistant has one conversation to look back in")
+	}
+	info, _ := a.data().Agent(agent)
+	if info.MainSession == "" {
+		return "", errors.New("the conversation has not begun")
+	}
+	h, err := a.hub(agent)
+	if err != nil {
+		return "", err
+	}
+	t, err := h.Transcript(info.MainSession)
+	if err != nil {
+		return "", err
+	}
+	return recall(recallable(t.Messages), args)
+}
+
+// recall answers efp recall over what can be looked back at.
+func recall(list []recalled, args []string) (string, error) {
+	if args[0] == "--near" {
+		if len(args) != 2 {
+			return "", errors.New("name one message: efp recall --near <n>")
+		}
+		n, err := strconv.Atoi(strings.TrimPrefix(args[1], "#"))
+		if err != nil || n < 1 || n > len(list) {
+			return "", fmt.Errorf("there is no message %s: a search gives each message it finds a number", args[1])
+		}
+		var b strings.Builder
+		for _, m := range list[max(0, n-1-recallNear):min(len(list), n+recallNear)] {
+			fmt.Fprintf(&b, "#%d  %s  %s\n    %s\n", m.n, day(m.when), m.who, cut(m.text, recallWhole))
+		}
+		return b.String(), nil
+	}
+	if strings.HasPrefix(args[0], "--") {
+		return "", fmt.Errorf("there is no efp recall %s: efp recall --help", args[0])
+	}
+	words := recallWords(strings.Join(args, " "))
+	if len(words) == 0 {
+		return "", errors.New(`say what to look for: efp recall "<words>"`)
+	}
+	// Every word, or failing that as many of them as any message has: a model
+	// asks in a sentence more often than in a name.
+	best, found := 0, []recalled(nil)
+	for _, m := range list {
+		score := 0
+		for _, w := range words {
+			if strings.Contains(m.lower, w) {
+				score++
+			}
+		}
+		switch {
+		case score == 0 || score < best:
+		case score > best:
+			best, found = score, []recalled{m}
+		default:
+			found = append(found, m)
+		}
+	}
+	if best == 0 {
+		return "Nothing said earlier in this conversation has any of those words. Try the name or the number itself, in the language it was " +
+			"said in; if it is still not there, it was not said here: tell the member so, and do not guess.", nil
+	}
+	var b strings.Builder
+	if best < len(words) {
+		fmt.Fprintf(&b, "No message has all of those words. These have the most of them (%d of %d):\n", best, len(words))
+	}
+	slices.Reverse(found) // newest first
+	for _, m := range found[:min(len(found), recallHits)] {
+		fmt.Fprintf(&b, "#%d  %s  %s\n    %s\n", m.n, day(m.when), m.who, passage(m, words))
+	}
+	if more := len(found) - recallHits; more > 0 {
+		fmt.Fprintf(&b, "%d older messages have them too: add a word to narrow it.\n", more)
+	}
+	b.WriteString("`efp recall --near <n>` shows what was said around one. What is found is what was said then: it may have been changed later.\n")
+	return b.String(), nil
+}
+
+// recallable is what can be looked back at: the messages that say something,
+// up to the turn under way (efp recall runs in one, and the member's question
+// of now is not what they are asking after).
+func recallable(messages []opencode.Message) []recalled {
+	last := -1
+	for i, m := range messages {
+		if m.Role == "user" {
+			last = i
+		}
+	}
+	var list []recalled
+	for i, m := range messages {
+		if last >= 0 && i >= last {
+			break
+		}
+		text := chat.Said(m)
+		if text == "" {
+			continue
+		}
+		who := "you"
+		if m.Role == "user" {
+			who = "the member"
+			for _, p := range m.Parts {
+				if p.Type == "note" {
+					who = "Spark, with another assistant's reply"
+				}
+			}
+		}
+		list = append(list, recalled{n: len(list) + 1, when: m.Created, who: who, text: text, lower: recallLower(text)})
+	}
+	return list
+}
+
+// recallWords are the words looked for: in lower case, each once, without
+// the marks around them and without single letters.
+func recallWords(query string) []string {
+	var words []string
+	for _, w := range strings.Fields(recallLower(query)) {
+		w = strings.TrimFunc(w, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+		if w == "" || len(w) == 1 || slices.Contains(words, w) {
+			continue
+		}
+		words = append(words, w)
+	}
+	return words
+}
+
+// recallLower is s in lower case with as many characters as s, so that a
+// place found in it is the same place in s.
+func recallLower(s string) string { return strings.Map(unicode.ToLower, s) }
+
+// passage is the piece of a message around the first of the words in it.
+func passage(m recalled, words []string) string {
+	at := -1
+	for _, w := range words {
+		if i := strings.Index(m.lower, w); i >= 0 && (at < 0 || i < at) {
+			at = i
+		}
+	}
+	text := []rune(m.text)
+	if len(text) <= recallPassage {
+		return m.text
+	}
+	pos := 0
+	if at > 0 {
+		pos = len([]rune(m.lower[:at]))
+	}
+	start := max(0, pos-recallBefore)
+	end := min(len(text), start+recallPassage)
+	piece := strings.TrimSpace(string(text[start:end]))
+	if start > 0 {
+		piece = "…" + piece
+	}
+	if end < len(text) {
+		piece += "…"
+	}
+	return piece
+}
+
+func cut(text string, length int) string {
+	r := []rune(text)
+	if len(r) <= length {
+		return text
+	}
+	return string(r[:length]) + "…"
+}
+
+func day(ms int64) string {
+	if ms <= 0 {
+		return "earlier"
+	}
+	return time.UnixMilli(ms).In(schedule.Zone).Format("2006-01-02 15:04")
+}
