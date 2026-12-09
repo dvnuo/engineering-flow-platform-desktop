@@ -706,6 +706,7 @@ func (a *App) watchErrands(ctx context.Context) {
 			return
 		case <-tick.C:
 			a.checkErrands()
+			a.settleMainRules() // an assistant that was not connected when it was made the main one, or stopped being it
 		}
 	}
 }

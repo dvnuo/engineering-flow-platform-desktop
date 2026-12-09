@@ -697,3 +697,51 @@ func TestTheDemoMainAssistantHandsWorkOver(t *testing.T) {
 		t.Fatalf("%d errands after an assistant that is not the main one tried", n)
 	}
 }
+
+// The main assistant's one conversation has rules of its own (no subagents of
+// OpenCode's own): one it had before it was made the main assistant is given
+// them, one made for it is made with them, and they are taken away again
+// when it is the main assistant's no longer.
+func TestTheMainConversationHasItsRules(t *testing.T) {
+	a, _, _ := mainApp(t)
+	connected(t, a, "lead")
+	ruled := func(name string) string {
+		agent, _ := a.data().Agent(name)
+		return agent.MainRuled
+	}
+	had, err := a.CreateSession("lead")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.SetMainAssistant("lead", had.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ruled("lead") != had.ID {
+		t.Fatalf("the conversation it had has the rules of %q, not its own", ruled("lead"))
+	}
+	// An assistant that is not connected is settled when it is; its
+	// conversation is then made with the rules.
+	if _, err := a.SetMainAssistant("hand", ""); err != nil {
+		t.Fatal(err)
+	}
+	if ruled("lead") != "" {
+		t.Errorf("no longer the main assistant, lead's conversation still has the rules (%q)", ruled("lead"))
+	}
+	if ruled("hand") != "" {
+		t.Errorf("hand has no conversation yet, and rules for %q", ruled("hand"))
+	}
+	connected(t, a, "hand")
+	made, err := a.CreateSession("hand")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ruled("hand") != made.ID {
+		t.Errorf("the conversation made for the main assistant has the rules of %q", ruled("hand"))
+	}
+	if _, err := a.SetMainAssistant("", ""); err != nil {
+		t.Fatal(err)
+	}
+	if ruled("hand") != "" {
+		t.Errorf("with no main assistant, hand's conversation still has the rules (%q)", ruled("hand"))
+	}
+}

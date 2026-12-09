@@ -547,6 +547,13 @@ func (s *Server) patchSession(w http.ResponseWriter, r *http.Request) {
 		s.publish("session.updated", obj{"info": sess.Info})
 		s.save()
 	}
+	// More rules of its own, after those it has, as OpenCode takes them:
+	// none is taken away, and an empty list changes nothing.
+	if rules, _ := body["permission"].([]any); len(rules) > 0 && !s.NoRules {
+		had, _ := sess.Info["permission"].([]any)
+		sess.Info["permission"] = append(had, rules...)
+		s.save()
+	}
 	writeJSON(w, 200, sess.Info)
 }
 

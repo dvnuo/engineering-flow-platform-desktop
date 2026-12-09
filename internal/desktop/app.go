@@ -54,6 +54,7 @@ type App struct {
 	choiceMu sync.Mutex // picks of a model or level are stored and told in one order
 
 	mainMu       sync.Mutex      // one making of the main assistant's conversation at a time; see mainassistant.go
+	rulesMu      sync.Mutex      // one settling of the main conversation's rules at a time
 	mainTold     atomic.Bool     // the last message into the main assistant's conversation was Spark's, not the member's; see memory.go
 	errandMu     sync.Mutex      // one look at the errands at a time; see errands.go
 	errandStarts map[string]bool // the errands being sent now, by id (under errandMu)

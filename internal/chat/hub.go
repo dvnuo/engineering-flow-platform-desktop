@@ -1865,6 +1865,17 @@ func (h *Hub) CreateSessionWith(rules []opencode.Rule) (s opencode.Session, kept
 	return s, kept, nil
 }
 
+// SetRules gives a conversation that exists more rules of its own, after
+// those it has (opencode.Client.SetSessionRules).
+func (h *Hub) SetRules(sessionID string, rules []opencode.Rule) (kept bool, err error) {
+	ctx, cancel, err := h.request()
+	if err != nil {
+		return false, err
+	}
+	defer cancel()
+	return h.oc.SetSessionRules(ctx, sessionID, rules)
+}
+
 // RenameSession changes a conversation's title.
 func (h *Hub) RenameSession(id, title string) error {
 	ctx, cancel, err := h.request()

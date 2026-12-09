@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -712,5 +713,65 @@ func TestWhatWasSaidIsFoundAfterTheConversationWasShortened(t *testing.T) {
 	}
 	if strings.Contains(stand.Reply, "Where did we say") {
 		t.Errorf("the question of now is among what was found: %q", stand.Reply)
+	}
+}
+
+// TestTheMainAssistantIsNotOfferedSubagentsOfItsOwn holds the rule of the
+// main assistant's conversation to what a real OpenCode does with it: the
+// model is offered the task tool in a conversation of an assistant, not in
+// that conversation once the assistant is the main one, and again when it is
+// that no longer.
+func TestTheMainAssistantIsNotOfferedSubagentsOfItsOwn(t *testing.T) {
+	model, err := fakemodel.Start(func(r fakemodel.Request) fakemodel.Answer { return fakemodel.Say("Noted.") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer model.Close()
+	t.Setenv("OPENCODE_DISABLE_MODELS_FETCH", "true")
+	a, _ := realApp(t, model.Config())
+	connected(t, a, "lead")
+	offered := func(words string) (task, any bool) {
+		for _, r := range model.Asked() {
+			if r.Last().Role == "user" && strings.Contains(r.Said(), words) && !r.ForTitle() {
+				return slices.Contains(r.Tools, "task"), slices.Contains(r.Tools, "bash")
+			}
+		}
+		t.Fatalf("the model was not asked %q", words)
+		return false, false
+	}
+	session, err := a.CreateSession("lead")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn(t, a, "lead", session.ID, "First, as any assistant.", 2*time.Minute)
+	if task, rest := offered("First, as"); !task || !rest {
+		t.Fatalf("an assistant's conversation is offered subagents %v, its other tools %v", task, rest)
+	}
+	if _, err := a.SetMainAssistant("lead", session.ID); err != nil {
+		t.Fatal(err)
+	}
+	turn(t, a, "lead", session.ID, "Second, as the main assistant.", 2*time.Minute)
+	if task, rest := offered("Second, as"); task || !rest {
+		t.Errorf("the main assistant's conversation is offered subagents %v, its other tools %v", task, rest)
+	}
+	if _, err := a.SetMainAssistant("", ""); err != nil {
+		t.Fatal(err)
+	}
+	turn(t, a, "lead", session.ID, "Third, as any assistant again.", 2*time.Minute)
+	if task, _ := offered("Third, as"); !task {
+		t.Error("no longer the main assistant's, the conversation is still without subagents")
+	}
+	// One made for the main assistant is made with the rule.
+	if _, err := a.SetMainAssistant("billing", ""); err != nil {
+		t.Fatal(err)
+	}
+	connected(t, a, "billing")
+	made, err := a.CreateSession("billing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn(t, a, "billing", made.ID, "Fourth, in a conversation made for it.", 2*time.Minute)
+	if task, rest := offered("Fourth, in"); task || !rest {
+		t.Errorf("a conversation made for the main assistant is offered subagents %v, its other tools %v", task, rest)
 	}
 }

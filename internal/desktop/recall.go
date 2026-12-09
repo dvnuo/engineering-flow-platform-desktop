@@ -45,7 +45,8 @@ messages. They are all still kept, and this finds them.
 
 It reads what the member said, what you said, and what other assistants
 replied to errands. It does not read files or another assistant's
-conversation. What the member asked you to remember (efp memory) you are
+conversation: what the member keeps in files (a list, their notes, their
+contacts) is in your project folder, and is looked for there first. What the member asked you to remember (efp memory) you are
 shown on every turn, and need not look for.`
 
 const (
@@ -61,7 +62,7 @@ func (a *App) recallBuiltin(agent string) hosttools.Builtin {
 	return hosttools.Builtin{
 		Command: hosttools.Command{
 			Name: "recall", ViaEntry: true,
-			About: "find what was said earlier in this conversation, also what a summary now stands for (`efp recall \"<words>\"`)",
+			About: "find what was said earlier in this conversation and is no longer before you; it finds nothing that is in a file (`efp recall \"<words>\"`)",
 		},
 		Off: func() bool { return !a.isMain(agent) },
 		Run: func(ctx context.Context, call hosttools.BuiltinCall) int {
@@ -152,8 +153,10 @@ func recall(list []recalled, args []string) (string, error) {
 		}
 	}
 	if best == 0 {
-		return "Nothing said earlier in this conversation has any of those words. Try the name or the number itself, in the language it was " +
-			"said in; if it is still not there, it was not said here: tell the member so, and do not guess.", nil
+		return "Nothing said earlier in this conversation has any of those words. That only means it was not said here. What the member keeps in " +
+			"files is in your project folder: look there. What is in another assistant's project is asked of that assistant. " +
+			"If it was to be something said here, try the name or the number itself, in the language it was said in; " +
+			"and if it is nowhere, tell the member that you have no record of it, and do not guess.", nil
 	}
 	var b strings.Builder
 	if best < len(words) {

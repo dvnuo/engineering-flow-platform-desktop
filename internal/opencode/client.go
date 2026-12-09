@@ -214,6 +214,20 @@ func (c *Client) CreateSessionWith(ctx context.Context, rules []Rule) (s Session
 	return ParseSession(out), len(list) > 0, nil
 }
 
+// SetSessionRules gives a session that exists more rules of its own. OpenCode
+// (1.19.6) adds them after those the session has and takes none away, and
+// the last rule that fits a call decides: a rule is taken back by adding its
+// opposite. kept says whether the server has rules for the session now: one
+// that knows none takes the request and keeps nothing.
+func (c *Client) SetSessionRules(ctx context.Context, id string, rules []Rule) (kept bool, err error) {
+	var out obj
+	if err := c.Do(ctx, "PATCH", "/session/"+id, obj{"permission": rules}, &out); err != nil {
+		return false, err
+	}
+	list, _ := out["permission"].([]any)
+	return len(list) > 0, nil
+}
+
 // RenameSession sets a session's title.
 func (c *Client) RenameSession(ctx context.Context, id, title string) error {
 	return c.Do(ctx, "PATCH", "/session/"+id, obj{"title": title}, nil)

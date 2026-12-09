@@ -516,7 +516,7 @@ var asking = regexp.MustCompile(`(?i)\b(tell me|let me know|i need to know|i'll 
 
 // notThere are the ways of telling the member that something was not found,
 // or is not so.
-const notThere = "could not|couldn't|cannot|can't|not find|not found|nothing|unable|did not|didn't|does not|doesn't|" +
+const notThere = "could not|couldn't|cannot|can't|not find|not found|found no|nothing|unable|did not|didn't|does not|doesn't|haven't|have not|hasn't|has not|" +
 	"no information|no mention|no record|no sign|not defined|not specified|isn't|is not|aren't|are not|none|" +
 	"找不到|没有|沒有|未找到|未能|并未|並未"
 

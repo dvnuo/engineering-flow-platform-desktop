@@ -1122,10 +1122,13 @@ report, and to ask the member before anything is deleted. Two lines are
 there because a smaller model did otherwise in the talks (see Tests): that
 what the member asks about is theirs, to be looked up before it is answered
 (in the main assistant's own folder for what they keep with it, through
-another assistant for what is in that one's project, with `efp recall` for
-what was said earlier) and not answered from what is usual elsewhere or
-with "I have no way to know"; and to read `efp assistant --help` before
-saying that something cannot be done with an errand. The note goes on with
+another assistant for what is in that one's project) and not answered from
+what is usual elsewhere or with "I have no way to know"; and to read `efp
+assistant --help` before saying that something cannot be done with an
+errand. A line of its own says that the conversation is shortened when it
+gets long, that every message is still kept, and that what was said and is
+no longer before it is found with `efp recall`, which finds nothing that
+is in a file. The note goes on with
 what the member asked it to remember (below), and ends with
 the member's other assistants (`mainRoster`): each by its name, its project
 folder and the first line of that project's README, quoted as the project's
@@ -1140,6 +1143,22 @@ the note again when an assistant is made, adopted or removed and when a
 note is kept or forgotten; a README that changed is read the next time it
 does. OpenCode reads that file again on
 every turn, so the note comes and goes with the mark, without a restart.
+
+**No subagents of its own.** OpenCode offers a model subagents (its `task`
+tool), which work in the assistant's own folder and hold up its turn. In
+the main assistant's one conversation it does not: the conversation has a
+rule of its own that denies the tool (`mainRules` in
+`internal/desktop/mainassistant.go`), given to a conversation made for the
+main assistant and to one it had before, and answered by the opposite rule
+when the assistant is the main one no longer (OpenCode adds to a
+conversation's rules and takes none away; the last that fits decides). The
+main assistant's helpers are the member's other assistants. The reason is
+what a smaller model did in four of 81 talks: it started a subagent for
+what belonged to another assistant, the subagent has `efp assistant` as
+its parent does and handed the work over, and then the main assistant
+handed it over again. An assistant that was not connected when it was made
+the main one, or stopped being it, is given the rule or its opposite when
+it next is connected.
 
 **What it keeps.** A conversation that never ends is shortened again and
 again, and what the member said once (how totals are rounded, which branch
@@ -1200,7 +1219,10 @@ the main assistant look where Spark's own search looks:
 
 It reads what was said and what Spark sent with an errand's outcome, not
 the output of commands, not files, and not another assistant's
-conversation. Nothing is written by it.
+conversation. Nothing is written by it. When it finds nothing it says
+that this only means it was not said here, and where else to look: told
+no more than "nothing was said", a smaller model that had reached for it
+first took a meeting that was in a file of its own folder for unknown.
 
 **What it does not do.** The main assistant knows of the work it handed
 over, not of what the member does with another assistant directly. It does
@@ -1976,7 +1998,9 @@ refused: a credential in each of its shapes, from the assistant and from the
 member (and that plain sentences about passwords and tokens are not taken
 for one), a note in a turn Spark began, one that is too long, one more than
 are kept. A conversation made with rules of its own, and one whose OpenCode
-does not take them (`TestConversationWithRules`). `efp recall`
+does not take them (`TestConversationWithRules`); which conversation has
+the main assistant's rule as the mark moves between assistants
+(`TestTheMainConversationHasItsRules`). `efp recall`
 (`internal/desktop/recall_test.go`): what it finds in a conversation made
 up for it (the member's words, the main assistant's, another assistant's
 reply; in Chinese; a sentence where no message has every word; nine hits
@@ -1990,7 +2014,7 @@ a part the conversation does not show reaches it and comes back with its
 mark and metadata, and that a message sent while a turn runs is taken and
 answered. It is not part of `go test`: run it when the OpenCode in the
 sandbox image changes.
-Eleven tests put a real OpenCode under the app's own Go side, and are skipped
+Twelve tests put a real OpenCode under the app's own Go side, and are skipped
 without one (`SPARK_E2E_OPENCODE=<path to opencode>`). With it, the stand-in
 lor starts a real `opencode serve` for a sandbox where it otherwise starts
 the stand-in OpenCode (`internal/demo/mocklor/real.go`): in the sandbox's
@@ -2010,7 +2034,7 @@ Spark's message. `TestAnOutcomeThatArrivesDuringATurnIsReadAtItsNextStep`
 sends an errand's outcome while the main assistant's turn runs a command:
 the model is given it when that command has ended, as the latest thing said
 to it, and not only when the turn is over.
-Four hold what Spark has OpenCode do for it, which a stand-in can only
+Five hold what Spark has OpenCode do for it, which a stand-in can only
 repeat. `TestAnErrandAsksBeforeItDeletes`: an errand's assistant that runs
 `rm` waits with the file still there, the errand is listed as waiting, and
 it goes on and ends once the member allows it; the same command in a
@@ -2028,6 +2052,10 @@ refused with the words that say why.
 compaction whose summary keeps nothing, the model is not sent the member's
 earlier words any more, and `efp recall` still finds them, which is what
 the command rests on (OpenCode keeps the messages a summary stands for).
+`TestTheMainAssistantIsNotOfferedSubagentsOfItsOwn`: the model is offered
+the `task` tool in an assistant's conversation, not in that conversation
+once the assistant is the main one, again when it is that no longer, and
+not in a conversation made for a main assistant.
 The other four are about what no test of the code can show: whether the
 note makes a model behave as a main assistant. Two play a few cases from
 end to end, with a model for every assistant
