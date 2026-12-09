@@ -40,6 +40,9 @@ func TestAPictureIsKeptAsRowsFromTheBottomOnWhite(t *testing.T) {
 	want := [][3]byte{{0, 255, 0}, {127, 127, 127}, {0, 0, 255}, {255, 255, 255}}
 	for i, bgr := range want {
 		got := pixels[40+4*i : 40+4*i+3]
+		if solid := pixels[40+4*i+3]; solid != 0xFF {
+			t.Errorf("pixel %d is %d solid, want all of it", i, solid)
+		}
 		for c := range bgr {
 			if d := int(got[c]) - int(bgr[c]); d < -1 || d > 1 {
 				t.Errorf("pixel %d is %v, want %v", i, got, bgr)

@@ -29,9 +29,13 @@ export async function base64Of(blob: Blob): Promise<string> {
   return btoa(binary);
 }
 
+/** Pixels in each unit an SVG may give its size in; a share of what holds it (%) is no size of its own. */
+const UNITS: Record<string, number> = { '': 1, px: 1, in: 96, cm: 96 / 2.54, mm: 96 / 25.4, pt: 96 / 72, pc: 16, em: 16, rem: 16, ex: 8 };
+
 function pixels(length: string | null): number {
-  const found = /^\s*(\d+(?:\.\d+)?)(px)?\s*$/.exec(length ?? '');
-  return found ? Number(found[1]) : 0;
+  const found = /^\s*(\d*\.?\d+)\s*([a-z]*)\s*$/i.exec(length ?? '');
+  const unit = found ? UNITS[found[2].toLowerCase()] : undefined;
+  return found && unit ? Number(found[1]) * unit : 0;
 }
 
 /**

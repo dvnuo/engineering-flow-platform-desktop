@@ -130,7 +130,7 @@ func saveCopy(ctx context.Context, full string) (string, error) {
 	if err != nil || to == "" {
 		return "", err
 	}
-	// Saved onto itself it would be emptied before it is read.
+	// Onto itself there is nothing to save, and Windows would not let the copy take its place.
 	if there, err := os.Stat(to); err == nil && os.SameFile(st, there) {
 		return "", errors.New("that is the file itself: pick another folder or another name")
 	}
@@ -205,11 +205,16 @@ func safeName(name string) string {
 		}
 		return r
 	}, name)
-	name = strings.TrimRight(strings.TrimLeft(name, " "), " .") // Windows takes no name that ends in a dot or a space
 	if runes := []rune(name); len(runes) > 120 {
-		ext := filepath.Ext(name)
-		name = string(runes[:120-len([]rune(ext))]) + ext
+		// What follows the last dot of a long name is kept when it is an
+		// extension, and cut with the rest when it is most of the name.
+		ext := []rune(filepath.Ext(name))
+		if len(ext) > 16 {
+			ext = nil
+		}
+		name = string(runes[:120-len(ext)]) + string(ext)
 	}
+	name = strings.TrimRight(strings.TrimLeft(name, " "), " .") // Windows takes no name that ends in a dot or a space
 	if name == "" {
 		return "file"
 	}

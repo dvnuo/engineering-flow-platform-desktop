@@ -120,6 +120,10 @@ func TestWhatThePageDrewIsSavedUnderASafeName(t *testing.T) {
 	for name, want := range map[string]string{
 		"a<b>c?.svg": "abc.svg", " spaced .md": "spaced .md", "/workspace/output/chart.png": "chart.png",
 		".env": ".env", "trailing.txt. ": "trailing.txt", "": "file", strings.Repeat("长", 200) + ".csv": strings.Repeat("长", 116) + ".csv",
+		// A long name that is all extension, or mostly: cut as a whole, never past its start.
+		"." + strings.Repeat("a", 150):                            "." + strings.Repeat("a", 119),
+		"report." + strings.Repeat("x", 130):                      "report." + strings.Repeat("x", 113),
+		strings.Repeat("b", 119) + ". " + strings.Repeat("c", 30): strings.Repeat("b", 119),
 	} {
 		if got := safeName(name); got != want {
 			t.Errorf("safeName(%q) = %q, want %q", name, got, want)

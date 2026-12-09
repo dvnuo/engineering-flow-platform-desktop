@@ -223,16 +223,22 @@ export interface MenuAt {
 
 /**
  * A menu opened where the pointer is, as a right click opens one. A click
- * beside it, Escape, a scroll, and the window losing the focus close it.
+ * beside it, Escape, a scroll of what it was opened on, and the window losing
+ * the focus close it. A scroll elsewhere (a reply being written in the
+ * conversation) leaves it.
  */
 export function PointMenu({ at, onClose }: { at: MenuAt; onClose: () => void }) {
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
   const list = useRef<HTMLDivElement>(null);
+  // What is under the pointer: the menu goes with it when it scrolls away.
+  const under = useRef<Element | null>(null);
   const close = useRef(onClose);
   close.current = onClose;
 
   useLayoutEffect(() => {
     if (!list.current) return;
+    const found = document.elementFromPoint(at.x, at.y);
+    if (!found || !list.current.contains(found)) under.current = found;
     const m = list.current.getBoundingClientRect();
     setPlace({
       left: Math.max(8, Math.min(at.x, window.innerWidth - m.width - 8)),
@@ -245,6 +251,9 @@ export function PointMenu({ at, onClose }: { at: MenuAt; onClose: () => void }) 
     const away = (e: Event) => {
       if (e instanceof KeyboardEvent) {
         if (e.key === 'Escape') done();
+      } else if (e.type === 'scroll') {
+        const moved = e.target as Node;
+        if (!under.current || moved.contains(under.current)) done();
       } else if (!list.current?.contains(e.target as Node)) done();
     };
     document.addEventListener('mousedown', away);

@@ -37,8 +37,9 @@ func decodePNG(data []byte) (image.Image, error) {
 
 // pixelsOf is a picture as Windows keeps one on the clipboard (a
 // BITMAPINFOHEADER, then the rows from the bottom one up, each pixel blue,
-// green, red and a byte that is not used). What is see-through is put on
-// white: most programs that read this form know no see-through.
+// green, red and a fourth byte). What is see-through is put on white: most
+// programs that read this form know no see-through, and the ones that read
+// the fourth byte as how solid a pixel is are told that each is.
 func pixelsOf(picture image.Image) []byte {
 	const header = 40
 	box := picture.Bounds()
@@ -57,7 +58,7 @@ func pixelsOf(picture image.Image) []byte {
 	for y := height - 1; y >= 0; y-- {
 		row := onWhite.Pix[y*onWhite.Stride : y*onWhite.Stride+width*4]
 		for x := 0; x < len(row); x += 4 {
-			out[at+0], out[at+1], out[at+2] = row[x+2], row[x+1], row[x]
+			out[at+0], out[at+1], out[at+2], out[at+3] = row[x+2], row[x+1], row[x], 0xFF
 			at += 4
 		}
 	}

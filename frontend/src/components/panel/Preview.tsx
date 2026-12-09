@@ -116,12 +116,14 @@ function takingOf(preview: PreviewState, t: Tell, body: RefObject<HTMLDivElement
   const asPicture = (name: string, png: () => Promise<Blob>): Way => ({ label: t('takeSavePicture'), name: 'save-picture', run: () => void saveDrawn(name, png) });
   const base = (shown?.name ?? '').replace(/\.[^.]+$/, '') || 'picture';
   switch (shown?.kind) {
+    // An empty file has no text to copy: Copy is then the file itself.
     case 'markdown':
     case 'text':
-      copies.push(text(t('takeCopyText'), 'copy-text', shown.text ?? '', shown.more));
+      if (shown.text) copies.push(text(t('takeCopyText'), 'copy-text', shown.text, shown.more));
       break;
     case 'csv': {
       const words = shown.text ?? '';
+      if (!words) break;
       const rows = () => parseTable(words, /\.tsv$/i.test(shown.name) ? '\t' : separatorOf(words));
       copies.push({ label: t('takeCopyTable'), name: 'copy-table', run: () => void takeCells(rows(), shown.more) });
       copies.push(text(t('takeCopyText'), 'copy-text', words, shown.more));
@@ -135,9 +137,11 @@ function takingOf(preview: PreviewState, t: Tell, body: RefObject<HTMLDivElement
     case 'docx':
       copies.push({
         label: t('takeCopyDocument'), name: 'copy-document',
+        // One still being drawn, or that could not be, goes as the file itself.
         run: () => {
           const doc = body.current?.querySelector<HTMLElement>('.preview-doc.docx');
           if (doc) void takeDocument(doc.innerHTML, doc.innerText);
+          else if (file) void takeFile(file);
         },
       });
       break;
