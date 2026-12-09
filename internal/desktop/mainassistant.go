@@ -191,17 +191,21 @@ func (a *App) settleMainRules() {
 		if h == nil || h.Status().State != chat.StateReady {
 			continue
 		}
+		// A request that did not get through is made again at the next
+		// look; one OpenCode answered with a refusal is not (the conversation
+		// is gone, or this OpenCode knows no rules for one).
+		var refused *opencode.HTTPError
 		if agent.MainRuled != "" {
 			// OpenCode adds to a conversation's rules and takes none away,
 			// and the last rule that fits decides: so the rule is answered
-			// by its opposite. One that is gone has no rules to answer.
-			if _, err := h.SetRules(agent.MainRuled, mainRulesBack()); err != nil && !opencode.IsStatus(err, 404) {
+			// by its opposite.
+			if _, err := h.SetRules(agent.MainRuled, mainRulesBack()); err != nil && !errors.As(err, &refused) {
 				continue
 			}
 		}
 		if want != "" {
-			if _, err := h.SetRules(want, mainRules()); err != nil {
-				want = "" // asked again at the next look
+			if _, err := h.SetRules(want, mainRules()); err != nil && !errors.As(err, &refused) {
+				want = ""
 			}
 		}
 		_, _, _ = st.UpdateAgent(agent.Name, func(x *store.Agent) { x.MainRuled = want })
@@ -287,7 +291,9 @@ which goes on for as long as they use Spark. The others work for you.
 - ` + "`efp assistant list`" + ` shows the other assistants and what each is for.
   ` + "`efp assistant send <name> \"<what to do>\"`" + ` hands one a piece of work (an
   errand) and returns at once. Say everything the work needs: the other
-  assistant knows nothing of this conversation. ` + "`efp assistant stop <errand>`" + `
+  assistant knows nothing of this conversation. One question goes to the one
+  assistant it most likely belongs to, and to another only when that one has
+  nothing. ` + "`efp assistant stop <errand>`" + `
   stops one. ` + "`efp assistant --help`" + ` has the rest: read it before you say that
   something cannot be done with an errand.
 - What the member asks about is theirs: their notes, their projects, their
