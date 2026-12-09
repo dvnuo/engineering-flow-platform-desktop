@@ -17,6 +17,7 @@ export {
   addToComposer, againOf, asTyped, attachDropped, attachPasted, clearDraft, dropPreview, fillComposer, focusComposer, setDraft, setDragging, splitAttachments,
   undoDraft, withAttachments,
 } from './composer';
+export { dropQueued, editQueued, queueMessage, sendQueued } from './queue';
 export { addAgent, connect, newChat, openSession, refreshAgents, removeAgent, selectAgent, stopAgent } from './agents';
 export { contextUse, effortCommand, effortLabel, effortOf, modelChoices, modelOf, setEffort, setModel } from './models';
 export { abort, clearFind, deleteSession, dropPending, loadSessions, loadTranscript, openFound, rejectQuestion, renameSession, replyPermission, replyQuestion, resend, resendFrom, send } from './chats';

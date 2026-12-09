@@ -237,9 +237,23 @@ people know:
   project folder, are refused. The message names the folder with a trailing
   `/`, and the copy stays for later turns.
 - **Sending while a turn runs.** A message sent while the assistant works
-  goes in at once and steers the turn, as in Claude Code: OpenCode takes it at
-  the turn's next step, and the reply answers it before the turn ends. Stop
-  ends the turn as before.
+  waits, as in Claude Code: it is listed above the message box and goes when
+  the turn has ended. Several go one by one, each when the turn before it has
+  ended. Each has three buttons: **Edit** puts it back into the box (so does
+  `↑` in an empty box, for the last one), **Send now** sends it at once, and
+  the cross takes it off. Sent at once, a message joins the turn that runs:
+  OpenCode takes it at the turn's next step, and the reply answers it before
+  the turn ends; `Ctrl+Enter` (`⌘Enter` on a Mac) sends what is in the box
+  that way without waiting. A turn that is stopped, or that failed, sends
+  nothing of what waited: it comes back into the box, before what was being
+  written there, with its files and pasted texts. A turn that itself waits
+  for the member (a permission, a question) takes a message at once. What
+  has no turn left to wait for comes back into the box too: after a send
+  that failed, or when the assistant's connection is lost. What waits is
+  kept by the window it was written in: it is lost with a conversation's own
+  window when that is closed, and the main window does not send it into a
+  conversation that was opened in a window of its own meanwhile (it is back
+  in the box there).
 - **Context.** Beside the model button, a ring shows how much of the model's
   context window the conversation uses (the last reply's input, output and
   cache against the model's limit from OpenCode); its menu gives the numbers
@@ -1932,6 +1946,17 @@ tools/smoke/pasted-text.test.mjs` (Node 24, which reads TypeScript) checks
 how a pasted text travels in a message's text: nested frames, line ends and
 spaces kept, a broken frame left as plain words.
 
+`-Script tools\smoke\queue.js` sends messages while a turn runs. Three are
+sent while the assistant answers: none may go, each must wait above the box.
+One is changed and sent again, one is taken off, the up arrow takes the last
+one back. When the turn ends the first must go by itself and the next only
+after that turn, so that the thread has them in the order they waited, each
+after a reply, and without the one taken off. During another turn *Send now*
+and `Ctrl+Enter` must put a message into the thread while the turn still
+runs; a stop must send nothing and give what waited back to the box, before
+the words being written; and while a question waits for an answer a message
+must go at once.
+
 `-Script tools\smoke\mobile.js` drives the Mobile tab with the demo's
 stand-ins: BrowserStack switched on with the phones of this computer, the
 check in its card, the stand-in Appium started, checked (`driver doctor`) and
@@ -2116,6 +2141,14 @@ chip again (the stand-in does; if a real one changes line ends or spaces the
 text shows as plain words with its frame), a real paste from the clipboard
 and a real input method (the script and the checks make the events), a
 selection made with a real pointer while a reply is written, a Mac.
+
+Messages that wait for the turn's end (0.50.0) ran in the page against its
+stand-in (the three languages, what waits with a pasted text beside it) and
+in the built app on Windows in demo mode (`tools\smoke\queue.js`, and the
+step of `drive.js` that sends one now). Not tried: a real OpenCode (whether
+its idle status always comes after the turn's last message, which is what
+tells a stopped or failed turn from one that ended well), a conversation in
+a window of its own, a Mac.
 
 Spark apps (0.15.0) ran in the built app on Windows against the stand-in
 Portal. Not tried: a Mac (a sandboxed frame from the loopback address in

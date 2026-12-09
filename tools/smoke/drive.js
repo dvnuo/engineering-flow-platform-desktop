@@ -107,10 +107,14 @@
     type('write a long answer');
     enter();
     await until('the answer to start', () => all('.msg.assistant').length > answersBefore && one('.send.stop'));
-    // What is written while a turn runs joins it at once, and the turn goes on.
+    // What is written while a turn runs waits for its end (queue.js goes through
+    // that); sent now, it joins the turn at once, and the turn goes on.
     type('added while busy');
     enter();
-    await until('the message sent mid-turn', () => box() === '' && all('.msg.user').some((m) => /added while busy/.test(m.innerText)));
+    await until('the message to wait above the box', () => box() === '' && one('.queue-row'));
+    expect(!all('.msg.user').some((m) => /added while busy/.test(m.innerText)), 'a message sent mid-turn waits for the turn to end');
+    one('[data-action="queued-send"]').click();
+    await until('the message sent mid-turn', () => !one('.queue-row') && all('.msg.user').some((m) => /added while busy/.test(m.innerText)));
     await report('sent while busy: in the thread, turn still running = ' + !!one('.send.stop'));
     expect(!!one('.send.stop'), 'a message sent mid-turn leaves the turn running');
     await sleep(600);

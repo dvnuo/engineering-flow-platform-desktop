@@ -4,6 +4,7 @@ import { api, type Message, type Session } from '../api';
 import { ensureReady, openSession } from './agents';
 import { putSession, renameSession } from './chats';
 import { againOf, fillComposer, setDraft } from './composer';
+import { queueBack } from './queue';
 import { agentOf, chatKey, chatOf, fail, state, t, toast, updateChat, type Draft } from './core';
 
 /** The messages a conversation shows: all of them, or those before the point it is rolled back to. */
@@ -29,6 +30,7 @@ export async function compactChat() {
     await api.CompactSession(open.agent, open.session, agentOf(state, open.agent)?.model ?? '');
   } catch (e) {
     updateChat(open.agent, open.session, (c) => ({ ...c, busy: false }));
+    queueBack(open.agent, open.session);
     fail(e);
   }
 }
