@@ -430,24 +430,43 @@ the way its own page does. Secrets never come back, not even the member's
 own: the Portal only says whether one is set, so a token field reads
 "Set by <group>; not shown", "Saved, not shown; empty keeps it" or "Not
 set". A secret field left empty keeps what is stored, a new value replaces
-it, and **Clear** (with Undo until the save) empties it. The app draws whatever form comes, so a new connector or field needs
-no change in the app. A connector that follows the group's defaults is
-shown read-only, with **Make it my own** to customize it, and **Follow the
-group's default again** goes back. After a change the app asks for the connectors
-again, so the tools on this PC get it at once. A connector the Portal does
-not offer as a form (or a Portal older than that) shows a link to the
-Portal's page instead.
+it, and **Clear** (with Undo until the save) empties it. The app draws
+whatever form comes, so a new connector or field needs no change in the app.
+After a change the app asks for the connectors again, so the tools on this PC
+get it at once. A connector the Portal does not offer as a form (or a Portal
+older than that) shows a link to the Portal's page instead.
 
-**Testing an instance.** Each instance card of Jira, Confluence, Jenkins,
-Nexus, Splunk and PostgreSQL has its own **Test**. It runs on this PC, the
-way the assistant reaches the instance: the connector's tool with the saved
-settings, `<tool> --instance=<name> --json auth test`, and shows whom the
-instance signed in, or the tool's own reason and hint when it refused. The
-Portal's Connectors page tests from the Portal's network instead, which may
-reach places this PC does not, and the other way round. A card is tested once
-it is saved (the tool reads what the Portal last sent), while the connector is
-switched on here, and not when the card is switched off, since the assistant
-does not use it. Each test is a line in `tools.log`.
+Whose the settings are is said in a band above the form. A connector that
+follows the group's defaults is shown read-only there, and the band's button,
+**Make it my own**, is the way to change it; on the member's own settings the
+band has **Follow the group's default again**.
+
+**Many instances.** A list of six cards or more (the accounts of AWS, the
+instances of Splunk) is kept short: each card is one line, its name and what
+else it says, until the member opens it, and a box above the list narrows it
+to the cards that have every word typed there, in any field but a
+credential. Ctrl+F goes to that box, and it stays in sight while the list is
+scrolled. A card the member added or changed stays open and in the list
+whatever is typed, and so does one just saved, until the next search.
+
+**Testing a connector.** Every connector with a tool has a **Test**. It runs
+on this PC, the way the assistant reaches the service: the connector's tool
+with the saved settings. Where the settings are cards, each card has its own:
+an instance of Jira, Confluence, Jenkins, Nexus, Splunk or PostgreSQL is
+signed in to with `<tool> --instance=<name> --json auth test`, and an AWS
+account with `aws-auth login --account=<name> --json`, which signs in and
+then asks AWS who that is (so a test of an account leaves the assistant
+signed in to it). A connector that is one sign-in has one Test under its
+fields: `auth test` of `inspect-image`, `heet` and `mobile-auto`, and for
+GitHub `gh api user`, with the sign-in gh is given for that run alone.
+BrowserStack has none while its settings name no account, only the phones of
+this computer. The result says whom the service took the member for, or the
+tool's own reason and hint when it refused. The Portal's Connectors page
+tests from the Portal's network instead, which may reach places this PC does
+not, and the other way round. A test uses what is saved (the tool reads what
+the Portal last sent), runs while the connector is switched on here, and not
+for a card that is switched off, since the assistant does not use it. Each
+test is a line in `tools.log`.
 
 **Switching a connector on** downloads its tools from the Portal (size and
 SHA-256 checked) into `%LocalAppData%\Spark\tools\<tool>\<build>`.
@@ -1928,6 +1947,13 @@ notifications in Windows' own list were looked at on a real taskbar. Not
 tried: a sign-in itself (the smoke starts Spark with `--background`), a
 computer where setting the notifications up failed before, a taskbar scaled
 above 100%, a Mac (which has no icon to mark).
+
+The test of every connector and the long lists of cards (0.46.0) ran in the
+Go tests, in the browser against the stand-ins and in the built app on
+Windows in demo mode (`tools\smoke\connector-find-test.js`). Not tried: a
+real AWS sign-in through ADFS (the test is `aws-auth login`, which may take
+its minutes), a real BrowserStack account, a real GitHub Enterprise, a list
+of some hundred cards, a Mac.
 
 Spark apps (0.15.0) ran in the built app on Windows against the stand-in
 Portal. Not tried: a Mac (a sandboxed frame from the loopback address in

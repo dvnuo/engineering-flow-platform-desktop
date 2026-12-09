@@ -11,6 +11,15 @@ const instances = (name: string, product: string, placeholder: string): FormRows
 });
 const regions = ['ap-east-1', 'ap-southeast-1', 'eu-west-1', 'us-east-1'].map((r) => ({ value: r, label: r }));
 
+const awsAccounts = [
+  ['cps-dev', '111111111111', 'ap-east-1'], ['cps-sit', '111111111112', 'ap-east-1'], ['cps-uat', '111111111113', 'ap-east-1'], ['cps-prod', '111111111114', 'ap-east-1'],
+  ['payments-dev', '222222222221', 'ap-southeast-1'], ['payments-uat', '222222222222', 'ap-southeast-1'], ['payments-prod', '222222222223', 'ap-southeast-1'],
+  ['data-dev', '333333333331', 'eu-west-1'], ['data-prod', '333333333332', 'eu-west-1'], ['shared-tools', '444444444441', 'ap-east-1'],
+  ['sandbox', '55555', 'us-east-1'],
+].map(([name, account_id, region]) => ({
+  key: { name }, values: { enabled: true, name, account_id, role: name.endsWith('prod') ? 'ADFS-ReadOnly' : 'ADFS-PowerUser', regions: [region] },
+}));
+
 type MockForm = { managed: boolean; mode: 'custom' | 'system'; items: FormItem[]; own: ConnectorBody; group: ConnectorBody };
 
 export const mockForms: Record<string, MockForm> = {
@@ -42,7 +51,7 @@ export const mockForms: Record<string, MockForm> = {
       field('select', 'aws_default_region', '默认区域', { options: [{ value: '', label: '不设置' }, ...regions] }),
       { kind: 'rows', name: 'aws_accounts', title: '账号', add: '+ 添加 AWS 账号', rows: [], fields: [
         field('toggle', 'enabled', '启用'), field('text', 'name', '账号名称，例如 cps-dev'), field('text', 'account_id', '12 位 AWS 账号 ID'),
-        field('multiselect', 'regions', '区域', { options: regions }),
+        field('text', 'role', 'IAM 角色，例如 ADFS-ReadOnly'), field('multiselect', 'regions', '区域', { options: regions }),
       ] },
       { kind: 'note', label: '通过私有端点访问的集群，每行一个；账号是上面某一行的名称。' },
       { kind: 'rows', name: 'aws_eks_clusters', title: 'EKS 集群', add: '+ 添加 EKS 集群', rows: [], fields: [
@@ -50,7 +59,11 @@ export const mockForms: Record<string, MockForm> = {
         field('text', 'cluster', 'EKS 集群名称'),
       ] },
     ],
-    own: { values: { aws_enabled: false, aws_username: '', aws_password: '', aws_default_region: '' }, rows: { aws_accounts: [], aws_eks_clusters: [] } },
+    // Many accounts, as a platform team has them: the list gets a box that narrows it.
+    own: {
+      values: { aws_enabled: true, aws_username: 'demo.member', aws_password: 'made-up-aws-password', aws_default_region: 'ap-east-1' },
+      rows: { aws_accounts: awsAccounts, aws_eks_clusters: [] },
+    },
     group: { values: {}, rows: {} },
   },
 };

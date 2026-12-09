@@ -36,7 +36,17 @@ func awsAuth(args []string, has func(...string) bool, say func(any) int, fail fu
 		}
 		return say(obj{"provider": "adfs", "profiles": list, "present_count": len(list), "expired_count": 0}), true
 	case has("login"):
-		return say(obj{"account": flag(args, "account"), "signed_in": true}), true
+		// As aws-auth login says it: signed in, and who AWS says that is.
+		want := flag(args, "account")
+		for _, a := range demoAccounts {
+			if want == a["name"] || want == a["account_id"] {
+				id := a["account_id"].(string)
+				return say(obj{"account": a["name"], "account_id": id, "profile": a["profile"], "role": "ADFS-ReadOnly", "signed_in": true,
+					"authenticated": true, "verified": true,
+					"identity": obj{"arn": "arn:aws:sts::" + id + ":assumed-role/ADFS-ReadOnly/demo.member", "account": id}}), true
+			}
+		}
+		return fail("account_not_found", fmt.Sprintf("No AWS account is named %s: the demo's aws-auth knows dev, stage and prod.", want)), true
 	case has("console"):
 		if os.Getenv("EFP_AWS_CONSOLE_SIGNIN") != "1" {
 			return fail("console_not_here", "aws-auth console is run only by the desktop app"), true

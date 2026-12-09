@@ -11,19 +11,104 @@ import (
 	"unicode"
 )
 
-// A connector with several instances lays each one out as a card in its
-// settings. TestCard tries one card on this computer the way the assistant
+// A connector's settings are tried on this computer the way the assistant
 // reaches it: the connector's own tool, with the settings Spark last heard
-// from the Portal, asked to sign in to the instance the card names. The
-// Portal's Connectors page tests from the Portal's network instead; this one
-// says whether the member's own computer gets through.
+// from the Portal, asked to sign in. A connector with several instances (or
+// AWS accounts) lays each one out as a card in its settings and is tried card
+// by card; one that is a single sign-in is tried as a whole. The Portal's
+// Connectors page tests from the Portal's network instead; this one says
+// whether the member's own computer gets through.
 
-// cardTests are the connectors whose cards name instances and whose tools
-// test one with `auth test`.
-var cardTests = map[string]bool{"jira": true, "confluence": true, "jenkins": true, "nexus": true, "splunk": true, "pgsql": true}
+// connectorTest is how one connector is tried.
+type connectorTest struct {
+	tool string // the tool that is asked
+	// rows names the cards of the connector's form that are tried one at a
+	// time, each by its name; "" for a connector that is one sign-in.
+	rows string
+	// args are the tool's arguments for the card of that name ("" for a
+	// connector tried as a whole).
+	args func(name string) []string
+	// limit is how long the tool may take; 0 is cardTestTime.
+	limit time.Duration
+}
 
-// TestAgent is who ran a card's test, in the log: the member, from the
-// connector's settings, not an assistant.
+// TestWhole is what ConnectorStatus.Test says of a connector that is tried
+// as a whole.
+const TestWhole = "whole"
+
+// instanceTest is the test of the tools that name instances: `auth test`
+// signs in to the one --instance names.
+func instanceTest(tool string) connectorTest {
+	return connectorTest{tool: tool, rows: tool, args: func(name string) []string {
+		// The name goes with its flag in one argument, so a name that starts
+		// with a dash is still a name.
+		return []string{"--instance=" + name, "--json", "auth", "test"}
+	}}
+}
+
+// signInTest is the test of the tools with one sign-in: `auth test`.
+func signInTest(tool string) connectorTest {
+	return connectorTest{tool: tool, args: func(string) []string { return []string{"--json", "auth", "test"} }}
+}
+
+// connectorTests are the connectors Spark can try, by the Portal's name.
+var connectorTests = map[string]connectorTest{
+	"jira":           instanceTest("jira"),
+	"confluence":     instanceTest("confluence"),
+	"jenkins":        instanceTest("jenkins"),
+	"nexus":          instanceTest("nexus"),
+	"splunk":         instanceTest("splunk"),
+	"pgsql":          instanceTest("pgsql"),
+	"image_analysis": signInTest(inspectImageTool),
+	"heet":           signInTest("heet"),
+	"browserstack":   signInTest(mobileAutoTool),
+	// gh is GitHub's own program and has no `auth test`: it is asked whose
+	// the token is.
+	"github": {tool: ghTool, args: func(string) []string { return []string{"api", "user", "--jq", ".login"} }},
+	// An AWS account is tried by signing in to it, which is what the
+	// assistant does before anything else there. aws-auth then asks AWS who
+	// it is. The sign-in page of a company takes its time.
+	"aws": {tool: "aws-auth", rows: "aws_accounts", limit: 3 * time.Minute, args: func(name string) []string {
+		return []string{"login", "--account=" + name, "--json"}
+	}},
+}
+
+// test says how a connector is tried on this computer: "" not at all,
+// TestWhole as one sign-in, else the name of its form's cards, which are
+// tried one by one.
+func (c Connector) test() string {
+	test, ok := connectorTests[c.ID]
+	switch {
+	case !ok:
+		return ""
+	case c.ID == "browserstack" && !c.hasBrowserStackAccount():
+		// Only the phones of this computer: there is no account to sign in to.
+		return ""
+	case test.rows != "":
+		return test.rows
+	}
+	return TestWhole
+}
+
+// hasBrowserStackAccount says whether the connector's settings name an
+// account at BrowserStack; without one mobile-auto drives only the phones of
+// this computer.
+func (c Connector) hasBrowserStackAccount() bool {
+	if !c.hasConfig() {
+		return false
+	}
+	var config map[string]any
+	if json.Unmarshal(c.Config, &config) != nil {
+		return false
+	}
+	section, _ := config[mobileAutoTool].(map[string]any)
+	account, _ := section["browserstack"].(map[string]any)
+	user, _ := account["username"].(string)
+	return strings.TrimSpace(user) != ""
+}
+
+// TestAgent is who ran a test, in the log: the member, from the connector's
+// settings, not an assistant.
 const TestAgent = "spark:test"
 
 // cardTestTime is how long a test may take: one request, or one query, and
@@ -53,18 +138,23 @@ type envelope struct {
 	} `json:"error"`
 }
 
-// TestCard runs `<tool> --instance=<name> --json auth test` for one card. An
-// error says why the test could not run at all; a test that ran and failed is
-// a CardTest that is not OK.
-func (m *Manager) TestCard(ctx context.Context, connector, instance string) (CardTest, error) {
-	instance = strings.TrimSpace(instance)
-	if !cardTests[connector] || !m.connectorTool(connector) {
-		return CardTest{}, fmt.Errorf("%s has no instances Spark can test", connector)
+// TestCard tries a connector: the card of that name, or the connector as a
+// whole when it is one sign-in and name is "". An error says why the test
+// could not run at all; a test that ran and failed is a CardTest that is not
+// OK.
+func (m *Manager) TestCard(ctx context.Context, connector, name string) (CardTest, error) {
+	name = strings.TrimSpace(name)
+	test, known := connectorTests[connector]
+	if !known || !m.connectorOffers(connector, test.tool) {
+		return CardTest{}, fmt.Errorf("Spark has no test for %s", connector)
 	}
-	if instance == "" || len(instance) > 200 || strings.IndexFunc(instance, unicode.IsControl) >= 0 {
+	switch {
+	case test.rows == "" && name != "":
+		return CardTest{}, fmt.Errorf("%s is tested as a whole: it has no cards", connector)
+	case test.rows != "" && (name == "" || len(name) > 200 || strings.IndexFunc(name, unicode.IsControl) >= 0):
 		return CardTest{}, errors.New("the card needs a name to be tested")
 	}
-	launch, err := m.Lookup(connector)
+	launch, err := m.Lookup(test.tool)
 	if err != nil {
 		return CardTest{}, err
 	}
@@ -75,35 +165,57 @@ func (m *Manager) TestCard(ctx context.Context, connector, instance string) (Car
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return CardTest{}, err
 	}
-	// The name goes with its flag in one argument, so a name that starts with
-	// a dash is still a name.
-	args := []string{"--instance=" + instance, "--json", "auth", "test"}
-	rec := Record{Time: time.Now(), Agent: TestAgent, Tool: connector, Args: clip(args), Dir: dir}
+	args := test.args(name)
+	limit := test.limit
+	if limit <= 0 {
+		limit = cardTestTime
+	}
+	rec := Record{Time: time.Now(), Agent: TestAgent, Tool: test.tool, Args: clip(args), Dir: dir}
 	started := time.Now()
 	defer func() {
 		rec.Millis = time.Since(started).Milliseconds()
 		m.Log(rec)
 	}()
-	ran, err := captured(ctx, launch, connector, args, dir, "", cardTestTime, 64<<10, &rec)
+	ran, err := captured(ctx, launch, test.tool, args, dir, "", limit, 64<<10, &rec)
 	if err != nil {
 		return CardTest{}, err
 	}
-	return testAnswer(connector, ran), nil
+	return testAnswer(test.tool, limit, ran), nil
 }
 
-// testAnswer reads what a tool printed for `auth test`.
-func testAnswer(tool string, ran ConnectorResult) CardTest {
+// TestTime is the longest a test of any connector takes.
+func TestTime() time.Duration {
+	longest := cardTestTime
+	for _, test := range connectorTests {
+		longest = max(longest, test.limit)
+	}
+	return longest
+}
+
+// testAnswer reads what a tool printed when it was asked to sign in.
+func testAnswer(tool string, limit time.Duration, ran ConnectorResult) CardTest {
 	switch ran.Exit {
 	case ExitTimedOut:
-		return CardTest{Message: fmt.Sprintf("%s had no answer within %s.", tool, cardTestTime)}
+		return CardTest{Message: fmt.Sprintf("%s had no answer within %s.", tool, limit)}
 	case ExitCancelled:
 		return CardTest{Message: "The test was stopped."}
+	}
+	if tool == ghTool {
+		return ghAnswer(ran)
 	}
 	env, ok := readEnvelope(ran.Out)
 	if !ok {
 		env, ok = readEnvelope(ran.Err)
 	}
 	switch {
+	case ok && env.OK && ran.Exit == 0 && env.Data["verified"] == false:
+		// aws-auth signed in and AWS then did not take the credentials, or
+		// took them for another account.
+		why, _ := env.Data["verify_error"].(string)
+		if strings.TrimSpace(why) == "" {
+			why = "AWS did not confirm the sign-in."
+		}
+		return CardTest{Message: clipText(strings.TrimSpace(why), 500)}
 	case ok && env.OK && ran.Exit == 0:
 		test := CardTest{OK: true, Who: who(env.Data)}
 		if env.Data["authenticated"] == false || env.Data["anonymous"] == true {
@@ -135,12 +247,30 @@ func readEnvelope(text string) (envelope, bool) {
 	return env, env.OK || env.Error != nil
 }
 
+// ghAnswer reads what gh printed: GitHub's answer as it is, the account's
+// login, or why not as gh's last line.
+func ghAnswer(ran ConnectorResult) CardTest {
+	if ran.Exit == 0 {
+		login, _, _ := strings.Cut(strings.TrimSpace(ran.Out), "\n")
+		return CardTest{OK: true, Who: clipText(strings.TrimSpace(login), 120)}
+	}
+	if line := lastLine(ran.Err); line != "" {
+		return CardTest{Message: line}
+	}
+	return CardTest{Message: fmt.Sprintf("%s ended with exit code %d.", ghTool, ran.Exit)}
+}
+
 // who is the name an instance gave for the member: the services name it in
-// different fields.
+// different fields. AWS names the role that was taken.
 func who(data map[string]any) string {
 	for _, key := range []string{"displayName", "display_name", "username", "name", "user"} {
 		if name, _ := data[key].(string); strings.TrimSpace(name) != "" {
 			return clipText(strings.TrimSpace(name), 120)
+		}
+	}
+	if identity, _ := data["identity"].(map[string]any); identity != nil {
+		if arn, _ := identity["arn"].(string); strings.TrimSpace(arn) != "" {
+			return clipText(strings.TrimSpace(arn), 160)
 		}
 	}
 	return ""

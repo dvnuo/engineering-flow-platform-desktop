@@ -63,7 +63,7 @@ export interface ConnectorBody {
   clear?: string[];
 }
 
-/** How a test of one instance card on this computer ended. */
+/** How a test on this computer ended: of one card, or of a connector that is one sign-in. */
 export interface CardTest {
   ok: boolean;
   /** Whom the instance took the member for, when it says. */
@@ -109,6 +109,9 @@ export interface ToolConnector {
   tools: HostTool[];
   /** Its settings switch on the phones of this computer (the BrowserStack connector's). */
   localDevices?: boolean;
+  /** How its settings are tried on this computer: not at all (''), as one sign-in ('whole'),
+   * or card by card, which is then the name of the form's cards. */
+  test?: string;
 }
 
 export interface ToolsStatus {
