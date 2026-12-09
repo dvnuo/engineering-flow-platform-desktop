@@ -28,7 +28,7 @@ import (
 
 const (
 	evSchedules    = "schedules:changed" // a ScheduleList
-	evScheduleOpen = "schedules:open"    // {agent, session}: the member clicked a notification of a run
+	evScheduleOpen = "schedules:open"    // {agent, session}: the member clicked a notification, or opened Spark from its marked icon
 )
 
 // How often due schedules are looked for, and a run followed.

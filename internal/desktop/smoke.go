@@ -143,6 +143,10 @@ func (s *Smoke) WindowShown() string {
 	return fmt.Sprintf("window=%v tray=%v", nativewin.Shown(), nativewin.TrayShown())
 }
 
+// TrayMark is what Spark's icon in the notification area says waits for the
+// member; "" with no mark on it.
+func (s *Smoke) TrayMark() string { return nativewin.TrayMark() }
+
 func hooks(o *options.App) { hooksFrom(o, "EFP_DESKTOP_SMOKE_SCRIPT") }
 
 // smokePick is the folder EFP_DESKTOP_SMOKE_PICK names, given in place of the

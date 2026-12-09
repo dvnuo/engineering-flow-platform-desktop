@@ -108,7 +108,7 @@ func Main(b Build) int {
 			// not when that start was the one at sign-in.
 			OnSecondInstanceLaunch: func(second options.SecondInstanceData) {
 				if !autostart.Started(second.Args) {
-					app.showWindow()
+					app.openWindow()
 				}
 			},
 		},

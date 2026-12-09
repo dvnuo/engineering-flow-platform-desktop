@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"fmt"
 	"sync"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -21,17 +22,27 @@ import (
 //
 // While the window is in the notification area the member hears through the
 // system's notifications of a reply that is ready and of an assistant that
-// waits for them; a click on one opens the conversation.
+// waits for them; a click on one opens the conversation. A notification is
+// on the screen for a few seconds, and Windows shows none while the member
+// presents or has asked not to be disturbed: so the icon carries a dot from
+// then on and says what waits, and opening Spark from it shows that
+// conversation.
 
 // awayState follows what the member hears of while the window is hidden.
 type awayState struct {
 	mu     sync.Mutex
 	busy   map[string]bool   // the conversations whose turn goes on, by agent and session
 	titles map[string]string // their names as the sandbox last gave them, by agent and session
+	unseen map[string]bool   // what the member was told of since the window was hidden: each conversation once
+	last   notice            // the newest of it: what the icon says, and what opening Spark shows
 	// tell decides what the member is told and sends it; nil for tellAway
 	// (tests put their own). Called on the way to the page: it must not wait.
 	tell func(agent, session, body string)
 }
+
+// notice is something the member is told of. agent and session name the
+// conversation a click on it opens; empty for none.
+type notice struct{ title, body, agent, session string }
 
 // beforeClose is asked before Spark ends from its window (Windows only): the
 // page's close button, Alt+F4, the taskbar. It hides the window instead,
@@ -59,20 +70,34 @@ func (a *App) toBackground() {
 	if a.ctx != nil {
 		runtime.WindowHide(a.ctx)
 	}
-	if !nativewin.ShowTray(nativewin.TrayWords{Tip: w.trayTip, Open: w.trayOpen, Quit: w.trayQuit}, a.showWindow, a.quitNow) {
+	if !nativewin.ShowTray(nativewin.TrayWords{Tip: w.trayTip, Open: w.trayOpen, Quit: w.trayQuit}, a.openWindow, a.quitNow) {
 		// With no icon to open it from, Spark ends rather than run unseen.
 		a.quitNow()
 		return
 	}
+	a.markTray() // what was told of as the window went, before there was an icon
 	if !a.toldBackground.Swap(true) {
-		a.notify(w.backgroundTitle, w.backgroundBody, "", "")
+		// Not something that waits for the member: the icon stays unmarked.
+		a.toast(notice{title: w.backgroundTitle, body: w.backgroundBody})
 	}
 }
 
-// showWindow brings the window back, from the icon, a notification, or
-// Spark started again.
+// openWindow brings the window back as the member asks for it, from the icon
+// or by starting Spark again, on what they were last told of while it was
+// hidden: the notification may have come and gone unseen.
+func (a *App) openWindow() {
+	last := a.seen()
+	a.showWindow()
+	if last.agent != "" && last.session != "" {
+		a.emit(evScheduleOpen, map[string]string{"agent": last.agent, "session": last.session})
+	}
+}
+
+// showWindow brings the window back as it is, for a notification's click,
+// which opens its own conversation.
 func (a *App) showWindow() {
 	a.inTray.Store(false)
+	a.seen() // after the line above: what is told of from here on is not kept as unseen
 	nativewin.HideTray()
 	if a.ctx != nil {
 		if platform.IsMac(platform.Name()) {
@@ -192,41 +217,128 @@ func (a *App) awayTitle(agent, session string) (string, bool) {
 	return agent, true
 }
 
-// notify shows a system notification and flashes the taskbar button. agent
-// and session name the conversation a click on it opens; empty for none.
+// notify tells the member of something that waits for them: a system
+// notification and the taskbar button's flash, and while the window is
+// hidden, the icon's mark. agent and session name the conversation a click
+// opens; empty for none.
 func (a *App) notify(title, body, agent, session string) {
 	if a.ctx == nil {
 		return
 	}
-	smokeNoticed(title, body)
-	a.notifyOnce.Do(func() {
-		if err := runtime.InitializeNotifications(a.ctx); err != nil {
+	n := notice{title: title, body: body, agent: agent, session: session}
+	a.toast(n)
+	a.keep(n)
+	nativewin.Attention()
+}
+
+// keep counts what the member was told of as unseen while the window is
+// hidden, and has the icon say so.
+func (a *App) keep(n notice) {
+	if !a.inTray.Load() {
+		return
+	}
+	a.away.mu.Lock()
+	if a.away.unseen == nil {
+		a.away.unseen = map[string]bool{}
+	}
+	// A conversation told of twice waits once; what names none counts by itself.
+	key := n.agent + "\x00" + n.session
+	if n.session == "" {
+		key = fmt.Sprintf("\x00%d", len(a.away.unseen))
+	}
+	a.away.unseen[key] = true
+	a.away.last = n
+	a.away.mu.Unlock()
+	// The window may have come back meanwhile: then nothing is unseen.
+	if !a.inTray.Load() {
+		a.seen()
+	}
+	a.markTray()
+}
+
+// seen forgets what the member was told of while the window was hidden, and
+// says the newest of it: they have the window now.
+func (a *App) seen() notice {
+	a.away.mu.Lock()
+	last := a.away.last
+	a.away.unseen, a.away.last = nil, notice{}
+	a.away.mu.Unlock()
+	return last
+}
+
+// markTray has the icon say what waits for the member: the newest thing they
+// were told of since the window was hidden, and how many there are.
+func (a *App) markTray() {
+	a.away.mu.Lock()
+	count, last := len(a.away.unseen), a.away.last
+	a.away.mu.Unlock()
+	nativewin.MarkTray(trayMark(count, last))
+}
+
+// trayMark is what the icon says of count things the member was told of, the
+// newest being last, a line each as a notification has them; "" for none.
+func trayMark(count int, last notice) string {
+	switch {
+	case count <= 0:
+		return ""
+	case count == 1:
+		return "Spark\n" + last.title + "\n" + last.body
+	}
+	return fmt.Sprintf("Spark (%d)\n%s\n%s", count, last.title, last.body)
+}
+
+// toast shows a system notification, when the system takes one.
+func (a *App) toast(n notice) {
+	if a.ctx == nil {
+		return
+	}
+	smokeNoticed(n.title, n.body)
+	if !a.notifications() {
+		return
+	}
+	data := map[string]any{}
+	if n.agent != "" && n.session != "" {
+		data["agent"], data["session"] = n.agent, n.session
+	}
+	_ = runtime.SendNotification(a.ctx, runtime.NotificationOptions{ID: newScheduleID(), Title: n.title, Body: n.body, Data: data})
+}
+
+// notifications sets the system's notifications up, once, and says whether
+// they can be sent. What failed is tried again with the next notification,
+// not given up for as long as Spark runs; on a Mac, which asks the member,
+// a refusal is final, and so is a request that failed: it is not made over
+// and over.
+func (a *App) notifications() bool {
+	a.notifyMu.Lock()
+	defer a.notifyMu.Unlock()
+	if a.notifyReady || a.notifyRefused {
+		return a.notifyReady
+	}
+	nativewin.NameNotifications("Spark")
+	var err error
+	// On a thread COM is set up on: Wails registers what answers a click
+	// there, which fails on a thread that is in no apartment (nativewin).
+	nativewin.InApartment(func() { err = runtime.InitializeNotifications(a.ctx) })
+	if err != nil {
+		return false
+	}
+	if platform.IsMac(platform.Name()) {
+		if ok, err := runtime.RequestNotificationAuthorization(a.ctx); err != nil || !ok {
+			a.notifyRefused = true
+			return false
+		}
+	}
+	runtime.OnNotificationResponse(a.ctx, func(res runtime.NotificationResult) {
+		if res.Error != nil {
 			return
 		}
-		if platform.IsMac(platform.Name()) {
-			if ok, err := runtime.RequestNotificationAuthorization(a.ctx); err != nil || !ok {
-				return
-			}
-		}
-		runtime.OnNotificationResponse(a.ctx, func(res runtime.NotificationResult) {
-			if res.Error != nil {
-				return
-			}
-			a.showWindow()
-			agent, _ := res.Response.UserInfo["agent"].(string)
-			session, _ := res.Response.UserInfo["session"].(string)
-			if agent != "" && session != "" {
-				a.emit(evScheduleOpen, map[string]string{"agent": agent, "session": session})
-			}
-		})
-		a.notifyReady = true
-	})
-	if a.notifyReady {
-		data := map[string]any{}
+		a.showWindow()
+		agent, _ := res.Response.UserInfo["agent"].(string)
+		session, _ := res.Response.UserInfo["session"].(string)
 		if agent != "" && session != "" {
-			data["agent"], data["session"] = agent, session
+			a.emit(evScheduleOpen, map[string]string{"agent": agent, "session": session})
 		}
-		_ = runtime.SendNotification(a.ctx, runtime.NotificationOptions{ID: newScheduleID(), Title: title, Body: body, Data: data})
-	}
-	nativewin.Attention()
+	})
+	a.notifyReady = true
+	return true
 }

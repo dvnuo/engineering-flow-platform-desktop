@@ -89,7 +89,7 @@ export function wire() {
   on<BrowserProfile[]>('browser:profiles', putBrowserProfiles);
   on<{ agent: string; name: string; site: string }>('browser:signed', onBrowserSigned);
   on<ScheduleList>('schedules:changed', putSchedules);
-  // The member clicked the notification of a scheduled run.
+  // The member clicked a notification, or opened Spark from its icon while it said something waited.
   on<{ agent: string; session: string }>('schedules:open', ({ agent, session }) => openRun(agent, session));
   on<ScheduledAppView>('schedules:app', addAppRun);
   on<{ agent: string; session: string; id: string }>('schedules:proposed', onProposed);

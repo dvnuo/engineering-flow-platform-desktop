@@ -6,6 +6,8 @@ import (
 	"os"
 	"runtime"
 	"sync"
+	"sync/atomic"
+	"unicode/utf16"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -15,6 +17,10 @@ import (
 // and Spark goes on running (internal/desktop, background.go). It lives on a thread of its own, with a hidden window
 // of its own that hears the icon's clicks: Wails' window and its message
 // loop are left alone.
+//
+// While something waits for the member the icon carries a dot and says what
+// it is in place of its own words (MarkTray): a notification is gone from the
+// screen in a few seconds, and the icon is what is left to see.
 
 var (
 	shell32 = windows.NewLazySystemDLL("shell32.dll")
@@ -41,6 +47,11 @@ var (
 	registerMessage  = user32.NewProc("RegisterWindowMessageW")
 	loadIcon         = user32.NewProc("LoadIconW")
 	destroyIcon      = user32.NewProc("DestroyIcon")
+	getIconInfo      = user32.NewProc("GetIconInfo")
+	createIconFrom   = user32.NewProc("CreateIconIndirect")
+	getObject        = gdi32Shot.NewProc("GetObjectW")
+	getDIBits        = gdi32Shot.NewProc("GetDIBits")
+	setDIBits        = gdi32Shot.NewProc("SetDIBits")
 	getSystemMetrics = user32.NewProc("GetSystemMetrics")
 	trayClassOnce    sync.Once
 	trayClassOK      bool
@@ -61,7 +72,9 @@ const (
 	wmApp          = 0x8000
 	wmTrayIcon     = wmApp + 1 // what the icon was done with
 	wmTrayEnd      = wmApp + 2 // take the icon away and end the thread
+	wmTrayMark     = wmApp + 3 // the mark was put or taken away: show the icon as it is now
 	nimAdd         = 0
+	nimModify      = 1
 	nimDelete      = 2
 	nifMessage     = 0x1
 	nifIcon        = 0x2
@@ -128,10 +141,12 @@ type winMsg struct {
 type tray struct {
 	hwnd    windows.HWND
 	icon    windows.Handle
-	ownIcon bool // made for the tray, so destroyed with it
+	ownIcon bool           // made for the tray, so destroyed with it
+	dotted  windows.Handle // the icon with the dot, made when first marked; 0 for none (its own thread's)
 	words   TrayWords
 	open    func()
 	quit    func()
+	marked  atomic.Pointer[string] // what waits for the member, said in place of Tip; nil for nothing
 }
 
 // ShowTray puts Spark's icon in the notification area, unless it is there
@@ -158,6 +173,39 @@ func TrayShown() bool {
 	trayMu.Lock()
 	defer trayMu.Unlock()
 	return trayShown != nil
+}
+
+// MarkTray puts a dot on the icon and has it say tip in place of its own
+// words: something waits for the member. "" takes the mark away. The mark
+// goes with the icon: one shown anew starts without it.
+func MarkTray(tip string) {
+	trayMu.Lock()
+	t := trayShown
+	trayMu.Unlock()
+	if t == nil {
+		return
+	}
+	if tip == "" {
+		t.marked.Store(nil)
+	} else {
+		t.marked.Store(&tip)
+	}
+	_, _, _ = postMessage.Call(uintptr(t.hwnd), wmTrayMark, 0, 0)
+}
+
+// TrayMark is what the icon says waits for the member; "" with no mark or
+// no icon.
+func TrayMark() string {
+	trayMu.Lock()
+	t := trayShown
+	trayMu.Unlock()
+	if t == nil {
+		return ""
+	}
+	if tip := t.marked.Load(); tip != nil {
+		return *tip
+	}
+	return ""
 }
 
 // HideTray takes the icon away, if it is shown.
@@ -243,13 +291,37 @@ func appIcon() (windows.Handle, bool) {
 	return windows.Handle(icon), false
 }
 
+// data is the icon as it is to be shown now, marked or not. On the icon's
+// own thread only: it makes the dotted icon when first needed.
 func (t *tray) data() notifyIconData {
-	d := notifyIconData{Wnd: t.hwnd, ID: 1, Flags: nifMessage | nifIcon | nifTip, CallbackMessage: wmTrayIcon, Icon: t.icon}
-	d.Size = uint32(unsafe.Sizeof(d))
-	if tip, err := windows.UTF16FromString(t.words.Tip); err == nil {
-		copy(d.Tip[:len(d.Tip)-1], tip)
+	icon, tip := t.icon, t.words.Tip
+	if marked := t.marked.Load(); marked != nil {
+		tip = *marked
+		if t.dotted == 0 {
+			t.dotted = dottedIcon(t.icon)
+		}
+		if t.dotted != 0 {
+			icon = t.dotted // without one, the words alone say it
+		}
 	}
+	d := notifyIconData{Wnd: t.hwnd, ID: 1, Flags: nifMessage | nifIcon | nifTip, CallbackMessage: wmTrayIcon, Icon: icon}
+	d.Size = uint32(unsafe.Sizeof(d))
+	copy(d.Tip[:len(d.Tip)-1], clipTip(tip, len(d.Tip)-1))
 	return d
+}
+
+// clipTip is tip as Windows takes it, in at most max units: one too long
+// ends in "…", cut between characters and never inside one.
+func clipTip(tip string, max int) []uint16 {
+	units := utf16.Encode([]rune(tip))
+	if len(units) <= max {
+		return units
+	}
+	cut := max - 1
+	if units[cut] >= 0xDC00 && units[cut] <= 0xDFFF {
+		cut-- // the second half of a pair: its first half goes too
+	}
+	return append(units[:cut:cut], 0x2026)
 }
 
 func (t *tray) add() bool {
@@ -258,9 +330,20 @@ func (t *tray) add() bool {
 	return r != 0
 }
 
-func (t *tray) remove() {
+// modify shows the icon again as it is now: marked, or as it was.
+func (t *tray) modify() {
 	d := t.data()
+	_, _, _ = shellNotifyIcon.Call(nimModify, uintptr(unsafe.Pointer(&d)))
+}
+
+func (t *tray) remove() {
+	d := notifyIconData{Wnd: t.hwnd, ID: 1}
+	d.Size = uint32(unsafe.Sizeof(d))
 	_, _, _ = shellNotifyIcon.Call(nimDelete, uintptr(unsafe.Pointer(&d)))
+	if t.dotted != 0 {
+		_, _, _ = destroyIcon.Call(uintptr(t.dotted))
+		t.dotted = 0
+	}
 	if t.ownIcon && t.icon != 0 {
 		_, _, _ = destroyIcon.Call(uintptr(t.icon))
 		t.icon = 0
@@ -319,6 +402,9 @@ func trayWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		case trayMenuQuit:
 			go t.quit()
 		}
+		return 0
+	case msg == wmTrayMark && t != nil:
+		t.modify()
 		return 0
 	case msg == wmTrayEnd:
 		if t != nil {

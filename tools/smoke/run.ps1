@@ -4,6 +4,7 @@ param(
   [string]$Script = "$PSScriptRoot\drive.js",
   [string]$WindowScript = "",
   [string]$Pick = "",
+  [string[]]$AppArgs = @(),
   [switch]$Leave
 )
 # Runs the smoke build of the app (go tool wails build -tags smoke -o efp-smoke.exe)
@@ -21,6 +22,8 @@ param(
 # A WINDOWS line pictures the main window and every other window of the app
 # (shot.ps1 -All), such as the browser's pages in windows of their own, and
 # prints where each is: -Script browser-profiles.js.
+# -AppArgs are the app's own arguments: -Script background.js -AppArgs --background
+# starts it as a sign-in does, with no window.
 # -Leave leaves the app running at the end, to be tried on by hand: -Script
 # schedules.js -Leave ends with Spark in the notification area.
 # Every run starts as a first run: what the last one left in its data folder is dropped.
@@ -35,7 +38,7 @@ $env:EFP_DESKTOP_SMOKE_SCRIPT = (Resolve-Path $Script).Path
 $env:EFP_DESKTOP_SMOKE_WINDOW_SCRIPT = if ($WindowScript) { (Resolve-Path $WindowScript).Path } else { '' }
 $env:EFP_DESKTOP_SMOKE_REPORT = $report
 $env:EFP_DESKTOP_SMOKE_PICK = if ($Pick) { (Resolve-Path $Pick).Path } else { '' }
-$proc = Start-Process -FilePath $Exe -PassThru
+$proc = if ($AppArgs.Count) { Start-Process -FilePath $Exe -ArgumentList $AppArgs -PassThru } else { Start-Process -FilePath $Exe -PassThru }
 $name = [IO.Path]::GetFileNameWithoutExtension($Exe)
 $seen = 0
 $deadline = (Get-Date).AddMinutes(10)

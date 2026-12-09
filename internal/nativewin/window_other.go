@@ -19,6 +19,19 @@ func ShowTray(TrayWords, func(), func()) bool { return false }
 // HideTray has nothing to take away here.
 func HideTray() {}
 
+// MarkTray marks nothing here: there is no icon.
+func MarkTray(string) {}
+
+// TrayMark is "" here: there is no icon.
+func TrayMark() string { return "" }
+
+// InApartment runs f as it is: only Windows' notifications need a thread
+// set up for them (apartment_windows.go).
+func InApartment(f func()) { f() }
+
+// NameNotifications has nothing to name here: a Mac shows the app's own name.
+func NameNotifications(string) {}
+
 // TrayShown is false here: there is no icon.
 func TrayShown() bool { return false }
 

@@ -89,8 +89,9 @@ type App struct {
 	toldBackground atomic.Bool // the member was told Spark went on in the background
 	inTray         atomic.Bool // the window is hidden, with Spark's icon in the notification area
 	away           awayState   // what the member hears of meanwhile (background.go)
-	notifyOnce     sync.Once
-	notifyReady    bool                   // the system's notifications can be sent (set in notifyOnce)
+	notifyMu       sync.Mutex
+	notifyReady    bool                   // the system's notifications are set up (under notifyMu)
+	notifyRefused  bool                   // the member refused them: not asked again (under notifyMu)
 	lang           atomic.Pointer[string] // the page's language, for what Spark says outside it (words.go)
 }
 
@@ -121,7 +122,11 @@ func (a *App) startup(ctx context.Context) {
 func (a *App) shutdown(context.Context) {
 	// Scheduled runs end with the hubs they follow (schedules.go).
 	a.runGen.Add(1)
-	nativewin.HideTray()
+	// The icon goes with Spark, not with a mode switched while the window is
+	// hidden, which this is too: the icon is how the window comes back.
+	if a.quitting.Load() || !a.inTray.Load() {
+		nativewin.HideTray()
+	}
 	a.appsMu.Lock()
 	if a.apps != nil {
 		// Open apps end, and their tools with them; the server stays for the
