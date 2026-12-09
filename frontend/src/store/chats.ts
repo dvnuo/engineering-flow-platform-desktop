@@ -219,8 +219,9 @@ export async function abort() {
   }
 }
 
-export async function replyPermission(id: string, response: 'once' | 'always' | 'reject') {
-  const { agent, session } = state;
+/** Answers a permission request: in the conversation shown, or in the one named (an errand's, answered from the main assistant's). */
+export async function replyPermission(id: string, response: 'once' | 'always' | 'reject', at?: { agent: string; session: string }) {
+  const { agent, session } = at ?? state;
   try {
     await api.ReplyPermission(agent, id, response);
     updateChat(agent, session, (c) => ({ ...c, permissions: c.permissions.filter((p) => p.id !== id) }));

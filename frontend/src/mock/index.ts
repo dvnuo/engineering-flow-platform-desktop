@@ -362,7 +362,15 @@ function handOver(main: string, to: string, title: string, brief: string): Erran
     const c = newConversation(to, `${main} · ${title}`);
     emit('chat:session', { agent: to, session: c.session, removed: false });
     put({ session: c.session.id, state: 'working' });
+    // An errand whose assistant asks the member something waits, as Spark's own watch finds it.
+    const watch = setInterval(() => {
+      const waits = c.permissions.length > 0 || c.questions.length > 0;
+      const now = errands.find((e) => e.id === errand.id)?.state;
+      if (waits && now === 'working') put({ state: 'waiting' });
+      else if (!waits && now === 'waiting') put({ state: 'working' });
+    }, 300);
     await turn(to, c, `${brief}\n\n(Sent by the member's main assistant “${main}”.)`, '');
+    clearInterval(watch);
     const reply = c.messages.filter((m) => m.role === 'assistant').flatMap((m) => m.parts).filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n').trim();
     put({ state: c.stop ? 'stopped' : 'done', ended: new Date().toISOString(), told: true });
     const lead = agents.find((a) => a.name === main && a.main);

@@ -1,13 +1,14 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent } from 'react';
-import { api, type AgentView, type Attachment, type Command, type Message, type Part, type Permission, type QuestionRequest, type Session } from '../../api';
+import { api, type AgentView, type Attachment, type Command, type Errand, type Message, type Part, type Permission, type QuestionRequest, type Session } from '../../api';
 import {
-  abort, againOf, agentOf, asTyped, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, openDialog, openWindow, redoChat, rejectQuestion,
+  abort, againOf, agentOf, asTyped, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, loadTranscript, mainShown, openDialog, openErrand,
+  openWindow, redoChat, rejectQuestion,
   replyPermission, replyQuestion, resend, resendFrom, sessionTitle, shownMessages, splitAttachments, togglePanel, useStore, useT, type Chat,
   type Pending,
 } from '../../store';
 import {
   IconAlert, IconArrowDown, IconCheck, IconChevron, IconCopy, IconEdit, IconFiles, IconFolder, IconFork, IconHelp, IconPlus, IconRefresh, IconShare,
-  IconShield, IconGlobe, IconGrid, IconPhone, IconTerminal, IconWindow,
+  IconShield, IconGlobe, IconGrid, IconPhone, IconSparkles, IconTerminal, IconWindow,
 } from '../../icons';
 import { Mark, type MarkState } from '../../brand';
 import { isMac } from '../../platform';
@@ -273,7 +274,14 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   // What the agent waits for is brought into view, from where the view is
   // going: the message held at the top, while one is.
   const proposals = useProposals(agent.name, useStore((s) => s.session));
-  const waiting = [...chat.permissions.map((p) => p.id), ...chat.questions.map((q) => q.id), ...proposals.filter((s) => s.proposed).map((s) => s.id)].join(' ');
+  // In the main assistant's conversation, the errands of its that wait for the member are asked about here too.
+  const main = useStore(mainShown) === agent.name;
+  const errands = useStore((s) => s.errands);
+  const errandsWaiting = main ? errands.filter((e) => e.from === agent.name && e.state === 'waiting' && e.session) : [];
+  const waiting = [
+    ...chat.permissions.map((p) => p.id), ...chat.questions.map((q) => q.id), ...proposals.filter((s) => s.proposed).map((s) => s.id),
+    ...errandsWaiting.map((e) => e.id),
+  ].join(' ');
   useLayoutEffect(() => {
     const el = scroller.current;
     const card = el?.querySelector<HTMLElement>('.question, .permission');
@@ -435,6 +443,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
           {/* What the agent waits for comes right after the step that asks it. */}
           {chat.questions.map((q) => <QuestionCard key={q.id} request={q} />)}
           {chat.permissions.map((p) => <PermissionCard key={p.id} permission={p} />)}
+          {errandsWaiting.map((e) => <ErrandWaits key={e.id} errand={e} />)}
           {/* A schedule the assistant proposed here waits for the member too, once the turn is over. */}
           {!chat.busy && proposals.map((s) => (s.proposed ? <ProposalCard key={s.id} schedule={s} /> : <ScheduleNote key={s.id} schedule={s} />))}
           {(chat.busy || shown.length > 0) && (
@@ -1036,6 +1045,48 @@ function cardKeys(e: KeyEvent<HTMLElement>, escape: () => void) {
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
   // Moved before the key is taken in, the text lands in the box.
   document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus({ preventScroll: true });
+}
+
+/**
+ * An errand that waits for the member, shown in the main assistant's
+ * conversation: the member talks there, and the assistant that asks is in a
+ * conversation of its own. A permission it asks for is answered here; a
+ * question of its own is answered in its conversation, one click away.
+ */
+function ErrandWaits({ errand }: { errand: Errand }) {
+  const t = useT();
+  const chat = useStore((s) => chatOf(s, errand.agent, errand.session));
+  const [sent, setSent] = useState('');
+  // What it asks is in its conversation: read, when this window has not yet.
+  useEffect(() => {
+    if (!chat.loaded) void loadTranscript(errand.agent, errand.session);
+  }, [errand.agent, errand.session, chat.loaded]);
+  const answer = (id: string, response: 'once' | 'reject') => {
+    setSent(id);
+    void replyPermission(id, response, errand).finally(() => setSent(''));
+  };
+  return (
+    <div className="permission errand-waits" role="group" aria-label={t('errandWaits', { name: errand.agent })} data-errand={errand.id}>
+      <div className="permission-head">
+        <IconSparkles size={16} />
+        <b>{t('errandWaits', { name: errand.agent })}</b>
+      </div>
+      <div className="permission-text">{t('errandWaitsFor', { title: errand.title })}</div>
+      {chat.permissions.map((p) => (
+        <div key={p.id} className="errand-ask">
+          <pre className="permission-detail">{p.detail || p.patterns.join('\n')}</pre>
+          <div className="permission-actions">
+            <button type="button" className="btn primary" disabled={!!sent} onClick={() => answer(p.id, 'once')}>{t('permOnce')}</button>
+            <button type="button" className="btn ghost" disabled={!!sent} onClick={() => answer(p.id, 'reject')}>{t('permReject')}</button>
+          </div>
+        </div>
+      ))}
+      {chat.questions.length > 0 && <div className="permission-text">{t('errandWaitsAsks')}</div>}
+      <div className="permission-actions">
+        <button type="button" className="btn" onClick={() => openErrand(errand)}>{t('errandWaitsOpen')}</button>
+      </div>
+    </div>
+  );
 }
 
 function PermissionCard({ permission }: { permission: Permission }) {

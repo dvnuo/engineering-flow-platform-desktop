@@ -698,6 +698,8 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 /* In the conversation, right after the step that asks. */
 .thread .permission, .thread .question { margin: 12px 0; }
 /* A schedule the assistant proposed: what it asks, in the member's words, not code. */
+.errand-waits .permission-head { color: var(--primary); }
+.errand-ask { margin-bottom: 9px; }
 .proposal .permission-head { color: var(--primary); }
 .proposal .permission-tool { font-family: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proposal-prompt { font-family: inherit; max-height: 120px; }
