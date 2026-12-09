@@ -211,6 +211,22 @@ people know:
   files dropped on the window, and a screenshot pasted into the box, are
   attached too (a pasted picture is saved in the project folder's
   `uploads`). With the box empty, `↑` brings back the last message.
+  `Ctrl+Z` and `Ctrl+Y` (`⌘Z` and `⇧⌘Z` on a Mac) undo and redo what is being
+  written, the files and pasted texts beside it too; what an input method
+  composes is undone as one word, not letter by letter.
+- **A long pasted text.** A text of 10,000 characters or more pasted into
+  the box does not fill it: it is kept beside the message as a chip,
+  *Pasted text #1*, with its number of lines. A click opens it in the
+  Preview tab, where it is read whole, changed (the chip follows), copied,
+  saved as a file, or put back into the box as words. It goes with the
+  message whole, and the message shows the chip again: there it opens to be
+  read, and **Copy to draft** puts it beside the next message. Changing a
+  message, sending it again and `↑` keep its pasted texts. In the message's
+  own text it comes after what was typed, between a line
+  `--- Spark pasted text v1: {"id":…,"name":…,"length":…} ---` and a line
+  `--- End Spark pasted text ---`; the length is how the page finds its end
+  whatever the text contains, and a text that does not come back as long as
+  it was sent is shown as plain words, frame and all.
 - **A folder.** A folder inside the project folder is named where it is. A
   folder from elsewhere is copied into the project folder's
   `uploads\<name>` (`<name>-2` and on when that is taken), because the
@@ -257,6 +273,13 @@ people know:
   the view to the end. Text comes in evenly rather than in the chunks the
   stream delivers, and what appears or opens comes in with a short motion
   (none with animation effects turned off in Windows).
+- **Quoting a reply.** Words selected in a reply get a **Quote in reply**
+  button over them. It puts them at the end of what is being written as a
+  quotation (`> ` before each line), with the caret under it. Only the words
+  and code of one reply are quoted: not its steps, its buttons or a diagram,
+  and not a selection that runs into another message. While words are being
+  selected the view stays where it is though the reply is still being
+  written; a click that selects nothing changes nothing.
 - **Pictures.** A picture attached to a message or pasted into it shows as a
   small picture in the message, and so does a picture a reply shows from the
   project folder; a click opens it full size, where two buttons copy the
@@ -1591,6 +1614,7 @@ skills is replaced, when no conversation is busy.
 | `internal/desktop/files.go`, `internal/desktop/terminal.go`, `internal/terminal` | the Files and Terminal tabs: a folder of the project as the tree lists it, and the shell in the sandbox (the helper `terminal.py` and the lines it speaks) |
 | `internal/desktop/preview.go`, `internal/apps/preview.go`, `internal/sheet` | the Preview tab: what it is given of a file, pages and PDFs served to its frame by the apps' loopback server, and Excel workbooks read with the standard library |
 | `internal/desktop/take.go`, `internal/clipboard`, `frontend/src/store/take.ts`, `frontend/src/clipboard.ts`, `frontend/src/pictures.ts` | taking what the panel shows to this computer: a copy saved where the member says, a file and a picture on the clipboard as Windows and macOS keep them, and in the page the ways to copy each kind and an SVG drawn as a PNG |
+| `frontend/src/pastedText.ts`, `frontend/src/components/chat/PastedText.tsx`, `Quote.tsx`, `responseSelection.ts`, `typing.ts` | a long pasted text: how it travels in a message's text, its chip and its editor in the Preview tab; quoting the words selected in a reply; the undo steps of what is being written and where the caret goes after one |
 | `internal/lorica` | running `lor`: list, create, start, stop, remove, exec |
 | `internal/opencode` | OpenCode's HTTP API and event stream, over a `lor exec` runner |
 | `internal/chat` | one hub per agent: connect, sessions, messages, permissions, questions, the agent's instructions and skills, recovery |
@@ -1883,6 +1907,27 @@ on the clipboard or Go did. Then the conversation is opened in a window of
 its own, which saves and copies in the same ways. The run replaces what is
 on the clipboard of the computer it runs on.
 
+`-Script tools\smoke\quote-paste.js` quotes a reply and pastes a long text,
+from the page through Go and the stand-in OpenCode and back. Words of a
+reply are selected and the Quote button puts them into the box as a
+quotation. A text of 400 lines with Windows' line ends is pasted: it must
+become a chip and leave the box as it was, go with `Ctrl+Z` and come back
+with `Ctrl+Y`, open in the Preview tab whole, be changed there, and be saved
+as a file of exactly its bytes. The message is sent, and what comes back
+from the server must show the quotation and the chip with no frame in
+sight; the chip must open the text as it was sent, to the character, to
+read only, and from there go beside the next message.
+
+Three checks of the same run without the app. `tools/smoke/quote.js` and
+`tools/smoke/pasted-text.js` run in the page against its own stand-in: with
+`npm run dev` open in a browser, `await import('/@fs/<the repository>/tools/smoke/quote.js')`
+in the console (the second reads the page's own modules, so it runs nowhere
+else); each prints a PASS line for every thing it checked and ends with
+DONE, in the console and in the page's title. `node --test
+tools/smoke/pasted-text.test.mjs` (Node 24, which reads TypeScript) checks
+how a pasted text travels in a message's text: nested frames, line ends and
+spaces kept, a broken frame left as plain words.
+
 `-Script tools\smoke\mobile.js` drives the Mobile tab with the demo's
 stand-ins: BrowserStack switched on with the phones of this computer, the
 check in its card, the stand-in Appium started, checked (`driver doctor`) and
@@ -2055,6 +2100,18 @@ answers in its place), a paste into Excel, Word, a mail or a chat program
 looked at by a person, a real sandbox's files, and a Mac, where copying a
 file and a picture goes through `osascript` and was never run, nor was
 WKWebView's clipboard.
+
+Quoting a reply and long pasted texts (0.49.0, from a contributor's patch)
+ran in the page against its stand-in (`quote.js`, `pasted-text.js`, the
+three languages, light and dark; the caret after an undo, an input method's
+composition made of events, the view held while words are selected and
+following again after a click) and in the built app on Windows in demo mode
+(`tools\smoke\quote-paste.js`). Not tried: a real OpenCode, which has to
+give a message's text back exactly as sent for a pasted text to show as a
+chip again (the stand-in does; if a real one changes line ends or spaces the
+text shows as plain words with its frame), a real paste from the clipboard
+and a real input method (the script and the checks make the events), a
+selection made with a real pointer while a reply is written, a Mac.
 
 Spark apps (0.15.0) ran in the built app on Windows against the stand-in
 Portal. Not tried: a Mac (a sandboxed frame from the loopback address in

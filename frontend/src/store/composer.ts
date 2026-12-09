@@ -29,10 +29,15 @@ export function fillComposer(text: string) {
 
 const draftHistory = new Map<string, { undo: Draft[]; redo: Draft[]; group: string; at: number }>();
 
-export function setDraft(key: string, draft: Draft, group = '') {
+/**
+ * Changes what is being written in a conversation, as a step that can be
+ * undone. Changes of one group that follow each other within its window (in
+ * milliseconds) are one step: what is typed without a pause.
+ */
+export function setDraft(key: string, draft: Draft, group = '', within = 700) {
   const before = state.drafts[key] ?? emptyDraft;
   const history = draftHistory.get(key) ?? { undo: [], redo: [], group: '', at: 0 };
-  if (!group || history.group !== group || Date.now() - history.at > 700) history.undo.push(before);
+  if (!group || history.group !== group || Date.now() - history.at > within) history.undo.push(before);
   if (history.undo.length > 100) history.undo.shift();
   history.redo = [];
   history.group = group;
@@ -62,8 +67,18 @@ export function undoDraft(key: string, redo = false): boolean {
   if (!h || !next) return false;
   (redo ? h.undo : h.redo).push(state.drafts[key] ?? emptyDraft);
   h.group = '';
-  putDraft(key, next);
+  // A picture taken off the message lost the page's copy of it: given back, it is read from the project.
+  const files = next.files.map((f) => (f.preview && dropped.has(f.preview) ? { ...f, preview: undefined } : f));
+  putDraft(key, { ...next, files });
   return true;
+}
+
+const dropped = new Set<string>();
+
+/** Lets go of the page's own copy of a pasted picture that was taken off a message. */
+export function dropPreview(url: string) {
+  URL.revokeObjectURL(url);
+  dropped.add(url);
 }
 
 export function clearDraft(key: string) {

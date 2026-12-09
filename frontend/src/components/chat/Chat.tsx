@@ -16,7 +16,7 @@ import { copyText, Spinner } from '../Common';
 import { Composer } from './Composer';
 import { QuoteSelection } from './Quote';
 import { PasteChip } from './PastedText';
-import { serializePastes, splitPastes } from '../../pastedText';
+import { serializePastes, splitPastes, withoutFrames } from '../../pastedText';
 import { FindBar, type FindStart } from './Find';
 import { Attached, FileChip } from './Images';
 import { SidePanel } from '../panel/Panel';
@@ -207,6 +207,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   const [opening] = useState(() => chat.busy && chat.messages.filter((m) => m.role === 'user').length <= 1);
   const follow = useRef(!opening);
   const held = useRef(opening);
+  const paused = useRef(false); // following the reply is set aside while words are selected
   const [away, setAway] = useState(false);
   // What is on screen when the conversation opens is there already; only
   // what comes after it comes in with a motion.
@@ -333,8 +334,21 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
     const el = scroller.current;
     if (!el) return;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 90;
-    if (!held.current) follow.current = atBottom;
+    if (!held.current && !paused.current) follow.current = atBottom;
     setAway(!atBottom);
+  };
+
+  // Words of a reply being selected must not move under the pointer: the view
+  // stops following the reply for as long as they are, and follows it again
+  // after a click that selected nothing.
+  const holdView = (on: boolean) => {
+    if (on) {
+      if (follow.current) paused.current = true;
+      follow.current = false;
+    } else if (paused.current) {
+      paused.current = false;
+      onScroll();
+    }
   };
 
   const toEnd = () => {
@@ -449,7 +463,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
           start={finding} scroller={scroller} column={column} loaded={chat.loaded} onJump={jumped} onClose={() => setFinding(null)}
         />
       )}
-      <QuoteSelection root={scroller} onSelect={() => { follow.current = false; }} />
+      <QuoteSelection root={scroller} onHold={holdView} />
       {away && (
         <button type="button" className="jump" title={t('jumpToLatest')} onClick={toEnd}>
           <IconArrowDown size={16} />
@@ -660,7 +674,7 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
       <div className="msg-actions">
         <button
           type="button" className="icon-btn sm" title={t('copy')}
-          onClick={() => void copyText(again).then((ok) => {
+          onClick={() => void copyText(withoutFrames(again)).then((ok) => {
             setCopied(ok);
             setTimeout(() => setCopied(false), 1600);
           })}

@@ -2,8 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { chatKey, emptyDraft, getState, setDraft, focusComposer, useStore, useT } from '../../store';
 import { appendQuote, responseSelection } from './responseSelection';
 
-/** Captures the selected words before focus or a streaming render can replace them. */
-export function QuoteSelection({ root, onSelect }: { root: RefObject<HTMLDivElement | null>; onSelect: () => void }) {
+/**
+ * Words selected in a reply can be quoted into the message box. They are
+ * captured before focus or a streaming render can replace them. onHold says
+ * when the view has to stay where it is (a selection is being made, or is
+ * there) and when it no longer has to.
+ */
+export function QuoteSelection({ root, onHold }: { root: RefObject<HTMLDivElement | null>; onHold: (held: boolean) => void }) {
   const t = useT();
   const dialog = useStore((s) => s.dialog);
   const [picked, setPicked] = useState<{ text: string; range: Range; agent: string; session: string } | null>(null);
@@ -11,8 +16,8 @@ export function QuoteSelection({ root, onSelect }: { root: RefObject<HTMLDivElem
   const button = useRef<HTMLButtonElement>(null);
   const selecting = useRef(false);
   const dismissed = useRef(false);
-  const onPicked = useRef(onSelect);
-  onPicked.current = onSelect;
+  const hold = useRef(onHold);
+  hold.current = onHold;
   useEffect(() => { if (dialog) setPicked(null); }, [dialog]);
 
   useEffect(() => {
@@ -20,17 +25,18 @@ export function QuoteSelection({ root, onSelect }: { root: RefObject<HTMLDivElem
       if (selecting.current || dismissed.current || getState().dialog || !root.current) return;
       const found = responseSelection(root.current, window.getSelection());
       setPlace(null);
+      hold.current(!!found);
       if (!found) { setPicked(null); return; }
       const { agent, session } = getState();
       setPicked({ ...found, agent, session });
-      onPicked.current();
     };
     const down = (e: PointerEvent) => {
       if (button.current?.contains(e.target as Node)) return;
       dismissed.current = false;
       selecting.current = true;
       setPicked(null);
-      if (root.current?.contains(e.target as Node)) onPicked.current();
+      // A reply that is still being written must not move under the pointer.
+      if (root.current?.contains(e.target as Node)) hold.current(true);
     };
     const up = () => { selecting.current = false; read(); };
     const key = (e: KeyboardEvent) => {
@@ -39,18 +45,21 @@ export function QuoteSelection({ root, onSelect }: { root: RefObject<HTMLDivElem
         dismissed.current = true;
         setPicked(null);
         window.getSelection()?.removeAllRanges();
+        hold.current(false);
       } else if (e.shiftKey && e.key.startsWith('Arrow')) dismissed.current = false;
     };
     const blur = () => setPicked(null);
     document.addEventListener('selectionchange', read);
     document.addEventListener('pointerdown', down);
     document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', up);
     document.addEventListener('keydown', key, true);
     window.addEventListener('blur', blur);
     return () => {
       document.removeEventListener('selectionchange', read);
       document.removeEventListener('pointerdown', down);
       document.removeEventListener('pointerup', up);
+      document.removeEventListener('pointercancel', up);
       document.removeEventListener('keydown', key, true);
       window.removeEventListener('blur', blur);
     };
@@ -88,9 +97,16 @@ export function QuoteSelection({ root, onSelect }: { root: RefObject<HTMLDivElem
     dismissed.current = true;
     setPicked(null);
     window.getSelection()?.removeAllRanges();
+    onHold(false);
     focusComposer();
   };
-  return <button ref={button} type="button" className="quote-selection" data-action="quote-selection" title={t('quoteSelection')} aria-label={t('quoteSelection')}
-    style={{ left: place?.left ?? 0, top: place?.top ?? 0, visibility: place ? 'visible' : 'hidden' }}
-    onPointerDown={(e) => e.preventDefault()} onClick={quote}>{t('quoteSelection')}</button>;
+  return (
+    <button
+      ref={button} type="button" className="quote-selection" data-action="quote-selection" title={t('quoteSelection')} aria-label={t('quoteSelection')}
+      style={{ left: place?.left ?? 0, top: place?.top ?? 0, visibility: place ? 'visible' : 'hidden' }}
+      onPointerDown={(e) => e.preventDefault()} onClick={quote}
+    >
+      {t('quoteSelection')}
+    </button>
+  );
 }

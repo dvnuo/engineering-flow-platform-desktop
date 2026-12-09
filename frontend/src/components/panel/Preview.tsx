@@ -22,7 +22,7 @@ import { pngOf, pngOfSvg } from '../../pictures';
 import { IconCopy, IconDownload, IconFile, IconFolder, IconRefresh, IconWindow } from '../../icons';
 import { PointMenu, Spinner, type MenuAt, type MenuItem } from '../Common';
 import { Markdown } from '../chat/Tools';
-import { PastedTextEditor } from '../chat/PastedText';
+import { PastedTextEditor, pasteLabel } from '../chat/PastedText';
 
 /**
  * What a click in a reply asks for beyond following a link: a file of the
@@ -116,7 +116,10 @@ function takingOf(preview: PreviewState, t: Tell, body: RefObject<HTMLDivElement
   const picture = (png: () => Promise<Blob>): Way => ({ label: t('takeCopyPicture'), name: 'copy-picture', run: () => void takePicture(png) });
   const asPicture = (name: string, png: () => Promise<Blob>): Way => ({ label: t('takeSavePicture'), name: 'save-picture', run: () => void saveDrawn(name, png) });
   const base = (shown?.name ?? '').replace(/\.[^.]+$/, '') || 'picture';
-  if (source.kind === 'paste') saves.push({ label: t('takeSave'), name: 'save-paste', run: () => void saveDrawn(`${source.artifact.name}.txt`, shown?.text ?? source.artifact.content) });
+  if (source.kind === 'paste') {
+    const name = `${pasteLabel(source.artifact.name, t)}.txt`;
+    saves.push({ label: t('takeSave'), name: 'save-paste', run: () => void saveDrawn(name, shown?.text ?? source.artifact.content) });
+  }
   switch (shown?.kind) {
     // An empty file has no text to copy: Copy is then the file itself.
     case 'markdown':
@@ -236,7 +239,8 @@ function PreviewHead(props: { preview: PreviewState; taking: Taking; onContextMe
   const { preview, taking } = props;
   const { source, shown } = preview;
   const file = source.kind === 'file' ? source : null;
-  const name = shown?.name ?? (file ? file.path.split('/').pop() : '') ?? '';
+  const pasted = source.kind === 'paste' ? pasteLabel(source.artifact.name, t) : '';
+  const name = pasted || (shown?.name ?? (file ? file.path.split('/').pop() : '') ?? '');
   // Once it is known what the file is: until then Copy would say one thing and then another.
   const known = !!shown || !!preview.error;
   const copy = known ? taking.copies[0] : undefined;
@@ -244,8 +248,8 @@ function PreviewHead(props: { preview: PreviewState; taking: Taking; onContextMe
   return (
     <div className="preview-head" onContextMenu={props.onContextMenu}>
       <IconFile size={14} />
-      <div className="preview-name" title={file?.path ?? t('previewOfReply')}>
-        <span>{file || source.kind === 'paste' ? name : t('previewOfReply')}</span>
+      <div className="preview-name" title={file?.path ?? (pasted || t('previewOfReply'))}>
+        <span>{file || pasted ? name : t('previewOfReply')}</span>
         {shown && shown.size > 0 && <span className="preview-size">{sizeText(shown.size)}</span>}
       </div>
       {preview.loading && <Spinner />}

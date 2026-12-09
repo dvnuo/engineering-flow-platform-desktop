@@ -4,6 +4,20 @@ export const PASTE_THRESHOLD = 10000;
 export const pastedLines = (text: string) => text.split(/\r\n|\r|\n/).length;
 const marker = '\n\n--- Spark pasted text v1: ';
 const footer = '\n--- End Spark pasted text ---';
+const named = (n: number) => `Pasted text #${n}`;
+
+// randomUUID is there only in a secure context, which a page served under an app's own scheme need not be.
+const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
+/** A text pasted into a draft, under the first number no other one there has. */
+export function newPaste(others: readonly PastedText[], content: string): PastedText {
+  let n = 1;
+  while (others.some((p) => p.name === named(n))) n++;
+  return { id: newId(), name: named(n), content };
+}
+
+/** The number in a name given here, for the name to be said in the member's language; 0 for any other name. */
+export const pasteNumber = (name: string) => Number(/^Pasted text #(\d+)$/.exec(name)?.[1] ?? 0);
 
 export function serializePastes(text: string, pastes: readonly PastedText[] = []): string {
   return (pastes.length && !text.trim() ? 'Pasted text attachments:' : text) + pastes.map(({ id, name, content }) => `${marker}${JSON.stringify({ id, name, length: content.length })} ---\n${content}${footer}`).join('');
@@ -35,4 +49,10 @@ export function splitPastes(text: string): { text: string; pastes: PastedText[] 
     start = text.indexOf(marker, start + marker.length);
   }
   return { text, pastes: [] };
+}
+
+/** A message as its words alone: what was typed, then what was pasted, without the lines that frame it. */
+export function withoutFrames(text: string): string {
+  const { text: typed, pastes } = splitPastes(text);
+  return [typed, ...pastes.map((p) => p.content)].filter((part) => part !== '').join('\n\n');
 }
