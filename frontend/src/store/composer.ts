@@ -2,6 +2,7 @@
 
 import { api, type Attachment, type Command } from '../api';
 import { translate, type Lang } from '../i18n';
+import { beginsFramed, serializePastes, splitPastes } from '../pastedText';
 import { selectAgent } from './agents';
 import { agentOf, chatKey, emptyDraft, fail, set, state, t, toast, type Draft } from './core';
 
@@ -13,7 +14,7 @@ export function addToComposer(agent: string, text: string, files: Attachment[] =
   const key = chatKey(agent, state.agent === agent ? state.session : '');
   const draft = state.drafts[key] ?? emptyDraft;
   const fresh = files.filter((f) => !draft.files.some((o) => o.path === f.path));
-  setDraft(key, { text: draft.text.trim() ? `${draft.text.trimEnd()}\n\n${text}` : text, files: [...draft.files, ...fresh] });
+  setDraft(key, { ...draft, text: draft.text.trim() ? `${draft.text.trimEnd()}\n\n${text}` : text, files: [...draft.files, ...fresh] });
   if (state.agent !== agent || state.view !== 'agents') selectAgent(agent, state.agent === agent ? state.session : '');
   set({ seed: { nonce: state.seed.nonce + 1 } });
 }
@@ -21,15 +22,76 @@ export function addToComposer(agent: string, text: string, files: Attachment[] =
 /** Puts text into the composer of the open conversation for the user to edit and send. */
 export function fillComposer(text: string) {
   const key = chatKey(state.agent, state.session);
-  setDraft(key, { ...(state.drafts[key] ?? emptyDraft), text });
+  const parsed = splitPastes(text);
+  // The words are replaced; what is beside them stays, the texts pasted there as the files do.
+  const draft = state.drafts[key] ?? emptyDraft;
+  const kept = draft.pastes ?? [];
+  setDraft(key, { ...draft, text: parsed.text, pastes: [...kept, ...parsed.pastes.filter((p) => !kept.some((k) => k.id === p.id))] });
   set({ seed: { nonce: state.seed.nonce + 1 } });
 }
 
-export function setDraft(key: string, draft: Draft) {
+const draftHistory = new Map<string, { undo: Draft[]; redo: Draft[]; group: string; at: number }>();
+
+/**
+ * Changes what is being written in a conversation, as a step that can be
+ * undone. Changes of one group that follow each other within its window (in
+ * milliseconds) are one step: what is typed without a pause.
+ */
+export function setDraft(key: string, draft: Draft, group = '', within = 700) {
+  const before = state.drafts[key] ?? emptyDraft;
+  const history = draftHistory.get(key) ?? { undo: [], redo: [], group: '', at: 0 };
+  if (!group || history.group !== group || Date.now() - history.at > within) history.undo.push(before);
+  if (history.undo.length > 100) history.undo.shift();
+  history.redo = [];
+  history.group = group;
+  history.at = Date.now();
+  draftHistory.set(key, history);
+  putDraft(key, draft);
+}
+
+function putDraft(key: string, draft: Draft) {
+  const preview = state.preview;
+  const source = preview?.source;
+  const artifact = source?.kind === 'paste' && source.draftKey === key
+    ? draft.pastes?.find((p) => p.id === source.artifact.id) ?? state.drafts[key]?.pastes?.find((p) => p.id === source.artifact.id) : undefined;
   const drafts = { ...state.drafts };
-  if (!draft.text && draft.files.length === 0) delete drafts[key];
+  if (!draft.text && draft.files.length === 0 && !draft.pastes?.length) delete drafts[key];
   else drafts[key] = draft;
-  set({ drafts });
+  set({ drafts, ...(preview && source?.kind === 'paste' && artifact ? {
+    preview: { ...preview, source: { ...source, artifact }, shown: { kind: 'text', name: artifact.name, text: artifact.content, size: new TextEncoder().encode(artifact.content).length } },
+  } : {}) });
+}
+
+/** Draft text and artifact changes undo together, including edits in Preview. */
+export function undoDraft(key: string, redo = false): boolean {
+  const h = draftHistory.get(key);
+  const from = redo ? h?.redo : h?.undo;
+  const next = from?.pop();
+  if (!h || !next) return false;
+  (redo ? h.undo : h.redo).push(state.drafts[key] ?? emptyDraft);
+  h.group = '';
+  // A picture taken off the message lost the page's copy of it: given back, it is read from the project.
+  const files = next.files.map((f) => (f.preview && dropped.has(f.preview) ? { ...f, preview: undefined } : f));
+  putDraft(key, { ...next, files });
+  return true;
+}
+
+const dropped = new Set<string>();
+
+/** Lets go of the page's own copy of a pasted picture that was taken off a message. */
+export function dropPreview(url: string) {
+  URL.revokeObjectURL(url);
+  dropped.add(url);
+}
+
+export function clearDraft(key: string) {
+  draftHistory.delete(key);
+  putDraft(key, emptyDraft);
+}
+
+export function moveDraftHistory(from: string, to: string) {
+  const history = draftHistory.get(from);
+  if (history) { draftHistory.set(to, history); draftHistory.delete(from); }
 }
 
 /** Adds files to what is being written in a conversation. */
@@ -102,7 +164,8 @@ const attachedLabels = ['en', 'zh-Hans', 'zh-Hant-HK'].map((lang) => translate(l
 
 /** The text that is sent for a message with files: the files are named by their paths in the sandbox. */
 export function withAttachments(text: string, files: Attachment[]): string {
-  const body = text.trim();
+  const parsed = splitPastes(text);
+  const body = serializePastes(parsed.text.trim(), parsed.pastes);
   if (files.length === 0) return body;
   const list = `${t('attachedFiles')}\n` + files.map((a) => `- ${a.path}`).join('\n');
   return body ? `${body}\n\n${list}` : list;
@@ -135,7 +198,9 @@ export function splitAttachments(text: string): { body: string; files: Attachmen
 export function asTyped(text: string, commands: Command[]): { ran?: Command; typed: string; again: string } {
   const ran = commands.find((c) => c.lead && text.startsWith(c.lead));
   if (!ran?.lead) return { typed: text, again: text };
-  const typed = `/${ran.name} ${ran.words ? text.slice(ran.lead.length).trim() : ''}`.trim();
+  const words = ran.words ? text.slice(ran.lead.length).trim() : '';
+  // A pasted text sent as a command's only words comes back without the blank line its frame begins after.
+  const typed = words ? `/${ran.name}${beginsFramed(words) ? '\n\n' : ' '}${words}` : `/${ran.name}`;
   return { ran, typed, again: ran.words ? typed : text };
 }
 

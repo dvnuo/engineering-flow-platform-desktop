@@ -1,15 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { api, type AgentView, type Attachment, type Command, type Model } from '../../api';
 import {
-  abort, asTyped, attachPasted, chatKey, compactChat, contextUse, effortLabel, effortOf, emptyDraft, fail, getState, modelChoices, modelOf, send,
-  setDraft, setEffort, setModel, splitAttachments, useStore, useT, type Chat,
+  abort, asTyped, attachPasted, chatKey, clearDraft, compactChat, contextUse, dropPreview, effortLabel, effortOf, emptyDraft, fail, getState, modelChoices,
+  modelOf, send, setDraft, setEffort, setModel, splitAttachments, undoDraft, useStore, useT, type Chat,
 } from '../../store';
 import { builtInFor, builtIns, type BuiltIn } from '../../commands';
 import { useChatLook } from '../../chatlook';
+import { newPaste, PASTE_THRESHOLD, serializePastes, splitPastes } from '../../pastedText';
+import { isMac } from '../../platform';
 import type { Key } from '../../i18n';
 import { IconArrowUp, IconFile, IconFolder, IconPlus, IconStop } from '../../icons';
 import { Menu, type MenuItem } from '../Common';
 import { ComposerFile } from './Images';
+import { PasteChip } from './PastedText';
+import { changedEnd, useUndoStep } from './typing';
 
 const noCommands: Command[] = [];
 const noLevels: string[] = [];
@@ -87,6 +91,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
   const key = chatKey(agent.name, session);
   const draft = useStore((s) => s.drafts[key]) ?? emptyDraft;
   const { text, files } = draft;
+  const pastes = draft.pastes ?? [];
   const [pick, setPick] = useState(0);
   const [menuOff, setMenuOff] = useState(false); // the user closed the slash menu with Escape
   const single = useStore((s) => s.single !== null);
@@ -104,7 +109,11 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
 
   // The draft as it is now: a handler may run before the next render.
   const current = () => getState().drafts[key] ?? emptyDraft;
-  const setText = (value: string) => setDraft(key, { ...current(), text: value });
+  const step = useUndoStep('typing');
+  const setText = (value: string) => {
+    const { group, within } = step.of();
+    setDraft(key, { ...current(), text: value }, group, within);
+  };
   const setFiles = (list: Attachment[]) => setDraft(key, { ...current(), files: list });
 
   // A suggestion chip, an undone message or a dropped file fills the box; the user still decides to send.
@@ -195,24 +204,24 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
     area.current?.focus();
   };
 
-  const canSend = (text.trim().length > 0 || files.length > 0) && agent.sandbox !== 'missing';
+  const canSend = (text.trim().length > 0 || files.length > 0 || pastes.length > 0) && agent.sandbox !== 'missing';
 
   const submit = () => {
     // The app's own commands do not wait for a turn to end: /undo stops one.
     const own = builtInFor(text);
-    if (own && files.length === 0) {
+    if (own && files.length === 0 && pastes.length === 0) {
       setText('');
       void own.command.run(own.args, t);
       return;
     }
     if (!canSend) return;
-    const message = text;
+    const message = serializePastes(current().text, current().pastes);
     // A pasted picture's preview is the page's own and goes no further.
     const attached = files.map(({ preview, ...file }) => {
       if (preview) URL.revokeObjectURL(preview);
       return file;
     });
-    setDraft(key, emptyDraft);
+    clearDraft(key);
     // While a turn runs, the message joins it: OpenCode reads it at the turn's next step.
     void send(message, attached);
   };
@@ -223,24 +232,41 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
       const m = chat.messages[i];
       if (m.role !== 'user') continue;
       const said = m.parts.filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n');
-      return asTyped(splitAttachments(said).body, commands).again; // a command OpenCode ran, as typed
+      return asTyped(splitAttachments(said).body, commands).again; // includes artifact content for recall
     }
     return '';
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return; // an input method is still composing
+    // What is written is kept in the store, with the texts pasted beside it,
+    // so the store undoes it; the caret goes to where the words changed.
+    const mod = isMac ? e.metaKey : e.ctrlKey;
+    const letter = e.key.toLowerCase();
+    if (mod && !e.altKey && (letter === 'z' || (!isMac && letter === 'y'))) {
+      e.preventDefault();
+      const was = current().text;
+      if (!undoDraft(key, e.shiftKey || letter === 'y')) return;
+      const now = current().text;
+      if (now !== was) {
+        const el = e.currentTarget;
+        const at = changedEnd(was, now);
+        requestAnimationFrame(() => el.setSelectionRange(at, at));
+      }
+      return;
+    }
     if (e.key === 'Escape' && !menuOpen && chat.busy) {
       e.preventDefault();
       void abort();
       return;
     }
     // An empty box takes back what was said last, to change it and send it again.
-    if (e.key === 'ArrowUp' && !text && files.length === 0 && !menuOpen) {
+    if (e.key === 'ArrowUp' && !text && files.length === 0 && pastes.length === 0 && !menuOpen) {
       const said = lastSaid();
       if (said) {
         e.preventDefault();
-        setText(said);
+        const parsed = splitPastes(said);
+        setDraft(key, { ...current(), text: parsed.text, pastes: parsed.pastes });
       }
       return;
     }
@@ -302,9 +328,28 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
     { label: t('attachFolder'), hint: t('attachFolderHint'), icon: <IconFolder size={15} />, name: 'attach-folder', onSelect: () => void attachFolder() },
   ];
 
-  // A pasted screenshot or copied file is attached. Text that comes with a
-  // picture of itself (cells copied from a spreadsheet) is pasted as text.
+  // A long text is kept beside the message, as a chip that opens it, and goes
+  // with the message whole. A pasted screenshot or copied file is attached.
+  // Text that comes with a picture of itself (cells copied from a
+  // spreadsheet) is pasted as text.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const content = e.clipboardData.getData('text/plain');
+    if (content.trim().length >= PASTE_THRESHOLD) {
+      e.preventDefault();
+      const el = e.currentTarget;
+      const before = current();
+      const existing = before.pastes ?? [];
+      const start = el.selectionStart;
+      setDraft(key, {
+        ...before, text: before.text.slice(0, start) + before.text.slice(el.selectionEnd),
+        pastes: [...existing, newPaste(existing, content)],
+      });
+      requestAnimationFrame(() => {
+        el.focus();
+        el.setSelectionRange(start, start);
+      });
+      return;
+    }
     const pasted = [...e.clipboardData.files];
     if (pasted.length === 0 || e.clipboardData.getData('text/plain')) return;
     e.preventDefault();
@@ -313,7 +358,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
 
   const unattach = (path: string) => {
     const gone = current().files.find((x) => x.path === path);
-    if (gone?.preview) URL.revokeObjectURL(gone.preview);
+    if (gone?.preview) dropPreview(gone.preview);
     setFiles(current().files.filter((x) => x.path !== path));
   };
 
@@ -399,6 +444,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
         </div>
       )}
       <div className="composer">
+        {pastes.length > 0 && <div className="attachments">{pastes.map((p) => <PasteChip key={p.id} artifact={p} draftKey={key} />)}</div>}
         {files.length > 0 && (
           <div className="attachments">
             {files.map((f) => (
@@ -412,6 +458,8 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
           onChange={(e) => change(e.target.value)}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
+          onCompositionStart={step.onCompositionStart}
+          onCompositionEnd={step.onCompositionEnd}
         />
         <div className="composer-bar">
           <Menu items={plus} className="icon-btn plus-btn" up title={t('attach')} disabled={copying}>

@@ -438,6 +438,15 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .presence.working .mark, .presence .mark.reacting { opacity: 1; }
 .jump { position: absolute; bottom: 10px; left: calc(50% - 15px); z-index: 5; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center; color: var(--muted); animation: rise 0.16s ease-out; }
 .jump:hover { color: var(--text); }
+.quote-selection { position: fixed; z-index: 20; max-width: calc(100vw - 16px); padding: 5px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); font: 13px/1.5 var(--font); box-shadow: var(--shadow); --wails-draggable: no-drag; }
+.quote-selection:hover { background: var(--hover); }
+.paste-open { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 2px 0; font: inherit; text-align: left; min-width: 0; }
+.paste-open > span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.paste-open .muted { white-space: nowrap; }
+.pasted-chip { white-space: normal; }
+.pasted-editor { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.pasted-editor-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border); }
+.pasted-editor textarea { flex: 1 1 auto; min-height: 160px; width: 100%; resize: none; border: 0; outline: none; padding: 12px; background: var(--bg); color: var(--text); font: 13px/1.6 var(--mono); tab-size: 4; user-select: text; }
 /* Find in the conversation (Ctrl+F): a small bar over its top right corner. */
 .find-bar { position: absolute; top: 8px; right: 18px; z-index: 6; display: flex; align-items: center; gap: 1px; height: 34px; padding: 0 4px 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); animation: rise 0.14s ease-out; }
 .find-bar input { width: 190px; border: none; outline: none; background: none; padding: 0; color: var(--text); user-select: text; }

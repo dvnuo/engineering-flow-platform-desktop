@@ -13,7 +13,10 @@ export type {
 export { boot, saveSettings } from './boot';
 export { openApp, openConnector, setView, togglePane } from './views';
 export { closePanel, loadBrowserProfiles, openPanel, patchTrial, putBrowser, putBrowserProfiles, setTrial, showPreview, togglePanel } from './panel';
-export { addToComposer, againOf, asTyped, attachDropped, attachPasted, fillComposer, focusComposer, setDraft, setDragging, splitAttachments, withAttachments } from './composer';
+export {
+  addToComposer, againOf, asTyped, attachDropped, attachPasted, clearDraft, dropPreview, fillComposer, focusComposer, setDraft, setDragging, splitAttachments,
+  undoDraft, withAttachments,
+} from './composer';
 export { addAgent, connect, newChat, openSession, refreshAgents, removeAgent, selectAgent, stopAgent } from './agents';
 export { contextUse, effortCommand, effortLabel, effortOf, modelChoices, modelOf, setEffort, setModel } from './models';
 export { abort, clearFind, deleteSession, dropPending, loadSessions, loadTranscript, openFound, rejectQuestion, renameSession, replyPermission, replyQuestion, resend, resendFrom, send } from './chats';
