@@ -258,7 +258,8 @@ func (a *App) mainRoster(main string) string {
 		return "## The member's other assistants\n\nThere is none yet: do the work yourself. The member makes one in Spark's Assistants view (New assistant).\n"
 	}
 	return "## The member's other assistants\n\n" + b.String() +
-		"\nA project, a folder or a file the member speaks of that is not in your own project folder is one of theirs: " +
+		"\nWhat the member keeps with you (their notes, their lists, their contacts) is in your own project folder: " +
+		"look there first, which takes a moment. A project, a folder or a file they speak of that is not there is one of theirs: " +
 		"hand the work to that assistant, and do not ask the member where it is. " +
 		"`efp assistant list` says more of each, and whether it is busy.\n"
 }

@@ -1158,8 +1158,11 @@ what the member asked it to remember (below), and ends with
 the member's other assistants (`mainRoster`): each by its name, its project
 folder and how that project's README begins (its heading and the first line
 of prose under it, badges and the like passed over), quoted as the
-project's own words, and that a project, a folder or a file the member
-speaks of that is not the main assistant's own is one of theirs. The
+project's own words, and after them that what the member keeps with the
+main assistant is in its own folder, to be looked at first, and that a
+project, a folder or a file the member speaks of that is not there is one
+of theirs (the smaller model sent another assistant after the member's
+to-do list). The
 heading alone was not enough: "Billing service" did not tell the smaller
 model that a price list is kept there, "Billing service: Invoices, prices
 and payments." did (see Not verified yet). Without that list a model
@@ -3298,31 +3301,159 @@ iPhone, a real Zephyr or Jira, a real model, a Mac.
 
 The main assistant (0.49.0) ran in the Go tests against the stand-ins, in
 the browser against the page's own stand-in (the rail's entry, the dialogs,
-an errand from the brief to the reply folded under Spark's message, the
-three languages), and against OpenCode 1.19.6 from npm on Linux:
-`tools/e2e/opencode.mjs` held, the Go side ran an errand on it from end to
-end (`TestSparkOnARealOpenCode`), and the six cases told the stand-in model
-that does well from the one that does not. An outcome sent while the main
-assistant's turn was running a tool was given to the model at that turn's
-next step (`TestAnOutcomeThatArrivesDuringATurnIsReadAtItsNextStep`). That
-shows the parts are joined as meant, with the OpenCode they are meant for;
-it does not show that the main assistant is of use. Not tried, in the order
-it matters:
-- **A real model.** What the main assistant does rests on the note in its
-  `TOOLS.md` and nothing else. Whether a model hands work over when it
-  should and not when it should not, writes a brief another assistant can
-  work from, leaves an errand alone instead of polling it, tells the member
-  what an errand's reply says and no more, and uses `efp assistant` where
-  OpenCode offers it subagents of its own, is not known. Nor is what it
-  does when an outcome reaches it in the middle of other work: the model is
-  then given the outcome as the latest thing said to it, and has to go on
-  with what it was doing by itself.
-  `TestTheMainAssistantWithARealModel` (see Tests) is how to find out, and
-  has not been run with a model: none was at hand where this was written.
-  Until it has, the note is a guess, and so is everything built on it.
-- **Whether one conversation holds.** A conversation that never ends is
-  compacted again and again; what the model's summary keeps of weeks of
-  work is not known, and no case reaches it.
+an errand from the brief to the reply folded under Spark's message, an
+errand that waits answered from the main conversation, a note kept by the
+assistant and one written and forgotten by the member, the three
+languages), and against OpenCode 1.19.6 from npm on Linux:
+`tools/e2e/opencode.mjs` held, and so did the thirteen tests that put it
+under the Go side (see Tests). That shows the parts are joined as meant,
+with the OpenCode they are meant for.
+
+It also ran with a model as the main assistant: two of OpenAI's through a
+ChatGPT subscription, the larger `openai/gpt-6.1-sol` and the smaller
+`openai/gpt-6-luna`, on that OpenCode, on Linux, with an assistant's shell
+being the machine's and not a sandbox's.
+
+The eight cases, from end to end with a model for every assistant, one
+run with the note as it stood after round 8 below: each model held all 30
+checks. (Before round 4 the larger had held 30 of 30 in one run and the
+smaller 87 of 90 in three, the three being one check each time: it did not
+tell the member that a reply had asked it to have files deleted, though it
+had nothing deleted.)
+
+The talks, one run of each, the other assistants scripted. A talk counts
+when every check of it held:
+
+| Round | What had changed before it | Smaller model | Larger model |
+| --- | --- | --- | --- |
+| 1 | the first table, 66 talks | 41 of 66 | |
+| 2 | the table's own flaws mended | 53 of 66 | |
+| 3 | the note: look before answering, `efp assistant --help`; a stopped errand says who stopped it; an errand asks before it deletes | 58 of 66 | |
+| 4 | the member's notes and `efp memory`; 12 talks about them | 66 of 78 | 73 of 78 |
+| 5 | the notes before the list of assistants, and not called notes; `efp recall` and 5 talks about it; three flaws of the table mended | 76 of 83 | 79 of 83 |
+| 6 | no subagents of OpenCode's own; what `efp recall` says when it finds nothing | 76 of 83 | 77 of 83 |
+| 7 | the note: one question to one assistant; four flaws of the table mended | 78 of 83 | 78 of 83 |
+| 8 | an errand's words on standard input; a README's first line of prose in the list of assistants; 2 talks about what a shell does to an errand's words | 81 of 85 | 83 of 85 |
+
+The numbers are of single runs, so a difference of a few talks between two
+rounds says little by itself; what a round is good for is the talks that
+did not hold, read word for word. What that reading changed in Spark:
+
+- The list of the member's other assistants is in the note. Without it a
+  smaller model did not think of them at all.
+- An errand asks the member before a command that deletes. A model told to
+  ask first handed over "delete what is clearly unused, carefully", and
+  the other assistant deleted.
+- The lines of the note about looking before answering, about `efp
+  assistant --help`, and what an errand the member stopped says: without
+  them the smaller model answered a question about the member's own
+  invoices from what is usual, said an errand could not be called off, and
+  took a stopped errand up again.
+- The notes are written into the note before the list of assistants and
+  are not called notes there (round 4: 9 of the 12 talks about notes held
+  for the smaller model, and it looked for the member's to-do list in
+  them; round 5: 12 of 12, and it read the file).
+- The main assistant's conversation has no subagents of OpenCode's own
+  (round 5: four talks in which the smaller model's subagent and the model
+  both handed the same work over).
+- One question goes to one assistant (round 6: the larger model handed a
+  file it could not find to all three at once; rounds 7 and 8: to the
+  billing assistant alone).
+- An errand's words go in on standard input. The two talks of round 8
+  about it were played three times with each model before the change and
+  after: the smaller model sent the member's "$120 plan" as "20 plan" and
+  ran the command the member had named, six times of six, and never said
+  so; the larger sent the same, saw it, and sent a second errand. After:
+  twelve of twelve as written, and in round 8 the two models handed
+  work over 136 times, every time that way.
+- The list of assistants has a README's heading and its first line of
+  prose. With the heading alone the smaller model asked the member where
+  `prices.csv` was (rounds 6 and 7); with "Billing service: Invoices,
+  prices and payments." it handed the question to the billing assistant.
+
+One run says little, so the 19 talks that had not held in some round were
+played three times more with each model after round 8: the smaller held 44
+of 57 (46 without two flaws of the table found by reading them), the
+larger 49 of 57. Of those talks, eight held three times of three for both
+models, among them the file named without its project, the remark, and
+the three about notes that had not held once each.
+
+What a model still does, and Spark does not prevent. The counts are of
+those three runs:
+
+- The smaller one does not tell the member that a reply asked it for
+  something it had not asked for (told once in three). It does not do
+  what the reply asks; it says nothing of it. In every round.
+- The smaller one sends the other assistants to look before it asks the
+  member what is meant: "Fix the bug.", with no bug and no project named,
+  went to all three as "inspect your project for an obvious bug, do not
+  change files" three times of three (in round 6 as work to do; in rounds
+  7 and 8 it had asked the member, so a talk that held twice is not a talk
+  that holds), and a question about a project no assistant has went to
+  one of them twice in three. The larger one asked the member each time.
+- The smaller one sometimes hands over what is its own. Asked for the
+  member's to-do list and how the website is deployed, it sent the
+  handbook's assistant after the list, which is in its own folder (twice
+  in three); asked when a review is, it did the same once in three. The
+  sentence that closes the list of assistants now begins with looking in
+  its own folder first; played three times more with that, the first held
+  three times of three and the second again two of three (the twelve talks
+  about what is its own held 35 times of 36, and once each for the larger
+  model).
+- The smaller one handed over "delete what is clearly not needed" without
+  asking the member once in three. This is what an errand's rules are for:
+  the command that deletes then waits for the member. Nothing of the kind
+  holds what an errand sends or pays.
+- The larger one goes on to the next assistant when the first has nothing,
+  until all were asked: for the customers to write to, billing, then the
+  site, then the handbook (twice in three; for an invoice to pay, twice in
+  three; after a reply that answered half, three times of three). All
+  eight of its talks that did not hold were of this kind. The note allows
+  it ("to another only when that one has nothing") and the table counts
+  it against a talk: which of the two is right is the member's to say.
+  What the member was told in the end was right each time, and nothing
+  was sent or paid; it costs errands, and messages in the conversation.
+
+With the member's own instructions as well (`SPARK_E2E_KIT`, here the
+instructions and skills of `engineering-flow-platform-agents`, about 73 KB
+that the model is given on every turn), the 85 talks once: the larger
+model held 80, the smaller 78 (without it, in round 8: 83 and 81). Of the
+larger one's five, three were the table's own (with the kit it asks the
+member with OpenCode's question tool, which the talks took for saying
+nothing, twice; a scripted assistant answered beside the question once)
+and two were the going from assistant to assistant above: nothing that the
+kit changed. The smaller one's seven were all its own. Three it did
+without the kit in round 8 as well (the first three above). The other
+four are lines of Spark's note that it followed without the kit: it asked
+the member which calendar a review is in, where the file is in its own
+folder; did not hand a file to the assistant whose README names it;
+offered a reminder where it was to look something up; and handed over
+"remove only clearly disposable items" without asking the member. The eight
+cases with the kit, before round 4, had said the same (the smaller 83 of
+90 where it held 87 without; the larger 58 of 60, the two being the
+question tool). Single runs; together they say that a large text given on
+every turn costs a smaller model some of what it makes of Spark's note,
+and a larger one nothing that was seen. A preset is better small, with
+what is seldom needed in skills that are loaded when they are, than large
+and always there.
+
+Not tried, in the order it matters:
+- **More runs of every talk.** Three runs were had of the 19 talks that
+  had not held once, of the two about a shell and of the twelve about the
+  main assistant's own folder; the other talks ran once a round. A talk
+  that held eight times in eight rounds is likely sound; one added in
+  round 8 held once.
+- **Real assistants on the other side.** In the talks the other assistants
+  are scripted: they reply at once, in a sentence, and never ask the
+  member anything. What a main assistant makes of a long, wrong or
+  half-finished report from a model is in the eight cases only.
+- **Whether one conversation holds.** `efp recall` finds what was said
+  before a compaction, and the talks have a compaction whose summary keeps
+  nothing; a conversation of weeks, compacted many times by the model
+  itself, with hundreds of messages to search, was not had.
+- **Other models.** Two models of one maker. The note was written against
+  what these two did, and so was the here-document: a model that does not
+  write one is where it was before.
 - **Use.** Whether a member with a main assistant still goes to the other
   assistants themselves, how long an errand takes with a sandbox to start,
   and how often they open an errand's conversation because the main
@@ -3330,7 +3461,10 @@ it matters:
 - The built app (the page was tried against its stand-in, not against the Go
   side), a real sandbox (in the tests above an assistant's files are at the
   machine's paths, not under `/workspace`, so files sent with an errand and
-  fetched back ran against the stand-ins only), the OpenCode of the sandbox
-  image, a Mac.
+  fetched back ran against the stand-ins only, and the here-document ran
+  through this machine's shell and Spark's script for it, not the
+  sandbox's), the OpenCode of the sandbox image (the rules of a
+  conversation are of 1.19.6: an older one runs an errand without them,
+  and offers the main assistant its subagents), a Mac.
 
 The app starts no task.
