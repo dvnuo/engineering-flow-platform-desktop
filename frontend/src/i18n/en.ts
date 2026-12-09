@@ -669,7 +669,7 @@ export const en: typeof hans = {
   appNewWhat: 'What it does',
   appNewWhatHint: 'A sentence or two; the assistant writes it from this, and you go on in the conversation.',
   appNewCreate: 'Create and hand to the assistant',
-  appNewPrompt: 'Make the Spark app in {path}: {what}\n\nRead /workspace/.spark/spark-apps.md first: it says how a Spark app is written, and /workspace/.spark/example-app is a whole one. The folder holds a page that opens already; keep "type": "spark" in its efp-app.json, and add to "permissions" only what the app needs. Try it yourself with efp app as you go: open it, read its page and errors, use it, look at a picture of it (efp app --help). Tell me when it is ready, and I will try it beside our conversation.',
+  appNewPrompt: 'Make the Spark app in {path}: {what}\n\nRead /workspace/.spark/spark-apps.md first: it says how a Spark app is written, and /workspace/.spark/example-app is a whole one. The folder holds a page that opens already; keep "type": "spark" in its efp-app.json, and add to "permissions" only what the app needs. Lay its pages out with the parts of Spark\'s kit alone, as the guide\'s "Laying out a page" says. Try it yourself with efp app as you go: open it, read its page and errors, use it, look at a picture of it (efp app --help); efp app check measures the layout and must find nothing out of line. Tell me when it is ready, and I will try it beside our conversation.',
   appContinuePrompt: 'In the Spark app in {path} ({name}): ',
   appNewMade: '{name} is made. The message to {agent} is in the message box: check it, then send it.',
   appMadeWith: '{agent} · {path}',

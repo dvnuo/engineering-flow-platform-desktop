@@ -767,15 +767,40 @@ process. **Open an app from a folder…** runs one from this computer, for its
 author. How to write one: `docs/APPS.md`; a whole example:
 `examples/apps/hello`.
 
+An app's pages are laid out with the parts of Spark's own style sheet
+(`internal/apps/sdk/spark-app.css`, served to every app as
+`_spark/spark-app.css`), so that an app has no layout of its own to write:
+two shapes of page (a column of cards; a bar, a list and what is chosen),
+buttons, inputs and selects of one height, a labelled field (`.field`),
+fields side by side whose labels, controls and hints each stay on one line
+whatever wraps (`.form`), settings with their labels beside them (`.fields`),
+tables whose headings stand over their columns and whose cells a control
+fills, notices, pills, an empty state, dialogs, menus, tabs. The guide's
+"Laying out a page" gives the rules and pages to copy, a new app's first page
+names the parts in a comment, and the examples in `examples/apps` are built
+from the parts alone. `internal/apps/kit_test.go` keeps the guide and the
+hello example to parts the kit has.
+
 An app being made is tried beside its assistant's conversation
 (`internal/appdev`, `frontend/src/trial.ts`, `components/panel/Trial.tsx`). **Try** opens it in the
 **App** tab of the side panel, under the same rules and questions as a
 published app, and loads it again by itself when its files change; what it
 throws or logs as an error shows in a bar under it, with **Send to
 assistant**. The assistant tries it too, with `efp app` in its sandbox (open,
-logs, the page as text with numbered parts, click, type, press, scroll,
-wait, a picture), a command Spark answers itself over the same channel as the
-tools on this PC, for an app in that assistant's project only. While the
+logs, the page as text with numbered parts, the layout measured, click,
+type, press, scroll, wait, a picture), a command Spark answers itself over
+the same channel as the tools on this PC, for an app in that assistant's
+project only. `efp app check` measures the page as it stands (`check` in
+`internal/apps/sdk/dev.js`) and says in words what is out of line, with the
+numbers and what puts each right: controls of one row that differ in height
+or stand at different heights, words above a control that do not start where
+it does, what sticks out of its box or of the page or is cut off, controls
+that overlap or nearly touch, a tick box that is not on a line with its
+words, a field too narrow to show what is in it, a field of a form that holds
+two controls or two hints, words that do not fit their button, words under
+11px. What a folded part of the page hides is left out. So an assistant puts a crooked page right without
+looking at a picture; `efp app open` says how many things the check counts.
+It measures and does not judge the look as a whole, which a picture shows. While the
 assistant drives the app, its calls to the member's files, phones, connectors
 and model are held back unless the member allows them in the panel, and calls that need the
 member's own click are refused. The member can mark places on the page
@@ -1854,8 +1879,10 @@ go test ./internal/browser
 `-Script tools\smoke\trial.js` makes a new app in the demo assistant's
 project, writes its page as the assistant would, and drives it with
 `efp app` through the assistant's request folder, as the sandbox's command
-does: open, page, type, click (which must show the error the page logs),
-wait, logs, a picture (`efp app shot`, and the marks' picture into the
+does: open and check on a page written out of line (controls of two heights
+under headings set by widths in pixels, which the check must measure), check
+again on the page laid out with the kit (nothing out of line), page, type,
+click (which must show the error the page logs), wait, logs, a picture (`efp app shot`, and the marks' picture into the
 uploads folder), then a change to the page on disk that the next command must
 see. Compare the saved pictures with the window's.
 
@@ -1955,6 +1982,20 @@ Windows in demo mode (`tools\smoke\connector-find-test.js`). Not tried: a
 real AWS sign-in through ADFS (the test is `aws-auth login`, which may take
 its minutes), a real BrowserStack account, a real GitHub Enterprise, a list
 of some hundred cards, a Mac.
+
+The apps' kit and `efp app check` (0.47.0) ran in the Go tests, the
+examples' node tests, a browser against a stand-in SDK (the hello example,
+ASG refresh check, the three evidence apps and the guide's own pages, each
+measured at 1100, 640, 480 and 360 pixels wide, in light and in dark with
+Chinese words; ASG refresh check as it was before, where the check finds the
+fields 3px taller than their button, a field 19.5px lower than its
+neighbours and two headings 11px off their columns) and in the built app on
+Windows in demo mode (`tools\smoke\trial.js`, `apps.js`, `asg.js`,
+`evidence.js`). Not tried: an assistant writing an app from the guide (that
+it keeps to the rules and runs the check is what the guide and the first
+message ask, and nothing more), a real sandbox, a Mac (`:has()` and subgrid
+need Safari 16; without subgrid a form's fields fall back to columns that
+do not share their lines, which was never looked at).
 
 Spark apps (0.15.0) ran in the built app on Windows against the stand-in
 Portal. Not tried: a Mac (a sandboxed frame from the loopback address in

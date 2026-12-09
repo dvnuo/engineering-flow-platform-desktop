@@ -176,6 +176,29 @@ func startPage(name, description string) string {
   <link rel="stylesheet" href="./_spark/spark-app.css">
 </head>
 <body>
+  <!-- The page is laid out with the parts of Spark's kit (spark-app.css) and has no
+       layout of its own: no height, padding or font on a control, no width in pixels.
+       /workspace/.spark/spark-apps.md, "Laying out a page", shows every part. The ones
+       most pages are made of:
+
+       <section class="card stack">
+         <h2>Settings</h2>
+         <div class="form">                                  fields side by side, each label over its control
+           <label class="field">Project key <input id="project"></label>
+           <label class="field">Version <select id="version"></select> <small>A hint under it.</small></label>
+           <label class="field wide">Notes <textarea id="notes" rows="3"></textarea></label>
+           <label class="check"><input id="all" type="checkbox"> A tick box</label>
+         </div>
+         <div class="row">                                   things in a line
+           <button class="primary" id="save">Save</button> <span class="muted" id="saved"></span>
+         </div>
+         <table>                                             rows of the same things
+           <thead><tr><th>Key</th><th>Summary</th><th class="fit"></th></tr></thead>
+           <tbody id="rows"></tbody>
+         </table>
+       </section>
+
+       efp app check measures the layout: it must find nothing out of line before the member sees the app. -->
   <main class="page stack">
     <header>
       <h1>` + html.EscapeString(name) + `</h1>

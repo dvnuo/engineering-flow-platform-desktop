@@ -79,7 +79,8 @@ func TestEfpAppAsksSparksPageAndSaysWhatCameOfIt(t *testing.T) {
 		return nil
 	}}
 	page := &pageStandIn{answers: map[string]string{
-		"open":  `{"name":"Release notes","shown":true,"held":true,"logs":[{"level":"log","text":"ready","at":12}]}`,
+		"open":  `{"name":"Release notes","shown":true,"held":true,"outOfLine":2,"logs":[{"level":"log","text":"ready","at":12}]}`,
+		"check": `{"text":"Layout at 640×480: 2 things are out of line (4 controls, 1 row of them and the words above them were measured).","count":2,"logs":[]}`,
 		"page":  `{"text":"page: \"Release notes\" at index.html\n\n[1] button \"Draft\"","logs":[]}`,
 		"click": `{"did":"clicked [1] button \"Draft\"","logs":[{"level":"error","text":"TypeError: x is undefined","at":340}]}`,
 		"logs":  `{"logs":[{"level":"warn","text":"slow","at":1500},{"level":"call","text":"spark.connector.run failed: held back","at":2100}]}`,
@@ -90,7 +91,8 @@ func TestEfpAppAsksSparksPageAndSaysWhatCameOfIt(t *testing.T) {
 	// With no folder named, the only app the assistant makes is the one.
 	out, errOut, code := runAppCommand(t, tr, "demo", project, project, "open")
 	if code != 0 || !strings.Contains(out, "Loaded Release notes from /workspace/apps/release-notes beside the conversation.") ||
-		!strings.Contains(out, "held back") || !strings.Contains(out, "No errors so far.") || !strings.Contains(out, "ready") {
+		!strings.Contains(out, "held back") || !strings.Contains(out, "No errors so far.") || !strings.Contains(out, "ready") ||
+		!strings.Contains(out, "2 things of its layout are out of line: efp app check says which.") {
 		t.Fatalf("open: %d %q %q", code, out, errOut)
 	}
 	if ask := page.last(); ask.Op != "open" || ask.Agent != "demo" || ask.Args["folder"] != made[0] || ask.Args["path"] != "/workspace/apps/release-notes" {
@@ -99,6 +101,13 @@ func TestEfpAppAsksSparksPageAndSaysWhatCameOfIt(t *testing.T) {
 
 	if out, _, code = runAppCommand(t, tr, "demo", project, project, "page"); code != 0 || !strings.Contains(out, `[1] button "Draft"`) {
 		t.Fatalf("page: %d %q", code, out)
+	}
+	// What is out of line is the command's answer, not its failure: the assistant reads it and goes on.
+	if out, _, code = runAppCommand(t, tr, "demo", project, project, "check"); code != 0 || !strings.HasPrefix(out, "Layout at 640×480: 2 things are out of line") {
+		t.Fatalf("check: %d %q", code, out)
+	}
+	if ask := page.last(); ask.Op != "check" || ask.Agent != "demo" {
+		t.Fatalf("check asked: %+v", ask)
 	}
 	out, _, code = runAppCommand(t, tr, "demo", project, project, "click", "1")
 	if code != 0 || !strings.Contains(out, `clicked [1] button "Draft"`) || !strings.Contains(out, "Meanwhile the app logged:") || !strings.Contains(out, "TypeError: x is undefined") {
@@ -128,7 +137,7 @@ func TestEfpAppAsksSparksPageAndSaysWhatCameOfIt(t *testing.T) {
 
 	// What makes no sense is answered without asking the page.
 	before := len(page.asked)
-	for _, bad := range [][]string{{"click"}, {"type", "1"}, {"wait"}, {"wait", "--timeout", "soon", "x"}, {"shot", "a.png", "b.png"}, {"dance"}, {"open", "/etc"}} {
+	for _, bad := range [][]string{{"click"}, {"type", "1"}, {"wait"}, {"wait", "--timeout", "soon", "x"}, {"shot", "a.png", "b.png"}, {"dance"}, {"open", "/etc"}, {"check", "--wide"}} {
 		if _, errOut, code := runAppCommand(t, tr, "demo", project, project, bad...); code != 1 || errOut == "" {
 			t.Fatalf("%v: %d %q", bad, code, errOut)
 		}
@@ -136,7 +145,7 @@ func TestEfpAppAsksSparksPageAndSaysWhatCameOfIt(t *testing.T) {
 	if len(page.asked) != before {
 		t.Fatalf("the page was asked about nonsense: %+v", page.asked[before:])
 	}
-	if out, _, code := runAppCommand(t, tr, "demo", project, project, "--help"); code != 0 || !strings.Contains(out, "efp app shot") {
+	if out, _, code := runAppCommand(t, tr, "demo", project, project, "--help"); code != 0 || !strings.Contains(out, "efp app shot") || !strings.Contains(out, "efp app check") {
 		t.Fatalf("help: %d %q", code, out)
 	}
 }

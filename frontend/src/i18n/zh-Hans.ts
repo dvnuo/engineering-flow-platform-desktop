@@ -669,7 +669,7 @@ export const hans = {
   appNewWhat: '它做什么',
   appNewWhatHint: '一两句话即可，助手会照着写。之后在对话里继续补充。',
   appNewCreate: '新建并交给助手',
-  appNewPrompt: '在 {path} 里制作一个 Spark 应用：{what}\n\n先读 /workspace/.spark/spark-apps.md，它说明了 Spark 应用怎么写；/workspace/.spark/example-app 是一个完整的例子。这个文件夹里已经有一个能打开的页面；efp-app.json 里保留 "type": "spark"，"permissions" 只加应用真正需要的。边做边用 efp app 自己试：打开它、看页面和错误、点一点、截个图（efp app --help）。做好后告诉我，我在对话旁边试用。',
+  appNewPrompt: '在 {path} 里制作一个 Spark 应用：{what}\n\n先读 /workspace/.spark/spark-apps.md，它说明了 Spark 应用怎么写；/workspace/.spark/example-app 是一个完整的例子。这个文件夹里已经有一个能打开的页面；efp-app.json 里保留 "type": "spark"，"permissions" 只加应用真正需要的。页面只用 Spark 套件里的部件来排版，照指南“Laying out a page”一节做。边做边用 efp app 自己试：打开它、看页面和错误、点一点、截个图（efp app --help）；efp app check 会量布局，要到它找不出错位为止。做好后告诉我，我在对话旁边试用。',
   appContinuePrompt: '在 {path} 的 Spark 应用（{name}）里：',
   appNewMade: '已新建 {name}，给 {agent} 的消息在输入框里，确认后发送。',
   appMadeWith: '{agent} · {path}',
