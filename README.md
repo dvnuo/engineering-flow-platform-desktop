@@ -880,8 +880,8 @@ anything by itself. *Longest run*, 60 minutes by default: past it the turn
 is stopped, and time spent waiting for the member does not count. *Tell me
 when it is done* is on unless the member switches it off; a failure and a
 run waiting for the member are always told. *Model* and *Thinking level* are
-the assistant's at the time unless one is picked here (from the assistant's model menu, when it
-is running); a level belongs to its model. *Wake the computer for it*
+the assistant's at the time unless one is picked here (from the assistant's
+model menu, when it is running); a level belongs to its model. *Wake the computer for it*
 (Windows) is below.
 
 **An app's task.** *What runs* can be an app's task instead of a chat: a
@@ -965,7 +965,7 @@ open apps, terminals and the browser beside a conversation.
   disturbed. So from the first thing the member is told of while the window
   is hidden, a scheduled run's end among them, the icon carries a red dot
   and says what waits in place of its own words: the newest, and how many
-  there are. Opening Spark from the icon, or by starting it again, shows
+  conversations there are. Opening Spark from the icon, or by starting it again, shows
   that conversation, and the mark is gone once the window is shown. Windows
   may keep the icon among its hidden ones, behind the arrow, until the
   member drags it onto the taskbar.

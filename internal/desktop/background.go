@@ -33,8 +33,8 @@ type awayState struct {
 	mu     sync.Mutex
 	busy   map[string]bool   // the conversations whose turn goes on, by agent and session
 	titles map[string]string // their names as the sandbox last gave them, by agent and session
-	unseen int               // what the member was told of since the window was hidden
-	last   notice            // the newest of them: what the icon says, and what opening Spark shows
+	unseen map[string]bool   // what the member was told of since the window was hidden: each conversation once
+	last   notice            // the newest of it: what the icon says, and what opening Spark shows
 	// tell decides what the member is told and sends it; nil for tellAway
 	// (tests put their own). Called on the way to the page: it must not wait.
 	tell func(agent, session, body string)
@@ -238,7 +238,15 @@ func (a *App) keep(n notice) {
 		return
 	}
 	a.away.mu.Lock()
-	a.away.unseen++
+	if a.away.unseen == nil {
+		a.away.unseen = map[string]bool{}
+	}
+	// A conversation told of twice waits once; what names none counts by itself.
+	key := n.agent + "\x00" + n.session
+	if n.session == "" {
+		key = fmt.Sprintf("\x00%d", len(a.away.unseen))
+	}
+	a.away.unseen[key] = true
 	a.away.last = n
 	a.away.mu.Unlock()
 	// The window may have come back meanwhile: then nothing is unseen.
@@ -253,7 +261,7 @@ func (a *App) keep(n notice) {
 func (a *App) seen() notice {
 	a.away.mu.Lock()
 	last := a.away.last
-	a.away.unseen, a.away.last = 0, notice{}
+	a.away.unseen, a.away.last = nil, notice{}
 	a.away.mu.Unlock()
 	return last
 }
@@ -262,7 +270,7 @@ func (a *App) seen() notice {
 // were told of since the window was hidden, and how many there are.
 func (a *App) markTray() {
 	a.away.mu.Lock()
-	count, last := a.away.unseen, a.away.last
+	count, last := len(a.away.unseen), a.away.last
 	a.away.mu.Unlock()
 	nativewin.MarkTray(trayMark(count, last))
 }
@@ -297,8 +305,9 @@ func (a *App) toast(n notice) {
 
 // notifications sets the system's notifications up, once, and says whether
 // they can be sent. What failed is tried again with the next notification,
-// not given up for as long as Spark runs; a member's refusal (a Mac asks)
-// is taken as final.
+// not given up for as long as Spark runs; on a Mac, which asks the member,
+// a refusal is final, and so is a request that failed: it is not made over
+// and over.
 func (a *App) notifications() bool {
 	a.notifyMu.Lock()
 	defer a.notifyMu.Unlock()
@@ -315,7 +324,7 @@ func (a *App) notifications() bool {
 	}
 	if platform.IsMac(platform.Name()) {
 		if ok, err := runtime.RequestNotificationAuthorization(a.ctx); err != nil || !ok {
-			a.notifyRefused = err == nil
+			a.notifyRefused = true
 			return false
 		}
 	}

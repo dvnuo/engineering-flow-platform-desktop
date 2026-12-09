@@ -22,6 +22,8 @@ param(
 # A WINDOWS line pictures the main window and every other window of the app
 # (shot.ps1 -All), such as the browser's pages in windows of their own, and
 # prints where each is: -Script browser-profiles.js.
+# -AppArgs are the app's own arguments: -Script background.js -AppArgs --background
+# starts it as a sign-in does, with no window.
 # -Leave leaves the app running at the end, to be tried on by hand: -Script
 # schedules.js -Leave ends with Spark in the notification area.
 # Every run starts as a first run: what the last one left in its data folder is dropped.

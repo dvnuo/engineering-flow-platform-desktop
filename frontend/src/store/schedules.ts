@@ -3,7 +3,7 @@
 
 import { api, errorText, type ScheduledAppView, type ScheduleInput, type ScheduleList, type ScheduleView } from '../api';
 import { selectAgent } from './agents';
-import { fail, set, state, t, toast } from './core';
+import { agentOf, fail, set, state, t, toast } from './core';
 import { mine } from './windows';
 
 export async function loadSchedules() {
@@ -122,9 +122,12 @@ export async function runScheduleNow(id: string) {
   }
 }
 
-/** Opens the conversation of a run: from the Scheduled view, or a click on a notification. */
+/**
+ * Opens the conversation of a run: from the Scheduled view, a click on a notification, or Spark opened from its
+ * marked icon. Not of an assistant that is gone since the member was told of it.
+ */
 export function openRun(agent: string, session: string) {
-  if (state.single || !agent || !session) return;
+  if (state.single || !agent || !session || !agentOf(state, agent)) return;
   selectAgent(agent, session);
 }
 

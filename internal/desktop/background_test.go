@@ -132,24 +132,34 @@ func TestWhatIsToldOfWhileHiddenIsKeptForTheIcon(t *testing.T) {
 
 	// The window is shown: nothing is unseen.
 	a.keep(first)
-	if a.away.unseen != 0 || trayMark(a.away.unseen, a.away.last) != "" {
-		t.Fatalf("kept while the window was shown: %d", a.away.unseen)
+	if len(a.away.unseen) != 0 || trayMark(len(a.away.unseen), a.away.last) != "" {
+		t.Fatalf("kept while the window was shown: %d", len(a.away.unseen))
 	}
 
 	a.inTray.Store(true)
 	a.keep(first)
-	if got, want := trayMark(a.away.unseen, a.away.last), "Spark\nScheduled: Morning sum-up\nThe reply is ready."; got != want {
+	if got, want := trayMark(len(a.away.unseen), a.away.last), "Spark\nScheduled: Morning sum-up\nThe reply is ready."; got != want {
 		t.Fatalf("the icon says %q, want %q", got, want)
 	}
 	a.keep(second)
-	if got, want := trayMark(a.away.unseen, a.away.last), "Spark (2)\nRelease notes\nThe assistant is waiting for your answer."; got != want {
+	if got, want := trayMark(len(a.away.unseen), a.away.last), "Spark (2)\nRelease notes\nThe assistant is waiting for your answer."; got != want {
 		t.Fatalf("the icon says %q, want %q", got, want)
+	}
+	// The same conversation again waits once; what names no conversation counts by itself.
+	a.keep(notice{title: "Release notes", body: "The reply is ready.", agent: "demo", session: "s2"})
+	if got, want := trayMark(len(a.away.unseen), a.away.last), "Spark (2)\nRelease notes\nThe reply is ready."; got != want {
+		t.Fatalf("the icon says %q, want %q", got, want)
+	}
+	a.keep(notice{title: "demo proposes a schedule", body: "Morning sum-up"})
+	a.keep(notice{title: "demo proposes a schedule", body: "Evening sum-up"})
+	if got := len(a.away.unseen); got != 4 {
+		t.Fatalf("%d things wait, want 4", got)
 	}
 
 	// Opened from the icon: the newest is what Spark shows, and nothing is left unseen.
 	a.openWindow()
-	if a.inTray.Load() || a.away.unseen != 0 || a.away.last != (notice{}) {
-		t.Fatalf("after opening: in the tray %v, unseen %d, last %+v", a.inTray.Load(), a.away.unseen, a.away.last)
+	if a.inTray.Load() || len(a.away.unseen) != 0 || a.away.last != (notice{}) {
+		t.Fatalf("after opening: in the tray %v, unseen %d, last %+v", a.inTray.Load(), len(a.away.unseen), a.away.last)
 	}
 	a.inTray.Store(true)
 	a.keep(first)
@@ -159,12 +169,12 @@ func TestWhatIsToldOfWhileHiddenIsKeptForTheIcon(t *testing.T) {
 	// A notification's click opens its own conversation: what was unseen is forgotten all the same.
 	a.keep(second)
 	a.showWindow()
-	if a.away.unseen != 0 {
-		t.Fatalf("unseen after a notification's click: %d", a.away.unseen)
+	if len(a.away.unseen) != 0 {
+		t.Fatalf("unseen after a notification's click: %d", len(a.away.unseen))
 	}
 	// Told of as the window comes back: not kept.
 	a.keep(first)
-	if a.away.unseen != 0 {
-		t.Fatalf("kept with the window shown again: %d", a.away.unseen)
+	if len(a.away.unseen) != 0 {
+		t.Fatalf("kept with the window shown again: %d", len(a.away.unseen))
 	}
 }
