@@ -5,7 +5,7 @@ import {
   type Session, type SessionStatus, type Transcript,
 } from '../api';
 import { ensureReady, openSession } from './agents';
-import { withAttachments } from './composer';
+import { moveDraftHistory, withAttachments } from './composer';
 import { agentOf, chatKey, chatOf, emptyChat, fail, set, state, updateChat, type Pending } from './core';
 import { effortOf } from './models';
 import { dropFromOrder } from './order';
@@ -150,7 +150,12 @@ async function sendTo(agent: string, session: string, text: string, attachments:
             drafts[chatKey(agent, id)] = drafts[at];
             delete drafts[at];
           }
-          set({ chats, drafts, ...(state.agent === agent && state.session === draft ? { session: id } : {}) });
+          moveDraftHistory(at, chatKey(agent, id));
+          const preview = state.preview;
+          const source = preview?.source;
+          set({ chats, drafts,
+            ...(preview && source?.kind === 'paste' && source.draftKey === at ? { preview: { ...preview, source: { ...source, draftKey: chatKey(agent, id) } } } : {}),
+            ...(state.agent === agent && state.session === draft ? { session: id } : {}) });
           return id;
         })();
         creating.set(at, made);

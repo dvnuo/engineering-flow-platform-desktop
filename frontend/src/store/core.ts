@@ -35,6 +35,7 @@ export interface Chat {
 export interface Draft {
   text: string;
   files: Attachment[];
+  pastes?: import('../pastedText').PastedText[];
 }
 
 export interface SessionsOf {
@@ -252,6 +253,7 @@ export type Panel = 'files' | 'preview' | 'terminal' | 'app' | 'browser' | 'mobi
 
 /** What the preview panel is asked to show: a file of a project folder, or a block of a reply. */
 export type PreviewSource =
+  | { kind: 'paste'; artifact: import('../pastedText').PastedText; draftKey?: string }
   | { kind: 'file'; agent: string; path: string }
   | { kind: 'block'; lang: 'html' | 'svg' | 'mermaid'; text: string };
 

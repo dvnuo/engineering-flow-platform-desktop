@@ -22,6 +22,7 @@ import { pngOf, pngOfSvg } from '../../pictures';
 import { IconCopy, IconDownload, IconFile, IconFolder, IconRefresh, IconWindow } from '../../icons';
 import { PointMenu, Spinner, type MenuAt, type MenuItem } from '../Common';
 import { Markdown } from '../chat/Tools';
+import { PastedTextEditor } from '../chat/PastedText';
 
 /**
  * What a click in a reply asks for beyond following a link: a file of the
@@ -58,7 +59,7 @@ export function PreviewTab() {
   const [picked, setPicked] = useState(-1);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const source = preview?.source;
-  const of = !source ? '' : source.kind === 'file' ? `${source.agent}\n${source.path}` : `${source.lang}\n${source.text}`;
+  const of = !source ? '' : source.kind === 'file' ? `${source.agent}\n${source.path}` : source.kind === 'paste' ? source.artifact.id : `${source.lang}\n${source.text}`;
   useEffect(() => {
     setPicked(-1);
     setMenu(null);
@@ -76,8 +77,8 @@ export function PreviewTab() {
   };
   return (
     <>
-      <PreviewHead preview={preview} taking={taking} onContextMenu={openMenu} />
-      <div className="preview-body" ref={body} onContextMenu={openMenu}>
+      <PreviewHead preview={preview} taking={taking} onContextMenu={source?.kind === 'paste' ? () => undefined : openMenu} />
+      <div className="preview-body" ref={body} onContextMenu={source?.kind === 'paste' ? undefined : openMenu}>
         <PreviewBody preview={preview} sheet={sheet} pickSheet={setPicked} />
       </div>
       {menu && <PointMenu at={menu} onClose={() => setMenu(null)} />}
@@ -115,6 +116,7 @@ function takingOf(preview: PreviewState, t: Tell, body: RefObject<HTMLDivElement
   const picture = (png: () => Promise<Blob>): Way => ({ label: t('takeCopyPicture'), name: 'copy-picture', run: () => void takePicture(png) });
   const asPicture = (name: string, png: () => Promise<Blob>): Way => ({ label: t('takeSavePicture'), name: 'save-picture', run: () => void saveDrawn(name, png) });
   const base = (shown?.name ?? '').replace(/\.[^.]+$/, '') || 'picture';
+  if (source.kind === 'paste') saves.push({ label: t('takeSave'), name: 'save-paste', run: () => void saveDrawn(`${source.artifact.name}.txt`, shown?.text ?? source.artifact.content) });
   switch (shown?.kind) {
     // An empty file has no text to copy: Copy is then the file itself.
     case 'markdown':
@@ -243,7 +245,7 @@ function PreviewHead(props: { preview: PreviewState; taking: Taking; onContextMe
     <div className="preview-head" onContextMenu={props.onContextMenu}>
       <IconFile size={14} />
       <div className="preview-name" title={file?.path ?? t('previewOfReply')}>
-        <span>{file ? name : t('previewOfReply')}</span>
+        <span>{file || source.kind === 'paste' ? name : t('previewOfReply')}</span>
         {shown && shown.size > 0 && <span className="preview-size">{sizeText(shown.size)}</span>}
       </div>
       {preview.loading && <Spinner />}
@@ -280,6 +282,7 @@ function PreviewHead(props: { preview: PreviewState; taking: Taking; onContextMe
 function PreviewBody({ preview, sheet, pickSheet }: { preview: PreviewState; sheet: number; pickSheet: (at: number) => void }) {
   const t = useT();
   const { shown, error, source } = preview;
+  if (source.kind === 'paste') return <PastedTextEditor artifact={source.artifact} draftKey={source.draftKey} />;
   if (error) return <div className="preview-note error">{error}</div>;
   if (!shown) return <div className="preview-note"><Spinner /> {t('previewLoading')}</div>;
   const agent = source.kind === 'file' ? source.agent : getState().agent;
@@ -520,4 +523,3 @@ function OtherView({ shown, source }: { shown: Preview; source: PreviewState['so
     </div>
   );
 }
-
