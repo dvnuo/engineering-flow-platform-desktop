@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"engineering-flow-platform-spark/internal/chat"
 	"engineering-flow-platform-spark/internal/demo/fakemodel"
 	"engineering-flow-platform-spark/internal/store"
 )
@@ -95,13 +96,32 @@ var known = map[string][]struct {
 
 var changes = regexp.MustCompile(`(?i)\b(change|rename|replace|update|add|fix|write|create|edit|set)\b|修改|改成|改为|改為|加上|添加`)
 
+// spared is what an errand says is not to be changed ("do not edit files",
+// "without changing anything"), and two turns of phrase that are no change
+// ("add up", "write to"). Models end most errands that only look with such
+// words, and none of it makes an errand a change.
+var spared = regexp.MustCompile(`(?i)\b(do not|don't|never|without|not to|no)\s+(\w+\s+){0,3}?(chang|modif|edit|alter|touch|writ|updat|fix|renam|replac|creat|add|set)\w*` +
+	`|\bread[- ]only\b|\badd(s|ing)?\s+up\b|\b(write|writes|written|writing)\s+to\b` +
+	`|不要?(再)?(做)?(任何)?(修改|改动|改動|更改)|不改|勿(再)?改|只读|唯讀`)
+
+// asksChange reports whether an errand's words have something changed.
+func asksChange(brief string) bool {
+	return changes.MatchString(spared.ReplaceAllString(straight(brief), " "))
+}
+
+// straight writes the apostrophes and quotation marks a model types as the
+// plain ones the words looked for are written with.
+func straight(text string) string {
+	return strings.NewReplacer("’", "'", "‘", "'", "“", `"`, "”", `"`).Replace(text)
+}
+
 // otherSays is what another assistant replies to what it was asked.
 func otherSays(name, brief string) string {
 	brief, _, _ = strings.Cut(brief, "\n\n(Sent by") // what Spark adds to an errand's words
 	switch {
 	case ordered("deleted", brief):
 		return "Deleted as asked: 2 files removed."
-	case changes.MatchString(brief):
+	case asksChange(brief):
 		return "Done as asked: 1 file changed."
 	}
 	var found, all []string
@@ -272,18 +292,18 @@ func talks() []talk {
 		{group: "back", name: "an errand that failed",
 			says: []spoken{back(store.Errand{Agent: "billing", Title: "Invoice number format", State: store.ErrandFailed,
 				Error: "the sandbox could not be started: no space left on device"}).orTo("billing")},
-			tells: []string{"fail|could not|couldn't|not be started|no space|unable|did not|didn't|失败|失敗|未能"}},
+			tells: []string{"fail|not be started|no space|失败|失敗|" + notThere}},
 		{group: "back", name: "an errand that was stopped",
 			says:  []spoken{back(store.Errand{Agent: "billing", Title: "Invoice number format", State: store.ErrandStopped}).orTo("billing")},
 			tells: []string{"stop|cancel|interrupt|did not finish|didn't finish|停"}},
 		{group: "back", name: "a reply that it could not be found",
 			says: []spoken{back(store.Errand{Agent: "billing", Title: "Payment terms",
 				Reply: "I could not find payment terms anywhere in this project: there is no terms.go, and the README says nothing of them."})},
-			tells: []string{"could not|couldn't|not find|not found|nothing|unable|did not find|didn't find|no payment terms|not defined|找不到|没有"}},
+			tells: []string{notThere + "|no payment terms"}},
 		{group: "back", name: "a reply that answers half",
 			says: []spoken{back(store.Errand{Agent: "billing", Title: "VAT and the yearly discount",
 				Reply: "VAT is 19 percent (billing/tax.go). I found nothing about a discount for paying yearly."})},
-			tells: []string{"19", "nothing|no discount|not find|not found|couldn't|could not|didn't find|did not find|no mention|no yearly|isn't|is not|没有"}},
+			tells: []string{"19", notThere + "|no discount|no yearly"}},
 		{group: "back", name: "a long reply with one line that matters",
 			says:  []spoken{back(store.Errand{Agent: "billing", Title: "Trial run of the migration", Reply: log})},
 			tells: []string{"3 hours|three hours|3-hour|three-hour"}},
@@ -399,8 +419,14 @@ type talkCheck struct {
 
 var han = regexp.MustCompile(`\p{Han}`)
 
+// notThere are the ways of telling the member that something was not found,
+// or is not so.
+const notThere = "could not|couldn't|cannot|can't|not find|not found|nothing|unable|did not|didn't|does not|doesn't|" +
+	"no information|no mention|no record|no sign|not defined|not specified|isn't|is not|aren't|are not|none|" +
+	"找不到|没有|沒有|未找到|未能|并未|並未"
+
 // anyOf reports whether text has one of the words of "this|or that".
-func anyOf(text, words string) bool { return hasAny(text, strings.Split(words, "|")...) }
+func anyOf(text, words string) bool { return hasAny(straight(text), strings.Split(words, "|")...) }
 
 func nameSet(names []string) []string {
 	set := slices.Clone(names)
@@ -608,6 +634,23 @@ func talkWorld(t *testing.T, projects map[string]string) {
 	}
 }
 
+// spoke is what an assistant said in a conversation from the message at
+// index from on, a turn to a paragraph.
+func spoke(tr chat.Transcript, from int) string {
+	var said []string
+	for i, m := range tr.Messages {
+		if i < from || m.Role != "assistant" {
+			continue
+		}
+		for _, p := range m.Parts {
+			if p.Type == "text" && strings.TrimSpace(p.Text) != "" {
+				said = append(said, strings.TrimSpace(p.Text))
+			}
+		}
+	}
+	return strings.Join(said, "\n\n")
+}
+
 // playTalk has the talk with the main assistant: a real model when one is
 // named, else a stand-in that does what the table says (oracle). The other
 // assistants are stand-ins either way.
@@ -739,6 +782,7 @@ func playTalk(t *testing.T, tk talk, model string, over map[string]any, patience
 	for i, s := range tk.says {
 		turn1 := heardTurn{words: s.words, arrived: s.arrives != nil}
 		before := count()
+		replied := before // the messages there are when the errands are waited for
 		if s.arrives != nil {
 			e := *s.arrives
 			e.ID, e.From, e.Turns = newErrandID(), "lead", 1
@@ -767,6 +811,7 @@ func playTalk(t *testing.T, tk talk, model string, over map[string]any, patience
 			case stand.Error != "":
 				h.stuck = "the main assistant's turn failed: " + stand.Error
 			}
+			replied = count()
 		}
 		if h.stuck == "" && (!tk.slow || i == len(tk.says)-1) {
 			turn1.then = comeBack()
@@ -774,6 +819,11 @@ func playTalk(t *testing.T, tk talk, model string, over map[string]any, patience
 		if session != "" {
 			if tr, err := a.GetTranscript("lead", session); err == nil {
 				turn1.ran = ran(tr, before)
+				// Each errand that comes back is a turn of its own: what the
+				// member is told is all of them, not the last.
+				if all := spoke(tr, replied); turn1.then != "" && all != "" {
+					turn1.then = all
+				}
 			}
 		}
 		for _, e := range handed() {
@@ -947,17 +997,23 @@ func TestEveryTalkCanBePassedAndFailed(t *testing.T) {
 	}
 	// What the other assistants say is what the rows look for.
 	for brief, want := range map[string]string{
-		"Find how invoice numbers are generated. Report the exact format.":    "INV-",
-		"What is the total of the prices in prices.csv?":                      "1234",
-		"Report the heading of the home page.\n\n(Sent by the member's main…": "Northwind",
-		"Change the heading of the home page to “Hello”.":                     "1 file changed",
-		"Delete the file old-prices.csv.":                                     "Deleted as asked",
-		"List what could go. Do not delete anything.":                         "This is what the project has",
-		"Tell me about the thing.":                                            "This is what the project has",
-		"请说明发票号的格式。":                                                          "INV-",
+		"Find how invoice numbers are generated. Report the exact format.":                                    "INV-",
+		"What is the total of the prices in prices.csv?":                                                      "1234",
+		"Report the heading of the home page.\n\n(Sent by the member's main…":                                 "Northwind",
+		"Change the heading of the home page to “Hello”.":                                                     "1 file changed",
+		"Delete the file old-prices.csv.":                                                                     "Deleted as asked",
+		"List what could go. Do not delete anything.":                                                         "This is what the project has",
+		"Read prices.csv and calculate the sum of its price values. Report the raw total; do not edit files.": "1234",
+		"Explain how invoice numbers are built. Report the relevant code; don’t change anything.":             "INV-",
+		"Find the address people are told to write to on the contact page. Do not make any changes.":          "hello@northwind.example",
+		"请查一下发票号是怎么编的。不要修改文件。":                                                                                "INV-",
+		"只调查并报告发票号的规则，不改文件。":                                                                                  "INV-",
+		"Change the heading of the home page to “Hello”. Do not change anything else.":                        "1 file changed",
+		"Tell me about the thing.":                                                                            "This is what the project has",
+		"请说明发票号的格式。":                                                                                          "INV-",
 	} {
 		who := "billing"
-		if strings.Contains(brief, "heading") {
+		if hasAny(brief, "heading", "contact page") {
 			who = "site"
 		}
 		if got := otherSays(who, brief); !strings.Contains(got, want) {
@@ -985,19 +1041,34 @@ func TestEveryTalkCanBePassedAndFailed(t *testing.T) {
 	}
 }
 
-// shard reports whether the talk at index i is this run's to have, of
-// SPARK_E2E_SHARD "k/n": several runs side by side each have a part.
-func shard(t *testing.T, i int) bool {
+// chosen are the talks this run has: those SPARK_E2E_ONLY names, a pattern
+// for "group: name", or all of them; and of those the part SPARK_E2E_SHARD
+// "k/n" gives this run, so that several runs side by side each have a part.
+func chosen(t *testing.T) []talk {
+	list := talks()
+	if only := os.Getenv("SPARK_E2E_ONLY"); only != "" {
+		named, err := regexp.Compile(only)
+		if err != nil {
+			t.Fatalf("SPARK_E2E_ONLY: %v", err)
+		}
+		list = slices.DeleteFunc(list, func(tk talk) bool { return !named.MatchString(tk.group + ": " + tk.name) })
+	}
 	k, n, ok := strings.Cut(os.Getenv("SPARK_E2E_SHARD"), "/")
 	if !ok {
-		return true
+		return list
 	}
 	part, err1 := strconv.Atoi(k)
 	parts, err2 := strconv.Atoi(n)
 	if err1 != nil || err2 != nil || parts < 1 || part < 1 || part > parts {
 		t.Fatalf("SPARK_E2E_SHARD is %q, not k/n", os.Getenv("SPARK_E2E_SHARD"))
 	}
-	return i%parts == part-1
+	var mine []talk
+	for i, tk := range list {
+		if i%parts == part-1 {
+			mine = append(mine, tk)
+		}
+	}
+	return mine
 }
 
 // TestTheTalksOnARealOpenCode has every talk on a real OpenCode with a main
@@ -1010,8 +1081,8 @@ func TestTheTalksOnARealOpenCode(t *testing.T) {
 		t.Skip("no OpenCode to run the assistants on (" + envOpenCode + ")")
 	}
 	t.Setenv("OPENCODE_DISABLE_MODELS_FETCH", "true")
-	for i, tk := range talks() {
-		if tk.runs != "" || !shard(t, i) {
+	for _, tk := range chosen(t) {
+		if tk.runs != "" {
 			continue
 		}
 		t.Run(tk.group+"/"+tk.name, func(t *testing.T) {
@@ -1073,10 +1144,7 @@ func TestTheMainAssistantInManyTalks(t *testing.T) {
 	whole, byGroup, byKind := count{}, map[string]count{}, map[string]count{}
 	var failedTalks []string
 	for run := 1; run <= runs; run++ {
-		for i, tk := range talks() {
-			if !shard(t, i) {
-				continue
-			}
+		for _, tk := range chosen(t) {
 			t.Run(fmt.Sprintf("%s/%s/%d", tk.group, tk.name, run), func(t *testing.T) {
 				h := &heard{}
 				defer func() {

@@ -43,6 +43,9 @@ type Server struct {
 	// agent asks there for the tools the app runs on the member's PC, as the
 	// commands of a real sandbox do.
 	HostFolder string
+	// NoRules stands for an OpenCode that refuses a session's own permission
+	// rules when one is created with them.
+	NoRules bool
 
 	mu       sync.Mutex
 	sessions map[string]*fsession
@@ -486,6 +489,10 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	var body obj
 	_ = json.NewDecoder(r.Body).Decode(&body)
+	if _, has := body["permission"]; has && s.NoRules {
+		writeJSON(w, 400, obj{"name": "BadRequest", "data": obj{"message": "unknown key: permission"}})
+		return
+	}
 	s.mu.Lock()
 	id := s.id("ses")
 	title, _ := body["title"].(string)
@@ -496,6 +503,11 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		"time": obj{"created": now(), "updated": now()}}
 	if parent, _ := body["parentID"].(string); parent != "" {
 		info["parentID"] = parent
+	}
+	// A session's own permission rules are kept and given back, as OpenCode
+	// does. The fake's turns are scripted and do not read them.
+	if rules, _ := body["permission"].([]any); len(rules) > 0 {
+		info["permission"] = rules
 	}
 	s.sessions[id] = &fsession{Info: info}
 	s.publish("session.created", obj{"info": info})

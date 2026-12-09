@@ -1838,6 +1838,33 @@ func (h *Hub) CreateSession() (opencode.Session, error) {
 	return s, nil
 }
 
+// CreateSessionWith starts a new conversation with permission rules of its
+// own (opencode.Rule). kept is false when the conversation was started without
+// them: a server that refuses the rules, or does not know them, is asked for a
+// plain conversation, so that what needs one is not stopped by it.
+func (h *Hub) CreateSessionWith(rules []opencode.Rule) (s opencode.Session, kept bool, err error) {
+	ctx, cancel, err := h.request()
+	if err != nil {
+		return opencode.Session{}, false, err
+	}
+	defer cancel()
+	s, kept, err = h.oc.CreateSessionWith(ctx, rules)
+	if err != nil {
+		if ctx.Err() != nil {
+			return s, false, err
+		}
+		if s, err = h.oc.CreateSession(ctx); err != nil {
+			return s, false, err
+		}
+		kept = false
+	}
+	h.mu.Lock()
+	h.tops[s.ID] = s
+	h.sess(s.ID).loaded = true
+	h.mu.Unlock()
+	return s, kept, nil
+}
+
 // RenameSession changes a conversation's title.
 func (h *Hub) RenameSession(id, title string) error {
 	ctx, cancel, err := h.request()

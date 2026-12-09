@@ -190,6 +190,30 @@ func (c *Client) CreateSession(ctx context.Context) (Session, error) {
 	return ParseSession(out), nil
 }
 
+// Rule is one line of a session's own permission rules: what OpenCode does
+// when the agent wants to use Permission (a tool's name, as "bash") for
+// something Pattern matches ("*" for any run of characters): Action is "ask",
+// "allow" or "deny". A session's rules are read after its agent's, and the
+// last rule that matches decides. For the shell, OpenCode matches each command
+// of a line by itself, so "ls && rm x" is held by a rule for "rm *".
+type Rule struct {
+	Permission string `json:"permission"`
+	Pattern    string `json:"pattern"`
+	Action     string `json:"action"`
+}
+
+// CreateSessionWith starts an empty session with rules of its own. kept says
+// the server answered with rules for the session: a server that does not know
+// a session's own rules starts the session without them.
+func (c *Client) CreateSessionWith(ctx context.Context, rules []Rule) (s Session, kept bool, err error) {
+	var out obj
+	if err := c.Do(ctx, "POST", "/session", obj{"permission": rules}, &out); err != nil {
+		return Session{}, false, err
+	}
+	list, _ := out["permission"].([]any)
+	return ParseSession(out), len(list) > 0, nil
+}
+
 // RenameSession sets a session's title.
 func (c *Client) RenameSession(ctx context.Context, id, title string) error {
 	return c.Do(ctx, "PATCH", "/session/"+id, obj{"title": title}, nil)

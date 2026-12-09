@@ -674,3 +674,26 @@ func TestWorksWithoutLiveEvents(t *testing.T) {
 		t.Fatalf("transcript: busy=%v %+v", tr.Busy, tr.Messages)
 	}
 }
+
+// A conversation can be started with permission rules of its own. A server
+// that refuses them gives a plain conversation, and the caller is told.
+func TestConversationWithRules(t *testing.T) {
+	rules := []opencode.Rule{{Permission: "bash", Pattern: "rm *", Action: "ask"}}
+	f := setup(t)
+	s, kept, err := f.hub.CreateSessionWith(rules)
+	if err != nil || s.ID == "" || !kept {
+		t.Fatalf("CreateSessionWith: %+v, kept %v, %v", s, kept, err)
+	}
+	if has, known := f.hub.Has(s.ID); !known || !has {
+		t.Errorf("the hub does not know the conversation it made")
+	}
+
+	old := setup(t, "MOCKLOR_NO_RULES=1")
+	s, kept, err = old.hub.CreateSessionWith(rules)
+	if err != nil || s.ID == "" || kept {
+		t.Fatalf("on a server that refuses rules: %+v, kept %v, %v", s, kept, err)
+	}
+	if err := old.hub.Send(s.ID, "hello there", "", ""); err != nil {
+		t.Errorf("the plain conversation takes no message: %v", err)
+	}
+}

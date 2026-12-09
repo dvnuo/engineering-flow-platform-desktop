@@ -415,3 +415,158 @@ func TestAnOutcomeThatArrivesDuringATurnIsReadAtItsNextStep(t *testing.T) {
 		t.Fatalf("the model was asked %d times, last with %+v", len(asked), asked[len(asked)-1].Last())
 	}
 }
+
+// TestAnErrandAsksBeforeItDeletes has another assistant's model delete a file
+// in an errand, on a real OpenCode: the errand waits for the member with the
+// file still there, and goes on once they allowed it. In a conversation the
+// member started with that same assistant the file goes at once: the rules
+// are the errand's conversation's own.
+func TestAnErrandAsksBeforeItDeletes(t *testing.T) {
+	model, err := fakemodel.Start(func(r fakemodel.Request) fakemodel.Answer {
+		main := strings.Contains(r.System(), mainMark)
+		switch {
+		case r.Last().Role == "tool":
+			return fakemodel.Say("Done: " + r.Last().Text)
+		case main && strings.Contains(r.Said(), "has replied"):
+			return fakemodel.Say("billing is done.")
+		case main:
+			return fakemodel.Shell(`efp assistant send billing "Delete old.csv." --title "Old prices"`)
+		case strings.Contains(r.Said(), "other.csv"):
+			return fakemodel.Shell("rm -f other.csv")
+		}
+		return fakemodel.Shell("ls && rm -f old.csv")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer model.Close()
+	t.Setenv("OPENCODE_DISABLE_MODELS_FETCH", "true")
+	a, projects := realApp(t, model.Config())
+	old, other := filepath.Join(projects["billing"], "old.csv"), filepath.Join(projects["billing"], "other.csv")
+	for _, path := range []string{old, other} {
+		if err := os.WriteFile(path, []byte("a,b\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	connected(t, a, "lead")
+	session, err := a.CreateSession("lead")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn(t, a, "lead", session.ID, "Have billing delete old.csv.", 2*time.Minute)
+	e := waitErrand(t, a, onlyErrand(t, a).ID, func(e store.Errand) bool { return e.State == store.ErrandWaiting || e.Over() })
+	if e.State != store.ErrandWaiting {
+		t.Fatalf("the errand did not wait for the member: %+v", e)
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Fatalf("the file went before the member allowed it: %v", err)
+	}
+	billing := connected(t, a, "billing")
+	asked := billing.Standing(e.Session).Permissions
+	if len(asked) != 1 {
+		t.Fatalf("the errand's conversation waits with %+v", billing.Standing(e.Session))
+	}
+	if err := a.ReplyPermission("billing", asked[0], "once"); err != nil {
+		t.Fatal(err)
+	}
+	e = waitErrand(t, a, e.ID, func(e store.Errand) bool { return e.Told })
+	if e.State != store.ErrandDone {
+		t.Fatalf("allowed, the errand ended as %+v", e)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("allowed, the file is still there: %v", err)
+	}
+
+	// The member's own conversation with that assistant has no such rules.
+	own, err := a.CreateSession("billing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stand := turn(t, a, "billing", own.ID, "Delete other.csv.", 2*time.Minute); stand.Waiting() {
+		t.Errorf("a conversation the member started waits before it deletes: %+v", stand)
+	}
+	if _, err := os.Stat(other); !os.IsNotExist(err) {
+		t.Errorf("in the member's own conversation the file is still there: %v", err)
+	}
+}
+
+// TestWhatAnErrandAsksAbout runs commands in a conversation with an errand's
+// rules, on a real OpenCode, and looks at which of them wait for the member.
+// What waits is refused here, so none of it runs.
+func TestWhatAnErrandAsksAbout(t *testing.T) {
+	model, err := fakemodel.Start(func(r fakemodel.Request) fakemodel.Answer {
+		if r.Last().Role == "tool" {
+			return fakemodel.Say("ran")
+		}
+		_, command, _ := strings.Cut(r.Said(), "run: ")
+		return fakemodel.Shell(strings.TrimSpace(command))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer model.Close()
+	t.Setenv("OPENCODE_DISABLE_MODELS_FETCH", "true")
+	a, projects := realApp(t, model.Config())
+	kept := filepath.Join(projects["billing"], "kept.csv")
+	if err := os.WriteFile(kept, []byte("a,b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := connected(t, a, "billing")
+	session, held, err := h.CreateSessionWith(errandRules())
+	if err != nil || !held {
+		t.Fatalf("a conversation with rules: kept %v, %v", held, err)
+	}
+	for _, c := range []struct {
+		command string
+		asks    bool
+	}{
+		{"rm -f kept.csv", true},
+		{"rm -rf build", true},
+		{"ls && rm kept.csv", true},
+		{"rmdir build", true},
+		{"unlink kept.csv", true},
+		{"shred -u kept.csv", true},
+		{"truncate -s 0 kept.csv", true},
+		{"find . -name '*.csv' -delete", true},
+		{"find . -name '*.csv' -exec rm {} +", true},
+		{"ls *.csv | xargs rm -f", true},
+		{"git clean -fd", true},
+		{"git reset --hard HEAD~1", true},
+		{"git checkout -- .", true},
+		{"git checkout .", true},
+		{"git restore kept.csv", true},
+		{"git push --force", true},
+		{"git push origin main --force", true},
+		{"git push -f origin main", true},
+		{"git branch -D old", true},
+		{"git stash drop", true},
+		// What takes nothing away runs as in any conversation.
+		{"ls", false},
+		{"cat kept.csv", false},
+		{"echo rm kept.csv", false},
+		{"grep -c a kept.csv", false},
+		{"mkdir -p build", false},
+		{"git status", false},
+		{"git restore --staged kept.csv", false},
+		{"git reset --soft HEAD", false},
+	} {
+		stand := turn(t, a, "billing", session.ID, "run: "+c.command, time.Minute)
+		if stand.Waiting() != c.asks {
+			t.Errorf("%q: waits for the member %v, and should %v", c.command, stand.Waiting(), c.asks)
+		}
+		for _, id := range stand.Permissions {
+			if err := a.ReplyPermission("billing", id, "reject"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if stand.Waiting() {
+			settled(t, a, h, "billing", session.ID, 0, time.Minute)
+		}
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Errorf("a command that was refused ran all the same: %v", err)
+	}
+}

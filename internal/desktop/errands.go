@@ -27,6 +27,7 @@ import (
 	"engineering-flow-platform-spark/internal/attach"
 	"engineering-flow-platform-spark/internal/chat"
 	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/opencode"
 	"engineering-flow-platform-spark/internal/schedule"
 	"engineering-flow-platform-spark/internal/store"
 )
@@ -42,6 +43,41 @@ const (
 	// model at work in a sandbox on this computer.
 	maxErrandsGoing = 8
 )
+
+// errandAsks are the shell commands an errand's assistant does not run before
+// the member allowed them: those that delete files, throw away work that is
+// not committed, or overwrite what was pushed. The words of an errand are the
+// main assistant's, not the member's, and what such a command takes is gone
+// for good; so the conversation of an errand asks, as any conversation asks
+// for a permission, and the errand waits for the answer.
+//
+// It catches the usual way of doing these things and nothing else: a program
+// that deletes (python, a script of the project) is not held, and neither is
+// what an assistant sends or pays through a connector. A conversation the
+// member starts themselves has no such rules.
+var errandAsks = []string{
+	"rm *", "rmdir *", "unlink *", "shred *", "truncate *",
+	"find * -delete*", "find * -exec rm*", "xargs rm*", "xargs * rm*",
+	"git clean*", "git reset --hard*", "git checkout -- *", "git checkout .", "git restore *",
+	"git push --force*", "git push -f*", "git push * --force*", "git push * -f*",
+	"git branch -D*", "git stash drop*", "git stash clear*",
+}
+
+// errandAllows are commands errandAsks would hold that take nothing away.
+// They come after: the last rule that matches decides.
+var errandAllows = []string{"git restore --staged *"}
+
+// errandRules are the permission rules of an errand's conversation.
+func errandRules() []opencode.Rule {
+	rules := make([]opencode.Rule, 0, len(errandAsks)+len(errandAllows))
+	for _, pattern := range errandAsks {
+		rules = append(rules, opencode.Rule{Permission: "bash", Pattern: pattern, Action: "ask"})
+	}
+	for _, pattern := range errandAllows {
+		rules = append(rules, opencode.Rule{Permission: "bash", Pattern: pattern, Action: "allow"})
+	}
+	return rules
+}
 
 const assistantHelp = `efp assistant: hand work to the member's other assistants. Each has a sandbox
 and a project folder of its own: you cannot see its files, and it knows nothing
@@ -471,7 +507,9 @@ func (a *App) startErrand(st *store.Store, e store.Errand, info store.Agent, pro
 			return
 		}
 	} else {
-		made, err := h.CreateSession()
+		// An OpenCode that does not take a conversation's own rules runs
+		// the errand without them, as every errand ran before there were any.
+		made, _, err := h.CreateSessionWith(errandRules())
 		if err != nil {
 			fail(err)
 			return

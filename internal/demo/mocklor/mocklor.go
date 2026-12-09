@@ -344,6 +344,7 @@ func serve(name, workspace string, stderr io.Writer) int {
 	server := fakeopencode.New()
 	server.StatePath = filepath.Join(home(), name+".conversations.json")
 	server.HostFolder = filepath.Join(workspace, ".spark")
+	server.NoRules = os.Getenv("MOCKLOR_NO_RULES") == "1"
 	if ms, _ := strconv.Atoi(os.Getenv("MOCKLOR_PACE_MS")); ms > 0 {
 		server.Pace = time.Duration(ms) * time.Millisecond
 	}
