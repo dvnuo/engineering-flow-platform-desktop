@@ -1,0 +1,340 @@
+package desktop
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"engineering-flow-platform-spark/internal/chat"
+	"engineering-flow-platform-spark/internal/demo/fakemodel"
+	"engineering-flow-platform-spark/internal/demo/mocklor"
+	"engineering-flow-platform-spark/internal/opencode"
+	"engineering-flow-platform-spark/internal/store"
+)
+
+// What the tests below need, and are skipped without.
+const (
+	envOpenCode = "SPARK_E2E_OPENCODE"        // an opencode program on this machine
+	envModel    = "SPARK_E2E_MODEL"           // a real model, as OpenCode names it: provider/model
+	envConfig   = "SPARK_E2E_OPENCODE_CONFIG" // a JSON file laid over the servers' configuration
+)
+
+// realApp is an app whose assistants run on a real OpenCode (mocklor's
+// real.go): "lead", which the tests make the main one, and two others with a
+// project each, "billing" and "site". config is laid over the configuration
+// Spark gives a server: the model to use.
+func realApp(t *testing.T, config map[string]any) (a *App, projects map[string]string) {
+	t.Helper()
+	program := os.Getenv(envOpenCode)
+	if program == "" {
+		t.Skip("no OpenCode to run the assistants on (" + envOpenCode + ")")
+	}
+	program, err := filepath.Abs(program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	projects = map[string]string{}
+	sandboxes := map[string]any{}
+	for _, name := range []string{"lead", "billing", "site"} {
+		// A folder named as the assistant: a model sees the path.
+		project := filepath.Join(t.TempDir(), name)
+		if err := os.MkdirAll(project, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		projects[name] = project
+		if err := st.PutAgent(store.Agent{Name: name, Workspace: project}); err != nil {
+			t.Fatal(err)
+		}
+		sandboxes[name] = map[string]any{"workspace": project, "state": "running"}
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveSettings(store.Settings{LorPath: self}); err != nil {
+		t.Fatal(err)
+	}
+	state, _ := json.Marshal(map[string]any{"sandboxes": sandboxes})
+	if err := os.WriteFile(filepath.Join(home, "state.json"), state, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	over, _ := json.Marshal(config)
+	overPath := filepath.Join(home, "over.json")
+	if err := os.WriteFile(overPath, over, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(mockEnv, "1") // what this test starts as lor is the stand-in
+	t.Setenv("MOCKLOR_HOME", home)
+	t.Setenv("MOCKLOR_OPENCODE", program)
+	t.Setenv("MOCKLOR_OPENCODE_CONFIG", overPath)
+
+	a = &App{main: st, hubs: map[string]*chat.Hub{}}
+	ctx, cancel := context.WithCancel(context.Background())
+	go a.watchErrands(ctx)
+	t.Cleanup(func() {
+		cancel()
+		a.runGen.Add(1)
+		a.mu.Lock()
+		hubs := a.hubs
+		a.mu.Unlock()
+		for _, h := range hubs {
+			h.Disconnect()
+		}
+		mocklor.Reap(home)
+		time.Sleep(300 * time.Millisecond) // the servers let go of their folders
+	})
+	return a, projects
+}
+
+// turn sends the member's words into a conversation and waits for the turn
+// they start to end: with a reply, a failure, or a question to the member.
+func turn(t *testing.T, a *App, agent, session, words string, within time.Duration) chat.Standing {
+	t.Helper()
+	h, err := a.hub(agent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := 0
+	if tr, err := a.GetTranscript(agent, session); err == nil {
+		before = len(tr.Messages)
+	}
+	if err := a.SendMessage(agent, session, words, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	return settled(t, a, h, agent, session, before, within)
+}
+
+// settled waits until a conversation that had so many messages has more and
+// its turn is over: it is in no turn and its last message is a reply that has
+// ended, several looks in a row, since between two steps of a turn it may
+// look so for a moment.
+func settled(t *testing.T, a *App, h *chat.Hub, agent, session string, before int, within time.Duration) chat.Standing {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	calm := 0
+	var stand chat.Standing
+	for time.Now().Before(deadline) {
+		time.Sleep(400 * time.Millisecond)
+		stand = h.Standing(session)
+		tr, err := a.GetTranscript(agent, session)
+		if err != nil || len(tr.Messages) <= before {
+			continue
+		}
+		if stand.Waiting() {
+			return stand
+		}
+		last := tr.Messages[len(tr.Messages)-1]
+		if !stand.Busy && !tr.Busy && last.Role == "assistant" && (last.Completed > 0 || last.Error != "") {
+			if calm++; calm >= 3 {
+				return stand
+			}
+			continue
+		}
+		calm = 0
+	}
+	t.Fatalf("the turn in %s's conversation did not end within %s: %+v", agent, within, stand)
+	return stand
+}
+
+// ran lists the tools an assistant called in a conversation, in order, each
+// as "tool: what it was asked", from the message at index from on.
+func ran(tr chat.Transcript, from int) []string {
+	var calls []string
+	for i, m := range tr.Messages {
+		if i < from || m.Role != "assistant" {
+			continue
+		}
+		for _, p := range m.Parts {
+			if p.Type == "tool" {
+				calls = append(calls, p.Tool+": "+toolAsked(p))
+			}
+		}
+	}
+	return calls
+}
+
+// toolAsked is what a tool was asked: the command of a shell call, else its input.
+func toolAsked(p opencode.Part) string {
+	var in struct {
+		Command string `json:"command"`
+	}
+	if json.Unmarshal([]byte(p.Input), &in) == nil && in.Command != "" {
+		return in.Command
+	}
+	if p.Summary != "" {
+		return p.Summary
+	}
+	return p.Input
+}
+
+// rested waits for the turn that follows something the caller did not send
+// into a conversation: an errand's outcome, which Spark sent a moment ago.
+func rested(t *testing.T, a *App, h *chat.Hub, agent, session string, within time.Duration) chat.Standing {
+	t.Helper()
+	time.Sleep(1500 * time.Millisecond) // what was sent is in the conversation by now
+	return settled(t, a, h, agent, session, 0, within)
+}
+
+const mainMark = "You are the member's main assistant"
+
+// TestSparkOnARealOpenCode runs the app's own side against a real OpenCode
+// from one end to the other, with a stand-in only for the model: the main
+// assistant's server is given Spark's note, its shell runs the command of
+// Spark's that hands work over, the other assistant's server does the work,
+// and Spark sends what it replied into the main assistant's conversation.
+// It needs an opencode program (SPARK_E2E_OPENCODE) and is skipped without.
+func TestSparkOnARealOpenCode(t *testing.T) {
+	model, err := fakemodel.Start(func(r fakemodel.Request) fakemodel.Answer {
+		if !strings.Contains(r.System(), mainMark) {
+			return fakemodel.Say("They are numbered in billing/number.go: INV-<year>-<five digits>.")
+		}
+		if r.Last().Role == "tool" {
+			return fakemodel.Say("Handed over: " + r.Last().Text)
+		}
+		if strings.Contains(r.Said(), "has replied") {
+			return fakemodel.Say("billing reports: " + r.Said())
+		}
+		return fakemodel.Shell(`efp assistant send billing "Say how the invoices are numbered, and in which file." --title "Invoice numbers"`)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer model.Close()
+	t.Setenv("OPENCODE_DISABLE_MODELS_FETCH", "true")
+	a, _ := realApp(t, model.Config())
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	h := connected(t, a, "lead")
+	session, err := a.CreateSession("lead")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stand := turn(t, a, "lead", session.ID, "How are the invoices numbered in the billing project?", 2*time.Minute)
+	if !strings.Contains(stand.Reply, "Handed over: Handed to billing as errand") {
+		t.Fatalf("the main assistant's turn ended with %+v", stand)
+	}
+	e := onlyErrand(t, a)
+	if e.Agent != "billing" || e.Title != "Invoice numbers" {
+		t.Fatalf("handed over as %+v", e)
+	}
+	e = waitErrand(t, a, e.ID, func(e store.Errand) bool { return e.Told })
+	if e.State != store.ErrandDone || !strings.Contains(e.Reply, "INV-<year>") {
+		t.Fatalf("the errand ended as %+v", e)
+	}
+	stand = rested(t, a, h, "lead", session.ID, 2*time.Minute)
+	if !strings.Contains(stand.Reply, "billing reports: ") || !strings.Contains(stand.Reply, "INV-<year>") {
+		t.Fatalf("the main assistant said of the reply: %+v", stand)
+	}
+
+	// What the two models were given.
+	var first, theirs fakemodel.Request
+	for _, r := range model.Asked() {
+		switch {
+		case strings.Contains(r.System(), mainMark) && len(first.Messages) == 0:
+			first = r
+		case !strings.Contains(r.System(), mainMark) && len(theirs.Messages) == 0:
+			theirs = r
+		}
+	}
+	if !strings.Contains(first.System(), "efp assistant send <name>") {
+		t.Errorf("the main assistant's model was not given Spark's note")
+	}
+	if !strings.Contains(theirs.Said(), "Say how the invoices are numbered") || !strings.Contains(theirs.Said(), "main assistant “lead”") {
+		t.Errorf("the other assistant's model was given %q", theirs.Said())
+	}
+	// And how the conversation shows it: the reply folded under one line.
+	tr, err := a.GetTranscript("lead", session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folded := ""
+	for _, m := range tr.Messages {
+		for _, p := range m.Parts {
+			if m.Role == "user" && p.Type == "note" {
+				folded += p.Title + ": " + p.Text
+			}
+		}
+	}
+	if !strings.Contains(folded, "What billing replied: ") || !strings.Contains(folded, "INV-<year>") {
+		t.Errorf("the reply is not folded under its message: %q", folded)
+	}
+	if calls := ran(tr, 0); len(calls) != 1 || !strings.HasPrefix(calls[0], "bash: efp assistant send billing") {
+		t.Errorf("the main assistant ran %q", calls)
+	}
+}
+
+// An errand's outcome may arrive while the main assistant is in a turn. On a
+// real OpenCode the model is given it at that turn's next step, as the
+// latest thing said to it: after the tool that was running, and before
+// whatever it meant to do next. So the main assistant hears of it without the
+// member having to say anything, and what it was doing is for the model to
+// go on with.
+func TestAnOutcomeThatArrivesDuringATurnIsReadAtItsNextStep(t *testing.T) {
+	calls := func(r fakemodel.Request) int {
+		n := 0
+		for _, m := range r.Messages {
+			if m.Role == "tool" {
+				n++
+			}
+		}
+		return n
+	}
+	model, err := fakemodel.Start(func(r fakemodel.Request) fakemodel.Answer {
+		switch {
+		case strings.Contains(r.Said(), "has replied"):
+			return fakemodel.Say(fmt.Sprintf("billing has replied; I had run %d of my 3 commands.", calls(r)))
+		case calls(r) < 3:
+			return fakemodel.Shell("sleep 6")
+		}
+		return fakemodel.Say("All 3 commands are run.")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer model.Close()
+	t.Setenv("OPENCODE_DISABLE_MODELS_FETCH", "true")
+	a, _ := realApp(t, model.Config())
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	h := connected(t, a, "lead")
+	session, err := a.CreateSession("lead")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SendMessage("lead", session.ID, "Run your 3 commands.", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Second) // the first of them is running
+	e := store.Errand{
+		ID: newErrandID(), From: "lead", Agent: "billing", Title: "Invoice numbers", State: store.ErrandDone, Turns: 1,
+		Reply: "They are numbered INV-<year>-<five digits>.", Started: time.Now(), Sent: time.Now(), Ended: time.Now(),
+	}
+	if err := a.data().PutErrand(e); err != nil {
+		t.Fatal(err)
+	}
+	waitErrand(t, a, e.ID, func(e store.Errand) bool { return e.Told })
+	if stand := h.Standing(session.ID); !stand.Busy {
+		t.Fatalf("the outcome was not sent during the turn: %+v", stand)
+	}
+	stand := settled(t, a, h, "lead", session.ID, 1, time.Minute)
+	if stand.Reply != "billing has replied; I had run 1 of my 3 commands." {
+		t.Fatalf("the main assistant said %q", stand.Reply)
+	}
+	asked := model.Asked()
+	if len(asked) != 2 || !strings.Contains(asked[1].Said(), "INV-<year>") || asked[1].Last().Role != "user" {
+		t.Fatalf("the model was asked %d times, last with %+v", len(asked), asked[len(asked)-1].Last())
+	}
+}
