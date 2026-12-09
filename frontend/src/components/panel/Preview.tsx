@@ -4,14 +4,23 @@
 // come from Spark's loopback server in a frame (internal/desktop/preview.go); the rest is
 // drawn here from what Go read. A file shown is read again when an assistant
 // writes it anew.
+//
+// What is shown can be taken to this computer: Copy puts it on the clipboard
+// in the form that pastes best (text, a table, a document, a picture as a
+// PNG; a file that is none of these as the file itself), Download saves a
+// copy where the member says, and a right click offers every way there is.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 import { api, type Preview, type Sheet } from '../../api';
-import { fail, getState, showPreview, useStore, useT, type PreviewState } from '../../store';
+import {
+  fail, getState, saveCopy, saveDrawn, showPreview, takeCells, takeDocument, takeFile, takePath, takePicture, takeText, useStore, useT,
+  type PreviewState, type TakenFile,
+} from '../../store';
 import { highlight, parseTable, separatorOf } from '../../markdown';
-import { drawDiagram, fitDiagram } from '../../diagrams';
-import { IconCopy, IconFile, IconFolder, IconRefresh, IconWindow } from '../../icons';
-import { copyText, Spinner } from '../Common';
+import { diagramPicture, drawDiagram, fitDiagram } from '../../diagrams';
+import { pngOf, pngOfSvg } from '../../pictures';
+import { IconCopy, IconDownload, IconFile, IconFolder, IconRefresh, IconWindow } from '../../icons';
+import { PointMenu, Spinner, type MenuAt, type MenuItem } from '../Common';
 import { Markdown } from '../chat/Tools';
 
 /**
@@ -44,15 +53,153 @@ export function PreviewTab() {
   const t = useT();
   const preview = useStore((s) => s.preview);
   useWatch(preview);
+  const body = useRef<HTMLDivElement>(null);
+  // The sheet of a workbook that is shown: the first that is not hidden, until another is picked.
+  const [picked, setPicked] = useState(-1);
+  const [menu, setMenu] = useState<MenuAt | null>(null);
+  const source = preview?.source;
+  const of = !source ? '' : source.kind === 'file' ? `${source.agent}\n${source.path}` : `${source.lang}\n${source.text}`;
+  useEffect(() => {
+    setPicked(-1);
+    setMenu(null);
+  }, [of]);
   if (!preview) return <div className="panel-note">{t('previewEmpty')}</div>;
+  const sheets = preview.shown?.sheets ?? [];
+  const sheet = picked >= 0 && picked < sheets.length ? picked : Math.max(0, sheets.findIndex((s) => !s.hidden));
+  const taking = takingOf(preview, t, body, sheet);
+  // A page and a PDF are in frames, with the engine's own menu; everywhere else in the panel it is this one.
+  const openMenu = (e: ReactMouseEvent) => {
+    const items = menuOf(taking, t, selectedIn(body.current));
+    if (items.length === 0) return;
+    e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY, items });
+  };
   return (
     <>
-      <PreviewHead preview={preview} />
-      <div className="preview-body">
-        <PreviewBody preview={preview} />
+      <PreviewHead preview={preview} taking={taking} onContextMenu={openMenu} />
+      <div className="preview-body" ref={body} onContextMenu={openMenu}>
+        <PreviewBody preview={preview} sheet={sheet} pickSheet={setPicked} />
       </div>
+      {menu && <PointMenu at={menu} onClose={() => setMenu(null)} />}
     </>
   );
+}
+
+type Tell = ReturnType<typeof useT>;
+
+/** One way to take what is shown: what the member reads, and what it does. */
+interface Way {
+  label: string;
+  /** Names it in the page, for the smoke runs. */
+  name: string;
+  run: () => void;
+}
+
+/**
+ * The ways to take what the panel shows: onto the clipboard, the first being
+ * what a click on Copy does, and as a file, the first being Download's.
+ */
+interface Taking {
+  file: TakenFile | null;
+  openable: boolean;
+  copies: Way[];
+  saves: Way[];
+}
+
+function takingOf(preview: PreviewState, t: Tell, body: RefObject<HTMLDivElement | null>, sheet: number): Taking {
+  const { source, shown } = preview;
+  const file: TakenFile | null = source.kind === 'file' ? { agent: source.agent, path: source.path } : null;
+  const copies: Way[] = [];
+  const saves: Way[] = [];
+  const text = (label: string, name: string, words: string, part = false): Way => ({ label, name, run: () => void takeText(words, part) });
+  const picture = (png: () => Promise<Blob>): Way => ({ label: t('takeCopyPicture'), name: 'copy-picture', run: () => void takePicture(png) });
+  const asPicture = (name: string, png: () => Promise<Blob>): Way => ({ label: t('takeSavePicture'), name: 'save-picture', run: () => void saveDrawn(name, png) });
+  const base = (shown?.name ?? '').replace(/\.[^.]+$/, '') || 'picture';
+  switch (shown?.kind) {
+    case 'markdown':
+    case 'text':
+      copies.push(text(t('takeCopyText'), 'copy-text', shown.text ?? '', shown.more));
+      break;
+    case 'csv': {
+      const words = shown.text ?? '';
+      const rows = () => parseTable(words, /\.tsv$/i.test(shown.name) ? '\t' : separatorOf(words));
+      copies.push({ label: t('takeCopyTable'), name: 'copy-table', run: () => void takeCells(rows(), shown.more) });
+      copies.push(text(t('takeCopyText'), 'copy-text', words, shown.more));
+      break;
+    }
+    case 'sheet': {
+      const one = shown.sheets?.[sheet];
+      if (one) copies.push({ label: t('takeCopyTable'), name: 'copy-table', run: () => void takeCells(one.rows, one.more) });
+      break;
+    }
+    case 'docx':
+      copies.push({
+        label: t('takeCopyDocument'), name: 'copy-document',
+        run: () => {
+          const doc = body.current?.querySelector<HTMLElement>('.preview-doc.docx');
+          if (doc) void takeDocument(doc.innerHTML, doc.innerText);
+        },
+      });
+      break;
+    case 'diagram': {
+      const words = shown.text ?? '';
+      const png = async () => pngOfSvg(await diagramPicture(words));
+      copies.push(picture(png), text(t('takeCopySource'), 'copy-source', words, shown.more));
+      saves.push(asPicture(`${file ? base : 'diagram'}.png`, png));
+      if (!file) saves.push({ label: t('takeSaveSource'), name: 'save-source', run: () => void saveDrawn('diagram.mmd', words) });
+      break;
+    }
+    case 'image':
+      if (file) {
+        const png = async () => pngOf(await api.PictureData(file.agent, file.path));
+        copies.push(picture(png));
+        if (/\.svg$/i.test(file.path)) saves.push(asPicture(`${base}.png`, png));
+      } else if (source.kind === 'block') {
+        const png = async () => pngOfSvg(source.text);
+        copies.push(picture(png), text(t('takeCopySource'), 'copy-source', source.text));
+        saves.push({ label: t('takeSaveBlock'), name: 'save', run: () => void saveDrawn('picture.svg', source.text) }, asPicture('picture.png', png));
+      }
+      break;
+    case 'page':
+      if (source.kind === 'block') {
+        copies.push(text(t('takeCopySource'), 'copy-source', source.text));
+        saves.push({ label: t('takeSaveBlock'), name: 'save', run: () => void saveDrawn('page.html', source.text) });
+      }
+      break;
+  }
+  if (file) {
+    // A file that is none of the above (a PDF, a video, a page, one Spark does not show) is copied as the file itself.
+    copies.push(
+      { label: t('takeCopyFile'), name: 'copy-file', run: () => void takeFile(file) },
+      { label: t('takeCopyPath'), name: 'copy-path', run: () => void takePath(file) },
+    );
+    saves.unshift({ label: t('takeSave'), name: 'save', run: () => void saveCopy(file) });
+  }
+  return { file, openable: !!shown?.openable, copies, saves };
+}
+
+/** What a right click in the panel offers: every way to take what is shown, and where its file is. */
+function menuOf(taking: Taking, t: Tell, selected: string): MenuItem[] {
+  const item = (way: Way): MenuItem => ({ label: way.label, name: way.name, onSelect: way.run });
+  const { file } = taking;
+  const groups: MenuItem[][] = [
+    [...(selected ? [{ label: t('takeCopySelection'), name: 'copy-selection', onSelect: () => void takeText(selected) }] : []), ...taking.copies.map(item)],
+    taking.saves.map(item),
+    file
+      ? [
+          ...(taking.openable ? [{ label: t('previewOpenApp'), name: 'open', onSelect: () => void api.OpenFile(file.agent, file.path).catch(fail) }] : []),
+          { label: t('previewReveal'), name: 'reveal', onSelect: () => void api.RevealFile(file.agent, file.path).catch(fail) },
+        ]
+      : [],
+  ];
+  return groups.filter((group) => group.length > 0).flatMap((group, i) => (i ? [{ label: '', divider: true }, ...group] : group));
+}
+
+/** The text selected in the panel, if any. */
+function selectedIn(root: HTMLElement | null): string {
+  const selection = window.getSelection();
+  if (!root || !selection || selection.isCollapsed || !selection.anchorNode || !root.contains(selection.anchorNode)) return '';
+  return selection.toString();
 }
 
 /** A file shown is read again when it changes in the folder: an assistant wrote it anew. */
@@ -78,14 +225,18 @@ function useWatch(preview: PreviewState | null) {
   }, [file?.agent, file?.path, stamp, loading]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-function PreviewHead({ preview }: { preview: PreviewState }) {
+function PreviewHead(props: { preview: PreviewState; taking: Taking; onContextMenu: (e: ReactMouseEvent) => void }) {
   const t = useT();
+  const { preview, taking } = props;
   const { source, shown } = preview;
   const file = source.kind === 'file' ? source : null;
   const name = shown?.name ?? (file ? file.path.split('/').pop() : '') ?? '';
-  const text = shown && ['markdown', 'text', 'csv', 'diagram'].includes(shown.kind) ? shown.text ?? '' : '';
+  // Once it is known what the file is: until then Copy would say one thing and then another.
+  const known = !!shown || !!preview.error;
+  const copy = known ? taking.copies[0] : undefined;
+  const save = known ? taking.saves[0] : undefined;
   return (
-    <div className="preview-head">
+    <div className="preview-head" onContextMenu={props.onContextMenu}>
       <IconFile size={14} />
       <div className="preview-name" title={file?.path ?? t('previewOfReply')}>
         <span>{file ? name : t('previewOfReply')}</span>
@@ -93,9 +244,14 @@ function PreviewHead({ preview }: { preview: PreviewState }) {
       </div>
       {preview.loading && <Spinner />}
       <span className="grow" />
-      {text && (
-        <button type="button" className="icon-btn" title={t('previewCopy')} onClick={() => void copyText(text)}>
+      {copy && (
+        <button type="button" className="icon-btn" title={copy.label} data-action="preview-copy" data-way={copy.name} onClick={copy.run}>
           <IconCopy size={15} />
+        </button>
+      )}
+      {save && (
+        <button type="button" className="icon-btn" title={save.label} data-action="preview-save" data-way={save.name} onClick={save.run}>
+          <IconDownload size={15} />
         </button>
       )}
       {file && (
@@ -117,7 +273,7 @@ function PreviewHead({ preview }: { preview: PreviewState }) {
   );
 }
 
-function PreviewBody({ preview }: { preview: PreviewState }) {
+function PreviewBody({ preview, sheet, pickSheet }: { preview: PreviewState; sheet: number; pickSheet: (at: number) => void }) {
   const t = useT();
   const { shown, error, source } = preview;
   if (error) return <div className="preview-note error">{error}</div>;
@@ -149,7 +305,7 @@ function PreviewBody({ preview }: { preview: PreviewState }) {
     case 'csv':
       return <>{cut}<CsvView text={shown.text ?? ''} tabs={/\.tsv$/i.test(shown.name)} /></>;
     case 'sheet':
-      return <SheetView sheets={shown.sheets ?? []} />;
+      return <SheetView sheets={shown.sheets ?? []} at={sheet} pick={pickSheet} />;
     case 'docx':
       return <DocView data={shown.data ?? ''} />;
     case 'diagram':
@@ -209,10 +365,8 @@ function CsvView({ text, tabs }: { text: string; tabs: boolean }) {
   return <TableView rows={rows} head />;
 }
 
-function SheetView({ sheets }: { sheets: Sheet[] }) {
+function SheetView({ sheets, at, pick }: { sheets: Sheet[]; at: number; pick: (at: number) => void }) {
   const t = useT();
-  const first = Math.max(0, sheets.findIndex((s) => !s.hidden));
-  const [at, setAt] = useState(first);
   const sheet = sheets[at];
   if (!sheet) return <div className="preview-note">{t('previewNone')}</div>;
   return (
@@ -224,7 +378,7 @@ function SheetView({ sheets }: { sheets: Sheet[] }) {
           {sheets.map((s, i) => (
             <button
               key={i} type="button" role="tab" aria-selected={i === at} className={`sheet-tab${i === at ? ' on' : ''}${s.hidden ? ' hidden-sheet' : ''}`}
-              title={s.hidden ? `${s.name} (${t('previewHidden')})` : s.name} onClick={() => setAt(i)}
+              title={s.hidden ? `${s.name} (${t('previewHidden')})` : s.name} onClick={() => pick(i)}
             >
               {s.name}
             </button>
@@ -351,6 +505,9 @@ function OtherView({ shown, source }: { shown: Preview; source: PreviewState['so
               {t('previewOpenApp')}
             </button>
           )}
+          <button type="button" className="btn small" data-action="other-save" onClick={() => void saveCopy(file)}>
+            {t('takeSave')}
+          </button>
           <button type="button" className="btn small" onClick={() => void api.RevealFile(file.agent, file.path).catch(fail)}>
             {t('previewReveal')}
           </button>

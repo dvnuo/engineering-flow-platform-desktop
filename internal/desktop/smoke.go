@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"engineering-flow-platform-spark/internal/chat"
+	"engineering-flow-platform-spark/internal/clipboard"
 	"engineering-flow-platform-spark/internal/hosttools"
 	"engineering-flow-platform-spark/internal/nativewin"
 
@@ -142,6 +143,25 @@ func (s *Smoke) Noticed() []string {
 func (s *Smoke) WindowShown() string {
 	return fmt.Sprintf("window=%v tray=%v", nativewin.Shown(), nativewin.TrayShown())
 }
+
+// Clipboard tells what is on the clipboard after the page or Spark copied
+// something: a script cannot read it.
+func (s *Smoke) Clipboard() string { return clipboard.Says() }
+
+// FileSize is the size of a file on this computer, such as a copy Spark
+// saved; -1 when it is not there.
+func (s *Smoke) FileSize(path string) int64 {
+	st, err := os.Stat(path)
+	if err != nil {
+		return -1
+	}
+	return st.Size()
+}
+
+// smokeSave is the folder EFP_DESKTOP_SMOKE_SAVE names: a file saved goes
+// there under the name suggested, in place of the member's answer to a save
+// dialog, which a script cannot give.
+func smokeSave() string { return os.Getenv("EFP_DESKTOP_SMOKE_SAVE") }
 
 // TrayMark is what Spark's icon in the notification area says waits for the
 // member; "" with no mark on it.

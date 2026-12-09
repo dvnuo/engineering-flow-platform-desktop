@@ -166,6 +166,20 @@ export interface Api {
   OpenFile(agent: string, path: string): Promise<void>;
   /** Shows a file of the project folder in the file manager. */
   RevealFile(agent: string, path: string): Promise<void>;
+  /** Asks where to save a copy of a file of the project folder and copies it there: where the copy is, empty when the member cancelled. */
+  SaveFileCopy(agent: string, path: string): Promise<string>;
+  /** Asks where to save what the page made (in base64) under a name such as diagram.png: where the file is, empty when the member cancelled. */
+  SaveData(name: string, data: string): Promise<string>;
+  /** Puts a file of the project folder on the clipboard, as the file manager copies one. */
+  CopyFile(agent: string, path: string): Promise<void>;
+  /** Puts text on the clipboard, where the page's engine does not let the page do so. */
+  CopyText(text: string): Promise<void>;
+  /** Puts a PNG picture the page drew (in base64) on the clipboard, where the page's engine does not let the page do so. */
+  CopyPicture(data: string): Promise<void>;
+  /** Where a file or a folder of the project folder is on this computer. */
+  LocalPath(agent: string, path: string): Promise<string>;
+  /** A picture of the project folder as a data: address, an SVG picture too: the page draws it as a PNG for the clipboard. */
+  PictureData(agent: string, path: string): Promise<string>;
   OpenWorkspace(agent: string): Promise<void>;
   /** A folder of the assistant's project, by its path in the sandbox (/workspace for the project itself); folders first. */
   ProjectFiles(agent: string, path: string): Promise<FileList>;

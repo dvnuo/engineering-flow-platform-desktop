@@ -19,6 +19,8 @@ param(
 # reports into the same file: -Script effort.js -WindowScript effort-window.js
 # changes the thinking level in each kind of window and checks the other.
 # -Pick answers every folder dialog with that folder: -Script apps.js -Pick probe-app.
+# A file saved from the panel (a copy of a file, a picture) goes into the run's
+# "saved" folder, in place of the answer to a save dialog.
 # A WINDOWS line pictures the main window and every other window of the app
 # (shot.ps1 -All), such as the browser's pages in windows of their own, and
 # prints where each is: -Script browser-profiles.js.
@@ -27,10 +29,10 @@ param(
 # -Leave leaves the app running at the end, to be tried on by hand: -Script
 # schedules.js -Leave ends with Spark in the notification area.
 # Every run starts as a first run: what the last one left in its data folder is dropped.
-foreach ($old in "$Run\appdata", "$Run\shots") {
+foreach ($old in "$Run\appdata", "$Run\shots", "$Run\saved") {
   if (Test-Path $old) { Remove-Item $old -Recurse -Force -Confirm:$false }
 }
-New-Item -ItemType Directory -Force "$Run\appdata", "$Run\shots" | Out-Null
+New-Item -ItemType Directory -Force "$Run\appdata", "$Run\shots", "$Run\saved" | Out-Null
 $report = "$Run\report.txt"
 if (Test-Path $report) { Remove-Item $report -Confirm:$false }
 $env:APPDATA = "$Run\appdata"
@@ -38,6 +40,7 @@ $env:EFP_DESKTOP_SMOKE_SCRIPT = (Resolve-Path $Script).Path
 $env:EFP_DESKTOP_SMOKE_WINDOW_SCRIPT = if ($WindowScript) { (Resolve-Path $WindowScript).Path } else { '' }
 $env:EFP_DESKTOP_SMOKE_REPORT = $report
 $env:EFP_DESKTOP_SMOKE_PICK = if ($Pick) { (Resolve-Path $Pick).Path } else { '' }
+$env:EFP_DESKTOP_SMOKE_SAVE = "$Run\saved"
 $proc = if ($AppArgs.Count) { Start-Process -FilePath $Exe -ArgumentList $AppArgs -PassThru } else { Start-Process -FilePath $Exe -PassThru }
 $name = [IO.Path]::GetFileNameWithoutExtension($Exe)
 $seen = 0

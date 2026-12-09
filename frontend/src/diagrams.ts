@@ -73,6 +73,27 @@ export function fitDiagram(root: Element | null) {
 }
 
 /**
+ * A diagram as an SVG picture to take out of the page: drawn for a light
+ * ground whatever the theme, since it is pasted onto a white page more often
+ * than not, and fitted as one in the page is.
+ */
+export async function diagramPicture(source: string): Promise<string> {
+  const markup = await drawDiagram(source, false);
+  const stage = document.createElement('div');
+  stage.style.cssText = 'position:fixed;left:-20000px;top:0;width:4000px;visibility:hidden';
+  stage.innerHTML = markup; // cleaned where it was drawn
+  document.body.appendChild(stage);
+  try {
+    fitDiagram(stage);
+    const svg = stage.querySelector('svg');
+    if (!svg) throw new Error('the diagram was not drawn');
+    return new XMLSerializer().serializeToString(svg);
+  } finally {
+    stage.remove();
+  }
+}
+
+/**
  * Draws the diagram blocks of a reply (markdown.ts puts them there). The
  * source stays in the block, shown when the diagram cannot be drawn; a block
  * already drawn in this theme is left alone.

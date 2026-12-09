@@ -86,6 +86,13 @@ export function demoPreviewFile(path: string): Preview {
   return shown;
 }
 
+/** A picture of the demo project as a data: address, as Go hands one over to be copied. */
+export function demoPicture(path: string): string {
+  const file = files.get(path);
+  if (!file || file.kind !== 'image' || !file.mime) throw 'that is not a picture that can be copied';
+  return `data:${file.mime};base64,${btoa(unescape(encodeURIComponent(file.text ?? '')))}`;
+}
+
 /** A folder of the demo project, as the Files tab lists it: folders first. */
 export function demoFolder(path: string): FileList {
   const folder = path.replace(/\/$/, '') || '/workspace';

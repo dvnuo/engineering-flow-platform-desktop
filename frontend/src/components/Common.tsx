@@ -214,6 +214,68 @@ export function Menu(props: {
   );
 }
 
+/** A menu to open where the pointer is, and what it offers. */
+export interface MenuAt {
+  x: number;
+  y: number;
+  items: MenuItem[];
+}
+
+/**
+ * A menu opened where the pointer is, as a right click opens one. A click
+ * beside it, Escape, a scroll, and the window losing the focus close it.
+ */
+export function PointMenu({ at, onClose }: { at: MenuAt; onClose: () => void }) {
+  const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+
+  useLayoutEffect(() => {
+    if (!list.current) return;
+    const m = list.current.getBoundingClientRect();
+    setPlace({
+      left: Math.max(8, Math.min(at.x, window.innerWidth - m.width - 8)),
+      top: Math.max(8, Math.min(at.y, window.innerHeight - m.height - 8)),
+    });
+  }, [at]);
+
+  useEffect(() => {
+    const done = () => close.current();
+    const away = (e: Event) => {
+      if (e instanceof KeyboardEvent) {
+        if (e.key === 'Escape') done();
+      } else if (!list.current?.contains(e.target as Node)) done();
+    };
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', away);
+    document.addEventListener('scroll', away, true);
+    window.addEventListener('resize', done);
+    window.addEventListener('blur', done);
+    return () => {
+      document.removeEventListener('mousedown', away);
+      document.removeEventListener('keydown', away);
+      document.removeEventListener('scroll', away, true);
+      window.removeEventListener('resize', done);
+      window.removeEventListener('blur', done);
+    };
+  }, []);
+
+  const pick = (item: MenuItem) => {
+    onClose();
+    item.onSelect?.();
+  };
+  return (
+    <div
+      ref={list} className="menu" role="menu" data-menu="point"
+      style={{ left: place?.left ?? 0, top: place?.top ?? 0, visibility: place ? 'visible' : 'hidden' }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <MenuItems items={at.items} pick={pick} />
+    </div>
+  );
+}
+
 /**
  * Text that can run long, such as what a skill is for, kept to two lines.
  * When it is cut, a click (or Enter or Space) shows all of it and another
@@ -345,19 +407,4 @@ export function useShown(picked: boolean) {
   return ref;
 }
 
-export async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const area = document.createElement('textarea');
-    area.value = text;
-    area.style.position = 'fixed';
-    area.style.opacity = '0';
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand('copy');
-    area.remove();
-    return ok;
-  }
-}
+export { copyText } from '../clipboard';
