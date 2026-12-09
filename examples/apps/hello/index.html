@@ -9,6 +9,7 @@
        a .form of .field, a .row of buttons, a table. Its own is what the kit has no part for. */
     .files { max-height: 220px; overflow: auto; }
     .preview { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(120px, 100%), 1fr)); gap: 8px; }
+    .preview:empty { display: none; } /* nothing to show takes no room in the stack */
     .preview figure { margin: 0; }
     .preview img { width: 100%; height: 90px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); }
     .preview figcaption { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
