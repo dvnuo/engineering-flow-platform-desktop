@@ -10,7 +10,7 @@ import { agentOf, chatKey, chatOf, emptyChat, fail, set, state, updateChat, type
 import { effortOf } from './models';
 import { dropFromOrder } from './order';
 import { turnEnded } from './windows';
-import { queueAtTurnEnd, turnStopping } from './queue';
+import { queueAtTurnEnd, queueBack, turnStopping } from './queue';
 
 let findNonce = 0;
 
@@ -67,6 +67,8 @@ export function applyTranscript(tr: Transcript) {
   }));
   // The whole conversation can say a turn has ended before its status does.
   if (was && tr.live && !state.chats[chatKey(tr.agent, tr.sessionId)]?.busy) ended(tr.agent, tr.sessionId);
+  // A conversation that is no longer followed has no turn's end to wait for.
+  if (!tr.live) queueBack(tr.agent, tr.sessionId);
 }
 
 const echoed = (p: Pending, messages: Message[]) => messages.some((m) => m.role === 'user' && m.id > p.afterId);
@@ -178,6 +180,8 @@ export async function sendTo(agent: string, session: string, text: string, attac
       busy: running && c.busy,
       pending: c.pending.map((p) => (p.id === pending.id ? { ...p, error: errorText(e) } : p)),
     }));
+    // With no turn running, what waited behind this message has nothing to wait for.
+    if (!chatOf(state, agent, session).busy) queueBack(agent, session);
   }
 }
 

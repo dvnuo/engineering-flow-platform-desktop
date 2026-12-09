@@ -248,8 +248,12 @@ people know:
   nothing of what waited: it comes back into the box, before what was being
   written there, with its files and pasted texts. A turn that itself waits
   for the member (a permission, a question) takes a message at once. What
-  waits is kept by the window it was written in, and is lost with it when a
-  conversation's own window is closed.
+  has no turn left to wait for comes back into the box too: after a send
+  that failed, or when the assistant's connection is lost. What waits is
+  kept by the window it was written in: it is lost with a conversation's own
+  window when that is closed, and the main window does not send it into a
+  conversation that was opened in a window of its own meanwhile (it is back
+  in the box there).
 - **Context.** Beside the model button, a ring shows how much of the model's
   context window the conversation uses (the last reply's input, output and
   cache against the model's limit from OpenCode); its menu gives the numbers

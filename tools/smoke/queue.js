@@ -58,7 +58,7 @@
     expect(!said('queued one') && !one('.msg.user.pending'), 'nothing of them was sent: ' + thread().join(' / '));
     await report('waiting: ' + rows().join(' | ') + ' | ' + one('.queue-head').textContent);
     await report('the box says: ' + box().placeholder);
-    await shot('queue-1');
+    // (No picture here: the scripted turn is short, and the steps below must all fit into it.)
 
     // Changed: back into the box, then in line again, last.
     row('queued two').querySelector('[data-action="queued-edit"]').click();
@@ -112,7 +112,9 @@
     await say('and so does this');
     expect(rows().length === 2 && running(), 'two wait while the turn runs: ' + rows().join('|') + ' ' + running());
     type('a draft');
-    await sleep(100);
+    // This turn has the two messages sent into it still to answer: time for a picture.
+    await shot('queue-1');
+    expect(rows().length === 2 && running(), 'they still wait, the turn still runs: ' + rows().join('|') + ' ' + running());
     key('Escape');
     await until('the stopped turn to end', idle);
     await until('what waited, back in the box', () => rows().length === 0 && box().value === 'waits for the stop\n\nand so does this\n\na draft');

@@ -2,13 +2,16 @@
 // each can be changed, sent at once (it then joins the turn) or taken off.
 // When the turn ends the first goes, and the next when its own turn ends. A
 // turn that was stopped or failed sends nothing: what waited is put back
-// into the message box.
+// into the message box. So is what has no turn left to wait for (a send that
+// failed, a connection that was lost), and what waits in a window that no
+// longer shows the conversation.
 
 import type { Attachment } from '../api';
 import { serializePastes, type PastedText } from '../pastedText';
 import { sendTo } from './chats';
 import { focusComposer, setDraft } from './composer';
 import { chatKey, emptyDraft, state, updateChat, type Queued } from './core';
+import { mine } from './windows';
 
 let queuedId = 0;
 
@@ -59,6 +62,16 @@ function toDraft(key: string, items: Queued[]) {
   });
 }
 
+/** Gives what waits in a conversation back to its message box: nothing will send it now. */
+export function queueBack(agent: string, session: string) {
+  const key = chatKey(agent, session);
+  const waiting = state.chats[key]?.queue ?? [];
+  if (waiting.length === 0) return;
+  toDraft(key, waiting);
+  updateChat(agent, session, (c) => ({ ...c, queue: [] }));
+  if (state.agent === agent && state.session === session) focusComposer();
+}
+
 /** The conversations whose turn the member has just stopped. */
 const stopping = new Set<string>();
 
@@ -78,10 +91,9 @@ export function queueAtTurnEnd(agent: string, session: string) {
   // A message on its way starts a turn of its own, whose end comes here again.
   if (chat.pending.some((p) => !p.error)) return;
   const last = chat.messages[chat.messages.length - 1];
-  if (stopped || chat.error || (last && last.role !== 'user' && last.error)) {
-    toDraft(key, chat.queue);
-    updateChat(agent, session, (c) => ({ ...c, queue: [] }));
-    if (state.agent === agent && state.session === session) focusComposer();
+  // Nor does a window send into a conversation it no longer shows: it is open in a window of its own.
+  if (stopped || chat.error || (last && last.role !== 'user' && last.error) || !mine(agent, session)) {
+    queueBack(agent, session);
     return;
   }
   const next = chat.queue[0];
