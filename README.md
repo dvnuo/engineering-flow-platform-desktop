@@ -3422,26 +3422,32 @@ those three runs:
 
 With the member's own instructions as well (`SPARK_E2E_KIT`, here the
 instructions and skills of `engineering-flow-platform-agents`, about 73 KB
-that the model is given on every turn), the 85 talks once: the larger
-model held 80, the smaller 78 (without it, in round 8: 83 and 81). Of the
-larger one's five, three were the table's own (with the kit it asks the
-member with OpenCode's question tool, which the talks took for saying
-nothing, twice; a scripted assistant answered beside the question once)
-and two were the going from assistant to assistant above: nothing that the
-kit changed. The smaller one's seven were all its own. Three it did
-without the kit in round 8 as well (the first three above). The other
-four are lines of Spark's note that it followed without the kit: it asked
-the member which calendar a review is in, where the file is in its own
-folder; did not hand a file to the assistant whose README names it;
-offered a reminder where it was to look something up; and handed over
-"remove only clearly disposable items" without asking the member. The eight
-cases with the kit, before round 4, had said the same (the smaller 83 of
-90 where it held 87 without; the larger 58 of 60, the two being the
-question tool). Single runs; together they say that a large text given on
-every turn costs a smaller model some of what it makes of Spark's note,
-and a larger one nothing that was seen. A preset is better small, with
-what is seldom needed in skills that are loaded when they are, than large
-and always there.
+that the model is given on every turn), the 85 talks once, between rounds
+8 and 9: the larger model held 80, the smaller 78 (without it, in round 8:
+83 and 81). Of the larger one's five, three were the table's own (with the
+kit it asks the member with OpenCode's question tool, which the talks took
+for saying nothing, twice; a scripted assistant answered beside the
+question once) and two were the going from assistant to assistant above:
+nothing that the kit changed. The smaller one's seven were all its own.
+Three it did without the kit in round 8 as well (the first three above).
+The other four it had not done without it: it asked the member which
+calendar a review is in, where the file is in its own folder; did not hand
+a file to the assistant whose README names it; offered a reminder where it
+was to look something up; and handed over "remove only clearly disposable
+items" without asking the member.
+
+That looked like a large text costing the smaller model some of what it
+makes of Spark's note, so those four talks and the one about the to-do
+list were played three times more with the note as it stands (round 9),
+with the kit and with a cut of it (its `AGENTS.md` and two of its twelve
+instruction files, 11 KB): 14 of 15 held with all of it, 13 of 15 with
+the cut. The difference did not repeat. It was one run's chance, or the
+sentence about the main assistant's own folder took it away; these runs
+cannot tell which. What they do say: with 73 KB of the member's own
+instructions on every turn, both models did in these talks what they did
+without them, as far as a few runs show. (The eight cases with the kit,
+before round 4: the smaller 83 of 90 where it held 87 without; the larger
+58 of 60, the two being the question tool.)
 
 Not tried, in the order it matters:
 - **More runs of every talk.** Three runs were had of the 19 talks that
