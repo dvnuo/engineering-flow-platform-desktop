@@ -492,7 +492,8 @@
       if (!called && (el.localName === 'input' || el.localName === 'textarea') && el.type !== 'password') called = clip(el.value, 40);
       return '[' + ref(el) + '] ' + roleOf(el) + (called ? ' ' + JSON.stringify(clip(called, 50)) : '');
     }
-    var text = clip(flat(el.innerText || el.getAttribute('alt') || ''), 50);
+    // A label by its own words, not by what its select offers or its hint says.
+    var text = clip((el.localName === 'label' && wordsOf(el)) || flat(el.innerText || el.getAttribute('alt') || ''), 50);
     return '<' + el.localName + (el.classList.length ? '.' + el.classList[0] : '') + '>' + (text ? ' ' + JSON.stringify(text) : '');
   }
 
@@ -536,13 +537,26 @@
       return root;
     };
 
+    // What a part of the page that does not scroll cuts off altogether (a panel folded to no height) is not seen:
+    // it is not measured against what is. What scrolls is reached by scrolling, and counts.
+    var cutAway = function (el, r) {
+      for (var e = el.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+        var s = styleOf(e);
+        if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
+        if (/auto|scroll/.test(s.overflowX + s.overflowY)) return false;
+        var b = e.getBoundingClientRect();
+        if (r.right <= b.left || r.left >= b.right || r.bottom <= b.top || r.top >= b.bottom) return true;
+      }
+      return false;
+    };
+
     // ---- the controls ----
     var controls = [];
     Array.prototype.some.call(root.querySelectorAll(PRESSED + ',' + TYPED + ',textarea,input[type=checkbox],input[type=radio],.seg'), function (el) {
       // Choices joined side by side are one control; what is inside a button is the button's.
       if (el.parentElement && el.parentElement.closest('.seg,' + PRESSED)) return false;
       var r = visible(el);
-      if (!r) return false;
+      if (!r || cutAway(el, r)) return false;
       var kind = el.matches('.seg') ? 'seg' : el.matches('textarea') ? 'area' : el.matches('input[type=checkbox],input[type=radio]') ? 'tick' : el.matches(TYPED) ? 'typed' : 'pressed';
       controls.push({ el: el, r: r, kind: kind });
       return controls.length >= MAX_CONTROLS;
@@ -690,6 +704,19 @@
         'whose headings stand over its columns by themselves: no widths in pixels, no size= on a field.');
     });
 
+    // A field of a form has a line for its control and one for its hint: a second of either lands beside the first.
+    Array.prototype.forEach.call(root.querySelectorAll('.form > .field, .form > label'), function (el) {
+      if (!visible(el) || el.matches('.check')) return;
+      var held = function (which) {
+        return Array.prototype.filter.call(el.children, function (c) { return c.matches(which) && shown(c); }).length;
+      };
+      var typed = held(TYPED + ',textarea,.seg,.row'), hints = held('small,.hint');
+      if (typed < 2 && hints < 2) return;
+      found('field', 'A field of a form holds more than one control or more than one hint', [nameIt(el) + ' has ' + (typed > 1 ? typed + ' controls' : hints + ' hints')], null,
+        'A field is a label, one control and one hint. Controls that belong together go in a <div class="row"> inside the field; ' +
+        'what else there is to say goes into the same <small>.');
+    });
+
     // A field too narrow to show what is in it.
     controls.forEach(function (c) {
       if (c.kind !== 'typed' || c.r.width >= 48 || c.el.type === 'number') return;
@@ -719,6 +746,7 @@
     Array.prototype.forEach.call(root.querySelectorAll(WORDS), function (el) {
       // A label that holds its control is as wide as the control makes it: the control is measured below.
       if (!el.clientWidth || !visible(el) || !flat(el.innerText) || (el.localName === 'label' && el.querySelector('input,select,textarea'))) return;
+      if (styleOf(el).textOverflow === 'ellipsis') return; // cut on purpose, as .clip does
       var wide = el.scrollWidth - el.clientWidth, tall = el.scrollHeight - el.clientHeight;
       var fixedHeight = el.matches(PRESSED + ',.pill,.chip');
       if (wide <= 1 && !(fixedHeight && tall > 2)) return;
@@ -1050,7 +1078,20 @@
     press: press,
     scroll: scroll,
     wait: wait,
-    check: check,
+    check: function (args) {
+      if (!args.count) return check();
+      // The count alone (efp app open says it): the numbers it would hand out to name things are taken back,
+      // so that efp app page still numbers the page from the top.
+      var from = nextRef;
+      var counted = check().count;
+      for (var n = from; n < nextRef; n++) {
+        var el = refs.get(n) && refs.get(n).deref();
+        if (el) refOf.delete(el);
+        refs.delete(n);
+      }
+      nextRef = from;
+      return { count: counted };
+    },
     mark: setMarking,
     still: still,
   };

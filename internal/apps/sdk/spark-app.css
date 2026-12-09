@@ -205,9 +205,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 
 /* Fields side by side, as many as fit, every label on one line and every
    control on the next whatever wraps: <div class="form"> of .field. A tick
-   box, a heading, a row of buttons or a .field.wide takes a line of its own. */
+   box, a heading, a row of buttons or a .field.wide takes a line of its own.
+   A field holds one control (several: a .row of them) and one hint. */
 .form { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); column-gap: 16px; row-gap: 4px; align-items: start; margin-bottom: -10px; }
-.form > * { grid-column: 1 / -1; padding-bottom: 10px; margin: 0; }
+/* The room under each line is a margin: a padding would push a button's or an input's words off its middle. */
+.form > * { grid-column: 1 / -1; margin: 0 0 10px; }
+.form > :is(button, .button, .seg, .pill, .chip, .check) { justify-self: start; }
 .form > :where(.field, label:has(> :is(input:not([type=checkbox], [type=radio]), select, textarea))) { grid-column: auto; }
 .form > .wide { grid-column: 1 / -1; }
 @supports (grid-template-rows: subgrid) {

@@ -410,7 +410,7 @@ function showFor(agent: string) {
  * A page that is still filling itself in is counted again a moment later.
  */
 async function outOfLine(): Promise<number> {
-  const count = () => askHelper<{ count: number }>('check', {}, 5000).then((r) => r.count, () => 0);
+  const count = () => askHelper<{ count: number }>('check', { count: true }, 5000).then((r) => r.count, () => 0);
   if (!(await count())) return 0;
   await sleep(600);
   return count();

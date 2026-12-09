@@ -796,8 +796,9 @@ numbers and what puts each right: controls of one row that differ in height
 or stand at different heights, words above a control that do not start where
 it does, what sticks out of its box or of the page or is cut off, controls
 that overlap or nearly touch, a tick box that is not on a line with its
-words, a field too narrow to show what is in it, words that do not fit their
-button, words under 11px. So an assistant puts a crooked page right without
+words, a field too narrow to show what is in it, a field of a form that holds
+two controls or two hints, words that do not fit their button, words under
+11px. What a folded part of the page hides is left out. So an assistant puts a crooked page right without
 looking at a picture; `efp app open` says how many things the check counts.
 It measures and does not judge the look as a whole, which a picture shows. While the
 assistant drives the app, its calls to the member's files, phones, connectors

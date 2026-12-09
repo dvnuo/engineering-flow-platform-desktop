@@ -9,7 +9,7 @@
       noteName: "Title", noteKind: "Kind", kindTodo: "To do", kindIdea: "Idea", kindDone: "Done", noteKindHint: "Kept with the note.",
       noteText: "Note", notePinned: "Keep it on top",
       folderTitle: "A folder you give it", pick: "Pick a folder", write: "Write hello.txt there", empty: "Nothing in it yet.",
-      noFolder: "No folder yet", fileName: "Name", fileSize: "Size",
+      noFolder: "No folder yet", folder: "Folder", fileName: "Name", fileSize: "Size",
       jiraTitle: "A Jira issue, looked up as you", issueKey: "Issue key", lookup: "Look it up",
     },
     "zh-Hans": {
@@ -18,7 +18,7 @@
       noteName: "标题", noteKind: "类别", kindTodo: "待办", kindIdea: "想法", kindDone: "已完成", noteKindHint: "和笔记一起保存。",
       noteText: "笔记", notePinned: "置顶",
       folderTitle: "你交给它的文件夹", pick: "选择文件夹", write: "在那里写入 hello.txt", empty: "里面还没有东西。",
-      noFolder: "还没有文件夹", fileName: "名称", fileSize: "大小",
+      noFolder: "还没有文件夹", folder: "文件夹", fileName: "名称", fileSize: "大小",
       jiraTitle: "以你的身份查一个 Jira 工单", issueKey: "工单编号", lookup: "查询",
     },
     "zh-Hant-HK": {
@@ -27,7 +27,7 @@
       noteName: "標題", noteKind: "類別", kindTodo: "待辦", kindIdea: "想法", kindDone: "已完成", noteKindHint: "和筆記一起儲存。",
       noteText: "筆記", notePinned: "置頂",
       folderTitle: "你交給它的資料夾", pick: "選擇資料夾", write: "在那裏寫入 hello.txt", empty: "裏面還沒有東西。",
-      noFolder: "還沒有資料夾", fileName: "名稱", fileSize: "大小",
+      noFolder: "還沒有資料夾", folder: "資料夾", fileName: "名稱", fileSize: "大小",
       jiraTitle: "以你的身份查一張 Jira 工單", issueKey: "工單編號", lookup: "查詢",
     },
   };
@@ -36,6 +36,8 @@
   function translate(context) {
     lang = words[context.language] ? context.language : "en";
     document.querySelectorAll("[data-text]").forEach(function (el) { el.textContent = w(el.getAttribute("data-text")); });
+    // A control with no words of its own beside it is named for a screen reader, and for efp app page.
+    document.querySelectorAll("[data-label]").forEach(function (el) { el.setAttribute("aria-label", w(el.getAttribute("data-label"))); });
     document.title = w("title");
   }
 

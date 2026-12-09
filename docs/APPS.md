@@ -105,13 +105,16 @@ The rules:
 3. **A control with a label is a field:**
    `<label class="field">Name <input></label>`. The label is above, the
    control fills the width, a `<small>` under it is its hint. A label is a
-   few words; what explains goes into the hint.
+   few words; what explains goes into the hint. A field holds one control and
+   one hint: controls that belong together go in a `<div class="row">` inside
+   it.
 4. **Fields side by side go into `<div class="form">`.** It fits as many
    columns as there is room for and keeps the labels on one line, the
    controls on the next and the hints on a third, whatever wraps. What is
    not a field (a tick box, a heading, a row of buttons) and a field with
-   `class="field wide"` take a line of their own. Never lay fields out with
-   a grid, a flex row or widths of your own.
+   `class="field wide"` take a line of their own. A button goes in a `row`,
+   not straight into the form. Never lay fields out with a grid, a flex row
+   or widths of your own.
 5. **A tick box** is `<label class="check"><input type="checkbox"> Words</label>`.
 6. **Things in a line go into `<div class="row">`:** buttons, a button and
    what it says afterwards, a field and its button. They stand 8px apart and
@@ -302,8 +305,9 @@ do.
   a control that do not start where it does, what sticks out of its box or
   of the page or is cut off, controls that overlap or touch, a tick box
   that is not on a line with its words, a field too narrow to show what is
-  in it, words that do not fit their button, words under 11px. `efp app open` says how many it
-  counts. It measures; it does not judge the look as a whole, which a
+  in it, a field of a form that holds two controls or two hints, words that
+  do not fit their button, words under 11px. `efp app open` says how many
+  it counts. It measures; it does not judge the look as a whole, which a
   picture shows.
 - `efp app click 3`, `efp app type 2 "2.4.0" --enter`, `efp app press Escape`,
   `efp app scroll down` use it; a CSS selector works in place of a number.

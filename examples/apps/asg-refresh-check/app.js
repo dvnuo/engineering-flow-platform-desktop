@@ -386,10 +386,11 @@
   }
 
   // Rows of the same things are a table: its headings stand over its columns by themselves.
-  // In a panel too narrow for it, it scrolls in a box of its own.
+  // In a panel too narrow for it, it scrolls in a box of its own. A heading of null is over
+  // a column as narrow as what it holds (a button), whose cells are "fit" too.
   function table(heads, rows, cls) {
     return h("div", { class: "scroll" }, [h("table", { class: cls }, [
-      h("thead", {}, [h("tr", {}, heads.map(function (text) { return h("th", { class: text ? "" : "fit", text: text }); }))]),
+      h("thead", {}, [h("tr", {}, heads.map(function (text) { return h("th", { class: text === null ? "fit" : "", text: text || "" }); }))]),
       h("tbody", {}, rows),
     ])]);
   }
@@ -411,7 +412,7 @@
     return h("section", { class: "card stack" }, [
       h("h2", { text: t("groups") }),
       state.accounts.length ? null : h("p", { class: "notice", text: t("noAccounts") }),
-      rows.length ? table([t("account"), t("region"), t("asg"), ""], rows, "groups") : null,
+      rows.length ? table([t("account"), t("region"), t("asg"), null], rows, "groups") : null,
       h("div", { class: "row" }, [h("button", { text: t("addGroup"), disabled: !state.accounts.length, onclick: function () {
         var a = state.accounts[0];
         s.groups.push({ account: a.name, region: (a.regions && a.regions[0]) || "ap-east-1", asg: "" });
