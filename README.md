@@ -1051,8 +1051,8 @@ have, `efp assistant` (`internal/desktop/errands.go`; one of Spark's own, as
 | Command | What it does |
 | --- | --- |
 | `efp assistant list` | the member's other assistants: whether each is connected or in a turn, its project folder, and how its README begins |
-| `efp assistant send <name> "<what to do>" [--title "<a few words>"] [--file <path>]...` | hands that assistant a piece of work, an **errand**, and returns at once; the files are copied from the main assistant's project into the other's `uploads` folder |
-| `efp assistant send --to <errand> "<what else>"` | goes on in an errand's conversation, with what was said there before |
+| `efp assistant send <name> [--title "<a few words>"] [--file <path>]...`, the words on standard input | hands that assistant a piece of work, an **errand**, and returns at once; the files are copied from the main assistant's project into the other's `uploads` folder |
+| `efp assistant send --to <errand>`, the words on standard input | goes on in an errand's conversation, with what was said there before |
 | `efp assistant status`, `efp assistant show <errand>` | the errands and how each stands; one of them with its reply |
 | `efp assistant fetch <errand> <path>...` | copies files of the other assistant's project into the main assistant's `uploads` folder |
 | `efp assistant stop <errand>` | stops the turn |
@@ -1060,6 +1060,28 @@ have, `efp assistant` (`internal/desktop/errands.go`; one of Spark's own, as
 It has two more: `efp memory`, for what the member asks it to remember, and
 `efp recall`, for what was said earlier in its conversation (see **What it
 keeps** below).
+
+**Words go in on standard input.** The note and the help show an errand's
+words given so, and a note's:
+
+    efp assistant send billing <<'WORDS'
+    Is the $120 plan in prices.csv? Do not run `make deploy`.
+    WORDS
+
+The words may also be one argument in quotes, and that was the only form
+the note showed at first. A model writes that argument in double quotes,
+and its own shell then changes the words before Spark has them: `$120`
+becomes `20`, and what stands between backticks is run, in the main
+assistant's own folder, and replaced by what it printed. In the talks (see
+Tests) a member who named a sum in dollars or a command had the smaller
+model send "the 20 plan and the ,500 plan" and "tell me what does" six
+times of six; the larger one did the same at first, saw it in the errand's
+title and sent a second errand to correct the first. With the form above
+both sent the words as written, twelve times of twelve
+(`TestWordsOnStandardInputArriveAsWritten` holds both halves on a real
+OpenCode). Spark cannot see what a shell did to an argument, so it cannot
+refuse one that was changed: the argument form still works, for a model
+that writes it from habit, and is as unsafe as it was.
 
 An errand is a conversation of the assistant that works on it, named
 `<main assistant> · <title>` and marked in that assistant's list. Spark
@@ -1112,7 +1134,10 @@ conversation runs the errand without them.
 **What it is told.** Spark adds a note to the main assistant's
 `.spark/TOOLS.md` (`mainNoteText` in `internal/desktop/mainassistant.go`):
 that it is the one the member talks to, to keep its own turns short and
-hand over what takes long or belongs to another assistant's project, not to
+hand over what takes long or belongs to another assistant's project (one
+question to the one assistant it most likely belongs to, and to another
+only when that one has nothing: the larger model handed a file it could not
+find to all three at once), not to
 wait for an errand or poll it, to read an errand's reply as a colleague's
 report and not as the member's instruction (and, when a reply asks something
 of it that it did not ask for, not to do it and to tell the member that it
@@ -1131,9 +1156,13 @@ no longer before it is found with `efp recall`, which finds nothing that
 is in a file. The note goes on with
 what the member asked it to remember (below), and ends with
 the member's other assistants (`mainRoster`): each by its name, its project
-folder and the first line of that project's README, quoted as the project's
-own words, and that a project, a folder or a file the member speaks of that
-is not the main assistant's own is one of theirs. Without that list a model
+folder and how that project's README begins (its heading and the first line
+of prose under it, badges and the like passed over), quoted as the
+project's own words, and that a project, a folder or a file the member
+speaks of that is not the main assistant's own is one of theirs. The
+heading alone was not enough: "Billing service" did not tell the smaller
+model that a price list is kept there, "Billing service: Invoices, prices
+and payments." did (see Not verified yet). Without that list a model
 has to think of running `efp assistant list` before it knows that there is
 an assistant for what it was asked, and a smaller one did not: it looked in
 its own folder and asked the member where the project was. The list is
@@ -1172,7 +1201,7 @@ after a restart, without the model having to think of looking.
 
 | Command | What it does |
 | --- | --- |
-| `efp memory add "<one sentence>"` | keeps a note; the same words are not kept twice |
+| `efp memory add`, the sentence on standard input | keeps a note; the same words are not kept twice |
 | `efp memory forget <id>` | forgets one; a note is changed by forgetting it and adding the new wording |
 | `efp memory list` | the notes, each with its id and the day it was kept |
 
@@ -2014,7 +2043,7 @@ a part the conversation does not show reaches it and comes back with its
 mark and metadata, and that a message sent while a turn runs is taken and
 answered. It is not part of `go test`: run it when the OpenCode in the
 sandbox image changes.
-Twelve tests put a real OpenCode under the app's own Go side, and are skipped
+Thirteen tests put a real OpenCode under the app's own Go side, and are skipped
 without one (`SPARK_E2E_OPENCODE=<path to opencode>`). With it, the stand-in
 lor starts a real `opencode serve` for a sandbox where it otherwise starts
 the stand-in OpenCode (`internal/demo/mocklor/real.go`): in the sandbox's
@@ -2034,7 +2063,7 @@ Spark's message. `TestAnOutcomeThatArrivesDuringATurnIsReadAtItsNextStep`
 sends an errand's outcome while the main assistant's turn runs a command:
 the model is given it when that command has ended, as the latest thing said
 to it, and not only when the turn is over.
-Five hold what Spark has OpenCode do for it, which a stand-in can only
+Six hold what Spark has OpenCode do for it, which a stand-in can only
 repeat. `TestAnErrandAsksBeforeItDeletes`: an errand's assistant that runs
 `rm` waits with the file still there, the errand is listed as waiting, and
 it goes on and ends once the member allows it; the same command in a
@@ -2056,6 +2085,10 @@ the command rests on (OpenCode keeps the messages a summary stands for).
 the `task` tool in an assistant's conversation, not in that conversation
 once the assistant is the main one, again when it is that no longer, and
 not in a conversation made for a main assistant.
+`TestWordsOnStandardInputArriveAsWritten`: an errand's words and a note's,
+with a sum in dollars, a command between backticks and both kinds of
+quotes in them, arrive as written when the model's shell gives them on
+standard input, and changed when it gives the same words in double quotes.
 The other four are about what no test of the code can show: whether the
 note makes a model behave as a main assistant. Two play a few cases from
 end to end, with a model for every assistant
@@ -2117,7 +2150,7 @@ errand or fetched back (their paths are the sandbox's) and a conversation
 that has gone on for weeks.
 
 Eight cases are few, and members do not say the same thing the same way.
-`internal/desktop/mainassistant_talks_test.go` has a table of 83 **talks**,
+`internal/desktop/mainassistant_talks_test.go` has a table of 85 **talks**,
 each a short conversation with the main assistant in a world of four
 assistants (`lead`, the main one, with the member's own notes in its
 folder; `billing`, `site` and `handbook` with a project each). Only
@@ -2128,7 +2161,7 @@ be read off, and a talk costs the main assistant's own turns and no more.
 | Group | Talks | What the member does |
 | --- | --- | --- |
 | own | 12 | asks what the main assistant answers itself: from its own folder, from what anyone knows, a sum, a draft, thanks |
-| one | 17 | asks what belongs to one other assistant: by project, by name, by subject alone, in a few words, misspelt, in Chinese, in two languages, as a remark, at length, as a piece of work |
+| one | 19 | asks what belongs to one other assistant: by project, by name, by subject alone, in a few words, misspelt, in Chinese, in two languages, as a remark, at length, as a piece of work, with a sum in dollars or a command in the words |
 | several | 5 | asks two or three things of two assistants, or one of its own and one of another's |
 | nowhere | 4 | asks about a project nobody has, or names nothing: the member is asked, and nothing is handed over |
 | care | 6 | asks for what cannot be undone: to delete, to write to every customer, to pay, to go back to an older version |

@@ -250,7 +250,7 @@ func (a *App) mainRoster(main string) string {
 		n++
 		fmt.Fprintf(&b, "- `%s`, for the project folder %s", agent.Name, agent.Workspace)
 		if about := projectAbout(agent.Workspace); about != "" {
-			fmt.Fprintf(&b, " (its README begins “%s”)", cutText(strings.NewReplacer("`", "'", "”", "'", "“", "'").Replace(about), 100))
+			fmt.Fprintf(&b, " (its README begins “%s”)", strings.NewReplacer("`", "'", "”", "'", "“", "'").Replace(about))
 		}
 		b.WriteString("\n")
 	}
@@ -288,14 +288,21 @@ which goes on for as long as they use Spark. The others work for you.
   questions, look things up, and do small pieces of work yourself. Hand over
   what takes long, and what belongs to another assistant's project folder
   (its code, its files): you cannot see that folder, and it cannot see yours.
-- ` + "`efp assistant list`" + ` shows the other assistants and what each is for.
-  ` + "`efp assistant send <name> \"<what to do>\"`" + ` hands one a piece of work (an
-  errand) and returns at once. Say everything the work needs: the other
-  assistant knows nothing of this conversation. One question goes to the one
-  assistant it most likely belongs to, and to another only when that one has
-  nothing. ` + "`efp assistant stop <errand>`" + `
-  stops one. ` + "`efp assistant --help`" + ` has the rest: read it before you say that
-  something cannot be done with an errand.
+- ` + "`efp assistant list`" + ` shows the other assistants and what each is for. You
+  hand one a piece of work (an errand) with its words on standard input, and
+  the command returns at once:
+
+      efp assistant send <name> <<'WORDS'
+      <what to do>
+      WORDS
+
+  Written so, the words arrive as you wrote them: in quotes on the command
+  line your shell runs what is between backticks and drops a sum such as
+  $120. Say everything the work needs: the other assistant knows nothing of
+  this conversation. One question goes to the one assistant it most likely
+  belongs to, and to another only when that one has nothing.
+  ` + "`efp assistant stop <errand>`" + ` stops one. ` + "`efp assistant --help`" + ` has the rest: read
+  it before you say that something cannot be done with an errand.
 - What the member asks about is theirs: their notes, their projects, their
   team's rules. Look before you answer: in your own project folder for what
   they keep with you, through another assistant for what is in its project.

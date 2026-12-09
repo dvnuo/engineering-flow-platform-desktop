@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"engineering-flow-platform-spark/internal/attach"
@@ -85,14 +86,21 @@ of your conversation.
 
   efp assistant list
       the other assistants: what each is for, and whether it is busy
-  efp assistant send <name> "<what to do>" [--title "<a few words>"] [--file <path>]...
+  efp assistant send <name> [--title "<a few words>"] [--file <path>]... <<'WORDS'
+  <what to do>
+  WORDS
       hands that assistant a piece of work (an errand) in a conversation of its
       own, and returns at once with the errand's id. Say everything the work
       needs: the goal, what you already know, what to hand back and where.
-      The words can also come from standard input (send <name> - ...).
+      The words are read from standard input, so that they arrive as you
+      wrote them. They may also be one argument in quotes (send <name> "<what
+      to do>"), but your shell then runs what is between backticks and drops
+      what follows a $ before they are sent: not for words that have either.
       --file sends a file or folder of /workspace with it (copied into the
       other assistant's project).
-  efp assistant send --to <errand> "<what else>" [--file <path>]...
+  efp assistant send --to <errand> [--file <path>]... <<'WORDS'
+  <what else>
+  WORDS
       goes on with an errand that is over, in the same conversation: the other
       assistant still has what was said there
   efp assistant status
@@ -254,8 +262,10 @@ func (a *App) roster(main string) string {
 	return "The member's other assistants. Hand one work with: efp assistant send <name> \"<what to do>\"\n\n" + strings.TrimRight(b.String(), "\n")
 }
 
-// projectAbout is the first line of the project's README that says something,
-// for the roster.
+// projectAbout is what a project says of itself at the top of its README,
+// for the roster: its heading, and the first line of prose under it. A heading
+// alone ("Billing service") seldom says what is in the project, and which
+// assistant a question belongs to is read off these words.
 func projectAbout(workspace string) string {
 	for _, name := range []string{"README.md", "readme.md", "README", "README.txt"} {
 		f, err := os.Open(filepath.Join(workspace, name))
@@ -264,14 +274,58 @@ func projectAbout(workspace string) string {
 		}
 		data, _ := io.ReadAll(io.LimitReader(f, 4<<10))
 		f.Close()
-		for _, line := range strings.Split(string(data), "\n") {
-			line = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), "#"))
-			if line != "" && utf8.ValidString(line) {
-				return cutText(line, 160)
-			}
+		if about := aboutOf(string(data)); about != "" {
+			return about
 		}
 	}
 	return ""
+}
+
+// aboutOf reads those words off a README's beginning. Lines that are not
+// prose (badges, pictures, HTML, tables, rules, code) are passed over; a
+// README with no heading gives its first line, and one whose heading is
+// followed by another heading gives the first alone.
+func aboutOf(readme string) string {
+	title, code := "", false
+	for _, line := range strings.Split(readme, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+			code = !code
+			continue
+		}
+		heading := strings.HasPrefix(line, "#")
+		line = strings.TrimSpace(strings.TrimLeft(line, "#"))
+		if code || line == "" || !utf8.ValidString(line) || !prose(line) {
+			continue
+		}
+		switch {
+		case title == "" && !heading:
+			return cutText(line, aboutMax)
+		case title == "":
+			title = line
+		case heading:
+			return cutText(title, aboutMax)
+		case strings.ContainsAny(title[len(title)-1:], ".:!?"):
+			return cutText(title+" "+line, aboutMax)
+		default:
+			return cutText(title+": "+line, aboutMax)
+		}
+	}
+	return cutText(title, aboutMax)
+}
+
+// aboutMax is how much of a README's beginning the roster has.
+const aboutMax = 200
+
+// prose reports whether a line of a README is words to read: not a badge, a
+// picture, HTML, a table, a rule under a heading or between parts.
+func prose(line string) bool {
+	for _, mark := range []string{"[![", "![", "<", "|", ">"} {
+		if strings.HasPrefix(line, mark) {
+			return false
+		}
+	}
+	return strings.ContainsFunc(line, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) })
 }
 
 // cutText is text cut to at most max bytes at a character's start, with a
@@ -337,7 +391,7 @@ func (a *App) sendErrand(main string, c hosttools.BuiltinCall, p scheduleArgs) (
 		again, target = e, e.Agent
 	} else {
 		if len(words) == 0 {
-			return "", errors.New(`name the assistant and say what to do: efp assistant send <name> "<what to do>" (efp assistant list shows them)`)
+			return "", errors.New(`name the assistant and say what to do on standard input: efp assistant send <name> <<'WORDS' (efp assistant list shows them)`)
 		}
 		target, words = strings.TrimSpace(words[0]), words[1:]
 	}
@@ -354,7 +408,7 @@ func (a *App) sendErrand(main string, c hosttools.BuiltinCall, p scheduleArgs) (
 	brief := ""
 	switch {
 	case len(words) > 1:
-		return "", errors.New(`give what to do as one argument, in quotes: efp assistant send <name> "<what to do>"`)
+		return "", errors.New(`give what to do on standard input (efp assistant send <name> <<'WORDS'), or as one argument in quotes`)
 	case len(words) == 1 && words[0] != "-":
 		brief = words[0]
 	case c.Stdin != nil:
@@ -367,7 +421,7 @@ func (a *App) sendErrand(main string, c hosttools.BuiltinCall, p scheduleArgs) (
 	brief = strings.TrimSpace(brief)
 	switch {
 	case brief == "":
-		return "", errors.New(`say what to do: efp assistant send <name> "<what to do>"`)
+		return "", errors.New(`say what to do, on standard input: efp assistant send <name> <<'WORDS'`)
 	case len(brief) > maxErrandBrief:
 		return "", fmt.Errorf("what to do is at most %d KB; put the rest in a file and send it with --file", maxErrandBrief>>10)
 	case !utf8.ValidString(brief):

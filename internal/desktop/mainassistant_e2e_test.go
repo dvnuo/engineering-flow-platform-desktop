@@ -775,3 +775,70 @@ func TestTheMainAssistantIsNotOfferedSubagentsOfItsOwn(t *testing.T) {
 		t.Errorf("a conversation made for the main assistant is offered subagents %v, its other tools %v", task, rest)
 	}
 }
+
+// What an errand and a note say arrives as the model wrote it when it is
+// given on standard input, which is how the note and the help say to give
+// it. In double quotes on the command line the model's own shell has changed
+// it before Spark has it: a sum in dollars is gone, and what stands between
+// backticks was run.
+func TestWordsOnStandardInputArriveAsWritten(t *testing.T) {
+	const words = "Is the $120 plan in prices.csv, and what does `echo deployed` do? Say \"yes\" or 'no'."
+	model, err := fakemodel.Start(func(r fakemodel.Request) fakemodel.Answer {
+		switch {
+		case r.Last().Role == "tool":
+			return fakemodel.Say("Done: " + r.Last().Text)
+		case !strings.Contains(r.System(), mainMark):
+			return fakemodel.Say("Looked.")
+		case strings.Contains(r.Said(), "On standard input"):
+			return fakemodel.Shell("efp assistant send billing --title \"As written\" <<'WORDS'\n" + words + "\nWORDS")
+		case strings.Contains(r.Said(), "In quotes"):
+			return fakemodel.Shell(`efp assistant send billing "` + strings.ReplaceAll(words, `"`, `\"`) + `" --title "In quotes"`)
+		case strings.Contains(r.Said(), "Remember"):
+			return fakemodel.Shell("efp memory add <<'WORDS'\nThe Pro plan costs $120 a month, as `prices.csv` has it.\nWORDS")
+		}
+		return fakemodel.Say("Noted.")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer model.Close()
+	t.Setenv("OPENCODE_DISABLE_MODELS_FETCH", "true")
+	a, _ := realApp(t, model.Config())
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	connected(t, a, "lead")
+	session, err := a.CreateSession("lead")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := func(title string) string {
+		for _, e := range a.data().Errands() {
+			if e.Title == title {
+				e = waitErrand(t, a, e.ID, func(e store.Errand) bool { return e.Told })
+				return said(t, a, "billing", e.Session)
+			}
+		}
+		t.Fatalf("no errand %q among %+v", title, a.data().Errands())
+		return ""
+	}
+
+	if stand := turn(t, a, "lead", session.ID, "On standard input: ask billing.", 2*time.Minute); !strings.Contains(stand.Reply, "Handed to billing") {
+		t.Fatalf("the turn ended with %+v", stand)
+	}
+	if got := sent("As written"); !strings.Contains(got, words) {
+		t.Errorf("given on standard input, the errand's words arrived as:\n%s", got)
+	}
+	// The same words in double quotes: this is what the note warns of.
+	turn(t, a, "lead", session.ID, "In quotes: ask billing.", 2*time.Minute)
+	if got := sent("In quotes"); strings.Contains(got, "$120") || strings.Contains(got, "`") || !strings.Contains(got, "what does deployed do") {
+		t.Errorf("given in double quotes, the errand's words arrived as:\n%s", got)
+	}
+
+	if stand := turn(t, a, "lead", session.ID, "Remember what the Pro plan costs.", 2*time.Minute); !strings.Contains(stand.Reply, "Kept as note") {
+		t.Fatalf("the turn that keeps a note ended with %+v", stand)
+	}
+	if notes := a.ListNotes(); len(notes) != 1 || notes[0].Text != "The Pro plan costs $120 a month, as `prices.csv` has it." {
+		t.Errorf("given on standard input, the note is %+v", notes)
+	}
+}

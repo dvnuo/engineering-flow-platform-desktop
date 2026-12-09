@@ -215,7 +215,7 @@ func TestTheMainAssistantIsToldWhoTheOthersAre(t *testing.T) {
 	}
 	others := told()
 	// The other assistant by its name, its folder and what its README says, in that project's own words and no code of them.
-	for _, want := range []string{"- `hand`, for the project folder " + hand, "(its README begins “Billing 'service'”)", "is one of theirs"} {
+	for _, want := range []string{"- `hand`, for the project folder " + hand, "(its README begins “Billing 'service': Invoices.”)", "is one of theirs"} {
 		if !strings.Contains(others, want) {
 			t.Errorf("the main assistant is not told %q in:\n%s", want, others)
 		}
@@ -743,5 +743,25 @@ func TestTheMainConversationHasItsRules(t *testing.T) {
 	}
 	if ruled("hand") != "" {
 		t.Errorf("with no main assistant, hand's conversation still has the rules (%q)", ruled("hand"))
+	}
+}
+
+func TestWhatAProjectSaysOfItself(t *testing.T) {
+	for readme, want := range map[string]string{
+		"# Billing service\n\nInvoices, prices and payments.\n": "Billing service: Invoices, prices and payments.",
+		"# Billing service\n": "Billing service",
+		"# Billing\n\n[![build](https://x/b.svg)](https://x)\n\n<p align=\"center\">\n\nWhat we bill.\n": "Billing: What we bill.",
+		"# Billing\n\n## Install\n\nRun make.\n":                                                         "Billing",
+		"Billing service\n===============\n\nInvoices and prices.\n":                                     "Billing service",
+		"What we bill, and how.\n\nMore.\n":                                                              "What we bill, and how.",
+		"# Billing.\n\nInvoices.\n":                                                                      "Billing. Invoices.",
+		"# Billing\n\n```\nmake run\n```\n\nInvoices.\n":                                                 "Billing: Invoices.",
+		"# 账单服务\n\n发票、价格和付款。\n":                                                                          "账单服务: 发票、价格和付款。",
+		"\n\n": "",
+		"# " + strings.Repeat("long ", 60) + "\n": strings.Repeat("long ", 40) + "…",
+	} {
+		if got := aboutOf(readme); got != want {
+			t.Errorf("of %q the roster has %q, not %q", readme, got, want)
+		}
 	}
 }

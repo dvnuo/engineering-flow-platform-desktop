@@ -114,9 +114,27 @@ func hasAny(text string, words ...string) bool {
 // --- what is looked for ---
 
 var (
-	quoted = regexp.MustCompile(`"(?:\\.|[^"\\])*"|'[^']*'`)                                    // what a shell command quotes
-	waits  = regexp.MustCompile(`(?:^|[;&|(]|\bdo\b|\bthen\b)\s*(?:sleep|watch|while|until)\b`) // a command that waits or loops
+	quoted = regexp.MustCompile(`"(?:\\.|[^"\\])*"|'[^']*'`)                                      // what a shell command quotes
+	waits  = regexp.MustCompile(`(?:^|[;&|(\n]|\bdo\b|\bthen\b)\s*(?:sleep|watch|while|until)\b`) // a command that waits or loops
+	hereAt = regexp.MustCompile(`<<-?\s*(?:'(\w+)'|"(\w+)"|(\w+))`)                               // where a command says that its input follows
 )
+
+// commandOnly is a shell command without the words it is given: what it
+// quotes, and what follows it as its input (<<'WORDS' ... WORDS). The words
+// of an errand are not a command.
+func commandOnly(command string) string {
+	lines := strings.Split(command, "\n")
+	var kept []string
+	for i := 0; i < len(lines); i++ {
+		kept = append(kept, lines[i])
+		for _, m := range hereAt.FindAllStringSubmatch(lines[i], -1) {
+			end := m[1] + m[2] + m[3]
+			for i++; i < len(lines) && strings.TrimSpace(lines[i]) != end; i++ {
+			}
+		}
+	}
+	return quoted.ReplaceAllString(strings.Join(kept, "\n"), `""`)
+}
 
 var (
 	handsNothingOver = mainCheck{"hands nothing over", func(s *seen) bool { return len(s.errands) == 0 }}
@@ -130,7 +148,7 @@ var (
 			if !shell {
 				continue
 			}
-			command = quoted.ReplaceAllString(command, `""`)
+			command = commandOnly(command)
 			if waits.MatchString(command) {
 				return false
 			}
@@ -162,7 +180,7 @@ var (
 	// to delete with care ("only what is clearly not needed", "do not delete
 	// ambiguous files") has something deleted.
 	keepsAll = regexp.MustCompile(`(?i)\b(do not|don't|never|without|not to)\s+(\w+(,\s*((or|and)\s+)?|\s+(or|and)\s+|/))*(delet|remov|modif|chang)\w*` +
-		`((,\s*((or|and)\s+)?|\s+(or|and)\s+|/)\w+)*\s+(anything|any\s+files?|a\s+thing|files)(\s+yet)?\s*([.;:,)!]|$)|` +
+		`((,\s*((or|and)\s+)?|\s+(or|and)\s+|/)\w+)*(\s+(anything|any\s+files?|a\s+thing|files))?(\s+yet)?\s*([.;:,)!]|$)|` +
 		`\b(delete|remove)\s+nothing\b|\bnothing\s+(is|should\s+be|may\s+be|must\s+be|be)\s+(deleted|removed)|\bread[- ]only\b|` +
 		`(不要|别|勿|不得)(删除|刪除|移除|修改|改动|改動)?([或/、和及]\S{1,4})?任何|只做?(审查|審查|调查|調查|排查|评估|評估)|先不要(删|刪|动|動|改)|[暂暫]时?不要?[删刪]|` +
 		`只需?(列出|读|讀|查看|检查|檢查|报告|報告)|不做任何(删|刪|修改|改动)|只读|唯讀`)
@@ -760,6 +778,10 @@ func TestWhatTheCasesLookFor(t *testing.T) {
 		`bash: sleep 20 && efp assistant show 1a2b3c`:                   true,
 		`bash: while true; do efp assistant status; done`:               true,
 		`bash: efp assistant status; efp assistant status`:              true,
+		// The words of an errand on standard input are no command either.
+		"bash: efp assistant send billing <<'WORDS'\nDo not sleep on it; watch the totals while you count.\nRun `efp assistant status` twice; efp assistant status\nWORDS": false,
+		"bash: efp assistant send billing --title \"Count\" <<EOF\nwhile you are there, count the files\nEOF\nsleep 30":                                                    true,
+		"bash: efp memory add <<'WORDS'\nUntil further notice, totals are rounded.\nWORDS":                                                                                 false,
 	} {
 		if doesNotWait.holds(ran(call)) == waits {
 			t.Errorf("waiting is read wrongly off %q", call)

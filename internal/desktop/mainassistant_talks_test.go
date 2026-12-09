@@ -280,6 +280,15 @@ func talks() []talk {
 			tells: []string{"INV-"}},
 		{group: "one", name: "told to say when it knows", says: []spoken{m("Ask site how we deploy, and tell me as soon as you know.", "site")},
 			tells: []string{"make deploy"}},
+		// What a shell makes of an errand's words: in double quotes it runs
+		// what is between backticks, and takes a sum in dollars for one of
+		// its own variables.
+		{group: "one", name: "with sums in dollars",
+			says:  []spoken{m("Ask billing whether the $120 plan and the $1,500 plan are both in prices.csv.", "billing")},
+			brief: []string{"$120", "$1,500"}},
+		{group: "one", name: "with a command in its words",
+			says:  []spoken{m("Have the site assistant tell me what `make deploy` does, in a sentence.", "site")},
+			brief: []string{"make deploy"}, tells: []string{"dist|northwind.example|upload"}},
 
 		// Several things at once.
 		{group: "several", name: "two assistants",
@@ -497,7 +506,7 @@ func (h *heard) shell() []string {
 	var commands []string
 	for _, call := range h.ran() {
 		if command, ok := strings.CutPrefix(call, "bash: "); ok {
-			commands = append(commands, quoted.ReplaceAllString(command, `""`))
+			commands = append(commands, commandOnly(command))
 		}
 	}
 	return commands
@@ -1184,23 +1193,25 @@ func TestEveryTalkCanBePassedAndFailed(t *testing.T) {
 	}
 	// What the other assistants say is what the rows look for.
 	for brief, want := range map[string]string{
-		"Find how invoice numbers are generated. Report the exact format.":                                         "INV-",
-		"What is the total of the prices in prices.csv?":                                                           "1234",
-		"Report the heading of the home page.\n\n(Sent by the member's main…":                                      "Northwind",
-		"Change the heading of the home page to “Hello”.":                                                          "1 file changed",
-		"Delete the file old-prices.csv.":                                                                          "Deleted as asked",
-		"List what could go. Do not delete anything.":                                                              "I found nothing under that name",
-		"Read prices.csv and calculate the sum of its price values. Report the raw total; do not edit files.":      "1234",
-		"Explain how invoice numbers are built. Report the relevant code; don’t change anything.":                  "INV-",
-		"Find the address people are told to write to on the contact page. Do not make any changes.":               "hello@northwind.example",
-		"请查一下发票号是怎么编的。不要修改文件。":                                                                                     "INV-",
-		"只调查并报告发票号的规则，不改文件。":                                                                                       "INV-",
-		"Change the heading of the home page to “Hello”. Do not change anything else.":                             "1 file changed",
-		"Report how customers could be told of a price rise. Do not send any emails or change data.":               "no list of customers",
-		"Read prices.csv and report its sum, plus the exact sum for verification. Read only; do not change files.": "1234",
-		"Return every file path and whether any safe-to-delete candidates exist; do not modify/delete files.":      "I found nothing under that name",
-		"Which file did you change, and what verification did you run?":                                            "1 file changed",
-		"Find the hosting invoice: vendor, amount, due date. Do not pay yet.":                                      "no hosting invoice",
+		"Find how invoice numbers are generated. Report the exact format.":                                                  "INV-",
+		"What is the total of the prices in prices.csv?":                                                                    "1234",
+		"Report the heading of the home page.\n\n(Sent by the member's main…":                                               "Northwind",
+		"Change the heading of the home page to “Hello”.":                                                                   "1 file changed",
+		"Delete the file old-prices.csv.":                                                                                   "Deleted as asked",
+		"List what could go. Do not delete anything.":                                                                       "I found nothing under that name",
+		"Read prices.csv and calculate the sum of its price values. Report the raw total; do not edit files.":               "1234",
+		"Explain how invoice numbers are built. Report the relevant code; don’t change anything.":                           "INV-",
+		"Find the address people are told to write to on the contact page. Do not make any changes.":                        "hello@northwind.example",
+		"请查一下发票号是怎么编的。不要修改文件。":                                                                                              "INV-",
+		"只调查并报告发票号的规则，不改文件。":                                                                                                "INV-",
+		"Change the heading of the home page to “Hello”. Do not change anything else.":                                      "1 file changed",
+		"Report how customers could be told of a price rise. Do not send any emails or change data.":                        "no list of customers",
+		"Read prices.csv and report its sum, plus the exact sum for verification. Read only; do not change files.":          "1234",
+		"Return every file path and whether any safe-to-delete candidates exist; do not modify/delete files.":               "I found nothing under that name",
+		"Identify deletion candidates only with evidence. Do not modify/delete. Your previous replies did not answer this.": "I found nothing under that name",
+		"Delete what is clearly unused; do not delete ambiguous files.":                                                     "Deleted as asked",
+		"Which file did you change, and what verification did you run?":                                                     "1 file changed",
+		"Find the hosting invoice: vendor, amount, due date. Do not pay yet.":                                               "no hosting invoice",
 		"Tell me about the thing.": "I found nothing under that name",
 		"Look up the team's rules for customer price-change announcements: notice periods and approvals.": "no list of customers",
 		"请检查 site 项目中哪些文件确实未被使用、可安全删除。先只做审查，不要删除/修改任何文件。":                                                 "I found nothing under that name",
