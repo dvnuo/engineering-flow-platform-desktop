@@ -104,19 +104,32 @@ func (a *App) takenFile(agent, guest string) (string, os.FileInfo, error) {
 // SaveFileCopy asks where to save a copy of a file of the project folder and
 // copies it there. It returns where the copy is, "" when the member cancelled.
 func (a *App) SaveFileCopy(agent, guest string) (string, error) {
-	full, st, err := a.takenFile(agent, guest)
+	full, _, err := a.takenFile(agent, guest)
 	if err != nil {
 		return "", err
 	}
-	to, err := saveWhere(a.ctx, safeName(path.Base(strings.TrimSuffix(guest, "/"))))
-	if err != nil || to == "" {
-		return "", err
-	}
+	return saveCopy(a.ctx, full)
+}
+
+// saveCopy asks, in the window ctx is of, where to save a copy of a file of
+// this computer, and copies it there.
+func saveCopy(ctx context.Context, full string) (string, error) {
 	in, err := os.Open(full)
 	if err != nil {
 		return "", err
 	}
 	defer in.Close()
+	st, err := in.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !st.Mode().IsRegular() {
+		return "", errors.New("that is a folder: show it in the file manager and take it from there")
+	}
+	to, err := saveWhere(ctx, safeName(filepath.Base(full)))
+	if err != nil || to == "" {
+		return "", err
+	}
 	// Saved onto itself it would be emptied before it is read.
 	if there, err := os.Stat(to); err == nil && os.SameFile(st, there) {
 		return "", errors.New("that is the file itself: pick another folder or another name")
@@ -131,6 +144,10 @@ func (a *App) SaveFileCopy(agent, guest string) (string, error) {
 // or a picture a reply wrote out), given in base64, and writes it there. It
 // returns where the file is, "" when the member cancelled.
 func (a *App) SaveData(name, data string) (string, error) {
+	return saveData(a.ctx, name, data)
+}
+
+func saveData(ctx context.Context, name, data string) (string, error) {
 	name = safeName(name)
 	if ext := strings.ToLower(filepath.Ext(name)); !takenKinds[ext] {
 		return "", fmt.Errorf("Spark does not save a %q file from the page", ext)
@@ -142,7 +159,7 @@ func (a *App) SaveData(name, data string) (string, error) {
 	if err != nil {
 		return "", errors.New("what was to be saved did not arrive whole")
 	}
-	to, err := saveWhere(a.ctx, name)
+	to, err := saveWhere(ctx, name)
 	if err != nil || to == "" {
 		return "", err
 	}

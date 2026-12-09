@@ -1,5 +1,6 @@
 // Taking what the panel shows to this computer, in the real window: run with
-// -Script tools\smoke\take.js. The scripted agent writes its report's files;
+// -Script tools\smoke\take.js -WindowScript tools\smoke\take-window.js. The
+// scripted agent writes its report's files;
 // each kind is opened in the Preview tab and copied with the Copy button, and
 // the clipboard is read back through Go (a page cannot read it): the text of
 // a Markdown file, a sheet as cells, a picture and a diagram as pixels, a PDF
@@ -7,7 +8,9 @@
 // (run.ps1 answers the save dialog with it), a diagram is saved as a PNG from
 // the right-click menu, a page of the reply as page.html, and a file's path
 // is copied from the Files tab's menu. The report says for each copy whether
-// the page put it on the clipboard itself or Go did.
+// the page put it on the clipboard itself or Go did. Then the conversation is
+// opened in a window of its own, whose half (take-window.js) saves and copies
+// there; this half waits for the last thing that one copies.
 // This overwrites what is on the clipboard of the computer it runs on.
 (async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -187,6 +190,12 @@
     held = await smoke.Clipboard();
     expect(/picture: 2x2/.test(held), 'Go puts a picture on the clipboard: ' + held);
     await report('by Go -> ' + held);
+
+    // The same from a window of its own: its half ends by copying memo.docx's path.
+    one('[data-action=open-window]').click();
+    await until('the window to listen', () => one('.session-elsewhere'), 30000);
+    await until("the window's half", async () => /text: .*\\output\\memo\.docx$/.test(await smoke.Clipboard()), 120000);
+    await shot('take-window');
 
     await smoke.Report('DONE');
   } catch (e) {
