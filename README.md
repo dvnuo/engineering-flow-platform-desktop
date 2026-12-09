@@ -558,6 +558,25 @@ switched on may be used. Exit codes of the app's own: 124 the tool ran over
 cancelled. Every call is one line in `%APPDATA%\Spark\logs\tools.log`
 (arguments, exit code, duration; never output).
 
+**The app's folder is not the project's.** `.spark\TOOLS.md` says that
+too, in a paragraph of its own that every agent gets, one with no connector
+switched on and no instructions as well: `<project>\.spark` is Spark's own
+(its tools, its settings for this agent, what its commands save) and no
+part of the project, so the agent leaves it out of what it lists, searches,
+cleans up or commits, changes and deletes nothing in it, and reads a file
+there when it is pointed to one. Before that an agent asked to tidy a
+project took `.spark\server.gen`, `.spark\bin\efp` and the empty
+`.spark\host` for the project's clutter, and an agent that deletes its
+commands has no tools for the rest of the turn. The app writes the file each
+time the agent connects and each time a connector is switched, and OpenCode
+reads it again on every turn, so an agent that is running is told as well.
+In a project that is a git repository the folder ignores itself
+(`.spark\.gitignore` holds `*`): `git status`, `git add`, a commit and
+`git stash -u` pass it by. `git clean -x` and `git stash --all` take ignored
+files too and would take the folder, so the paragraph names `git clean -x`
+and what keeps the folder out of it (`-e .spark`). `efp` with no argument
+prints the file, or that no tools are switched on when it lists none.
+
 **Credentials** stay on this PC and never enter the sandbox. The sign-in and
 what the Portal sent are kept encrypted for this Windows account (DPAPI) in
 `%APPDATA%\Spark\tools`. A tool gets a configuration file without
@@ -1781,7 +1800,9 @@ skill, stopping, a failed turn, reconnecting, history while offline, undo and
 redo, compacting, forking, an MCP switch that survives a restart, a tool that
 the agent runs on this PC, a question answered, dismissed and found again
 after the app was away, an agent started with its instructions and skills
-and started again when they change) against the stand-ins. The `kit` tests
+and started again when they change, what an agent is told of the app's
+folder with a tool and instructions and with neither) against the stand-ins.
+The `kit` tests
 cover the layouts a folder may have and every refusal. The `hosttools` tests
 cover the sandbox's script (run by a real `sh` when Git for Windows is
 installed), the runner (time limit, cancelling, a caller that went away,
@@ -2149,6 +2170,16 @@ step of `drive.js` that sends one now). Not tried: a real OpenCode (whether
 its idle status always comes after the turn's last message, which is what
 tells a stopped or failed turn from one that ended well), a conversation in
 a window of its own, a Mac.
+
+What an agent is told of the app's folder ran in the Go tests (the file of
+an agent with a tool and instructions and of one with neither, and `efp`
+with no tool, by a real `sh`), and once on a real OpenCode 1.19.6 with a
+stand-in for the model: the paragraph was in what the model was sent, for an
+agent with no instructions and for one with them, and a change of the file
+under a running OpenCode was in the next turn. What git does with the folder
+was tried with git 2.43. Not tried: a real model with the paragraph in its
+instructions, so whether an assistant asked to tidy a project now leaves
+`.spark` alone.
 
 Spark apps (0.15.0) ran in the built app on Windows against the stand-in
 Portal. Not tried: a Mac (a sandboxed frame from the loopback address in

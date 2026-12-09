@@ -627,8 +627,11 @@ func TestWriteCommands(t *testing.T) {
 	if got := names(); got != "efp,jira" {
 		t.Fatalf("commands = %s", got)
 	}
+	// The note lists them, and says whose the folder they are in is.
+	theFolder := []string{"/workspace/.spark here, is Spark's own", "not part of the member's project",
+		"Leave it out of what you list, search, clean up or commit", "do not change or delete anything in it"}
 	note, _ := os.ReadFile(filepath.Join(folder, ToolsFile))
-	for _, want := range []string{"- `jira`: Jira issues", "- `efp aws`: the AWS command line", "never ask for"} {
+	for _, want := range append([]string{"- `jira`: Jira issues", "- `efp aws`: the AWS command line", "never ask for"}, theFolder...) {
 		if !strings.Contains(string(note), want) {
 			t.Errorf("the note lacks %q:\n%s", want, note)
 		}
@@ -638,15 +641,22 @@ func TestWriteCommands(t *testing.T) {
 		t.Fatal("the command has Windows line endings; sh would not run it")
 	}
 
-	// Switching everything off takes the commands and the note away.
+	// Switching everything off takes the commands away, and the tools out of
+	// the note. Whose the folder is, it says with no tool as well.
 	if err := WriteCommands(folder, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := names(); got != "efp" {
 		t.Fatalf("commands = %s", got)
 	}
-	if note, _ := os.ReadFile(filepath.Join(folder, ToolsFile)); len(note) != 0 {
+	note, _ = os.ReadFile(filepath.Join(folder, ToolsFile))
+	if strings.Contains(string(note), "jira") || strings.Contains(string(note), "Tools that run") {
 		t.Fatalf("the note still says %q", note)
+	}
+	for _, want := range theFolder {
+		if !strings.Contains(string(note), want) {
+			t.Errorf("the note with no tool lacks %q:\n%s", want, note)
+		}
 	}
 }
 
@@ -711,6 +721,15 @@ func TestSandboxCommandEndToEnd(t *testing.T) {
 	out, _, code = run("", "efp")
 	if code != 0 || !strings.Contains(out, "`echo`") {
 		t.Fatalf("exit %d, out: %s", code, out)
+	}
+	// With no tool switched on it says so, though the note is not empty then.
+	if err := WriteCommands(g.folder, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"efp", "efp list"} {
+		if out, _, code = run("", line); code != 0 || strings.TrimSpace(out) != "No tools are switched on in Spark." {
+			t.Fatalf("%s with no tool: exit %d, out: %s", line, code, out)
+		}
 	}
 	// Nothing is left behind.
 	time.Sleep(200 * time.Millisecond)
