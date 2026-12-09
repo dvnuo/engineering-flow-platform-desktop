@@ -23,6 +23,7 @@ const (
 	envModel    = "SPARK_E2E_MODEL"           // a real model, as OpenCode names it: provider/model
 	envConfig   = "SPARK_E2E_OPENCODE_CONFIG" // a JSON file laid over the servers' configuration
 	envAuth     = "SPARK_E2E_OPENCODE_AUTH"   // the auth.json of an OpenCode that is signed in to the model's provider
+	envKit      = "SPARK_E2E_KIT"             // a folder of instructions and skills for the main assistant, laid out as README says
 )
 
 // realApp is an app whose assistants run on a real OpenCode (mocklor's
@@ -53,7 +54,14 @@ func realApp(t *testing.T, config map[string]any) (a *App, projects map[string]s
 			t.Fatal(err)
 		}
 		projects[name] = project
-		if err := st.PutAgent(store.Agent{Name: name, Workspace: project}); err != nil {
+		agent := store.Agent{Name: name, Workspace: project}
+		if kit := os.Getenv(envKit); kit != "" && name == "lead" {
+			if kit, err = filepath.Abs(kit); err != nil {
+				t.Fatal(err)
+			}
+			agent.Kit = store.KitChoice{Kind: store.KitFolder, Folder: kit}
+		}
+		if err := st.PutAgent(agent); err != nil {
 			t.Fatal(err)
 		}
 		sandboxes[name] = map[string]any{"workspace": project, "state": "running"}
@@ -280,6 +288,56 @@ func TestSparkOnARealOpenCode(t *testing.T) {
 	if calls := ran(tr, 0); len(calls) != 1 || !strings.HasPrefix(calls[0], "bash: efp assistant send billing") {
 		t.Errorf("the main assistant ran %q", calls)
 	}
+}
+
+// TestAMainAssistantWithInstructionsOfItsOwnIsGivenBoth gives the main
+// assistant a kit (envKit is how the cases are played with one): the model is
+// then sent the kit's AGENTS.md and its instruction files, and Spark's note
+// with them.
+func TestAMainAssistantWithInstructionsOfItsOwnIsGivenBoth(t *testing.T) {
+	kit := t.TempDir()
+	for name, text := range map[string]string{
+		"AGENTS.md":                         "# The team's assistant\n\nKIT-AGENTS-7731\n",
+		"instructions/tone.instructions.md": "# Tone\n\nKIT-INSTRUCTION-1142\n",
+	} {
+		path := filepath.Join(kit, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv(envKit, kit)
+	model, err := fakemodel.Start(func(r fakemodel.Request) fakemodel.Answer { return fakemodel.Say("Here.") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer model.Close()
+	t.Setenv("OPENCODE_DISABLE_MODELS_FETCH", "true")
+	a, _ := realApp(t, model.Config())
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	connected(t, a, "lead")
+	session, err := a.CreateSession("lead")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn(t, a, "lead", session.ID, "Are you there?", 2*time.Minute)
+	for _, r := range model.Asked() {
+		if r.ForTitle() {
+			continue
+		}
+		system := r.System()
+		for _, want := range []string{mainMark, "The member's other assistants", "KIT-AGENTS-7731", "KIT-INSTRUCTION-1142"} {
+			if !strings.Contains(system, want) {
+				t.Errorf("the model was not sent %q", want)
+			}
+		}
+		return
+	}
+	t.Fatal("the model was asked nothing")
 }
 
 // An errand's outcome may arrive while the main assistant is in a turn. On a

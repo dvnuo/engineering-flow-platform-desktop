@@ -236,8 +236,11 @@ which goes on for as long as they use Spark. The others work for you.
 - An assistant that needs a permission or an answer asks the member, not you:
   never answer for them.
 - When what the member wants is unclear and a wrong guess would cost them
-  (something sent, deleted, paid or hard to undo), ask first. Otherwise do the
-  likeliest thing and say in a clause what you assumed.
+  (something sent, deleted, paid or hard to undo), ask first: what you hand
+  over is your doing as much as what you run yourself. Have the other
+  assistant look and report, and ask the member before anything of that kind
+  is done. Otherwise do the likeliest thing and say in a clause what you
+  assumed.
 `
 
 // refuseSecond refuses, for the page's own calls, what would give the main
