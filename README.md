@@ -3334,6 +3334,7 @@ when every check of it held:
 | 6 | no subagents of OpenCode's own; what `efp recall` says when it finds nothing | 76 of 83 | 77 of 83 |
 | 7 | the note: one question to one assistant; four flaws of the table mended | 78 of 83 | 78 of 83 |
 | 8 | an errand's words on standard input; a README's first line of prose in the list of assistants; 2 talks about what a shell does to an errand's words | 81 of 85 | 83 of 85 |
+| 9 | the list of assistants closes with looking in the main assistant's own folder first; five more flaws of the table mended | 82 of 85 | 83 of 85 |
 
 The numbers are of single runs, so a difference of a few talks between two
 rounds says little by itself; what a round is good for is the talks that
@@ -3370,6 +3371,11 @@ did not hold, read word for word. What that reading changed in Spark:
   prose. With the heading alone the smaller model asked the member where
   `prices.csv` was (rounds 6 and 7); with "Billing service: Invoices,
   prices and payments." it handed the question to the billing assistant.
+
+In round 9, which is the note as it stands, what did not hold was: for the
+smaller model, the reply that asked for a deletion and was not told of,
+the project no assistant has, and one `efp recall` for words that were
+still before it; for the larger, going on to the next assistant, twice.
 
 One run says little, so the 19 talks that had not held in some round were
 played three times more with each model after round 8: the smaller held 44
