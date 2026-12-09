@@ -2,7 +2,7 @@
 
 import { api, type Attachment, type Command } from '../api';
 import { translate, type Lang } from '../i18n';
-import { serializePastes, splitPastes } from '../pastedText';
+import { beginsFramed, serializePastes, splitPastes } from '../pastedText';
 import { selectAgent } from './agents';
 import { agentOf, chatKey, emptyDraft, fail, set, state, t, toast, type Draft } from './core';
 
@@ -23,7 +23,10 @@ export function addToComposer(agent: string, text: string, files: Attachment[] =
 export function fillComposer(text: string) {
   const key = chatKey(state.agent, state.session);
   const parsed = splitPastes(text);
-  setDraft(key, { ...(state.drafts[key] ?? emptyDraft), text: parsed.text, pastes: parsed.pastes });
+  // The words are replaced; what is beside them stays, the texts pasted there as the files do.
+  const draft = state.drafts[key] ?? emptyDraft;
+  const kept = draft.pastes ?? [];
+  setDraft(key, { ...draft, text: parsed.text, pastes: [...kept, ...parsed.pastes.filter((p) => !kept.some((k) => k.id === p.id))] });
   set({ seed: { nonce: state.seed.nonce + 1 } });
 }
 
@@ -195,7 +198,9 @@ export function splitAttachments(text: string): { body: string; files: Attachmen
 export function asTyped(text: string, commands: Command[]): { ran?: Command; typed: string; again: string } {
   const ran = commands.find((c) => c.lead && text.startsWith(c.lead));
   if (!ran?.lead) return { typed: text, again: text };
-  const typed = `/${ran.name} ${ran.words ? text.slice(ran.lead.length).trim() : ''}`.trim();
+  const words = ran.words ? text.slice(ran.lead.length).trim() : '';
+  // A pasted text sent as a command's only words comes back without the blank line its frame begins after.
+  const typed = words ? `/${ran.name}${beginsFramed(words) ? '\n\n' : ' '}${words}` : `/${ran.name}`;
   return { ran, typed, again: ran.words ? typed : text };
 }
 

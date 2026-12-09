@@ -221,7 +221,8 @@ people know:
   saved as a file, or put back into the box as words. It goes with the
   message whole, and the message shows the chip again: there it opens to be
   read, and **Copy to draft** puts it beside the next message. Changing a
-  message, sending it again and `↑` keep its pasted texts. In the message's
+  message, sending it again and `↑` keep its pasted texts; a message being
+  changed can have one taken off. In the message's
   own text it comes after what was typed, between a line
   `--- Spark pasted text v1: {"id":…,"name":…,"length":…} ---` and a line
   `--- End Spark pasted text ---`; the length is how the page finds its end
@@ -1916,14 +1917,17 @@ with `Ctrl+Y`, open in the Preview tab whole, be changed there, and be saved
 as a file of exactly its bytes. The message is sent, and what comes back
 from the server must show the quotation and the chip with no frame in
 sight; the chip must open the text as it was sent, to the character, to
-read only, and from there go beside the next message.
+read only, and from there go beside the next message. Last, `/review` is
+sent with a pasted text as its only words, and its message must show the
+command and the chip.
 
 Three checks of the same run without the app. `tools/smoke/quote.js` and
 `tools/smoke/pasted-text.js` run in the page against its own stand-in: with
 `npm run dev` open in a browser, `await import('/@fs/<the repository>/tools/smoke/quote.js')`
 in the console (the second reads the page's own modules, so it runs nowhere
-else); each prints a PASS line for every thing it checked and ends with
-DONE, in the console and in the page's title. `node --test
+else), each on a page loaded anew, for one leaves the page as the other does
+not expect it; each prints a PASS line for every thing it checked and ends
+with DONE, in the console and in the page's title. `node --test
 tools/smoke/pasted-text.test.mjs` (Node 24, which reads TypeScript) checks
 how a pasted text travels in a message's text: nested frames, line ends and
 spaces kept, a broken frame left as plain words.

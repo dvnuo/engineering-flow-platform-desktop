@@ -7,7 +7,8 @@
 // saved as a file (into the run's "saved" folder). The message is sent: what
 // comes back from the server shows the quotation and the chip, and the chip
 // opens the text as it was sent, to the character, to read only; from there
-// it is copied into the next message.
+// it is copied into the next message. Last, a command is sent with a pasted
+// text as its only words: its message must tell the command and have the chip.
 (async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   while (!(window.go && window.go.desktop && window.go.desktop.Smoke)) await sleep(100);
@@ -80,6 +81,7 @@
     pasteInto(long);
     await until('the chip', () => chips().length === 1);
     expect(box().value === typed, 'the box keeps only what was typed: ' + JSON.stringify(box().value.slice(0, 80)));
+    expect(/400/.test(chips()[0].innerText), 'the chip counts 400 lines: ' + chips()[0].innerText);
     await report('pasted ' + long.length + ' characters -> ' + JSON.stringify(chips()[0].innerText.replace(/\s+/g, ' ')));
 
     key(box(), 'z', { ctrlKey: true });
@@ -95,7 +97,7 @@
     expect(editor().value === long.replace(/\r\n/g, '\n'), 'the tab shows the whole text: ' + editor().value.length + ' characters');
     const changed = editor().value + 'the last line, added in the panel  \n';
     type(editor(), changed);
-    await until('the chip to count the new line', () => /402/.test(chips()[0].innerText));
+    await until('the chip to count the new line', () => /401/.test(chips()[0].innerText));
     await report('changed in the panel: ' + JSON.stringify(one('.pasted-editor-bar').innerText.replace(/\s+/g, ' ')));
 
     // Download: the text as a file.
@@ -137,6 +139,21 @@
     await until('the chip to go', () => chips().length === 0);
     await report('copied into the next message, and taken off it');
     await shot('quote-3');
+
+    // A command whose only words are a pasted text: Go passes its words trimmed.
+    type(box(), '/review ');
+    pasteInto(long);
+    await until('the chip beside the command', () => chips().length === 1);
+    const messages = all('.msg.user:not(.pending)').length;
+    key(box(), 'Enter');
+    const ran = await until('the command as the server has it', () => {
+      const mine = all('.msg.user:not(.pending)');
+      return mine.length > messages && idle() && mine[mine.length - 1];
+    }, 90000);
+    expect(ran.querySelector('[data-action="paste-preview"]'), "the command's message has its chip: " + JSON.stringify(ran.innerText.slice(0, 200)));
+    expect(!ran.innerText.includes('Spark pasted text'), 'no frame shows in it: ' + JSON.stringify(ran.innerText.slice(0, 200)));
+    await report('a command with a pasted text: ' + JSON.stringify(ran.innerText.replace(/\s+/g, ' ').slice(0, 80)));
+    await shot('quote-4');
     await report('PASSED');
   } catch (e) {
     await report('FAILED ' + (e && e.stack ? e.stack : e));

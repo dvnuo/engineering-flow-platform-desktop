@@ -21,7 +21,11 @@ export function responseSelection(root: HTMLElement, selection: Selection | null
   copy.append(range.cloneContents());
   copy.querySelectorAll(excluded).forEach((el) => el.remove());
   // innerText supplies rendered block/line breaks; textContent would join paragraphs.
-  copy.style.cssText = 'position:fixed;left:-100000px;top:0;white-space:pre-wrap;pointer-events:none';
+  // Words taken from inside a code block come without the block around them, and keep
+  // their lines only if told to; anywhere else that would make a line of every line
+  // break the Markdown has between two blocks.
+  const code = elementOf(range.commonAncestorContainer)?.closest('pre');
+  copy.style.cssText = `position:fixed;left:-100000px;top:0;white-space:${code ? 'pre-wrap' : 'normal'};pointer-events:none`;
   copy.setAttribute('aria-hidden', 'true');
   document.body.append(copy);
   const text = copy.innerText.trim();

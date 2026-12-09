@@ -650,7 +650,7 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
     <div className="msg user" data-msg={message.id}>
       <div className="bubble">
         {pasted.text}
-        {pasted.pastes.map((p) => <PasteChip key={p.id} artifact={p} />)}
+        {pasted.pastes.length > 0 && <div className="bubble-files">{pasted.pastes.map((p) => <PasteChip key={p.id} artifact={p} />)}</div>}
         {(files.length > 0 || own.length > 0) && (
           <div className="bubble-files">
             {files.map((f) => <Attached key={f.path} agent={agent} name={f.name} path={f.path} />)}
@@ -705,6 +705,7 @@ function EditBox(props: { agent: string; initial: string; files: Attachment[]; o
   const t = useT();
   const [original] = useState(() => splitPastes(props.initial));
   const [text, setText] = useState(original.text);
+  const [pastes, setPastes] = useState(original.pastes); // a pasted text can be taken off before the message is sent again
   const [sending, setSending] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const { zoom, width } = useChatLook();
@@ -735,18 +736,22 @@ function EditBox(props: { agent: string; initial: string; files: Attachment[]; o
     return () => watch.disconnect();
   }, []);
 
-  const canSend = (text.trim().length > 0 || props.files.length > 0 || original.pastes.length > 0) && !sending;
+  const canSend = (text.trim().length > 0 || props.files.length > 0 || pastes.length > 0) && !sending;
   const submit = async () => {
     if (!canSend) return;
     setSending(true);
-    const sent = await props.onSend(serializePastes(text, original.pastes));
+    const sent = await props.onSend(serializePastes(text, pastes));
     setSending(false);
     if (sent) props.onClose();
   };
   return (
     <div className="msg user editing">
       <div className="edit-box">
-        {original.pastes.map((p) => <PasteChip key={p.id} artifact={p} />)}
+        {pastes.length > 0 && (
+          <div className="attachments">
+            {pastes.map((p) => <PasteChip key={p.id} artifact={p} onRemove={sending ? undefined : () => setPastes((list) => list.filter((x) => x.id !== p.id))} />)}
+          </div>
+        )}
         <textarea
           ref={area} value={text} spellCheck={false} disabled={sending} aria-label={t('editMessage')}
           onChange={(e) => setText(e.target.value)}
@@ -885,7 +890,7 @@ function PendingView({ pending }: { pending: Pending }) {
     <div className="msg user pending">
       <div className={`bubble${pending.error ? ' failed' : ' sending'}`}>
         {pasted.text}
-        {pasted.pastes.map((p) => <PasteChip key={p.id} artifact={p} />)}
+        {pasted.pastes.length > 0 && <div className="bubble-files">{pasted.pastes.map((p) => <PasteChip key={p.id} artifact={p} />)}</div>}
         {files.length > 0 && (
           <div className="bubble-files">{files.map((f) => <Attached key={f.path} agent={agent} name={f.name} path={f.path} />)}</div>
         )}

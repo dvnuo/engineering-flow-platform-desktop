@@ -8,7 +8,9 @@ test('pasted content round-trips exactly, including nested markers and whitespac
   const second = { id: 'b', name: 'Pasted text #2', content: serializePastes('nested', [first]) };
   assert.deepEqual(splitPastes(serializePastes('Investigate', [first, second])), { text: 'Investigate', pastes: [first, second] });
   assert.deepEqual(splitPastes(serializePastes('', [first])), { text: '', pastes: [first] });
-  assert.equal(pastedLines('a\r\nb\rc\n'), 4);
+  assert.equal(pastedLines('a\r\nb\rc\n'), 3);
+  assert.equal(pastedLines('a\n\nb'), 3);
+  assert.equal(pastedLines(''), 1);
 });
 
 test('ordinary or malformed text is never silently removed', () => {

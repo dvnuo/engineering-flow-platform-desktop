@@ -14,12 +14,17 @@ export function pasteLabel(name: string, t: ReturnType<typeof useT>): string {
 /** A text box shows a line's end as one character, whatever the text has there. */
 const asShown = (text: string) => text.replace(/\r\n?/g, '\n');
 
-export function PasteChip({ artifact, draftKey }: { artifact: PastedText; draftKey?: string }) {
+/**
+ * A pasted text beside a message. One of a draft (draftKey) can be changed
+ * where it opens and taken off; onRemove takes one off anything else, such as
+ * a message being changed.
+ */
+export function PasteChip({ artifact, draftKey, onRemove }: { artifact: PastedText; draftKey?: string; onRemove?: () => void }) {
   const t = useT();
-  const remove = () => {
+  const remove = onRemove ?? (() => {
     const draft = draftKey ? getState().drafts[draftKey] : undefined;
     if (draft && draftKey) setDraft(draftKey, { ...draft, pastes: draft.pastes?.filter((p) => p.id !== artifact.id) });
-  };
+  });
   return (
     <span className="file-chip pasted-chip">
       <button type="button" className="paste-open" data-action="paste-preview" onClick={() => void showPreview({ kind: 'paste', artifact, draftKey })}>
@@ -27,7 +32,7 @@ export function PasteChip({ artifact, draftKey }: { artifact: PastedText; draftK
         <span>{pasteLabel(artifact.name, t)}</span>
         <span className="muted">{t('pastedLineCount', { count: String(pastedLines(artifact.content)) })}</span>
       </button>
-      {draftKey && (
+      {(draftKey || onRemove) && (
         <button type="button" className="chip-x" aria-label={t('delete')} data-action="paste-remove" onClick={remove}>
           <IconX size={12} />
         </button>
@@ -44,7 +49,8 @@ export function PastedTextEditor({ artifact, draftKey }: { artifact: PastedText;
   const step = useUndoStep(`paste:${artifact.id}`);
   const current = draft?.pastes?.find((p) => p.id === artifact.id);
   // A stale viewer can never write into another conversation or recreate a sent draft.
-  const editable = !!current && draftKey === activeKey;
+  const mine = !!draftKey && draftKey === activeKey;
+  const editable = !!current && mine;
   const content = current?.content ?? artifact.content;
   // As the box holds it: given a text it would hold otherwise, the box is filled anew, and its caret lost, at every render.
   const shown = useMemo(() => asShown(content), [content]);
@@ -95,7 +101,8 @@ export function PastedTextEditor({ artifact, draftKey }: { artifact: PastedText;
         onChange={(e) => change(e.target.value)}
         onCompositionStart={step.onCompositionStart} onCompositionEnd={step.onCompositionEnd}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing || !(isMac ? e.metaKey : e.ctrlKey) || e.altKey || !editable) return;
+          // Also for a text an undo here has just taken off the message: the redo gives it back.
+          if (e.nativeEvent.isComposing || !(isMac ? e.metaKey : e.ctrlKey) || e.altKey || !mine) return;
           const key = e.key.toLowerCase();
           if (key === 'z' || (!isMac && key === 'y')) {
             e.preventDefault();

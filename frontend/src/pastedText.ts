@@ -1,7 +1,11 @@
 // Full content travels in the prompt, so history/retries do not depend on UI memory.
 export interface PastedText { id: string; name: string; content: string }
 export const PASTE_THRESHOLD = 10000;
-export const pastedLines = (text: string) => text.split(/\r\n|\r|\n/).length;
+/** The lines of a text; a line break at its very end starts no line. */
+export function pastedLines(text: string): number {
+  const lines = text.split(/\r\n|\r|\n/);
+  return lines.length > 1 && lines[lines.length - 1] === '' ? lines.length - 1 : lines.length;
+}
 const marker = '\n\n--- Spark pasted text v1: ';
 const footer = '\n--- End Spark pasted text ---';
 const named = (n: number) => `Pasted text #${n}`;
@@ -50,6 +54,9 @@ export function splitPastes(text: string): { text: string; pastes: PastedText[] 
   }
   return { text, pastes: [] };
 }
+
+/** Whether a text begins with a pasted text's frame, as a command's words do when nothing was typed before it. */
+export const beginsFramed = (text: string) => text.startsWith(marker.trimStart());
 
 /** A message as its words alone: what was typed, then what was pasted, without the lines that frame it. */
 export function withoutFrames(text: string): string {

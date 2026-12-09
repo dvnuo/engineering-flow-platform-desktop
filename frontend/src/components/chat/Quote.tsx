@@ -33,8 +33,11 @@ export function QuoteSelection({ root, onHold }: { root: RefObject<HTMLDivElemen
     const down = (e: PointerEvent) => {
       if (button.current?.contains(e.target as Node)) return;
       dismissed.current = false;
-      selecting.current = true;
       setPicked(null);
+      // On the thread's own scroll bar the pointer selects nothing, and its
+      // release may never be told: nothing is held for it.
+      if (e.target === root.current) return;
+      selecting.current = true;
       // A reply that is still being written must not move under the pointer.
       if (root.current?.contains(e.target as Node)) hold.current(true);
     };
@@ -49,12 +52,15 @@ export function QuoteSelection({ root, onHold }: { root: RefObject<HTMLDivElemen
       } else if (e.shiftKey && e.key.startsWith('Arrow')) dismissed.current = false;
     };
     const blur = () => setPicked(null);
+    // Back from another program the words are still selected: the button comes back with them.
+    const focus = () => { selecting.current = false; read(); };
     document.addEventListener('selectionchange', read);
     document.addEventListener('pointerdown', down);
     document.addEventListener('pointerup', up);
     document.addEventListener('pointercancel', up);
     document.addEventListener('keydown', key, true);
     window.addEventListener('blur', blur);
+    window.addEventListener('focus', focus);
     return () => {
       document.removeEventListener('selectionchange', read);
       document.removeEventListener('pointerdown', down);
@@ -62,6 +68,7 @@ export function QuoteSelection({ root, onHold }: { root: RefObject<HTMLDivElemen
       document.removeEventListener('pointercancel', up);
       document.removeEventListener('keydown', key, true);
       window.removeEventListener('blur', blur);
+      window.removeEventListener('focus', focus);
     };
   }, [root]);
 
