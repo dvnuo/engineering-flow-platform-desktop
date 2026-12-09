@@ -28,8 +28,9 @@ func mainApp(t *testing.T) (a *App, lead, hand string) {
 		t.Fatal(err)
 	}
 	lead, hand = t.TempDir(), t.TempDir()
-	for name, project := range map[string]string{"lead": lead, "hand": hand} {
-		if err := st.PutAgent(store.Agent{Name: name, Workspace: project}); err != nil {
+	// In this order every time: the list of assistants is in the order they were made.
+	for _, agent := range []store.Agent{{Name: "lead", Workspace: lead}, {Name: "hand", Workspace: hand}} {
+		if err := st.PutAgent(agent); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -188,6 +189,51 @@ func TestOnlyTheMainAssistantHandsWorkOver(t *testing.T) {
 	}
 	if view, err := a.SetMainAssistant("", ""); err != nil || view.Name != "" || a.isMain("hand") {
 		t.Fatalf("leaving none: %+v, %v", view, err)
+	}
+}
+
+// The note names the other assistants, so that the main assistant does not
+// have to run a command to learn that there is one for a project the member
+// speaks of; and it follows the list of assistants.
+func TestTheMainAssistantIsToldWhoTheOthersAre(t *testing.T) {
+	a, lead, hand := mainApp(t)
+	if err := os.WriteFile(filepath.Join(hand, "README.md"), []byte("# Billing `service`\n\nInvoices.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	connected(t, a, "lead")
+	tools := filepath.Join(lead, chat.FolderName, hosttools.ToolsFile)
+	told := func() string {
+		note, err := os.ReadFile(tools)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, others, _ := strings.Cut(string(note), "## The member's other assistants")
+		return others
+	}
+	others := told()
+	// The other assistant by its name, its folder and what its README says, in that project's own words and no code of them.
+	for _, want := range []string{"- `hand`, for the project folder " + hand, "(its README begins “Billing 'service'”)", "is one of theirs"} {
+		if !strings.Contains(others, want) {
+			t.Errorf("the main assistant is not told %q in:\n%s", want, others)
+		}
+	}
+	if strings.Contains(others, "`lead`") {
+		t.Errorf("the main assistant is listed among the others:\n%s", others)
+	}
+	// It is not told of another assistant's part.
+	connected(t, a, "hand")
+	if note, _ := os.ReadFile(filepath.Join(hand, chat.FolderName, hosttools.ToolsFile)); strings.Contains(string(note), "other assistants") {
+		t.Errorf("an assistant that is not the main one is told of the others:\n%s", note)
+	}
+	// An assistant that goes, goes from the note at once.
+	if err := a.RemoveAgent("hand", false); err != nil {
+		t.Fatal(err)
+	}
+	if others := told(); strings.Contains(others, "`hand`") || !strings.Contains(others, "There is none yet") {
+		t.Errorf("with no other assistant left the main one is told:\n%s", others)
 	}
 }
 

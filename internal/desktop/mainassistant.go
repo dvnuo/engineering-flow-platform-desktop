@@ -157,7 +157,59 @@ func (a *App) mainNote(name string) string {
 	if !a.isMain(name) {
 		return ""
 	}
-	return mainNoteText
+	return mainNoteText + "\n" + a.mainRoster(name)
+}
+
+// maxRosterNoted is how many assistants the note names; efp assistant list has all.
+const maxRosterNoted = 30
+
+// mainRoster is the part of the note that names the other assistants. A
+// model that has to run a command to learn that there is an assistant for
+// the billing project does not always run it: asked about "the billing
+// project", it looks in its own folder, finds nothing, and asks the member
+// where the project is (seen with a smaller model, see the README's Tests).
+// So who there is to hand work to is before it on every turn. What a README
+// says is that project's own words: it is quoted, short, and called so.
+func (a *App) mainRoster(main string) string {
+	var b strings.Builder
+	n := 0
+	for _, agent := range a.data().Agents() {
+		if agent.Name == main {
+			continue
+		}
+		if n == maxRosterNoted {
+			b.WriteString("- and more: `efp assistant list` has all of them\n")
+			break
+		}
+		n++
+		fmt.Fprintf(&b, "- `%s`, for the project folder %s", agent.Name, agent.Workspace)
+		if about := projectAbout(agent.Workspace); about != "" {
+			fmt.Fprintf(&b, " (its README begins “%s”)", cutText(strings.NewReplacer("`", "'", "”", "'", "“", "'").Replace(about), 100))
+		}
+		b.WriteString("\n")
+	}
+	if n == 0 {
+		return "## The member's other assistants\n\nThere is none yet: do the work yourself. The member makes one in Spark's Assistants view (New assistant).\n"
+	}
+	return "## The member's other assistants\n\n" + b.String() +
+		"\nA project, a folder or a file the member speaks of that is not in your own project folder is one of theirs: " +
+		"hand the work to that assistant, and do not ask the member where it is. " +
+		"`efp assistant list` says more of each, and whether it is busy.\n"
+}
+
+// refreshMainNote writes again what the main assistant is told, when it is
+// connected: the note names the other assistants, and one came or went.
+func (a *App) refreshMainNote() {
+	main, ok := a.data().Main()
+	if !ok {
+		return
+	}
+	a.mu.Lock()
+	h := a.hubs[main.Name]
+	a.mu.Unlock()
+	if h != nil {
+		h.RefreshTools()
+	}
 }
 
 const mainNoteText = `# You are the member's main assistant

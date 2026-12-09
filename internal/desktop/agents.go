@@ -190,6 +190,7 @@ func (a *App) CreateAgent(name, workspace string, choice store.KitChoice) (Agent
 	if err := st.PutAgent(agent); err != nil {
 		return AgentView{}, err
 	}
+	a.refreshMainNote()
 	_ = a.StartAgent(name)
 	return AgentView{Name: name, Workspace: workspace, Kit: choice, Managed: true, Sandbox: "running", State: chat.StateStarting, Fields: map[string]string{}}, nil
 }
@@ -240,6 +241,7 @@ func (a *App) AdoptAgent(name, workspace string) (AgentView, error) {
 	if err := a.data().PutAgent(store.Agent{Name: name, Workspace: workspace}); err != nil {
 		return AgentView{}, err
 	}
+	a.refreshMainNote()
 	_ = a.StartAgent(name)
 	return AgentView{Name: name, Workspace: workspace, Managed: true, Sandbox: "running", State: chat.StateStarting, Fields: map[string]string{}}, nil
 }
@@ -312,6 +314,8 @@ func (a *App) RemoveAgent(name string, deleteSandbox bool) error {
 	if wasMain {
 		a.refreshAllTools()
 		a.emit(evMain, MainView{})
+	} else {
+		a.refreshMainNote()
 	}
 	return nil
 }
