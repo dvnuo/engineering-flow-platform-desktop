@@ -1,18 +1,18 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { api, type AgentView, type Attachment, type Command, type Model } from '../../api';
 import {
-  abort, asTyped, attachPasted, chatKey, clearDraft, compactChat, contextUse, dropPreview, effortLabel, effortOf, emptyDraft, fail, getState, modelChoices,
-  modelOf, send, setDraft, setEffort, setModel, splitAttachments, undoDraft, useStore, useT, type Chat,
+  abort, asTyped, attachPasted, chatKey, clearDraft, compactChat, contextUse, dropPreview, dropQueued, editQueued, effortLabel, effortOf, emptyDraft, fail,
+  getState, modelChoices, modelOf, queueMessage, send, sendQueued, setDraft, setEffort, setModel, splitAttachments, undoDraft, useStore, useT, type Chat,
 } from '../../store';
 import { builtInFor, builtIns, type BuiltIn } from '../../commands';
 import { useChatLook } from '../../chatlook';
 import { newPaste, PASTE_THRESHOLD, serializePastes, splitPastes } from '../../pastedText';
 import { isMac } from '../../platform';
 import type { Key } from '../../i18n';
-import { IconArrowUp, IconFile, IconFolder, IconPlus, IconStop } from '../../icons';
+import { IconArrowUp, IconFile, IconFolder, IconPlus, IconStop, IconX } from '../../icons';
 import { Menu, type MenuItem } from '../Common';
 import { ComposerFile } from './Images';
-import { PasteChip } from './PastedText';
+import { PasteChip, pasteLabel } from './PastedText';
 import { changedEnd, useUndoStep } from './typing';
 
 const noCommands: Command[] = [];
@@ -84,7 +84,8 @@ function ContextGauge({ agent, session, busy }: { agent: string; session: string
 /**
  * Where the user writes. What is written stays with its conversation while
  * the user looks at another one; files and folders can be picked, dropped on
- * the window or pasted; what is sent while a turn runs joins it.
+ * the window or pasted. What is sent while a turn runs waits above the box
+ * for the turn to end, where it can be changed, sent at once or taken off.
  */
 export function Composer({ agent, chat, session }: { agent: AgentView; chat: Chat; session: string }) {
   const t = useT();
@@ -206,7 +207,14 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
 
   const canSend = (text.trim().length > 0 || files.length > 0 || pastes.length > 0) && agent.sandbox !== 'missing';
 
-  const submit = () => {
+  // A message waits for the turn that runs, but not for one that itself waits
+  // for the member (a permission, a question): there it would wait for ever.
+  const nowKeys = isMac ? '⌘Enter' : 'Ctrl+Enter';
+  const waitsFor = (c: Chat) => c.busy && c.permissions.length === 0 && c.questions.length === 0;
+  const waits = waitsFor(chat);
+
+  // now: not to wait for the turn that runs, but to join it.
+  const submit = (now = false) => {
     // The app's own commands do not wait for a turn to end: /undo stops one.
     const own = builtInFor(text);
     if (own && files.length === 0 && pastes.length === 0) {
@@ -215,15 +223,18 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
       return;
     }
     if (!canSend) return;
-    const message = serializePastes(current().text, current().pastes);
+    const written = current();
     // A pasted picture's preview is the page's own and goes no further.
     const attached = files.map(({ preview, ...file }) => {
       if (preview) URL.revokeObjectURL(preview);
       return file;
     });
     clearDraft(key);
-    // While a turn runs, the message joins it: OpenCode reads it at the turn's next step.
-    void send(message, attached);
+    // While a turn runs the message waits for its end, as in Claude Code. Sent
+    // now, it joins the turn: OpenCode reads it at the turn's next step.
+    // (The conversation as it is now: a turn may have begun or ended since this was drawn.)
+    if (!now && waitsFor(getState().chats[key] ?? chat)) queueMessage(written.text, attached, written.pastes ?? []);
+    else void send(serializePastes(written.text, written.pastes), attached);
   };
 
   // What the user said last in this conversation, without its files.
@@ -262,6 +273,12 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
     }
     // An empty box takes back what was said last, to change it and send it again.
     if (e.key === 'ArrowUp' && !text && files.length === 0 && pastes.length === 0 && !menuOpen) {
+      // What still waits comes back first, the last of it.
+      if (chat.queue.length > 0) {
+        e.preventDefault();
+        editQueued(chat.queue[chat.queue.length - 1].id);
+        return;
+      }
       const said = lastSaid();
       if (said) {
         e.preventDefault();
@@ -292,7 +309,8 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
     }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      submit();
+      // With Ctrl (⌘ on a Mac) the message does not wait for the turn that runs.
+      submit(isMac ? e.metaKey : e.ctrlKey);
     }
   };
 
@@ -443,6 +461,23 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
           ))}
         </div>
       )}
+      {chat.queue.length > 0 && (
+        <div className="queue" role="group" aria-label={t('queuedHead')}>
+          <div className="queue-head">{t(chat.busy ? 'queuedHead' : 'queuedNext')}</div>
+          {chat.queue.map((q) => {
+            const beside = q.files.length + q.pastes.length;
+            return (
+              <div key={q.id} className="queue-row" data-queued={q.id}>
+                <span className="queue-text" title={q.text}>{q.text.trim() || t('queuedOnlyFiles')}</span>
+                {beside > 0 && <span className="queue-beside" title={[...q.pastes.map((p) => pasteLabel(p.name, t)), ...q.files.map((f) => f.name)].join('\n')}><IconFile size={13} />{beside}</span>}
+                <button type="button" className="btn small ghost" data-action="queued-edit" onClick={() => editQueued(q.id)}>{t('editMessage')}</button>
+                <button type="button" className="btn small ghost" data-action="queued-send" title={t('sendNow')} onClick={() => sendQueued(q.id)}>{t('queuedSendNow')}</button>
+                <button type="button" className="icon-btn sm" data-action="queued-remove" title={t('delete')} aria-label={t('delete')} onClick={() => dropQueued(q.id)}><IconX size={13} /></button>
+              </div>
+            );
+          })}
+        </div>
+      )}
       <div className="composer">
         {pastes.length > 0 && <div className="attachments">{pastes.map((p) => <PasteChip key={p.id} artifact={p} draftKey={key} />)}</div>}
         {files.length > 0 && (
@@ -454,7 +489,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
         )}
         <textarea
           ref={area} rows={1} value={text} spellCheck={false}
-          placeholder={chat.busy ? t('placeholderBusy') : t('placeholder', { agent: agent.name })}
+          placeholder={waits ? t('placeholderBusy', { keys: nowKeys }) : t('placeholder', { agent: agent.name })}
           onChange={(e) => change(e.target.value)}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
@@ -468,12 +503,17 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
           {copying && <span className="composer-note">{t('attachCopying')}</span>}
           <span className="grow" />
           {chat.busy && canSend && (
-            <button type="button" className="send steer" title={t('sendNow')} onClick={submit}><IconArrowUp /></button>
+            <button
+              type="button" className="send steer" data-action="queue-message"
+              title={waits ? t('queueMessage', { keys: nowKeys }) : t('sendNow')} onClick={() => submit()}
+            >
+              <IconArrowUp />
+            </button>
           )}
           {chat.busy ? (
             <button type="button" className="send stop" title={`${t('stopTurn')} (Esc)`} onClick={() => void abort()}><IconStop /></button>
           ) : (
-            <button type="button" className="send" title={t('send')} disabled={!canSend} onClick={submit}><IconArrowUp /></button>
+            <button type="button" className="send" title={t('send')} disabled={!canSend} onClick={() => submit()}><IconArrowUp /></button>
           )}
         </div>
       </div>

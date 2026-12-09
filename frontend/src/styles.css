@@ -662,6 +662,13 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .send { width: 30px; height: 30px; border-radius: 50%; border: none; background: var(--primary); color: var(--on-primary); display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
 .send:disabled { background: var(--border-strong); color: var(--surface); }
 .send:hover:not(:disabled) { background: var(--primary-hover); }
+/* What waits for the turn's end, above the message box. */
+.queue { margin: 0 6px 6px; padding: 6px 6px 4px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); animation: rise 0.14s ease-out; }
+.queue-head { font-size: 12px; color: var(--muted); padding-bottom: 2px; }
+.queue-row { display: flex; align-items: center; gap: 4px; min-height: 28px; }
+.queue-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; user-select: text; }
+.queue-beside { display: inline-flex; align-items: center; gap: 3px; margin-right: 2px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.queue-row .btn.small { padding: 2px 8px; white-space: nowrap; }
 .send.steer { margin-right: 4px; background: none; color: var(--text); border: 1px solid var(--border-strong); }
 .send.steer:hover { background: var(--hover); }
 .plus-btn[aria-expanded="true"], .plus-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }

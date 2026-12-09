@@ -19,9 +19,18 @@ export interface Pending {
   error: string;
 }
 
+/** A message written while a turn runs, which waits for the turn to end. */
+export interface Queued {
+  id: string;
+  text: string;
+  files: Attachment[];
+  pastes: import('../pastedText').PastedText[];
+}
+
 export interface Chat {
   messages: Message[];
   pending: Pending[];
+  queue: Queued[]; // kept by this window alone: what it has not sent yet
   permissions: Permission[];
   questions: QuestionRequest[]; // what the agent asks and waits for
   busy: boolean;
@@ -268,7 +277,7 @@ export interface PreviewState {
 }
 
 export const emptyChat: Chat = {
-  messages: [], pending: [], permissions: [], questions: [], busy: false, retry: '', error: '', loaded: false, live: false,
+  messages: [], pending: [], queue: [], permissions: [], questions: [], busy: false, retry: '', error: '', loaded: false, live: false,
 };
 
 export const emptyDraft: Draft = { text: '', files: [] };
