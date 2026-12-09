@@ -2,8 +2,8 @@
 // as their first script, only while the app is tried from its folder beside
 // the conversation of the assistant that makes it. It tells Spark what the
 // page logs and what goes wrong in it, carries out what the assistant asks
-// (the page as text, a click, typing, a key, scrolling, waiting) and draws the
-// marks the member puts on the page. It talks to Spark's page alone, and
+// (the page as text, a click, typing, a key, scrolling, waiting, the layout
+// measured) and draws the marks the member puts on the page. It talks to Spark's page alone, and
 // takes orders from it alone. Its messages carry sparkDev and an ask number,
 // never a JSON-RPC id, so that the app's own code does not take them for
 // answers to its calls.
@@ -163,8 +163,23 @@
     }
     var label = el.getAttribute('aria-label');
     if (label) return flat(label);
-    if (el.labels && el.labels.length) return flat(el.labels[0].innerText);
+    if (el.labels && el.labels.length) return wordsOf(el.labels[0]) || flat(el.labels[0].innerText);
     return '';
+  }
+
+  // A label's own words: not the list its select offers, nor the hint under its control.
+  function wordsOf(label) {
+    var out = '';
+    (function walk(node) {
+      for (var c = node.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) out += c.data;
+        else if (c.nodeType === 1 && !c.matches('select,textarea,input,button,small,.hint,script,style') && shown(c)) {
+          walk(c);
+          out += ' ';
+        }
+      }
+    })(label);
+    return flat(out);
   }
 
   function nameOf(el) {
@@ -448,6 +463,373 @@
     });
   }
 
+  // --- the layout, measured ---
+  //
+  // What a person sees at a glance and the page's text does not tell: controls
+  // of one row that differ in height or stand at different heights, words
+  // above a control that do not start where it does, what sticks out of its
+  // box or the page, words that do not fit, controls that overlap or touch,
+  // what stands at the very edge. Each is measured, never guessed from the
+  // style sheet, and named the way efp app page names it, so the assistant
+  // that made the page can put it right without looking at a picture.
+
+  var TYPED = 'input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color]):not([type=hidden])' +
+    ':not([type=image]):not([type=button]):not([type=submit]):not([type=reset]),select';
+  var PRESSED = 'button,.button,[role=button],input[type=button],input[type=submit],input[type=reset]';
+  var WORDS = 'button,.button,label,th,legend,summary,.pill,.chip'; // what holds the page's own words, not its data
+  var SOLID = 'table,img,video,canvas,pre,textarea';
+  var MAX_CONTROLS = 600;
+  var MAX_TEXTS = 4000;
+  var MAX_OF_A_KIND = 5;
+
+  function px(n) { return Math.round(n * 10) / 10 + 'px'; }
+
+  function nameIt(el) {
+    if (interactive(el)) {
+      // As efp app page numbers it, without the list of what a select offers.
+      var called = nameOf(el);
+      if (!called && el.localName === 'select') called = el.selectedOptions && el.selectedOptions[0] ? flat(el.selectedOptions[0].text) : '';
+      if (!called && (el.localName === 'input' || el.localName === 'textarea') && el.type !== 'password') called = clip(el.value, 40);
+      return '[' + ref(el) + '] ' + roleOf(el) + (called ? ' ' + JSON.stringify(clip(called, 50)) : '');
+    }
+    var text = clip(flat(el.innerText || el.getAttribute('alt') || ''), 50);
+    return '<' + el.localName + (el.classList.length ? '.' + el.classList[0] : '') + '>' + (text ? ' ' + JSON.stringify(text) : '');
+  }
+
+  // What is over the page now is what is looked at: a dialog covers the rest.
+  function checkRoot() {
+    var over = document.querySelectorAll('dialog[open],.modal,[aria-modal=true]');
+    for (var i = over.length - 1; i >= 0; i--) if (shown(over[i])) return over[i];
+    return document.body;
+  }
+
+  function check() {
+    var root = checkRoot();
+    if (!root) return { text: 'The page has no body yet.', count: 0 };
+    var findings = []; // one a kind: {kind, title, fix, seen: [what was measured, at one place]}
+    var counts = {};
+    var styles = new Map();
+    var styleOf = function (el) {
+      var s = styles.get(el);
+      if (!s) styles.set(el, s = getComputedStyle(el));
+      return s;
+    };
+    // kind: what went wrong; measured: the elements and their numbers; where: the part of the page; fix: what puts it right.
+    var found = function (kind, title, measured, where, fix) {
+      counts[kind] = (counts[kind] || 0) + 1;
+      var of = findings.find(function (f) { return f.kind === kind; });
+      if (!of) findings.push(of = { kind: kind, title: title, fix: fix, seen: [] });
+      if (of.seen.length >= MAX_OF_A_KIND) return;
+      of.seen.push(measured.join(', ') + (where && where !== document.body && where !== root ? '  (in ' + selectorOf(where) + ')' : ''));
+    };
+    var visible = function (el) {
+      if (el === overlay || (overlay && overlay.contains(el)) || !shown(el)) return null;
+      var r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 ? r : null;
+    };
+    // The part of the page an element is laid out in: what is put over the page is apart from what is under it.
+    var layerOf = function (el) {
+      for (var e = el.parentElement; e && e !== root; e = e.parentElement) {
+        var pos = styleOf(e).position;
+        if (pos === 'fixed' || pos === 'absolute') return e;
+      }
+      return root;
+    };
+
+    // ---- the controls ----
+    var controls = [];
+    Array.prototype.some.call(root.querySelectorAll(PRESSED + ',' + TYPED + ',textarea,input[type=checkbox],input[type=radio],.seg'), function (el) {
+      // Choices joined side by side are one control; what is inside a button is the button's.
+      if (el.parentElement && el.parentElement.closest('.seg,' + PRESSED)) return false;
+      var r = visible(el);
+      if (!r) return false;
+      var kind = el.matches('.seg') ? 'seg' : el.matches('textarea') ? 'area' : el.matches('input[type=checkbox],input[type=radio]') ? 'tick' : el.matches(TYPED) ? 'typed' : 'pressed';
+      controls.push({ el: el, r: r, kind: kind });
+      return controls.length >= MAX_CONTROLS;
+    });
+    // A button with no border and no ground of its own (an icon in a bar) may stand close to the next.
+    var bare = function (el) {
+      var s = styleOf(el);
+      var clear = function (colour) { return colour === 'transparent' || /, 0\)$/.test(colour); };
+      return clear(s.backgroundColor) && (parseFloat(s.borderTopWidth) === 0 || s.borderTopStyle === 'none' || clear(s.borderTopColor));
+    };
+    var inLine = controls.filter(function (c) { return c.kind === 'typed' || c.kind === 'pressed' || c.kind === 'seg'; });
+
+    // Controls of one row: those of the smallest part of the page that holds more than one, whose heights overlap.
+    var holders = new Map();
+    inLine.forEach(function (c) {
+      var p = c.el.parentElement;
+      while (p && p !== root && !inLine.some(function (o) { return o !== c && p.contains(o.el); })) p = p.parentElement;
+      if (!p) return;
+      if (!holders.has(p)) holders.set(p, []);
+      holders.get(p).push(c);
+    });
+    var rows = [];
+    holders.forEach(function (list, holder) {
+      list.sort(function (a, b) { return a.r.top - b.r.top; });
+      var lines = [];
+      list.forEach(function (c) {
+        var line = lines.find(function (l) {
+          return l.some(function (o) {
+            var shared = Math.min(o.r.bottom, c.r.bottom) - Math.max(o.r.top, c.r.top);
+            return shared > 0.25 * Math.min(o.r.height, c.r.height);
+          });
+        });
+        if (line) line.push(c);
+        else lines.push([c]);
+      });
+      lines.forEach(function (line) {
+        if (line.length > 1) rows.push({ holder: holder, line: line.sort(function (a, b) { return a.r.left - b.r.left; }) });
+      });
+    });
+    rows.forEach(function (row) {
+      var line = row.line;
+      var heights = line.map(function (c) { return c.r.height; });
+      var low = Math.min.apply(null, heights), high = Math.max.apply(null, heights);
+      var spread = function (of) {
+        var values = line.map(of);
+        return Math.max.apply(null, values) - Math.min.apply(null, values);
+      };
+      var tops = spread(function (c) { return c.r.top; });
+      var bottoms = spread(function (c) { return c.r.bottom; });
+      var middles = spread(function (c) { return c.r.top + c.r.height / 2; });
+      // The kit's own two sizes may stand together: a small button beside a field.
+      var kits = heights.every(function (h) { return Math.abs(h - 32) < 0.6 || Math.abs(h - 28) < 0.6; });
+      if (high - low > 1 && !kits) {
+        found('height', 'Controls of one row differ in height', line.map(function (c) { return nameIt(c.el) + ' ' + px(c.r.height); }), row.holder,
+          'The kit\'s controls are 32px high as they come. Take away the rule of the page that sets a height, a padding, a line height, a border or a font on one of them.');
+      } else if (tops > 1 && bottoms > 1 && middles > 1) {
+        var first = Math.min.apply(null, line.map(function (c) { return c.r.top; }));
+        found('line', 'Controls of one row stand at different heights', line.map(function (c) {
+          var lower = c.r.top - first;
+          return nameIt(c.el) + (lower > 1 ? ' ' + px(lower) + ' lower' : '');
+        }), row.holder,
+          'Side by side with their labels above, they are .field in a .form: its controls start on one line whatever label wraps. ' +
+          'In a .row, give each its .field, and keep a hint out of it.');
+      }
+      // Side by side with next to nothing between them.
+      for (var i = 1; i < line.length; i++) {
+        var gap = line[i].r.left - line[i - 1].r.right;
+        var together = line[i].el.parentElement === line[i - 1].el.parentElement && !line[i].el.parentElement.matches('.tabs,[role=tablist]');
+        if (together && gap > -0.5 && gap < 5.5 && !(bare(line[i].el) && bare(line[i - 1].el))) {
+          found('gap', 'Controls of one row stand against each other, or nearly', [nameIt(line[i - 1].el), nameIt(line[i].el) + (gap < 0.5 ? ' touch' : ' are ' + px(gap) + ' apart')], row.holder,
+            'Things in a line go in a .row, which keeps them 8px apart; choices that belong together are a .seg.');
+          break;
+        }
+      }
+    });
+
+    // Controls over each other.
+    for (var a = 0; a < controls.length && (counts.overlap || 0) <= MAX_OF_A_KIND; a++) {
+      for (var b = a + 1; b < controls.length; b++) {
+        var one = controls[a], two = controls[b];
+        var w = Math.min(one.r.right, two.r.right) - Math.max(one.r.left, two.r.left);
+        var h = Math.min(one.r.bottom, two.r.bottom) - Math.max(one.r.top, two.r.top);
+        if (w <= 2 || h <= 2 || one.el.contains(two.el) || two.el.contains(one.el) || layerOf(one.el) !== layerOf(two.el)) continue;
+        found('overlap', 'Controls lie over each other', [nameIt(two.el) + ' covers ' + px(w) + ' by ' + px(h) + ' of ' + nameIt(one.el)], null,
+          'Take away the fixed width, the negative margin or the position that puts one on the other; a .row wraps what does not fit.');
+      }
+    }
+
+    // ---- the words ----
+    var texts = [];
+    var small = [];
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    var range = document.createRange();
+    for (var node = walker.nextNode(); node && texts.length < MAX_TEXTS; node = walker.nextNode()) {
+      var words = flat(node.data);
+      var parent = node.parentElement;
+      if (!words || !parent || SKIP[parent.localName] || parent.closest('select,textarea,option,spark-dev-marks') || !shown(parent)) continue;
+      range.selectNodeContents(node);
+      var boxes = Array.prototype.filter.call(range.getClientRects(), function (r) { return r.width > 0 && r.height > 0; });
+      if (!boxes.length) continue;
+      var size = parseFloat(styleOf(parent).fontSize);
+      if (size < 11 && small.indexOf(parent) < 0) small.push(parent);
+      texts.push({
+        el: parent, words: words, inControl: !!parent.closest(PRESSED),
+        left: boxes[0].left, top: boxes[0].top, lineBottom: boxes[0].bottom, bottom: boxes[boxes.length - 1].bottom,
+      });
+    }
+    if (small.length) {
+      found('small', 'Words smaller than 11px are hard to read', small.slice(0, 4).map(function (el) { return nameIt(el) + ' ' + px(parseFloat(styleOf(el).fontSize)); }), null,
+        'The kit\'s smallest words are 11px (a .pill) and 12px (a hint, small).');
+    }
+
+    // The words right above a control start where the control starts.
+    var boxed = function (el, until) {
+      for (var e = el; e && e !== until && !e.contains(until); e = e.parentElement) {
+        var s = styleOf(e);
+        if (parseFloat(s.borderLeftWidth) > 0 && s.borderLeftStyle !== 'none') return true;
+        if (s.backgroundColor !== 'rgba(0, 0, 0, 0)' && s.backgroundColor !== 'transparent') return true;
+      }
+      return false;
+    };
+    // Words that follow a control on their line, as a tick box's do, are not a label over what is below.
+    var follows = function (t) {
+      var scope = t.el.closest('label') || t.el.parentElement || t.el;
+      return Array.prototype.some.call(scope.querySelectorAll('input,select,button,textarea'), function (el) {
+        var r = el.getBoundingClientRect();
+        return r.width > 0 && r.right <= t.left + 2 && Math.min(r.bottom, t.lineBottom) - Math.max(r.top, t.top) > 0.5 * (t.lineBottom - t.top);
+      });
+    };
+    controls.forEach(function (c) {
+      if (c.kind !== 'typed' && c.kind !== 'area') return;
+      var best = null;
+      texts.forEach(function (t) {
+        var gap = c.r.top - t.bottom;
+        if (t.inControl || gap < -1 || gap > 24 || Math.abs(t.left - c.r.left) > 24) return;
+        if (!best || gap < best.gap - 0.5 || (gap < best.gap + 0.5 && Math.abs(t.left - c.r.left) < Math.abs(best.t.left - c.r.left))) best = { t: t, gap: gap };
+      });
+      if (!best) return;
+      var off = best.t.left - c.r.left;
+      var align = styleOf(best.t.el).textAlign;
+      if (Math.abs(off) <= 1.5 || best.t.words.length > 80 || /center|right|end/.test(align) || follows(best.t) || boxed(best.t.el, c.el)) return;
+      found('label', 'The words above a control do not start where it does',
+        [JSON.stringify(clip(best.t.words, 60)) + ' starts ' + px(Math.abs(off)) + ' to the ' + (off > 0 ? 'right' : 'left') + ' of ' + nameIt(c.el)], null,
+        'A control and its label are a .field (<label class="field">Name <input></label>). Rows of the same fields are a <table>, ' +
+        'whose headings stand over its columns by themselves: no widths in pixels, no size= on a field.');
+    });
+
+    // A field too narrow to show what is in it.
+    controls.forEach(function (c) {
+      if (c.kind !== 'typed' || c.r.width >= 48 || c.el.type === 'number') return;
+      found('narrow', 'A field is too narrow to show what is in it', [nameIt(c.el) + ' is ' + px(c.r.width) + ' wide'], null,
+        'At this width the page has no room for it beside the others. Fields in a .form go under each other by themselves; ' +
+        'a table too wide for a narrow page scrolls in <div class="scroll">, with a min-width on the table.');
+    });
+
+    // A tick box and the words beside it stand on one line.
+    controls.forEach(function (c) {
+      if (c.kind !== 'tick') return;
+      var scope = c.el.closest('label') || c.el.parentElement;
+      var beside = null;
+      texts.forEach(function (t) {
+        var gap = t.left - c.r.right;
+        if (!scope.contains(t.el) || gap < -1 || gap > 24 || t.lineBottom <= c.r.top || t.top >= c.r.bottom) return;
+        if (!beside || gap < beside.left - c.r.right) beside = t;
+      });
+      if (!beside) return;
+      var off = (c.r.top + c.r.height / 2) - (beside.top + beside.lineBottom) / 2;
+      if (Math.abs(off) <= 2.5) return;
+      found('tick', 'A tick box is not on a line with its words', [nameIt(c.el) + ' stands ' + px(Math.abs(off)) + (off < 0 ? ' higher' : ' lower') + ' than its words'], null,
+        'A tick box and its words are <label class="check"><input type="checkbox"> Words</label>, with no margin or position of the page on either.');
+    });
+
+    // Words of the page that do not fit where they are put.
+    Array.prototype.forEach.call(root.querySelectorAll(WORDS), function (el) {
+      // A label that holds its control is as wide as the control makes it: the control is measured below.
+      if (!el.clientWidth || !visible(el) || !flat(el.innerText) || (el.localName === 'label' && el.querySelector('input,select,textarea'))) return;
+      var wide = el.scrollWidth - el.clientWidth, tall = el.scrollHeight - el.clientHeight;
+      var fixedHeight = el.matches(PRESSED + ',.pill,.chip');
+      if (wide <= 1 && !(fixedHeight && tall > 2)) return;
+      found('fit', 'Words do not fit where they are put', [nameIt(el) + (wide > 1 ? ' needs ' + px(wide) + ' more width' : ' needs ' + px(tall) + ' more height')], null,
+        'Take away the width or the height set on it, or say it in fewer words; a button is as wide as its words.');
+    });
+
+    // ---- what sticks out ----
+    var page = document.scrollingElement || document.documentElement;
+    var wideBy = page.scrollWidth - page.clientWidth;
+    var stuck = [];
+    if (root === document.body && wideBy > 1) {
+      var edge = page.clientWidth - page.scrollLeft;
+      var out = [];
+      var everything = document.body.getElementsByTagName('*');
+      for (var i = 0; i < everything.length && i < 6000; i++) {
+        var el = everything[i];
+        if (SKIP[el.localName] || el === overlay) continue;
+        var r = el.getBoundingClientRect();
+        if (r.width > 0 && r.right > edge + 1 && shown(el)) out.push({ el: el, by: r.right - edge });
+      }
+      // The innermost ones: what holds them only follows.
+      var inner = out.filter(function (o) { return !out.some(function (p) { return p !== o && o.el.contains(p.el); }); });
+      inner.sort(function (x, y) { return y.by - x.by; });
+      stuck = inner.slice(0, 3).map(function (o) { return o.el; });
+      found('wide', 'The page is wider than its window' + (styleOf(page).overflowX === 'hidden' || styleOf(document.body).overflowX === 'hidden' ? ', and that part is cut off' : ' and scrolls sideways'),
+        ['by ' + px(wideBy)].concat(inner.slice(0, 3).map(function (o) { return nameIt(o.el) + ' reaches ' + px(o.by) + ' past the right edge'; })), null,
+        'Nothing has a width in pixels wider than a narrow panel: let it wrap (.row does), let it shrink (.grow, min-width: 0), ' +
+        'or let it scroll in its own box (overflow: auto on what holds a wide table or pre).');
+    }
+    var tallBy = page.scrollHeight - page.clientHeight;
+    if (root === document.body && tallBy > 1 && (styleOf(document.body).overflowY === 'hidden' || styleOf(page).overflowY === 'hidden')) {
+      found('tall', 'The page is taller than its window, and that part cannot be reached', ['by ' + px(tallBy)], null,
+        'The part of the page that grows is what scrolls: overflow-y: auto on it and min-height: 0 on what holds it, as the .content of the .app shape has; ' +
+        'or take overflow: hidden off the body.');
+    }
+    Array.prototype.forEach.call(root.querySelectorAll(PRESSED + ',' + TYPED + ',' + SOLID), function (el) {
+      if (stuck.indexOf(el) >= 0) return;
+      var r = visible(el);
+      if (!r) return;
+      for (var box = el.parentElement; box && box !== document.documentElement; box = box.parentElement) {
+        var s = styleOf(box);
+        if (s.display === 'inline' || s.display === 'contents') continue;
+        var b = box.getBoundingClientRect();
+        var right = b.right - parseFloat(s.borderRightWidth), left = b.left + parseFloat(s.borderLeftWidth);
+        var by = Math.max(r.right - right, left - r.left);
+        if (/auto|scroll/.test(s.overflowX)) return; // it scrolls in there
+        var cuts = s.overflowX !== 'visible';
+        var isBox = cuts || parseFloat(s.borderLeftWidth) > 0 || parseFloat(s.borderRightWidth) > 0 || (s.backgroundColor !== 'rgba(0, 0, 0, 0)' && s.backgroundColor !== 'transparent');
+        if (!isBox) continue;
+        if (by > 1) {
+          found('out', 'Part of the page sticks out of its box', [nameIt(el) + ' reaches ' + px(by) + ' past the edge of ' + nameIt(box) + (cuts ? ', which cuts it off' : '')], null,
+            'Take away the width set on it (a control in a .field or a table cell fills what it is given), or let its box scroll (overflow: auto).');
+        }
+        return;
+      }
+    });
+
+    // ---- what stands at the very edge ----
+    if (root === document.body && page.scrollLeft === 0) {
+      var atEdge = texts.filter(function (t) { return !t.inControl && t.left < 4 && t.left >= 0; }).map(function (t) { return t.el; })
+        .concat(controls.filter(function (c) { return c.r.left < 4 && c.r.left >= 0; }).map(function (c) { return c.el; }));
+      if (atEdge.length) {
+        found('edge', 'The page starts at the very edge of its window', atEdge.slice(0, 3).map(nameIt), null,
+          'Wrap the page in <main class="page">, which keeps it 24px from the edges, or build it in the .app shape, whose parts have their own.');
+      }
+    }
+    var bordered = new Map();
+    texts.some(function (t) {
+      if (t.inControl) return false;
+      for (var e = t.el; e && e !== root; e = e.parentElement) {
+        var s = styleOf(e);
+        if (!(parseFloat(s.borderLeftWidth) > 0) || s.borderLeftStyle === 'none') continue;
+        if (s.display === 'inline') break; // a word of code in a line of text
+        var inside = t.left - (e.getBoundingClientRect().left + parseFloat(s.borderLeftWidth));
+        if (inside >= 0 && inside < 3 && !/center|right|end/.test(styleOf(t.el).textAlign) && !bordered.has(e)) bordered.set(e, t);
+        break;
+      }
+      return bordered.size >= MAX_OF_A_KIND;
+    });
+    bordered.forEach(function (t, box) {
+      found('tight', 'Words stand against the border of their box', [JSON.stringify(clip(t.words, 50)) + ' in ' + nameIt(box)], null,
+        'A box has padding: a .card has 16px, a table cell 8px.');
+    });
+
+    // ---- said in words ----
+    var at = innerWidth + '×' + innerHeight;
+    var total = Object.keys(counts).reduce(function (n, k) { return n + counts[k]; }, 0);
+    var looked = controls.length + ' control' + (controls.length === 1 ? '' : 's') + ', ' + rows.length + ' row' + (rows.length === 1 ? '' : 's') + ' of them and the words above them';
+    var kit = document.querySelector('link[rel~=stylesheet][href*="_spark/spark-app.css"]')
+      ? '' : '\nThe page does not load ./_spark/spark-app.css: the kit\'s parts named below are not there until it does.';
+    var covers = root === document.body ? '' : '\nA dialog is open: only what is in it was looked at.';
+    if (!total) {
+      return {
+        count: 0,
+        text: 'Layout at ' + at + ': nothing is out of line (' + looked + ' were measured).' + kit + covers +
+          '\nThis measures what is out of line, sticks out, is cut off or overlaps at the size the app has now; it does not judge the look as a whole: efp app shot shows that.',
+      };
+    }
+    var out = ['Layout at ' + at + ': ' + total + ' thing' + (total === 1 ? ' is' : 's are') + ' out of line (' + looked + ' were measured).' + kit + covers, ''];
+    findings.forEach(function (f, n) {
+      out.push((n + 1) + '. ' + f.title);
+      f.seen.forEach(function (line) { out.push('   - ' + line); });
+      if (counts[f.kind] > f.seen.length) out.push('   - … and ' + (counts[f.kind] - f.seen.length) + ' more like ' + (f.seen.length === 1 ? 'it' : 'these'));
+      out.push('   ' + f.fix);
+      out.push('');
+    });
+    out.push('Put these right and run efp app check again; it measures the page at the size it has now. For the look as a whole, efp app shot.');
+    return { count: total, text: out.join('\n') };
+  }
+
   // --- the member's marks ---
 
   var overlay = null; // an element of Spark's own on the page, out of the app's styles' reach
@@ -668,6 +1050,7 @@
     press: press,
     scroll: scroll,
     wait: wait,
+    check: check,
     mark: setMarking,
     still: still,
   };

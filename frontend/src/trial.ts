@@ -405,6 +405,17 @@ function showFor(agent: string) {
   if (s.view === 'agents' && s.agent === agent && !s.single) openPanel('app');
 }
 
+/**
+ * What the layout check counts once the page has loaded: efp app open says so, efp app check says what.
+ * A page that is still filling itself in is counted again a moment later.
+ */
+async function outOfLine(): Promise<number> {
+  const count = () => askHelper<{ count: number }>('check', {}, 5000).then((r) => r.count, () => 0);
+  if (!(await count())) return 0;
+  await sleep(600);
+  return count();
+}
+
 async function opened(by: Promise<'open' | 'asks'>, agent: string) {
   const result = await by;
   const trial = getState().trial;
@@ -419,6 +430,7 @@ async function opened(by: Promise<'open' | 'asks'>, agent: string) {
   await sleep(200); // what the page logs as it starts
   return {
     name: trial.name, shown: shownNow(), held: trial.guarded && !trial.trusted, logs,
+    outOfLine: ready ? await outOfLine() : 0,
     ...(ready ? {} : { note: 'the page has not finished loading after 15 s' }),
   };
 }
@@ -459,6 +471,8 @@ async function carryOut(ask: TrialAsk): Promise<unknown> {
       const trial = needTrial(agent);
       return drive(trial, 'page', {}, 15000, false);
     }
+    case 'check':
+      return drive(needTrial(agent), 'check', {}, 15000, false);
     case 'click':
     case 'type':
     case 'press':

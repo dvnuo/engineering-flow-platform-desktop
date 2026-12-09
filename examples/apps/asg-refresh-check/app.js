@@ -375,48 +375,63 @@
     await spark.storage.set("settings", state.settings);
   }
 
-  function number(key, min, max) {
-    return h("label", { class: "field" }, [t(key), h("input", { type: "number", min: min, max: max, value: String(state.settings[key]),
-      onchange: function (e) { state.settings[key] = Number(e.target.value); } })]);
+  // A control under its label, with a line of help under it where it needs one.
+  function field(key, control, hint) {
+    return h("label", { class: "field" }, [t(key), control, hint ? h("small", { text: t(hint) }) : null]);
+  }
+
+  function number(key, min, max, hint) {
+    return field(key, h("input", { type: "number", min: min, max: max, value: String(state.settings[key]),
+      onchange: function (e) { state.settings[key] = Number(e.target.value); } }), hint);
+  }
+
+  // Rows of the same things are a table: its headings stand over its columns by themselves.
+  // In a panel too narrow for it, it scrolls in a box of its own.
+  function table(heads, rows, cls) {
+    return h("div", { class: "scroll" }, [h("table", { class: cls }, [
+      h("thead", {}, [h("tr", {}, heads.map(function (text) { return h("th", { class: text ? "" : "fit", text: text }); }))]),
+      h("tbody", {}, rows),
+    ])]);
   }
 
   function groupsCard() {
     var s = state.settings;
     var rows = s.groups.map(function (g, i) {
-      return h("div", { class: "row" }, [
-        h("select", { onchange: function (e) { g.account = e.target.value; } }, state.accounts.map(function (a) {
+      return h("tr", {}, [
+        h("td", {}, [h("select", { "aria-label": t("account"), onchange: function (e) { g.account = e.target.value; } }, state.accounts.map(function (a) {
           var o = h("option", { value: a.name, text: a.name + (a.account_id ? " (" + a.account_id + ")" : "") });
           o.selected = a.name === g.account;
           return o;
-        })),
-        h("input", { value: g.region, size: 14, placeholder: "ap-east-1", onchange: function (e) { g.region = e.target.value.trim(); } }),
-        h("input", { value: g.asg, size: 28, placeholder: "web-asg", onchange: function (e) { g.asg = e.target.value.trim(); } }),
-        h("button", { text: t("remove"), onclick: function () { s.groups.splice(i, 1); render(); } }),
+        }))]),
+        h("td", {}, [h("input", { "aria-label": t("region"), value: g.region, placeholder: "ap-east-1", onchange: function (e) { g.region = e.target.value.trim(); } })]),
+        h("td", {}, [h("input", { "aria-label": t("asg"), value: g.asg, placeholder: "web-asg", onchange: function (e) { g.asg = e.target.value.trim(); } })]),
+        h("td", { class: "fit" }, [h("button", { text: t("remove"), onclick: function () { s.groups.splice(i, 1); render(); } })]),
       ]);
     });
     return h("section", { class: "card stack" }, [
       h("h2", { text: t("groups") }),
       state.accounts.length ? null : h("p", { class: "notice", text: t("noAccounts") }),
-      h("div", { class: "row faint" }, [h("span", { class: "col", text: t("account") }), h("span", { class: "col", text: t("region") }), h("span", { class: "col", text: t("asg") })]),
-    ].concat(rows, [
+      rows.length ? table([t("account"), t("region"), t("asg"), ""], rows, "groups") : null,
       h("div", { class: "row" }, [h("button", { text: t("addGroup"), disabled: !state.accounts.length, onclick: function () {
         var a = state.accounts[0];
         s.groups.push({ account: a.name, region: (a.regions && a.regions[0]) || "ap-east-1", asg: "" });
         render();
       } })]),
       h("h2", { text: t("timing") }),
-      h("div", { class: "grid" }, [number("stallMinutes", 5, 60), number("pollSeconds", 30, 300), number("startWaitMinutes", 0, 180), number("limitMinutes", 15, 720)]),
-      allowed("browser") ? h("label", { class: "check" }, [h("input", { type: "checkbox", checked: s.consoles, onchange: function (e) { s.consoles = e.target.checked; } }), t("consoles")]) : null,
+      h("div", { class: "form" }, [
+        number("stallMinutes", 5, 60, "stallHint"), number("pollSeconds", 30, 300), number("startWaitMinutes", 0, 180, "startWaitHint"), number("limitMinutes", 15, 720),
+        allowed("browser") ? h("label", { class: "check" }, [h("input", { type: "checkbox", checked: s.consoles, onchange: function (e) { s.consoles = e.target.checked; } }), t("consoles")]) : null,
+      ]),
       h("h2", { text: t("report") }),
-      h("div", { class: "grid" }, [
-        h("label", { class: "field" }, [t("space"), h("input", { value: s.confluence.space, placeholder: "OPS", onchange: function (e) { s.confluence.space = e.target.value.trim(); } })]),
-        h("label", { class: "field" }, [t("parentId"), h("input", { value: s.confluence.parentId, onchange: function (e) { s.confluence.parentId = e.target.value.trim(); } })]),
-        allowed("assistant") ? h("label", { class: "field" }, [t("assistant"), h("select", { onchange: function (e) { s.assistant = e.target.value; } },
+      h("div", { class: "form" }, [
+        field("space", h("input", { value: s.confluence.space, placeholder: "OPS", onchange: function (e) { s.confluence.space = e.target.value.trim(); } })),
+        field("parentId", h("input", { value: s.confluence.parentId, onchange: function (e) { s.confluence.parentId = e.target.value.trim(); } }), "optional"),
+        allowed("assistant") ? field("assistant", h("select", { onchange: function (e) { s.assistant = e.target.value; } },
           [h("option", { value: "", text: t("noAssistant") })].concat(state.assistants.map(function (a) {
             var o = h("option", { value: a.id, text: a.name });
             o.selected = a.id === s.assistant;
             return o;
-          })))]) : null,
+          }))), "assistantHint") : null,
       ]),
       h("div", { class: "row" }, [
         h("button", { class: "primary", text: t("save"), onclick: guard(async function () {
@@ -429,7 +444,7 @@
         }) }),
         state.saved ? h("span", { class: "muted", text: t("saved") }) : null,
       ]),
-    ]));
+    ]);
   }
 
   function planCard() {
@@ -450,7 +465,7 @@
     return h("section", { class: "card stack" }, [
       h("h2", { text: t("planned") }),
       h("p", { class: "muted", text: t("plannedIntro") }),
-      rows.length ? h("table", {}, [h("tbody", {}, rows)]) : null,
+      rows.length ? table([t("colGroup"), "AMI", t("colAmiName"), t("colTemplate"), t("colState")], rows) : null,
       h("div", { class: "row" }, [
         h("button", { text: t("check"), disabled: state.running || !named.length, onclick: guard(async function () {
           await save();
@@ -497,7 +512,7 @@
     });
     return h("section", { class: "card stack" }, [
       h("h2", { text: t("lastRun") + " · " + R.hk(run.started) + (state.running ? " · " + t("running") : "") }),
-      rows.length ? h("table", {}, [h("tbody", {}, rows)]) : null,
+      rows.length ? table([t("colGroup"), t("outcome"), "AMI", t("colProgress"), ""], rows) : null,
       run.page ? h("p", {}, [t("page") + ": ", h("a", { href: run.page, text: run.page })]) : null,
       shots.childElementCount ? h("h3", { text: t("shots") }) : null,
       shots.childElementCount ? shots : null,
@@ -510,7 +525,7 @@
     document.title = t("title");
     fill($("app"), [
       h("header", { class: "stack" }, [
-        h("div", { class: "row spread" }, [
+        h("div", { class: "row spread nowrap" }, [
           h("h1", { text: t("title") }),
           state.running
             ? h("button", { text: t("stop"), onclick: function () { state.stopping = true; if (wake) wake(); } })

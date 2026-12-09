@@ -19,7 +19,8 @@ import (
 
 const help = `efp app: try the Spark app you are making, in the panel beside the member's
 conversation with you, as they will see it. Check your own work with it: open the
-app, look at its page and its errors, use it, and look at a picture of it.
+app, look at its page and its errors, have its layout measured, use it, and look
+at a picture of it.
 
   efp app open [<folder>]     open the app (its folder holds efp-app.json), or load it
                               again; with no folder: the one you are in, or the app
@@ -31,6 +32,10 @@ app, look at its page and its errors, use it, and look at a picture of it.
                               failed. --clear forgets them
   efp app page                the page as text; [n] marks what can be clicked or typed
                               into
+  efp app check               the layout, measured: controls of one row that differ in
+                              height or stand at different heights, labels that do not
+                              start where their control does, what sticks out or is cut
+                              off, what overlaps. Each with what puts it right
   efp app click <target> [--force]
                               click an element: [n] from efp app page, or a CSS selector
   efp app type <target> <text> [--enter]
@@ -58,7 +63,7 @@ func (t *Trial) Builtin(agent string) hosttools.Builtin {
 		Command: hosttools.Command{
 			Name: "app", ViaEntry: true,
 			About: "try the Spark app you are making, in the panel beside the conversation: open it, read its page and errors, " +
-				"click and type in it, take pictures of it (`efp app --help`)",
+				"have its layout measured, click and type in it, take pictures of it (`efp app --help`)",
 		},
 		Run: func(ctx context.Context, call hosttools.BuiltinCall) int {
 			return t.run(ctx, agent, call)
@@ -180,6 +185,20 @@ func (t *Trial) sub(ctx context.Context, agent string, c hosttools.BuiltinCall, 
 		return formatLogs(got.Logs), nil
 	case "page":
 		answer, err := t.ask(ctx, agent, "page", nil, pageWait)
+		if err != nil {
+			return "", err
+		}
+		var got struct {
+			Text string    `json:"text"`
+			Logs []logLine `json:"logs"`
+		}
+		_ = json.Unmarshal(answer, &got)
+		return got.Text + afterwards(got.Logs), nil
+	case "check":
+		if len(list) > 0 {
+			return "", errors.New("it takes nothing: it measures the page as it is now")
+		}
+		answer, err := t.ask(ctx, agent, "check", nil, pageWait)
 		if err != nil {
 			return "", err
 		}
@@ -348,7 +367,8 @@ func describeOpened(answer json.RawMessage, path string) string {
 	var got struct {
 		Name  string    `json:"name"`
 		Shown bool      `json:"shown"`
-		Held  bool      `json:"held"` // the member's switch lets the assistant use files, phones, connectors and model
+		Held  bool      `json:"held"`      // the member's switch lets the assistant use files, phones, connectors and model
+		Out   int       `json:"outOfLine"` // what the layout check counted as the page stood when it had loaded
 		Logs  []logLine `json:"logs"`
 	}
 	_ = json.Unmarshal(answer, &got)
@@ -372,6 +392,11 @@ func describeOpened(answer json.RawMessage, path string) string {
 	}
 	if errs == 0 {
 		b.WriteString(" No errors so far.")
+	}
+	if got.Out == 1 {
+		b.WriteString(" One thing of its layout is out of line: efp app check says which.")
+	} else if got.Out > 1 {
+		fmt.Fprintf(&b, " %d things of its layout are out of line: efp app check says which.", got.Out)
 	}
 	return b.String() + afterwards(got.Logs)
 }

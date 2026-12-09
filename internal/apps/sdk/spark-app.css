@@ -1,6 +1,20 @@
-/* Spark's look for an app's own pages: the colours, type and controls of
-   Spark itself, following its light and dark theme. Optional: an app that
-   draws its own look leaves this file out. Served at ./_spark/spark-app.css. */
+/* Spark's kit for an app's own pages: Spark's colours and type, following its
+   light and dark theme, and the parts a page is laid out with, so that an app
+   has no layout of its own to write. Served at ./_spark/spark-app.css;
+   docs/APPS.md, "Laying out a page", shows each part in use.
+
+   Two shapes of page:    .page (a column of .card)   .app (.bar, .split: .side + .main)
+   Placing things:        .stack  .row (.end .spread .nowrap)  .grow  .clip  .scroll  .section
+   Controls, all 32px:    button (.primary .danger .ghost .small .icon-only)  input  select
+                          textarea  .check  .seg
+   A labelled control:    .field, in a .form (labels above) or .fields (labels beside)
+   Rows of the same:      table (a control fills its cell; .fit for a narrow column)
+   Saying how it is:      .notice  .pill  .chip  .spinner  .empty  .muted .faint .ok .warn .bad
+   Over the page:         dialog / .modal > .dialog  .menu  .toast  .tabs
+
+   An app's own style sheet comes after this one and wins. It should not need
+   to set a height, a padding or a font on a control, nor a width in pixels on
+   a column: `efp app check` measures what such rules put out of line. */
 
 :root {
   color-scheme: light;
@@ -22,10 +36,13 @@
   --ok: #23a55a;
   --warn: #c98a00;
   --bad: #d43d2d;
+  --ok-soft: rgba(35, 165, 90, 0.13);
+  --warn-soft: rgba(201, 138, 0, 0.14);
   --bad-soft: rgba(212, 61, 45, 0.08);
   --code-bg: #f7f7f7;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 24px rgba(0, 0, 0, 0.07);
   --radius: 8px;
+  --control-height: 32px;
   --font: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', system-ui, -apple-system, sans-serif;
   --mono: 'Cascadia Code', 'Cascadia Mono', Consolas, 'Courier New', 'Microsoft YaHei UI', monospace;
 }
@@ -50,6 +67,8 @@
   --ok: #3fbf7f;
   --warn: #e5ac3c;
   --bad: #ff8b7b;
+  --ok-soft: rgba(63, 191, 127, 0.16);
+  --warn-soft: rgba(229, 172, 60, 0.16);
   --bad-soft: rgba(255, 139, 123, 0.13);
   --code-bg: #141414;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 24px rgba(0, 0, 0, 0.35);
@@ -60,6 +79,7 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 html, body { margin: 0; padding: 0; }
 
@@ -71,6 +91,7 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
+body.busy, body.busy * { cursor: progress !important; }
 
 h1, h2, h3 { margin: 0 0 8px; font-weight: 600; line-height: 1.3; }
 h1 { font-size: 20px; }
@@ -79,7 +100,8 @@ h3 { font-size: 14px; }
 p { margin: 0 0 8px; }
 a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 code, pre, kbd { font-family: var(--mono); font-size: 12px; }
-pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; overflow: auto; }
+pre { margin: 0; background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; overflow: auto; }
+small, .hint { color: var(--muted); font-size: 12px; font-weight: 400; }
 
 .muted { color: var(--muted); }
 .faint { color: var(--faint); }
@@ -87,9 +109,27 @@ pre { background: var(--code-bg); border: 1px solid var(--border); border-radius
 .warn { color: var(--warn); }
 .bad { color: var(--bad); }
 
+/* ---- placing things ---- */
+
 .page { max-width: 960px; margin: 0 auto; padding: 24px; }
-.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
+/* What is in a stack keeps its own spacing out of it: the stack's gap is the spacing. */
+.stack > :is(h1, h2, h3, p, ul, ol, pre, table) { margin-top: 0; margin-bottom: 0; }
+/* A button by itself in a stack is as wide as its words, not as the stack. */
+.stack > :is(button, .button) { align-self: flex-start; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.row.end { justify-content: flex-end; }
+.row.spread { justify-content: space-between; }
+.row.nowrap { flex-wrap: nowrap; }
+.row > :is(h1, h2, h3, p) { margin: 0; }
+/* A row that holds labelled controls lines up on the controls, not on the middle of label and control. */
+.row:has(> .field, > label > :is(input:not([type=checkbox], [type=radio]), select, textarea)) { align-items: flex-end; }
+.grow { flex: 1 1 0; min-width: 0; }
+.nowrap { white-space: nowrap; }
+.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What may be wider or taller than its place scrolls in a box of its own: <div class="scroll"> round a wide table. */
+.scroll { overflow: auto; margin: -3px; padding: 3px; } /* room for the ring round what has the focus */
+svg.icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 .card {
   background: var(--surface);
@@ -97,35 +137,200 @@ pre { background: var(--code-bg); border: 1px solid var(--border); border-radius
   border-radius: var(--radius);
   padding: 16px;
 }
+.section { padding: 16px 0; border-bottom: 1px solid var(--border); }
+.section:last-child { border-bottom: none; }
+.section > h3 { margin: 0 0 10px; }
+.section > p { color: var(--muted); }
+
+/* ---- controls: one height, one type, wherever they stand ---- */
 
 button, .button {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  height: 32px; padding: 0 12px;
+  height: var(--control-height); padding: 0 12px;
   border: 1px solid var(--border-strong); border-radius: var(--radius);
   background: var(--surface); color: var(--text);
-  font: inherit; font-weight: 500; cursor: pointer;
+  font: 500 14px/1.2 var(--font); white-space: nowrap; text-decoration: none; cursor: pointer;
 }
 button:hover, .button:hover { background: var(--hover); }
 button:disabled { opacity: 0.5; cursor: default; }
 button.primary, .button.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
-button.primary:hover { background: var(--primary-hover); }
+button.primary:hover, .button.primary:hover { background: var(--primary-hover); }
 button.danger { color: var(--bad); }
+button.primary.danger { background: var(--bad); border-color: var(--bad); color: var(--on-primary); }
+button.ghost { border-color: transparent; background: transparent; }
+button.ghost:hover { background: var(--hover); }
+button.icon-only { width: var(--control-height); padding: 0; }
+button.small { height: 28px; padding: 0 10px; font-size: 13px; }
+button.small.icon-only { width: 28px; }
 
-input, select, textarea {
-  font: inherit; color: var(--text);
-  background: var(--surface);
+/* What text is typed into or picked from. A tick box and its like are not this. */
+:where(input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=image]), select, textarea) {
+  height: var(--control-height); min-width: 0; padding: 0 10px;
   border: 1px solid var(--control); border-radius: var(--radius);
-  padding: 6px 10px; min-height: 32px;
+  background: var(--surface); color: var(--text);
+  font: 400 14px/1.5 var(--font);
 }
+select { padding: 0 6px; }
+textarea, select[multiple] { height: auto; padding: 6px 10px; }
 textarea { min-height: 80px; resize: vertical; }
-input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible {
+:where(input, select, textarea):disabled { opacity: 0.6; }
+input[type=checkbox], input[type=radio] { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--primary); }
+input::placeholder, textarea::placeholder { color: var(--faint); }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, .button:focus-visible {
   outline: 2px solid var(--focus); outline-offset: 1px;
 }
-label { display: flex; flex-direction: column; gap: 4px; font-weight: 500; }
+
+/* A tick box with its words. A label that holds a tick box is one without being told. */
+.check, :where(label:has(> input[type=checkbox], > input[type=radio])) {
+  display: inline-flex; align-items: flex-start; gap: 6px; padding: 5.5px 0; font-weight: 400; cursor: pointer;
+}
+/* The box stands on the first line of its words, however many lines they take. */
+:is(.check, label) > :is(input[type=checkbox], input[type=radio]) { margin-top: 2.5px; }
+
+/* Two or three choices side by side: <div class="seg"><button class="on">…</button><button>…</button></div>. */
+.seg { display: inline-flex; overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--radius); }
+.seg button { height: 30px; border: none; border-radius: 0; background: var(--surface); }
+.seg button + button { border-left: 1px solid var(--border-strong); }
+.seg button.on, .seg button[aria-pressed=true] { background: var(--primary); color: var(--on-primary); }
+
+/* ---- a labelled control ----
+   <label class="field">Region <input> <small>Where the group runs.</small></label>
+   The label is above, the control fills the width, a hint goes under it. A
+   label that holds a control is a field without being told. */
+.field, :where(label:has(> :is(input:not([type=checkbox], [type=radio]), select, textarea))) {
+  display: flex; flex-direction: column; gap: 4px; min-width: 0;
+  color: var(--text); font-size: 13px; font-weight: 500;
+}
+:where(.field, label) > :where(input:not([type=checkbox], [type=radio]), select, textarea) { width: 100%; }
+
+/* Fields side by side, as many as fit, every label on one line and every
+   control on the next whatever wraps: <div class="form"> of .field. A tick
+   box, a heading, a row of buttons or a .field.wide takes a line of its own. */
+.form { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); column-gap: 16px; row-gap: 4px; align-items: start; margin-bottom: -10px; }
+.form > * { grid-column: 1 / -1; padding-bottom: 10px; margin: 0; }
+.form > :where(.field, label:has(> :is(input:not([type=checkbox], [type=radio]), select, textarea))) { grid-column: auto; }
+.form > .wide { grid-column: 1 / -1; }
+@supports (grid-template-rows: subgrid) {
+  /* A field is three rows of the form: its label, its control, its hint. */
+  .form > :where(.field, label:has(> :is(input:not([type=checkbox], [type=radio]), select, textarea))) {
+    display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 4px; align-items: end;
+  }
+  .form > :where(.field, label):not(.check) > :is(input:not([type=checkbox], [type=radio]), select, textarea, .seg, .row) { grid-row: 2; align-self: start; }
+  .form > :where(.field, label):not(.check) > :is(small, .hint) { grid-row: 3; align-self: start; }
+}
+
+/* A list of settings, each label beside its control: <div class="fields"> of
+   <label for="…">Name</label> and its control, in turn. */
+.fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 10px 14px; max-width: 720px; }
+.fields > label { color: var(--muted); font-weight: 400; }
+.fields > .wide { grid-column: 1 / -1; }
+.fields .row { flex-wrap: nowrap; }
+.fields :is(input[type=text], input:not([type]), textarea) { width: 100%; }
+.fields select { max-width: 100%; }
+
+/* ---- rows of the same things: a table, whose columns line up by themselves ---- */
 
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
-th { color: var(--muted); font-weight: 500; }
+th { color: var(--muted); font-size: 13px; font-weight: 500; }
+/* The first and the last column are flush with what is above and below the table. */
+:is(th, td):first-child { padding-left: 0; }
+:is(th, td):last-child { padding-right: 0; }
+tbody tr:last-child > td { border-bottom: none; }
+/* A control fills its cell, so a column of them is one width under its heading. */
+:where(td) > :where(input:not([type=checkbox], [type=radio]), select, textarea) { width: 100%; }
+:is(th, td).fit { width: 1%; white-space: nowrap; }
 
-.notice { border-radius: var(--radius); padding: 10px 12px; background: var(--sunken); border: 1px solid var(--border); }
+/* ---- saying how it is ---- */
+
+.notice { border-radius: var(--radius); padding: 10px 12px; background: var(--sunken); border: 1px solid var(--border); font-size: 13px; }
 .notice.bad { background: var(--bad-soft); border-color: transparent; color: var(--bad); }
+.notice.warn { background: var(--warn-soft); border-color: transparent; color: var(--text); }
+.notice.ok { background: var(--ok-soft); border-color: transparent; color: var(--text); }
+.pill { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 10px; background: var(--hover); color: var(--muted); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.pill.ok { background: var(--ok-soft); color: var(--ok); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 340px; padding: 0 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--sunken); color: var(--muted); font-size: 12px; font-weight: 400; }
+.chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.chip:hover { color: var(--text); background: var(--hover); }
+.spinner { display: inline-block; width: 16px; height: 16px; flex: none; border: 2px solid var(--border-strong); border-top-color: var(--text); border-radius: 50%; animation: spark-spin 0.8s linear infinite; }
+@keyframes spark-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+/* What shows when there is nothing yet: an icon, a heading, a line of words, a button. */
+.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 100%; padding: 48px 24px; text-align: center; color: var(--muted); }
+.empty svg.icon { width: 40px; height: 40px; stroke-width: 1.4; color: var(--faint); }
+.empty h2 { margin: 0; color: var(--text); }
+.empty p { max-width: 460px; margin: 0; }
+
+/* ---- over the page ---- */
+
+/* <dialog> opened with showModal(), or a .dialog in a .modal that covers the page. */
+dialog[open], .dialog { display: flex; flex-direction: column; gap: 14px; width: min(480px, 100%); max-height: 100%; overflow: auto; padding: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+dialog[open] { width: min(480px, calc(100% - 48px)); max-height: calc(100% - 48px); }
+dialog::backdrop { background: rgba(0, 0, 0, 0.32); }
+.modal { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0, 0, 0, 0.32); }
+:is(dialog, .dialog) :is(h2, p) { margin: 0; }
+:is(dialog, .dialog) .text { white-space: pre-wrap; }
+:is(dialog, .dialog) .buttons { display: flex; justify-content: flex-end; gap: 8px; }
+:is(dialog, .dialog) > input[type=text] { width: 100%; }
+.menu { position: fixed; z-index: 45; min-width: 200px; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.menu button { display: flex; width: 100%; justify-content: flex-start; border: none; background: transparent; font-weight: 400; }
+.menu button:hover { background: var(--hover); }
+.toast { position: fixed; left: 50%; bottom: 72px; z-index: 40; display: flex; align-items: flex-start; gap: 10px; max-width: min(640px, calc(100vw - 40px)); padding: 10px 10px 10px 14px; transform: translateX(-50%); border-radius: var(--radius); background: var(--primary); color: var(--on-primary); box-shadow: var(--shadow); font-size: 13px; white-space: pre-wrap; }
+.toast.bad { background: var(--bad); color: var(--on-primary); }
+.toast button { height: 20px; padding: 0 4px; border: none; background: transparent; color: inherit; opacity: 0.8; }
+.toast button:hover { background: transparent; opacity: 1; }
+/* <div class="tabs" role="tablist"> of <button role="tab" aria-selected="true">. */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); }
+.tabs > button { height: 34px; margin-bottom: -1px; padding: 0 10px; border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); }
+.tabs > button:hover { color: var(--text); background: none; }
+.tabs > button:is([aria-selected=true], .on) { color: var(--text); border-bottom-color: var(--primary); }
+
+/* ---- the other shape of page: a bar along the top, a list on the left, what is chosen on the right ----
+   <div class="app"><header class="bar">…</header>
+     <div class="split"><nav class="side"><div class="list">…</div></nav>
+       <main class="main"><div class="head">…</div><div class="content">…</div><div class="actions-bar">…</div></main></div></div> */
+html:has(body > .app), body:has(> .app) { height: 100%; }
+body:has(> .app) { overflow: hidden; }
+.app { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); height: 100vh; }
+.app > .bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 52px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--border); background: var(--bg); }
+.app > .bar .title { font-size: 15px; font-weight: 600; white-space: nowrap; }
+.app > .bar select { max-width: 220px; }
+.app > .bar .check { color: var(--muted); font-size: 13px; }
+.app .split { display: grid; grid-template-columns: 272px minmax(0, 1fr); min-height: 0; }
+.app .side { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); background: var(--sunken); }
+.app .side .list { flex: 1; overflow-y: auto; padding: 8px; }
+.app .side .foot { padding: 8px; border-top: 1px solid var(--border); }
+.app .side .foot button { width: 100%; justify-content: flex-start; }
+.app .side .group { display: flex; align-items: center; gap: 6px; padding: 14px 8px 4px; color: var(--faint); font-size: 12px; font-weight: 600; }
+/* A line of the list: <button class="item on"><span class="text"><span class="name">…</span><span class="sub">…</span></span><span class="count">3</span></button>. */
+.app .item { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; height: auto; min-height: 36px; padding: 6px 8px; border: none; border-radius: 6px; background: transparent; color: var(--text); font: 400 14px/1.5 var(--font); text-align: left; white-space: normal; cursor: pointer; }
+.app .item:hover { background: var(--hover); }
+.app .item.on { background: var(--active); }
+.app .item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.app .item.faint { color: var(--muted); }
+.app .item .text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.app .item .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app .item .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.app .item .count { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.app .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.app .head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 56px; padding: 12px 20px 8px; }
+.app .head .heading { display: flex; flex-direction: column; flex: 1 1 140px; min-width: 0; }
+.app .head h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app .head .sub { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app .content { flex: 1; overflow-y: auto; padding: 4px 20px 24px; }
+.app .actions-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 20px; border-top: 1px solid var(--border); background: var(--bg); }
+.app .actions-bar .divider { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
+@media (max-width: 760px) {
+  .app .split { grid-template-columns: 208px minmax(0, 1fr); }
+  .app > .bar .chip { max-width: 180px; }
+}
+/* In a narrow panel beside the conversation: less room round things, and each setting's label over its control. */
+@media (max-width: 520px) {
+  .page { padding: 16px; }
+  .fields { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
+  .fields > label:not(:first-child) { margin-top: 8px; }
+  .app .split { grid-template-columns: 168px minmax(0, 1fr); }
+  .app :is(.head, .content, .actions-bar) { padding-left: 12px; padding-right: 12px; }
+}

@@ -57,8 +57,8 @@ address:
 ```
 
 `spark-app.css` gives the page Spark's look (fonts, colours in light and
-dark, buttons, inputs, cards); it is optional. `examples/apps/hello` is a
-whole app that uses each part of the SDK. Three working ones share a QA
+dark) and the parts it is laid out with: see Laying out a page.
+`examples/apps/hello` is a whole app that uses each part of the SDK. Three working ones share a QA
 member's evidence folder, one step of a test run each:
 `examples/apps/phone-screenshots` copies the screenshots and screen recordings
 from an Android phone (or watches an Inbox that another phone's are imported
@@ -82,6 +82,194 @@ to an assistant with its pictures and scaling activities, and at the end
 writes a page on Confluence with a table of the groups, the pictures and the
 command line's summary. `node examples/apps/refresh_test.js` tests its pure
 parts.
+
+## Laying out a page
+
+`spark-app.css` is the page's whole layout: Spark's colours and type in light
+and dark, and the parts a page is built from. Build the page from its parts
+and write no layout of your own. A page whose controls differ in height,
+whose labels do not start where their controls do, or whose columns are set
+by hand in pixels reads as broken however well it works; `efp app check`
+measures exactly that, and it must find nothing out of line before the member
+sees the app.
+
+The rules:
+
+1. **Two shapes of page.** `<main class="page stack">` is a column of cards
+   that scrolls as a whole; `<div class="app">` is a bar along the top, a
+   list on the left and what is chosen on the right, each part scrolling by
+   itself. Pick one; do not build a third.
+2. **Leave the controls as they come.** A button, an input and a select are
+   32px high and line up in any row. Never set a height, a padding, a border,
+   a line height or a font on one.
+3. **A control with a label is a field:**
+   `<label class="field">Name <input></label>`. The label is above, the
+   control fills the width, a `<small>` under it is its hint. A label is a
+   few words; what explains goes into the hint.
+4. **Fields side by side go into `<div class="form">`.** It fits as many
+   columns as there is room for and keeps the labels on one line, the
+   controls on the next and the hints on a third, whatever wraps. What is
+   not a field (a tick box, a heading, a row of buttons) and a field with
+   `class="field wide"` take a line of their own. Never lay fields out with
+   a grid, a flex row or widths of your own.
+5. **A tick box** is `<label class="check"><input type="checkbox"> Words</label>`.
+6. **Things in a line go into `<div class="row">`:** buttons, a button and
+   what it says afterwards, a field and its button. They stand 8px apart and
+   wrap when the page is narrow. `row end` puts them on the right, `row
+   spread` at both ends; `class="grow"` on one makes it take the room left.
+7. **Things under each other go into `class="stack"`** (12px apart). No
+   margins and no `<br>` to space things.
+8. **Rows of the same things are a `<table>` with a `<thead>`,** whether
+   they are read or edited: each heading stands over its column by itself,
+   and a control in a cell fills it. If a column needs a width, set it once,
+   on its `<th>`, in percent; `class="fit"` on a `<th>` and its cells makes
+   a column as narrow as what it holds (a button, a number, a pill). Never
+   line a row of headings up with rows of controls by widths, and never use
+   `size=` on an input.
+9. **No width in pixels on what holds words or controls.** The app shows in
+   a panel some 400px wide and in a window as wide as the screen. `.form`,
+   `.row`, `.grow`, percent and `minmax()` adapt; a pixel width does not.
+10. **Colours are the kit's.** `var(--text)`, `--muted`, `--faint`,
+    `--border`, `--surface`, `--sunken`, `--hover`, `--primary`, `--ok`,
+    `--warn`, `--bad`, or the classes `muted`, `faint`, `ok`, `warn`, `bad`.
+    The page then follows Spark's light and dark by itself; a colour of your
+    own does not.
+11. **One `class="primary"` button to a card or a bar.** What removes is
+    `class="danger"`; an icon alone is `class="ghost icon-only"` with a
+    `title`; `class="small"` is for a button inside a table or a list.
+12. **What the kit has no part for** (a grid of pictures, a chart) is the
+    page's own, in a `<style>` after the kit's: keep it to that.
+
+A page of cards, with a form, a line of buttons and a table:
+
+```html
+<main class="page stack">
+  <header class="row spread nowrap">
+    <h1>Release notes</h1>
+    <button class="primary" id="draft">Draft</button>
+  </header>
+
+  <section class="card stack">
+    <h2>What goes in</h2>
+    <div class="form">
+      <label class="field">Project key <input id="project" placeholder="DEMO"></label>
+      <label class="field">Version
+        <select id="version"></select>
+        <small>The fix version of the issues.</small>
+      </label>
+      <label class="field">Since <input id="since" type="date"></label>
+      <label class="field wide">Opening words <textarea id="opening" rows="3"></textarea></label>
+      <label class="check"><input id="internal" type="checkbox"> Leave out internal issues</label>
+    </div>
+    <div class="row">
+      <button class="primary" id="save">Save</button>
+      <span class="muted" id="saved"></span>
+    </div>
+  </section>
+
+  <section class="card stack">
+    <h2>Issues</h2>
+    <table>
+      <thead><tr><th>Key</th><th>Summary</th><th class="fit">Status</th><th class="fit"></th></tr></thead>
+      <tbody>
+        <tr>
+          <td>DEMO-1</td><td>Sign-in fails after an update</td>
+          <td class="fit"><span class="pill ok">Done</span></td>
+          <td class="fit"><button class="small">Leave out</button></td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="notice" id="none" hidden>No issue has this fix version.</p>
+  </section>
+</main>
+```
+
+Rows the member edits are the same table, with a control in each cell
+(`aria-label` names it, as its heading is not its label):
+
+```html
+<table>
+  <thead><tr><th>Account</th><th>Region</th><th>Group name</th><th class="fit"></th></tr></thead>
+  <tbody>
+    <tr>
+      <td><select aria-label="Account"></select></td>
+      <td><input aria-label="Region" placeholder="ap-east-1"></td>
+      <td><input aria-label="Group name"></td>
+      <td class="fit"><button>Remove</button></td>
+    </tr>
+  </tbody>
+</table>
+<div class="row"><button id="add">Add a group</button></div>
+```
+
+A field and its button on one line: in a `row`, the button stands beside the
+control, not beside the label. Keep a hint out of such a field.
+
+```html
+<div class="row">
+  <label class="field grow">Issue key <input id="issue" placeholder="DEMO-1"></label>
+  <button id="lookup">Look it up</button>
+</div>
+```
+
+A list of settings with each label beside its control is `class="fields"`:
+a `<label for>` and its control, in turn.
+
+```html
+<div class="fields">
+  <label for="space">Space key</label> <input id="space" type="text">
+  <label for="parent">Parent page</label>
+  <div class="row"><input id="parent" type="text" class="grow"> <button>Find</button></div>
+</div>
+```
+
+The other shape, for an app that lists things and shows the one chosen:
+
+```html
+<div class="app">
+  <header class="bar">
+    <span class="title">Evidence</span>
+    <span class="grow"></span>
+    <button class="primary">Upload</button>
+  </header>
+  <div class="split">
+    <nav class="side">
+      <div class="list">
+        <div class="group">Cases</div>
+        <button class="item on"><span class="text"><span class="name">DEMO-12 Sign-in</span>
+          <span class="sub">4 pictures</span></span><span class="count">4</span></button>
+      </div>
+      <div class="foot"><button class="ghost">New case</button></div>
+    </nav>
+    <main class="main">
+      <div class="head"><div class="heading"><h2>DEMO-12 Sign-in</h2><span class="sub">4 pictures</span></div>
+        <button>Rename</button></div>
+      <div class="content">…</div>
+      <div class="actions-bar"><button class="primary">Upload</button> <button>Zip</button></div>
+    </main>
+  </div>
+</div>
+```
+
+The smaller parts:
+
+| For | Write |
+| --- | --- |
+| A line that says how things are | `<p class="notice">`, with `bad`, `warn` or `ok` |
+| A state beside a name | `<span class="pill ok">Done</span>` (`ok`, `warn`, `bad`, or none) |
+| Something is going on | `<span class="spinner"></span>` |
+| Nothing yet | `<div class="empty"><h2>No runs yet</h2><p>…</p><button class="primary">…</button></div>` |
+| Two or three choices | `<div class="seg"><button class="on">Day</button><button>Week</button></div>` |
+| Tabs | `<div class="tabs" role="tablist"><button role="tab" aria-selected="true">…</button>…</div>` |
+| A question over the page | `<dialog id="ask"><h2>…</h2><p class="text">…</p><div class="buttons"><button>Cancel</button><button class="primary">Remove</button></div></dialog>`, opened with `showModal()` |
+| A note that goes away | `<div class="toast">Saved.</div>` |
+| Parts of a card | `<div class="section"><h3>…</h3>…</div>`, a line between them |
+| Words cut with an ellipsis | `class="clip"` |
+| A table too wide for a narrow page | `<div class="scroll">` round it, and a `min-width` on the table |
+
+`examples/apps/hello` uses the form, the row and the table;
+`examples/apps/asg-refresh-check` has a table of rows that are edited;
+`examples/apps/upload-evidence` is the `app` shape with `fields`.
 
 ## Making and publishing it in Spark
 
@@ -108,6 +296,15 @@ do.
   errors it threw, files it could not load, and Spark calls that failed.
 - `efp app page` shows the page as text, indented as its parts nest. What
   can be clicked or typed into carries a number: `[3] button "Save"`.
+- `efp app check` measures the layout as the page stands now and says what
+  is out of line, each with its numbers and what puts it right: controls of
+  one row that differ in height or stand at different heights, words above
+  a control that do not start where it does, what sticks out of its box or
+  of the page or is cut off, controls that overlap or touch, a tick box
+  that is not on a line with its words, a field too narrow to show what is
+  in it, words that do not fit their button, words under 11px. `efp app open` says how many it
+  counts. It measures; it does not judge the look as a whole, which a
+  picture shows.
 - `efp app click 3`, `efp app type 2 "2.4.0" --enter`, `efp app press Escape`,
   `efp app scroll down` use it; a CSS selector works in place of a number.
   Each prints what the page logged meanwhile, so an error a click causes
@@ -121,8 +318,11 @@ do.
 
 The app loads again before a command when its files changed, so a command
 always sees what you wrote last. A good round: change the files, `efp app
-page`, use the part you changed, `efp app logs`, and `efp app shot` when the
-look matters. Fix what you find before you tell the member it is ready.
+page`, use the part you changed, `efp app logs`, `efp app check` whenever
+the page's layout changed (and once for each state it has: empty, filled, a
+dialog open), and `efp app shot` when the look matters. Fix what you find
+before you tell the member it is ready: no errors in the logs, and nothing
+out of line in the check.
 
 While you drive the app, Spark holds back its calls to the member's files,
 phones, connectors and model (they fail with "held back") unless the member

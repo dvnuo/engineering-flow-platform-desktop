@@ -1,8 +1,11 @@
 // Trying an app being made, in the built app: run with -Script trial.js.
 // Makes a new app in the demo assistant's project, writes a page for it as the
 // assistant would, and drives it with `efp app` through the assistant's
-// request folder: open, page, type, click, wait, logs, shot. Then changes the
-// page on disk and checks that the next command sees the change. The picture
+// request folder: open, check, page, type, click, wait, logs, shot. The page is
+// first written out of line (a row of controls of two heights under headings
+// set by widths in pixels): `efp app check` must say so, and find nothing once
+// the page is laid out with the kit's parts. Then changes the page on disk and
+// checks that the next command sees the change. The picture
 // `efp app shot` saves is reported by its path on this computer; compare it
 // with the window's picture (t2-tried) to check the crop.
 (async () => {
@@ -34,9 +37,12 @@
   <main class="page stack">
     <h1>${title}</h1>
     <section class="card stack">
-      <label>Version <input id="version" placeholder="2.4.0"></label>
-      <button id="go" class="primary">Make the notes</button>
-      <p id="out"></p>
+      <div class="form">
+        <label class="field">Version <input id="version" placeholder="2.4.0"> <small>The fix version of the issues.</small></label>
+        <label class="field">Since <input id="since" type="date"></label>
+        <label class="check"><input id="internal" type="checkbox"> Leave out internal issues</label>
+      </div>
+      <div class="row"><button id="go" class="primary">Make the notes</button> <span id="out" class="muted"></span></div>
     </section>
   </main>
   <script src="./_spark/spark-app.js"></script>
@@ -48,6 +54,31 @@
       console.error('a made-up error after the click');
     });
   </script>
+</body>
+</html>
+`;
+  // The same page as an assistant without the kit's parts writes it: headings
+  // over the controls by widths in pixels, a padding of its own on the fields.
+  const crooked = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Release notes</title>
+  <link rel="stylesheet" href="./_spark/spark-app.css">
+  <style>
+    .heads span { display: inline-block; width: 110px; font-size: 12px; }
+    #version, #since { height: auto; padding: 6px 10px; width: 120px; }
+  </style>
+</head>
+<body>
+  <main class="page stack">
+    <h1>Release notes</h1>
+    <section class="card stack">
+      <div class="heads"><span>Version</span><span>Since</span></div>
+      <div class="row"><input id="version" placeholder="2.4.0"><input id="since" placeholder="2026-12-01"><button id="go" class="primary">Make the notes</button></div>
+    </section>
+  </main>
+  <script src="./_spark/spark-app.js"></script>
 </body>
 </html>
 `;
@@ -68,11 +99,26 @@
 
     const made = await window.go.desktop.App.AppNew(agent.name, 'Smoke Notes', 'Release notes, tried by the smoke run');
     await report('made: ' + made.folder + ' (' + made.path + ')');
+    // Out of line first: opening it says so, the check says what and by how much.
+    expect((await smoke.Write(made.folder + '\\index.html', crooked)) === '', 'the crooked page was written');
+    const crookedOpen = await efp('open', made.path);
+    expect(/^exit 0/.test(crookedOpen) && /of its layout (is|are) out of line: efp app check says which/.test(crookedOpen), 'efp app open counts what is out of line');
+    await until('the App tab', () => one('.trial .trial-slot'));
+    const found = await efp('check');
+    expect(/^exit 0/.test(found) && /Controls of one row differ in height/.test(found) && /textbox "2\.4\.0" 35px/.test(found) && /button "Make the notes" 32px/.test(found),
+      'the check measures the heights of the row');
+    expect(/The words above a control do not start where it does/.test(found) && /"Since" starts \d+(\.\d+)?px to the left of/.test(found), 'the check measures the heading that is off its control');
+    await sleep(1200);
+    await shot('t0-out-of-line');
+
     const wrote = await smoke.Write(made.folder + '\\index.html', page('Release notes'));
     expect(wrote === '', 'the page was written: ' + wrote);
+    await sleep(2500);
+    const clean = await efp('check');
+    expect(/^exit 0/.test(clean) && /nothing is out of line \(\d+ controls/.test(clean), 'the page laid out with the kit has nothing out of line');
 
     const opened = await efp('open', made.path);
-    expect(/^exit 0/.test(opened) && /Loaded/.test(opened), 'efp app open loaded the app');
+    expect(/^exit 0/.test(opened) && /Loaded/.test(opened) && !/out of line/.test(opened), 'efp app open loaded the app, with nothing out of line');
     await until('the App tab', () => one('.trial .trial-slot'));
     await sleep(1500);
     await shot('t1-opened');

@@ -5,13 +5,13 @@
   <title>Hello Spark</title>
   <link rel="stylesheet" href="./_spark/spark-app.css">
   <style>
-    .preview { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+    /* The page is laid out with the kit's parts alone (the guide's "Laying out a page"):
+       a .form of .field, a .row of buttons, a table. Its own is what the kit has no part for. */
+    .files { max-height: 220px; overflow: auto; }
+    .preview { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(120px, 100%), 1fr)); gap: 8px; }
     .preview figure { margin: 0; }
     .preview img { width: 100%; height: 90px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); }
     .preview figcaption { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    ul.files { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; }
-    ul.files li { padding: 4px 0; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; gap: 8px; }
-    textarea { width: 100%; }
     pre { max-height: 260px; }
   </style>
 </head>
@@ -24,7 +24,22 @@
 
     <section class="card stack">
       <h2 data-text="noteTitle">A note it keeps</h2>
-      <textarea id="note" rows="3"></textarea>
+      <!-- Fields side by side, each label over its control; a hint goes under it.
+           What is not a field (the tick box) or is .wide takes a line of its own. -->
+      <div class="form">
+        <label class="field"><span data-text="noteName">Title</span> <input id="noteName"></label>
+        <label class="field"><span data-text="noteKind">Kind</span>
+          <select id="noteKind">
+            <option value="todo" data-text="kindTodo">To do</option>
+            <option value="idea" data-text="kindIdea">Idea</option>
+            <option value="done" data-text="kindDone">Done</option>
+          </select>
+          <small data-text="noteKindHint">Kept with the note.</small>
+        </label>
+        <label class="field wide"><span data-text="noteText">Note</span> <textarea id="note" rows="3"></textarea></label>
+        <label class="check"><input id="notePinned" type="checkbox"> <span data-text="notePinned">Keep it on top</span></label>
+      </div>
+      <!-- Things in a line: a .row. -->
       <div class="row">
         <button class="primary" id="save" data-text="save">Save</button>
         <span class="muted" id="saved"></span>
@@ -35,17 +50,24 @@
       <h2 data-text="folderTitle">A folder you give it</h2>
       <div class="row">
         <button id="pick" data-text="pick">Pick a folder</button>
-        <select id="folders"></select>
+        <select id="folders" aria-label="Folder"></select>
         <button id="writeFile" data-text="write">Write hello.txt there</button>
       </div>
-      <ul class="files" id="files"></ul>
+      <!-- Rows of the same things: a table, whose headings stand over its columns by themselves. -->
+      <div class="files" hidden>
+        <table>
+          <thead><tr><th data-text="fileName">Name</th><th class="fit" data-text="fileSize">Size</th></tr></thead>
+          <tbody id="files"></tbody>
+        </table>
+      </div>
       <div class="preview" id="preview"></div>
     </section>
 
     <section class="card stack">
       <h2 data-text="jiraTitle">A Jira issue, looked up as you</h2>
+      <!-- A field and its button in a .row stand on one line: the button beside the control, not the label. -->
       <div class="row">
-        <input id="issue" placeholder="DEMO-1" size="14">
+        <label class="field"><span data-text="issueKey">Issue key</span> <input id="issue" placeholder="DEMO-1"></label>
         <button id="lookup" data-text="lookup">Look it up</button>
       </div>
       <pre id="jira" hidden></pre>

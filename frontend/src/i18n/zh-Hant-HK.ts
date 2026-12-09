@@ -671,7 +671,7 @@ export const hant: typeof hans = {
   appNewWhat: '它做甚麼',
   appNewWhatHint: '一兩句話即可，助手會照着寫。之後在對話中繼續補充。',
   appNewCreate: '新增並交給助手',
-  appNewPrompt: '在 {path} 內製作一個 Spark 應用程式：{what}\n\n先讀 /workspace/.spark/spark-apps.md，它說明了 Spark 應用程式怎樣寫；/workspace/.spark/example-app 是一個完整的例子。這個資料夾內已經有一個能開啟的頁面；efp-app.json 內保留 "type": "spark"，"permissions" 只加應用程式真正需要的。邊做邊用 efp app 自己試：開啟它、看頁面和錯誤、點一點、截個圖（efp app --help）。做好後告訴我，我在對話旁邊試用。',
+  appNewPrompt: '在 {path} 內製作一個 Spark 應用程式：{what}\n\n先讀 /workspace/.spark/spark-apps.md，它說明了 Spark 應用程式怎樣寫；/workspace/.spark/example-app 是一個完整的例子。這個資料夾內已經有一個能開啟的頁面；efp-app.json 內保留 "type": "spark"，"permissions" 只加應用程式真正需要的。頁面只用 Spark 套件內的部件來排版，照指南「Laying out a page」一節做。邊做邊用 efp app 自己試：開啟它、看頁面和錯誤、點一點、截個圖（efp app --help）；efp app check 會量佈局，要到它找不出錯位為止。做好後告訴我，我在對話旁邊試用。',
   appContinuePrompt: '在 {path} 的 Spark 應用程式（{name}）內：',
   appNewMade: '已新增 {name}，給 {agent} 的訊息在輸入框內，確認後發送。',
   appMadeWith: '{agent} · {path}',
