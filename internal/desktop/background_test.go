@@ -124,3 +124,47 @@ func TestAwayTitle(t *testing.T) {
 		t.Fatal("a conversation whose run is over was not told of")
 	}
 }
+
+func TestWhatIsToldOfWhileHiddenIsKeptForTheIcon(t *testing.T) {
+	a, _ := awayApp(t)
+	first := notice{title: "Scheduled: Morning sum-up", body: "The reply is ready.", agent: "demo", session: "s1"}
+	second := notice{title: "Release notes", body: "The assistant is waiting for your answer.", agent: "demo", session: "s2"}
+
+	// The window is shown: nothing is unseen.
+	a.keep(first)
+	if a.away.unseen != 0 || trayMark(a.away.unseen, a.away.last) != "" {
+		t.Fatalf("kept while the window was shown: %d", a.away.unseen)
+	}
+
+	a.inTray.Store(true)
+	a.keep(first)
+	if got, want := trayMark(a.away.unseen, a.away.last), "Spark\nScheduled: Morning sum-up\nThe reply is ready."; got != want {
+		t.Fatalf("the icon says %q, want %q", got, want)
+	}
+	a.keep(second)
+	if got, want := trayMark(a.away.unseen, a.away.last), "Spark (2)\nRelease notes\nThe assistant is waiting for your answer."; got != want {
+		t.Fatalf("the icon says %q, want %q", got, want)
+	}
+
+	// Opened from the icon: the newest is what Spark shows, and nothing is left unseen.
+	a.openWindow()
+	if a.inTray.Load() || a.away.unseen != 0 || a.away.last != (notice{}) {
+		t.Fatalf("after opening: in the tray %v, unseen %d, last %+v", a.inTray.Load(), a.away.unseen, a.away.last)
+	}
+	a.inTray.Store(true)
+	a.keep(first)
+	if last := a.seen(); last != first {
+		t.Fatalf("seen gave %+v", last)
+	}
+	// A notification's click opens its own conversation: what was unseen is forgotten all the same.
+	a.keep(second)
+	a.showWindow()
+	if a.away.unseen != 0 {
+		t.Fatalf("unseen after a notification's click: %d", a.away.unseen)
+	}
+	// Told of as the window comes back: not kept.
+	a.keep(first)
+	if a.away.unseen != 0 {
+		t.Fatalf("kept with the window shown again: %d", a.away.unseen)
+	}
+}

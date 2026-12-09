@@ -239,7 +239,7 @@ function inputOf(s: ScheduleView): ScheduleInput {
 function fresh(agent: string): ScheduleInput {
   return {
     name: '', agent, prompt: '', model: '', effort: '', files: [], app: '', task: '', session: '', rule: { kind: 'daily', at: '09:00' },
-    on: true, wake: false, when: '', idleMinutes: 10, missed: '', asks: '', notify: false, limitMinutes: 60,
+    on: true, wake: false, when: '', idleMinutes: 10, missed: '', asks: '', notify: true, limitMinutes: 60,
   };
 }
 

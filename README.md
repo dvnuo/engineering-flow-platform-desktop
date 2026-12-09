@@ -878,9 +878,9 @@ them. *When the assistant asks* for a permission or answers: wait for the
 member, who is told, or refuse each request; a schedule never allows
 anything by itself. *Longest run*, 60 minutes by default: past it the turn
 is stopped, and time spent waiting for the member does not count. *Tell me
-when it is done* is off by default; a failure and a run waiting for the
-member are always told. *Model* and *Thinking level* are the assistant's at
-the time unless one is picked here (from the assistant's model menu, when it
+when it is done* is on unless the member switches it off; a failure and a
+run waiting for the member are always told. *Model* and *Thinking level* are
+the assistant's at the time unless one is picked here (from the assistant's model menu, when it
 is running); a level belongs to its model. *Wake the computer for it*
 (Windows) is below.
 
@@ -907,10 +907,16 @@ Mac asks once for permission) and the taskbar's flash, and a click on one
 opens the run's conversation. On Windows, the first notification registers
 Spark with the system the way Wails does it: keys under
 `HKEY_CURRENT_USER\Software\Classes` (the program's AppUserModelId and a
-CLSID that points at it) and the app's icon in the temporary folder. The
-computer is kept from sleeping while the assistant works on a run (a power
-request on Windows, `caffeinate` on a Mac), not while a watch waits for its
-next check or a run waits for the member.
+CLSID that points at it) and the app's icon in the temporary folder. Spark
+writes its name there first (*Spark*, where Wails would name it after its
+file), and sets all this up on a thread it keeps in COM's multithreaded
+apartment (`internal/nativewin/notify_windows.go`): on a thread that is in
+no apartment the setting up fails, no notification is ever sent, and whether
+a thread is in one depends on what else the program has done by then, which
+a start at sign-in cannot count on. What fails is tried again with the next
+notification. The computer is kept from sleeping while the assistant works
+on a run (a power request on Windows, `caffeinate` on a Mac), not while a
+watch waits for its next check or a run waits for the member.
 
 **Waking the computer** (Windows). A schedule with *Wake the computer for
 it* has Spark set one waitable timer that can resume the computer
@@ -954,6 +960,15 @@ open apps, terminals and the browser beside a conversation.
   answer or a permission, titled with the conversation's name; a click opens
   that conversation. Not of a conversation shown in a window of its own, nor
   of one a scheduled run follows, which tells of itself.
+- **The icon's mark.** A notification is on the screen for a few seconds,
+  and Windows shows none while the member presents or has asked not to be
+  disturbed. So from the first thing the member is told of while the window
+  is hidden, a scheduled run's end among them, the icon carries a red dot
+  and says what waits in place of its own words: the newest, and how many
+  there are. Opening Spark from the icon, or by starting it again, shows
+  that conversation, and the mark is gone once the window is shown. Windows
+  may keep the icon among its hidden ones, behind the arrow, until the
+  member drags it onto the taskbar.
 - **A Mac.** The red button hides Spark (Wails' `HideWindowOnClose`); its
   Dock icon brings it back and Quit in that icon's menu ends it. No
   notifications of replies: Spark does not learn there that it was hidden.
@@ -1493,7 +1508,7 @@ skills is replaced, when no conversation is busy.
 | `main.go` | what has to be at the top of the module: the built page (`frontend/dist`) and the Portal the pipeline names (`-X main.PortalURL`); the program itself is `internal/desktop` |
 | `internal/desktop` | the window and the methods the page can call (`window.go.desktop.App`), one file for each part of the interface: `app.go` (the App and its start and end), `run.go` (the window's options, and which program this run is), `settings.go`, `agents.go`, `sessions.go`, `attach.go`, `system.go` (dialogs, the file manager, the taskbar), and the files named below |
 | `internal/desktop/window.go`, `internal/bridge` | a conversation in a window of its own: the second process that draws the window, and the bridge on 127.0.0.1 between it and the main window's process |
-| `internal/nativewin` | what Spark asks of the system about its own window: its handle, the taskbar button's flash, a picture of what it shows, and its icon in the notification area (`tray_windows.go`) |
+| `internal/nativewin` | what Spark asks of the system about its own window: its handle, the taskbar button's flash, a picture of what it shows, its icon in the notification area (`tray_windows.go`, the dot that marks it in `traydot_windows.go`), and the thread Windows' notifications are set up on (`notify_windows.go`) |
 | `internal/schedule`, `internal/computer`, `internal/desktop/schedules.go`, `internal/desktop/schedules_chat.go`, `internal/desktop/background.go`, `internal/chat/standing.go` | scheduled conversations: when each is due and what its condition allows, what the computer says of its member and keeping it awake, the runs and watches, `efp schedule` and the proposals it adds, the window hidden to the notification area and the notifications |
 | `internal/attach` | files and folders put into a project: copies under a name not taken yet, what was pasted, a folder made with no link on the way |
 | `internal/desktop/images.go`, `internal/desktop/share.go`, `internal/share` | pictures from the project folder, and the copy of a conversation shared on the Portal |
@@ -1845,6 +1860,15 @@ be told of. Each notification Spark sends is put in the report as a
 person does and then picks Quit in the icon's menu (the menu's command,
 sent to the icon's window), and checks that nothing of Spark is left running.
 
+`-Script tools\smoke\background.js -AppArgs --background` starts Spark as a
+sign-in does (`-AppArgs` are the program's own arguments): no window, the
+icon there and still there after the switch to the demo mode; a schedule
+made in the form must tell when it is done; its run ends out of sight, is
+told of in a notification, and the icon must be marked and say so; a click
+on the icon must open Spark on the run's conversation with the mark gone;
+hidden again the icon must come back unmarked, and count two more runs.
+`-Leave` keeps Spark there with the mark on its icon, to be looked at.
+
 An update of the built app is driven the same way. It needs a Portal that
 offers a newer build (`tools\e2e\portal.py` serves the Portal's own code
 from a folder its `scripts/prepare-desktop-tools.sh` filled), and a smoke
@@ -1896,6 +1920,14 @@ a click on a real notification (the smoke reads what was sent, not the
 system's toast), a real sandbox's turns, the browser beside a conversation
 opening a page while the window is hidden, a Mac (the red button, the Dock
 icon and Quit in its menu were never run there).
+
+The icon's mark and the notifications of a start at sign-in (0.45.1) ran in
+the Go tests and in the built app on Windows in demo mode
+(`tools\smoke\background.js`); the dot, the icon's words and the
+notifications in Windows' own list were looked at on a real taskbar. Not
+tried: a sign-in itself (the smoke starts Spark with `--background`), a
+computer where setting the notifications up failed before, a taskbar scaled
+above 100%, a Mac (which has no icon to mark).
 
 Spark apps (0.15.0) ran in the built app on Windows against the stand-in
 Portal. Not tried: a Mac (a sandboxed frame from the loopback address in

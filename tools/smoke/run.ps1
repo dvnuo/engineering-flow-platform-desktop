@@ -4,6 +4,7 @@ param(
   [string]$Script = "$PSScriptRoot\drive.js",
   [string]$WindowScript = "",
   [string]$Pick = "",
+  [string[]]$AppArgs = @(),
   [switch]$Leave
 )
 # Runs the smoke build of the app (go tool wails build -tags smoke -o efp-smoke.exe)
@@ -35,7 +36,7 @@ $env:EFP_DESKTOP_SMOKE_SCRIPT = (Resolve-Path $Script).Path
 $env:EFP_DESKTOP_SMOKE_WINDOW_SCRIPT = if ($WindowScript) { (Resolve-Path $WindowScript).Path } else { '' }
 $env:EFP_DESKTOP_SMOKE_REPORT = $report
 $env:EFP_DESKTOP_SMOKE_PICK = if ($Pick) { (Resolve-Path $Pick).Path } else { '' }
-$proc = Start-Process -FilePath $Exe -PassThru
+$proc = if ($AppArgs.Count) { Start-Process -FilePath $Exe -ArgumentList $AppArgs -PassThru } else { Start-Process -FilePath $Exe -PassThru }
 $name = [IO.Path]::GetFileNameWithoutExtension($Exe)
 $seen = 0
 $deadline = (Get-Date).AddMinutes(10)
