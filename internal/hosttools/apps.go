@@ -171,10 +171,6 @@ func captured(ctx context.Context, launch Launch, tool string, args []string, di
 	}
 }
 
-// connectorTool says whether the member's profile has a connector of this id
-// whose own, shown tool carries the same name: the only tool an app may run.
-func (m *Manager) connectorTool(id string) bool { return m.connectorOffers(id, id) }
-
 // connectorOffers says whether the member's profile has a connector of this
 // id that offers a shown tool of that name.
 func (m *Manager) connectorOffers(id, tool string) bool {

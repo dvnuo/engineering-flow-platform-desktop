@@ -751,11 +751,35 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 /* A connector's settings, as the Portal lays them out. */
 .conn-form { margin-top: 8px; }
 .conn-form .notice { margin-bottom: 12px; }
+/* Whose the settings are, and the button that changes it: a band of its own, so that the button is seen. */
+.conn-mode { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; margin: 10px 0 14px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--sunken); }
+.conn-mode-icon { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); }
+.conn-mode-text { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 1px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.conn-mode-text b { color: var(--text); font-size: 13px; font-weight: 600; }
+.conn-mode .btn { flex: none; }
+/* The box that narrows a long list of cards stays in sight while the list is scrolled. */
+.conn-find { align-self: stretch; position: sticky; top: -8px; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 6px 0; background: var(--surface); }
+.conn-find label { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 5px 0 10px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--bg); color: var(--faint); }
+.conn-find label:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); }
+.conn-find svg { flex: none; }
+.conn-find input { flex: 1 1 auto; min-width: 0; padding: 0; border: none; outline: none; background: none; color: var(--text); user-select: text; }
+.conn-find input::placeholder { color: var(--muted); }
+.conn-find-count { flex: none; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.conn-find-none { align-self: stretch; padding: 10px 2px; color: var(--muted); font-size: 12.5px; }
 .conn-heading { font-size: 13px; font-weight: 600; margin: 16px 0 8px; }
 .conn-rows { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; margin-bottom: 14px; }
 .conn-card { align-self: stretch; border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px 2px; background: var(--surface); }
 .conn-card-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; min-width: 0; }
 .conn-card-head b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* In a long list a card is one line until it is opened: its name, what else it says, and its test. */
+.conn-card.closed { padding-bottom: 10px; }
+.conn-card.closed .conn-card-head { margin-bottom: 0; }
+.conn-card.closed .conn-test { margin: 6px 0 0 27px; }
+.conn-card-head.can-toggle { cursor: pointer; }
+.conn-card-head b { flex: 0 1 auto; min-width: 48px; }
+.conn-card-sum { flex: 1 1 0; min-width: 0; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conn-card-head .tag, .conn-card-test { flex: none; }
+.conn-card.closed .conn-card-head .grow { display: none; }
 .conn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); column-gap: 12px; }
 .toggle-field { display: flex; align-items: center; gap: 10px; }
 .toggle-field > span { margin-bottom: 0; }
@@ -763,6 +787,7 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 /* A card's test on this computer: the button, then how it ended. */
 .conn-test { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 10px; font-size: 12.5px; }
 .conn-test .btn { flex: none; }
+.conn-test.whole { margin: 4px 0 14px; }
 .conn-test-result { min-width: 0; padding-top: 3px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
 .conn-test-result.ok { color: var(--ok); }
 .conn-test-result.bad { color: var(--bad); }

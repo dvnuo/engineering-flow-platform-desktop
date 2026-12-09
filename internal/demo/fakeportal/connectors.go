@@ -11,7 +11,8 @@ import (
 // The member changes their connectors from the app (the Portal's
 // docs/DESKTOP_CONTRACT.md, section 13). The stand-in has forms for Image
 // analysis and Jira, the member's own; Confluence, which follows the group's
-// Default connectors until the member makes it theirs; HEET; BrowserStack; and
+// Default connectors until the member makes it theirs; GitHub; HEET;
+// BrowserStack; AWS, with the three accounts the demo's aws-auth knows; and
 // Nexus, not set up yet. The other
 // connectors answer 404, as a connector the Portal does not let the app
 // change, so the app's way back to the Portal page is shown too. As on the
@@ -128,6 +129,41 @@ func newForms() map[string]*connectorForm {
 				"mobile_default_platform": "android", "mobile_network_mode": "", "mobile_idle_timeout_seconds": "", "mobile_appium_version": "",
 				"mobile_browserstack_appium_base_url": "", "mobile_browserstack_api_base_url": "", "mobile_video": true, "mobile_interactive_debugging": true,
 				"mobile_local_devices": true, "mobile_local_ios_team_id": "", "mobile_local_ios_wda_bundle_id": ""}},
+		},
+		"github": {
+			mode: "custom",
+			items: []obj{
+				field("toggle", "github_enabled", "Enabled"),
+				field("text", "github_base_url", "GitHub API Base URL", "placeholder", "https://api.github.com", "hint", "Leave blank to use the public GitHub API default."),
+				field("secret", "github_api_token", "API Token"),
+			},
+			own: formState{values: obj{"github_enabled": true, "github_base_url": "", "github_api_token": "made-up-github-token"}},
+		},
+		"aws": {
+			mode: "custom",
+			items: []obj{
+				field("toggle", "aws_enabled", "Enabled"),
+				field("text", "aws_domain", "Domain"),
+				field("text", "aws_username", "Username"),
+				field("secret", "aws_password", "Password"),
+				{"kind": "rows", "name": "aws_accounts", "title": "Account", "add": "+ Add AWS Account", "fields": []obj{
+					field("toggle", "enabled", "Enabled"),
+					field("text", "name", "Account name, e.g. cps-dev"),
+					field("text", "account_id", "12-digit AWS account id"),
+					field("text", "role", "IAM role, e.g. ADFS-ReadOnly"),
+					field("multiselect", "regions", "Regions", "options", []obj{
+						{"value": "ap-east-1", "label": "ap-east-1"}, {"value": "ap-southeast-1", "label": "ap-southeast-1"},
+						{"value": "eu-west-1", "label": "eu-west-1"}, {"value": "us-east-1", "label": "us-east-1"}}),
+				}},
+			},
+			ids: map[string][]string{"aws_accounts": {"name"}},
+			// The accounts of the demo's aws-auth (mocktool).
+			own: formState{values: obj{"aws_enabled": true, "aws_domain": "DEMO", "aws_username": "demo.member", "aws_password": "made-up-aws-password"},
+				rows: map[string][]obj{"aws_accounts": {
+					{"enabled": true, "name": "dev", "account_id": "111111111111", "role": "ADFS-ReadOnly", "regions": []string{"ap-east-1"}},
+					{"enabled": true, "name": "stage", "account_id": "222222222222", "role": "ADFS-ReadOnly", "regions": []string{"ap-east-1"}},
+					{"enabled": true, "name": "prod", "account_id": "333333333333", "role": "ADFS-ReadOnly", "regions": []string{"ap-east-1"}},
+				}}},
 		},
 		"nexus": {
 			mode: "custom",
@@ -441,14 +477,27 @@ func (s *Server) connectorMode(w http.ResponseWriter, r *http.Request) {
 // connectorChanged puts a change in the profile, as the Portal's next profile has it.
 func (s *Server) connectorChanged(id string, f *connectorForm) {
 	st := f.current()
-	on, _ := st.values[id+"_enabled"].(bool)
+	// The form's own switch is its first, whatever the Portal calls it
+	// (BrowserStack's is mobile_enabled); a credential of the form, an
+	// instance with an address or an AWS account is what sets it up.
+	on, switched, credential := false, false, false
+	for _, item := range f.items {
+		name, _ := item["name"].(string)
+		switch {
+		case item["kind"] == "toggle" && strings.HasSuffix(name, "_enabled") && !switched:
+			on, _ = st.values[name].(bool)
+			switched = true
+		case item["kind"] == "secret":
+			credential = credential || isSet(st.values[name])
+		}
+	}
 	hosts := []string{}
 	for _, row := range st.rows[id] {
 		if u, _ := row["url"].(string); u != "" {
 			hosts = append(hosts, strings.TrimRight(u, "/"))
 		}
 	}
-	configured := on && (len(hosts) > 0 || st.values[id+"_token"] != nil && st.values[id+"_token"] != "")
+	configured := on && (len(hosts) > 0 || credential || len(st.rows["aws_accounts"]) > 0)
 	source := "member"
 	if f.managed && f.mode == "system" {
 		source = "group"

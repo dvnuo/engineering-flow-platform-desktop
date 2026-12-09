@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -84,8 +85,19 @@ func Main(name string, args []string, stdout, stderr io.Writer) int {
 	if name == "mobile-auto" && has("record", "serve") {
 		return recordServe(args, stdout, stderr)
 	}
-	if has("auth", "test") {
+	switch {
+	case has("auth", "test") && (name == "inspect-image" || name == "heet" || name == "mobile-auto"):
+		return signInTest(name, say, fail)
+	case has("auth", "test"):
 		return authTest(name, flag(args, "instance"), say, fail)
+	case name == "gh" && has("api", "user"):
+		// As gh prints GitHub's answer through --jq .login, with the sign-in Spark gave this run.
+		if hosts, err := os.ReadFile(filepath.Join(os.Getenv("GH_CONFIG_DIR"), "hosts.yml")); err != nil || !strings.Contains(string(hosts), "oauth_token") {
+			fmt.Fprintln(stderr, "gh: Bad credentials (HTTP 401)")
+			return 1
+		}
+		fmt.Fprintln(stdout, "demo-member")
+		return 0
 	}
 	if name == "aws-auth" {
 		if code, ok := awsAuth(args, has, say, fail); ok {
@@ -134,6 +146,21 @@ func Main(name string, args []string, stdout, stderr io.Writer) int {
 		return say(obj{"job": "demo/main", "last_build": obj{"number": 412, "result": "SUCCESS", "duration_seconds": 318}})
 	}
 	return say(obj{"tool": name, "arguments": args, "note": "A made-up answer of the demo mode."})
+}
+
+// signInTest is `auth test` of a tool with one sign-in: it has the settings
+// Spark handed over, and every credential they name resolves.
+func signInTest(name string, say func(any) int, fail func(code, message string) int) int {
+	data, err := os.ReadFile(os.Getenv("EFP_CONFIG"))
+	if err != nil {
+		return fail("config_missing", "No configuration file was found.")
+	}
+	for _, ref := range reference.FindAllStringSubmatch(string(data), -1) {
+		if os.Getenv(ref[1]) == "" {
+			return fail("auth_missing", fmt.Sprintf("The credential of %s is not set.", name))
+		}
+	}
+	return say(obj{"authenticated": true})
 }
 
 // authTest signs in to an instance of the configuration file, as the tools'

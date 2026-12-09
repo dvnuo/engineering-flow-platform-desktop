@@ -93,19 +93,36 @@ func (m *Manager) MobileSettings() (account, local bool) {
 		for _, t := range m.offered(c) {
 			offers = offers || t.Name == mobileAutoTool
 		}
-		if !offers || !m.usableLocked(c) || !c.hasConfig() {
+		if !offers || !m.usableLocked(c) {
 			continue
 		}
-		var config map[string]any
-		if json.Unmarshal(c.Config, &config) != nil {
-			continue
+		if section := c.mobileAutoSettings(); section != nil {
+			return browserStackAccount(section), localDevicesOf(section) != nil
 		}
-		section, _ := config[mobileAutoTool].(map[string]any)
-		bs, _ := section["browserstack"].(map[string]any)
-		user, _ := bs["username"].(string)
-		return strings.TrimSpace(user) != "", localDevicesOf(section) != nil
 	}
 	return false, false
+}
+
+// mobileAutoSettings are the settings the connector holds for mobile-auto, or
+// nil when it has none.
+func (c Connector) mobileAutoSettings() map[string]any {
+	if !c.hasConfig() {
+		return nil
+	}
+	var config map[string]any
+	if json.Unmarshal(c.Config, &config) != nil {
+		return nil
+	}
+	section, _ := config[mobileAutoTool].(map[string]any)
+	return section
+}
+
+// browserStackAccount says whether mobile-auto's settings name an account at
+// BrowserStack.
+func browserStackAccount(section map[string]any) bool {
+	account, _ := section["browserstack"].(map[string]any)
+	user, _ := account["username"].(string)
+	return strings.TrimSpace(user) != ""
 }
 
 // appiumFor is a launch's Prepare: it starts Appium before a command that may

@@ -406,7 +406,7 @@ function ToolPanel({ connector: c }: { connector: ToolConnector }) {
       {/* The phones of this computer, when its settings switch them on. */}
       {c.localDevices && c.on && <LocalDevicesCheck />}
       {/* Its settings, changed here and stored on the Portal. */}
-      <ConnectorSettings id={c.id} ready={c.on && c.state === 'ready'} />
+      <ConnectorSettings id={c.id} ready={c.on && c.state === 'ready'} test={c.test} />
     </section>
   );
 }

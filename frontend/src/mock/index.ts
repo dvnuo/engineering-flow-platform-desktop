@@ -585,8 +585,14 @@ const find = (agent: string, sessionId: string) => {
 
 // --- tools on this PC: a Portal that is signed in to with ?portal=in ---
 
+// How each connector is tried on this computer, as the app's tools say it.
+const tested: Record<string, string> = {
+  jira: 'jira', confluence: 'confluence', jenkins: 'jenkins', nexus: 'nexus', splunk: 'splunk', pgsql: 'pgsql',
+  image_analysis: 'whole', github: 'whole', heet: 'whole', browserstack: 'whole', aws: 'aws_accounts',
+};
+
 const toolRow = (id: string, title: string, about: string, source: string, state: string, tools: string[], size: number): ToolConnector => ({
-  id, title, about, source, on: state === 'ready', state, progress: 0, error: '', size: state === 'ready' ? 0 : size,
+  id, title, about, source, on: state === 'ready', state, progress: 0, error: '', size: state === 'ready' ? 0 : size, test: tested[id] ?? '',
   tools: tools.map((name) => ({ name, command: name === 'aws' ? 'efp aws' : name, about: '', size: size / tools.length, installed: state === 'ready' })),
 });
 
@@ -602,7 +608,7 @@ let toolRows: ToolConnector[] = [
   toolRow('nexus', 'Nexus', 'Components and artifacts', '', 'not_set_up', ['nexus'], 12.9 * (1 << 20)),
   toolRow('splunk', 'Splunk', 'Log searches', '', 'not_set_up', ['splunk'], 14 * (1 << 20)),
   toolRow('pgsql', 'PostgreSQL', 'Database queries', '', 'not_set_up', ['pgsql'], 15.3 * (1 << 20)),
-  toolRow('aws', 'AWS', 'Accounts and EKS clusters', '', 'not_set_up', ['aws-auth', 'aws', 'kubectl'], 96 * (1 << 20)),
+  toolRow('aws', 'AWS', 'Accounts and EKS clusters', 'member', 'off', ['aws-auth', 'aws', 'kubectl'], 96 * (1 << 20)),
 ];
 export let portalSignedIn = query.get('portal') === 'in';
 let portalSigningIn = false;
@@ -1034,10 +1040,22 @@ const mock: Api = {
   async TestConnectorCard(id, instance) {
     await sleep(900);
     const row = toolRows.find((c) => c.id === id);
-    if (!row || !mockForms[id]) throw `${id} has no instances Spark can test`;
+    if (!row?.test || !mockForms[id]) throw `Spark has no test for ${id}`;
     if (row.state !== 'ready') throw `${id} is switched off. The member can switch the ${row.title} connector on in Spark, under Connectors`;
     // The tool reads the saved cards, the switched-off ones left out, as the Portal hands them over.
     const f = mockForms[id];
+    if (row.test === 'whole') {
+      if (instance) throw `${id} is tested as a whole: it has no cards`;
+      const password = Object.entries(f.own.values).find(([name]) => /password|token|key/.test(name))?.[1];
+      return String(password ?? '').trim() ? { ok: true } : { ok: false, message: `${row.title} needs its credentials.`, hint: 'Set them above and save.' };
+    }
+    if (id === 'aws') {
+      // As aws-auth: it signs in to the account, and AWS says which role that is.
+      const account = (f.own.rows.aws_accounts ?? []).find((c) => c.values.enabled !== false && String(c.values.name ?? '').trim() === instance.trim());
+      if (!account) return { ok: false, message: `No AWS account is named ${instance}.`, hint: 'Run aws-auth account list --json.' };
+      if (!/^\d{12}$/.test(String(account.values.account_id ?? ''))) return { ok: false, message: 'The sign-in page offered no role for this account.', hint: 'Check the account id and the role on this card.' };
+      return { ok: true, who: `arn:aws:sts::${account.values.account_id}:assumed-role/${account.values.role || 'ADFS-ReadOnly'}/demo.member` };
+    }
     const card = ((f.mode === 'system' ? f.group : f.own).rows[id] ?? [])
       .find((c) => c.values.enabled !== false && String(c.values.url ?? '').trim() && String(c.values.name ?? '').trim() === instance.trim());
     if (!card) return { ok: false, message: `No ${id} instance is named ${instance}.`, hint: `Run ${id} auth list --json to see the instances.` };

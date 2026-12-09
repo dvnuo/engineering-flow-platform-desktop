@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -98,9 +99,65 @@ func authTestHelper(args []string) int {
 	return 1
 }
 
+// signInHelper answers the tests of the connectors that are one sign-in or
+// AWS accounts, as their tools do, or says it is not one of them.
+func signInHelper(args []string) (int, bool) {
+	answer := func(ok bool, body map[string]any) (int, bool) {
+		key := "data"
+		if !ok {
+			key = "error"
+		}
+		out, _ := json.Marshal(map[string]any{"ok": ok, key: body})
+		fmt.Println(string(out))
+		if ok {
+			return 0, true
+		}
+		return 1, true
+	}
+	switch {
+	case slices.Equal(args, []string{"--json", "auth", "test"}):
+		// heet, mobile-auto and inspect-image: signed in when the settings
+		// were handed over.
+		if os.Getenv("EFP_CONFIG") == "" {
+			return answer(false, map[string]any{"code": "auth_required", "message": "No settings were handed over.", "hint": "Set the connector up."})
+		}
+		return answer(true, map[string]any{"authenticated": true})
+	case slices.Equal(args, []string{"api", "user", "--jq", ".login"}):
+		// gh: GitHub's answer as it is, for the sign-in of this run.
+		hosts, _ := os.ReadFile(filepath.Join(os.Getenv("GH_CONFIG_DIR"), "hosts.yml"))
+		if !strings.Contains(string(hosts), "made-up-github-token") {
+			fmt.Println(`{"message":"Bad credentials","status":"401"}`)
+			fmt.Fprintln(os.Stderr, "gh: Bad credentials (HTTP 401)")
+			return 1, true
+		}
+		fmt.Println("demo-member")
+		return 0, true
+	case len(args) == 3 && args[0] == "login" && strings.HasPrefix(args[1], "--account=") && args[2] == "--json":
+		// aws-auth: signs in, then asks AWS who it is.
+		account := strings.TrimPrefix(args[1], "--account=")
+		data := map[string]any{"account": account, "authenticated": true, "verified": true,
+			"identity": map[string]any{"arn": "arn:aws:sts::111111111111:assumed-role/ADFS-ReadOnly/demo", "account": "111111111111"}}
+		switch account {
+		case "dev":
+		case "stranger":
+			data["verified"], data["verify_error"] = false, "credentials belong to account 999999999999, expected 111111111111"
+		case "silent":
+			data["verified"] = false
+			delete(data, "identity")
+		default:
+			return answer(false, map[string]any{"code": "account_not_found", "message": "No AWS account is named " + account + ".", "hint": "Run aws-auth account list --json."})
+		}
+		return answer(true, data)
+	}
+	return 0, false
+}
+
 func helper(args []string) int {
 	if len(args) > 3 && args[2] == "auth" && args[3] == "test" {
 		return authTestHelper(args)
+	}
+	if code, ok := signInHelper(args); ok {
+		return code
 	}
 	if len(args) > 0 && args[0] == "inspect" {
 		return inspectHelper(args)

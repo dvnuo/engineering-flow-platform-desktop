@@ -64,6 +64,10 @@ type ConnectorStatus struct {
 	// LocalDevices says the connector's settings switch on the phones of this
 	// computer (mobile-auto's local_devices).
 	LocalDevices bool `json:"localDevices"`
+	// Test says how its settings are tried on this computer: "" not at all,
+	// "whole" as one sign-in, else the name of its form's cards, each tried
+	// by its own name (cardtest.go).
+	Test string `json:"test"`
 }
 
 // ToolStatus is one tool of a connector.
@@ -630,6 +634,9 @@ func (m *Manager) Status() Status {
 		offered := m.offered(c)
 		whole := len(offered) > 0
 		for _, t := range offered {
+			if t.Name == connectorTests[c.ID].tool && !t.Hidden {
+				row.Test = c.test()
+			}
 			_, installed := installedPath(m.BinDir, t)
 			whole = whole && installed
 			command := t.Name

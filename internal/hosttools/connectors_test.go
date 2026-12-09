@@ -133,7 +133,7 @@ func TestAConnectorOfTheGroupIsCustomizedFirst(t *testing.T) {
 func TestAConnectorWithoutAFormGoesToThePortal(t *testing.T) {
 	d := newDesk(t)
 	d.signIn()
-	if _, err := d.m.Portal().ConnectorForm(context.Background(), "aws"); !errors.Is(err, portalapi.ErrNoConnectorForms) {
+	if _, err := d.m.Portal().ConnectorForm(context.Background(), "jenkins"); !errors.Is(err, portalapi.ErrNoConnectorForms) {
 		t.Fatalf("got %v", err)
 	}
 }
