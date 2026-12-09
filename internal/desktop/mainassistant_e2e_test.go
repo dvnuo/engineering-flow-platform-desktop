@@ -32,6 +32,15 @@ const (
 // Spark gives a server: the model to use.
 func realApp(t *testing.T, config map[string]any) (a *App, projects map[string]string) {
 	t.Helper()
+	return realAppWith(t, config, []string{"lead", "billing", "site"}, "")
+}
+
+// realAppWith is realApp with the assistants named, "lead" among them, and
+// with the model the others are to use (as OpenCode names it) when that is
+// not the one config names: a stand-in for theirs, where only the main
+// assistant's is a real one.
+func realAppWith(t *testing.T, config map[string]any, names []string, others string) (a *App, projects map[string]string) {
+	t.Helper()
 	program := os.Getenv(envOpenCode)
 	if program == "" {
 		t.Skip("no OpenCode to run the assistants on (" + envOpenCode + ")")
@@ -47,7 +56,7 @@ func realApp(t *testing.T, config map[string]any) (a *App, projects map[string]s
 	home := t.TempDir()
 	projects = map[string]string{}
 	sandboxes := map[string]any{}
-	for _, name := range []string{"lead", "billing", "site"} {
+	for _, name := range names {
 		// A folder named as the assistant: a model sees the path.
 		project := filepath.Join(t.TempDir(), name)
 		if err := os.MkdirAll(project, 0o755); err != nil {
@@ -55,6 +64,9 @@ func realApp(t *testing.T, config map[string]any) (a *App, projects map[string]s
 		}
 		projects[name] = project
 		agent := store.Agent{Name: name, Workspace: project}
+		if name != "lead" {
+			agent.Model = others
+		}
 		if kit := os.Getenv(envKit); kit != "" && name == "lead" {
 			if kit, err = filepath.Abs(kit); err != nil {
 				t.Fatal(err)
