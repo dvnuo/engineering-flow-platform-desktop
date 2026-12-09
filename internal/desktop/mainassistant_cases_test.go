@@ -25,7 +25,9 @@ package desktop
 // the same thing twice), and SPARK_E2E_REPORT a file to write what happened
 // to, word for word. The servers do not read the OpenCode configuration of
 // the person who runs it, so a key comes from the environment
-// (ANTHROPIC_API_KEY and the like) or from that file. There is no sandbox
+// (ANTHROPIC_API_KEY and the like) or from that file; for a provider that is
+// signed in to instead (a ChatGPT subscription), SPARK_E2E_OPENCODE_AUTH names
+// the auth.json that `opencode auth login` wrote. There is no sandbox
 // around these assistants: their shell is this machine's, as when OpenCode
 // is run on it directly.
 

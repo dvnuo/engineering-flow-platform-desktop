@@ -22,6 +22,7 @@ const (
 	envOpenCode = "SPARK_E2E_OPENCODE"        // an opencode program on this machine
 	envModel    = "SPARK_E2E_MODEL"           // a real model, as OpenCode names it: provider/model
 	envConfig   = "SPARK_E2E_OPENCODE_CONFIG" // a JSON file laid over the servers' configuration
+	envAuth     = "SPARK_E2E_OPENCODE_AUTH"   // the auth.json of an OpenCode that is signed in to the model's provider
 )
 
 // realApp is an app whose assistants run on a real OpenCode (mocklor's
@@ -77,6 +78,12 @@ func realApp(t *testing.T, config map[string]any) (a *App, projects map[string]s
 	t.Setenv("MOCKLOR_HOME", home)
 	t.Setenv("MOCKLOR_OPENCODE", program)
 	t.Setenv("MOCKLOR_OPENCODE_CONFIG", overPath)
+	if auth := os.Getenv(envAuth); auth != "" {
+		if auth, err = filepath.Abs(auth); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("MOCKLOR_OPENCODE_AUTH", auth)
+	}
 
 	a = &App{main: st, hubs: map[string]*chat.Hub{}}
 	ctx, cancel := context.WithCancel(context.Background())

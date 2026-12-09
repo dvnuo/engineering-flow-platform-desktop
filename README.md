@@ -1911,7 +1911,13 @@ the one that says something about the note:
 the configuration of an OpenCode on that machine, so the key comes from the
 environment (the variable OpenCode reads for that provider) or from
 `SPARK_E2E_OPENCODE_CONFIG`, a JSON file laid over the servers'
-configuration, for a provider that is not built in. A model does not do the
+configuration, for a provider that is not built in. A provider that is
+signed in to and has no key (a ChatGPT subscription: `opencode auth login -p
+openai -m "ChatGPT Pro/Plus (headless)"` prints an address and a code to
+enter there) is given with `SPARK_E2E_OPENCODE_AUTH`, the `auth.json` that
+sign-in wrote into OpenCode's data folder: each server gets a copy of the
+file, which is not renewed for the others, so a run has to end before the
+sign-in does. A model does not do the
 same thing twice: `SPARK_E2E_RUNS` plays every case that often, and the
 report ends with how often each check held. The report has every case word
 for word (what was said, run, handed over and replied), because the checks

@@ -30,7 +30,9 @@ import (
 // under MOCKLOR_HOME, one set for each sandbox as each sandbox has its own,
 // so nothing of an OpenCode the person uses on this machine is read or
 // written. A key for a model therefore comes from that file or from the
-// environment, not from what they signed in to.
+// environment. For a provider that is signed in to and has no key (a ChatGPT
+// subscription), MOCKLOR_OPENCODE_AUTH names the file `opencode auth login`
+// wrote (auth.json in OpenCode's data folder): every server gets a copy.
 
 func realOpenCode() string { return os.Getenv("MOCKLOR_OPENCODE") }
 
@@ -53,6 +55,11 @@ func serveReal(program, name, workspace string, stderr io.Writer) int {
 		return fail(err)
 	}
 	own := filepath.Join(home(), name+".opencode")
+	if from := os.Getenv("MOCKLOR_OPENCODE_AUTH"); from != "" {
+		if err := signIn(from, filepath.Join(own, "data")); err != nil {
+			return fail(err)
+		}
+	}
 	env := setEnv(os.Environ(), map[string]string{
 		"PATH":                          filepath.Join(folder, "bin") + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"EFP_DESKTOP_HOME":              folder, // where the tools' commands find Spark (internal/hosttools/shim.go)
@@ -91,6 +98,23 @@ func serveReal(program, name, workspace string, stderr io.Writer) int {
 	_ = os.WriteFile(filepath.Join(home(), name+".pid"), []byte(strconv.Itoa(cmd.Process.Pid)), 0o600)
 	_ = cmd.Wait()
 	return 0
+}
+
+// signIn gives a server the sign-in of an OpenCode on this machine, in the
+// data folder it is started with. It is a copy, as each sandbox has its own:
+// a server that renews the sign-in does not renew it for the others, so a
+// run has to end before the sign-in does. It is a file and not a variable of
+// the environment, which every command an assistant runs would be given.
+func signIn(from, data string) error {
+	content, err := os.ReadFile(from)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(data, "opencode")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "auth.json"), content, 0o600)
 }
 
 // realConfig is the configuration Spark wrote for the server, as a server on

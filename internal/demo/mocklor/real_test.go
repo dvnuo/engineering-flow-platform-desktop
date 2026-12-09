@@ -55,3 +55,22 @@ func TestARealServerReadsSparksConfigurationAsThisMachineHasIt(t *testing.T) {
 		t.Fatalf("with no configuration: %q, %v", data, err)
 	}
 }
+
+func TestARealServerIsGivenACopyOfASignIn(t *testing.T) {
+	from := filepath.Join(t.TempDir(), "auth.json")
+	if err := os.WriteFile(from, []byte(`{"openai":{"type":"oauth"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(t.TempDir(), "data")
+	if err := signIn(from, data); err != nil {
+		t.Fatal(err)
+	}
+	// Where OpenCode looks for it under the data folder it is started with.
+	got, err := os.ReadFile(filepath.Join(data, "opencode", "auth.json"))
+	if err != nil || string(got) != `{"openai":{"type":"oauth"}}` {
+		t.Fatalf("the server's copy: %q, %v", got, err)
+	}
+	if err := signIn(filepath.Join(t.TempDir(), "none.json"), data); err == nil {
+		t.Fatal("a sign-in that is not there was given")
+	}
+}
