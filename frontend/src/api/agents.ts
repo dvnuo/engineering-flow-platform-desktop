@@ -33,6 +33,15 @@ export interface MainView {
   session: string;
 }
 
+/** Something the member asked their main assistant to keep: a preference or a convention, in a sentence. */
+export interface Note {
+  id: string;
+  text: string;
+  made: string;
+  /** Who wrote it down: the main assistant when asked, or the member in Spark. */
+  by: 'assistant' | 'member';
+}
+
 export type ErrandState = 'starting' | 'working' | 'waiting' | 'done' | 'failed' | 'stopped';
 
 /** A piece of work the main assistant handed to another assistant: a conversation of that assistant's. */

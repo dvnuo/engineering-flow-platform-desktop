@@ -1160,4 +1160,12 @@ export const hant: typeof hans = {
   errandWaitsFor: '主助理交給它的「{title}」，它要先問你才能繼續。',
   errandWaitsAsks: '它在自己的對話裏有問題要問你。',
   errandWaitsOpen: '打開它的對話',
+  notes: '替你記着的',
+  notesNone: '還沒有。告訴主助理要記住甚麼（「以後都……」），或者在這裏寫一條。',
+  notesAdd: '寫一條筆記',
+  notesAddHint: '一句話，主助理從此照着做',
+  notesKeep: '記下',
+  notesForget: '忘掉這條筆記',
+  notesByYou: '你寫的',
+  notesByAssistant: '主助理記下的',
 };

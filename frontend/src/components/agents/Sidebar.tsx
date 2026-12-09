@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import type { AgentView, Errand, SearchHit, SearchResult, Session } from '../../api';
+import type { AgentView, Errand, Note, SearchHit, SearchResult, Session } from '../../api';
 import { api } from '../../api';
 import {
-  agentOf, chatKey, connect, fail, inOrder, mainShown, moveSession, newChat, openDialog, openErrand, openFound, openMain, openSession, openWindow, orderByTime,
+  addNote, agentOf, chatKey, connect, fail, forgetNote, inOrder, mainShown, moveSession, newChat, openDialog, openErrand, openFound, openMain, openSession, openWindow, orderByTime,
   pinSession, refreshAgents, renameSession, selectAgent, sessionTitle, splitPinned, stopAgent, unpinSession, useStore, useT, type Chat, type SessionsOf,
 } from '../../store';
 import type { Key } from '../../i18n';
@@ -191,6 +191,65 @@ function ErrandMark({ state }: { state: Errand['state'] }) {
  * conversation of the assistant that works on it, and opens as that: there
  * the member reads what was done, and answers what that assistant asks.
  */
+/**
+ * The member's notes: what they asked the main assistant to keep, which it
+ * is shown on every turn. They are the member's to read, to write and to
+ * forget here, whatever the assistant did with them.
+ */
+function Notes() {
+  const t = useT();
+  const notes = useStore((s) => s.notes);
+  const [writing, setWriting] = useState(false);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const keep = async () => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    const kept = await addNote(text.trim());
+    setBusy(false);
+    if (kept) {
+      setText('');
+      setWriting(false);
+    }
+  };
+  const row = (n: Note) => (
+    <div key={n.id} className="note" data-note={n.id} title={`${n.text}\n${t(n.by === 'member' ? 'notesByYou' : 'notesByAssistant')} · ${n.made.slice(0, 10)}`}>
+      <span className="note-text">{n.text}</span>
+      <button type="button" className="icon-btn sm note-forget" aria-label={t('notesForget')} title={t('notesForget')} onClick={() => void forgetNote(n.id)}>
+        <IconX size={13} />
+      </button>
+    </div>
+  );
+  return (
+    <>
+      <div className="side-label">
+        <span>{t('notes')}</span>
+        <span className="grow" />
+        <button type="button" className="icon-btn sm" aria-label={t('notesAdd')} title={t('notesAdd')} onClick={() => setWriting(!writing)}><IconPlus size={14} /></button>
+      </div>
+      {notes.length === 0 && !writing && <div className="session-empty flat">{t('notesNone')}</div>}
+      {notes.map(row)}
+      {writing && (
+        <form className="note-write" onSubmit={(e) => { e.preventDefault(); void keep(); }}>
+          <textarea
+            autoFocus rows={2} value={text} maxLength={400} placeholder={t('notesAddHint')} aria-label={t('notesAdd')}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void keep();
+              } else if (e.key === 'Escape') {
+                setWriting(false);
+              }
+            }}
+          />
+          <button type="submit" className="btn sm primary" disabled={!text.trim() || busy}>{t('notesKeep')}</button>
+        </form>
+      )}
+    </>
+  );
+}
+
 function MainPane({ name }: { name: string }) {
   const t = useT();
   const agent = useStore((s) => agentOf(s, name));
@@ -254,6 +313,7 @@ function MainPane({ name }: { name: string }) {
             {going.map(row)}
             {ended.length > 0 && <div className="session-group flat">{t('errandsEnded')}</div>}
             {ended.map(row)}
+            <Notes />
           </>
         )}
       </div>

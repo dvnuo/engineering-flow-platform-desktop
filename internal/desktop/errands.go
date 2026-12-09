@@ -855,6 +855,13 @@ func (a *App) tellMain(st *store.Store, e store.Errand) bool {
 	if e.Reply != "" {
 		reply = fmt.Sprintf(w.errandReply, e.Agent, e.ID) + "\n\n" + e.Reply
 	}
+	// The main assistant's own stop sends no message (stopErrand): one that
+	// was stopped and is told of here was stopped where it ran. A model that
+	// is not told so starts the work again.
+	if e.State == store.ErrandStopped {
+		reply = strings.TrimSpace(w.errandStoppedBy + "\n\n" + reply)
+	}
+	a.mainTold.Store(true) // what the turn does now is at another assistant's word
 	if err := h.SendNote(session.ID, fmt.Sprintf(w.errandReplyTitle, e.Agent), shown.String(), reply, main.Model, main.Effort); err != nil {
 		return false
 	}

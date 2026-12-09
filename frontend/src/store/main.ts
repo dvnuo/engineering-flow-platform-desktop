@@ -4,7 +4,7 @@
 // Agents view, not in its place: the rail opens it from its own entry, and
 // the other assistants are talked to as before.
 
-import { api, type AgentView, type Errand, type MainView } from '../api';
+import { api, type AgentView, type Errand, type MainView, type Note } from '../api';
 import { selectAgent } from './agents';
 import { loadSessions, moveDraft } from './chats';
 import { agentOf, fail, set, state, t, toast, type State } from './core';
@@ -102,4 +102,38 @@ export async function loadErrands() {
 
 export function putErrands(list: Errand[]) {
   if (!state.single) set({ errands: list });
+}
+
+/** The member's notes: what they asked the main assistant to keep. */
+export async function loadNotes() {
+  if (state.single) return; // the main window lists them
+  try {
+    set({ notes: await api.ListNotes() });
+  } catch {
+    // Spark's own list: nothing for the member to do
+  }
+}
+
+export function putNotes(list: Note[]) {
+  if (!state.single) set({ notes: list });
+}
+
+/** Keeps a note the member wrote; false when it was refused, and they are told why. */
+export async function addNote(text: string): Promise<boolean> {
+  try {
+    await api.AddNote(text);
+    return true;
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+}
+
+export async function forgetNote(id: string) {
+  try {
+    await api.ForgetNote(id);
+  } catch (e) {
+    fail(e);
+    void loadNotes();
+  }
 }

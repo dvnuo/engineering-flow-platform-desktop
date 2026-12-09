@@ -672,6 +672,9 @@ func (r *scheduleRun) send(h *chat.Hub, session, text string) error {
 		agent, _ := r.st.Agent(r.s.Agent)
 		model, effort = agent.Model, agent.Effort
 	}
+	if r.a.isMain(r.s.Agent) {
+		r.a.mainTold.Store(true) // a schedule's prompt, not the member's message of now
+	}
 	return h.Send(session, text, model, effort)
 }
 

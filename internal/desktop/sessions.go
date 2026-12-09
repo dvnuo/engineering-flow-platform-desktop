@@ -115,6 +115,9 @@ func (a *App) SendMessage(agent, sessionID, text, model, effort string) error {
 	if err != nil {
 		return err
 	}
+	if a.isMain(agent) {
+		a.mainTold.Store(false) // the member speaks: what the turn does is at their word
+	}
 	return h.Send(sessionID, text, model, effort)
 }
 

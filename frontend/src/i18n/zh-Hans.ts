@@ -1159,4 +1159,12 @@ export const hans = {
   errandWaitsFor: '主助理交给它的「{title}」，它要先问你才能继续。',
   errandWaitsAsks: '它在自己的对话里有问题要问你。',
   errandWaitsOpen: '打开它的对话',
+  notes: '替你记着的',
+  notesNone: '还没有。告诉主助理要记住什么（「以后都……」），或者在这里写一条。',
+  notesAdd: '写一条笔记',
+  notesAddHint: '一句话，主助理从此照着做',
+  notesKeep: '记下',
+  notesForget: '忘掉这条笔记',
+  notesByYou: '你写的',
+  notesByAssistant: '主助理记下的',
 };

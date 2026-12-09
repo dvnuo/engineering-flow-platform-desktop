@@ -270,6 +270,13 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .main-row { margin: 0 8px 4px; }
 .session.errand { padding-left: 5px; gap: 6px; cursor: default; }
 .session-group.flat { padding-left: 8px; }
+.note { display: flex; align-items: flex-start; gap: 4px; padding: 4px 4px 4px 8px; border-radius: 7px; font-size: 12.5px; line-height: 1.4; color: var(--text); }
+.note:hover { background: var(--hover); }
+.note-text { flex: 1 1 auto; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.note-forget { flex: 0 0 auto; visibility: hidden; }
+.note:hover .note-forget, .note-forget:focus-visible { visibility: visible; }
+.note-write { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; padding: 4px 4px 8px 8px; }
+.note-write textarea { width: 100%; resize: vertical; font: inherit; font-size: 12.5px; padding: 5px 7px; border-radius: 7px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); }
 .errand-who { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--faint); }
 .activity.bad { color: var(--bad); }
 /* What a search of the conversations found: the title, and a piece of the first message with the words. */

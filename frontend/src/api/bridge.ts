@@ -1,6 +1,6 @@
 // How the page reaches the Go side: the methods it calls and the events it hears.
 
-import type { AgentKitView, AgentList, AgentView, Command, Errand, MainView, Models } from './agents';
+import type { AgentKitView, AgentList, AgentView, Command, Errand, MainView, Models, Note } from './agents';
 import type { Environment, Settings, UpdateState, WindowTarget } from './app';
 import type {
   AppAnswer, AppDraft, AppGrant, AppList, AppOpening, AppVisibility, ManagedApp, ManagedView, Published, PublishReady,
@@ -44,6 +44,11 @@ export interface Api {
   SetMainAssistant(name: string, session: string): Promise<MainView>;
   /** What the main assistant handed to the others, the latest first. */
   ListErrands(): Promise<Errand[]>;
+  /** What the member asked their main assistant to keep, oldest first. */
+  ListNotes(): Promise<Note[]>;
+  /** Keeps a note the member wrote; what looks like a credential is refused. */
+  AddNote(text: string): Promise<Note>;
+  ForgetNote(id: string): Promise<void>;
   ListSessions(agent: string): Promise<SessionList>;
   CreateSession(agent: string): Promise<Session>;
   RenameSession(agent: string, id: string, title: string): Promise<void>;

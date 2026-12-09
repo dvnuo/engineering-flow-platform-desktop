@@ -22,7 +22,7 @@
 
 import type {
   AgentChoice, AgentView, Api, AppCard, AppDraft, AppList, AppOpening, AppRelease, AppTask, AppVisibility, Attachment,
-  ConnectorForm, Environment, Errand, FormField, FormItem, FormRows, FormValue, MainView, ManagedApp, ManagedView, McpServer, Message, Part,
+  ConnectorForm, Environment, Errand, FormField, FormItem, FormRows, FormValue, MainView, ManagedApp, ManagedView, McpServer, Message, Note, Part,
   Permission, Published, PublishReady, PublishStep, QuestionRequest, SearchHit, SearchResult, Session,
   Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState, WindowTarget,
 } from '../api';
@@ -314,6 +314,20 @@ function transcript(agent: string, c: Conversation): Transcript {
 // --- the main assistant: one conversation, and what it hands to the others ---
 
 let errands: Errand[] = [];
+let notes: Note[] = [];
+
+/** What looks like a credential is no note, as in Spark itself. */
+const secretLike = (text: string) => /\b(sk|pk)[-_][A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|(password|api[ _-]?key|token|密码|密碼)\s*(is|=|:|是)\s*\S*\d\S*/i.test(text);
+
+function keepNote(text: string, by: Note['by']): Note {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) throw 'the note is empty';
+  if (secretLike(clean)) throw 'that looks like a password or a key, and a note is no place for one. Nothing was kept.';
+  const note: Note = { id: Math.random().toString(16).slice(2, 6).padEnd(4, '0'), text: clean, made: new Date().toISOString(), by };
+  notes = [...notes, note];
+  emit('notes:changed', notes);
+  return note;
+}
 
 const mainView = (): MainView => {
   const main = agents.find((a) => a.main);
@@ -462,6 +476,17 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
     // What an errand came to, sent by Spark: the main assistant tells the member.
     const who = /assistant “([^”]+)”\.\)/.exec(text)?.[1] ?? '';
     await stream('text', `**${who}** 做完了交办的工作，它的回复折叠在上面那条消息下面。它的对话里有完整的过程，需要的文件可以用 \`efp assistant fetch\` 取回。`);
+  } else if (lead && /^(请|請)?(记住|記住|以后|以後)|^(please )?remember\b|^from now on\b/i.test(text.trim())) {
+    // Something to keep: efp memory writes the note, and Spark shows it under the main assistant.
+    const wish = text.trim().replace(/^(请|請)?(记住|記住)[：:，,\s]*/, '').replace(/^(please )?remember( that)?[:,\s]*/i, '');
+    try {
+      const note = keepNote(wish, 'assistant');
+      await tool('bash', `efp memory add "${wish}"`, `Kept as note ${note.id}: ${note.text}\nTell the member what you kept. They see their notes in Spark, under the main assistant.\n`);
+      if (!c.stop) await stream('text', zh ? `记下了：「${note.text}」它在左边“替你记着的”里，随时可以忘掉。` : `Kept: “${note.text}” It is on the left under “Kept for you”, where you can forget it any time.`);
+    } catch (e) {
+      await tool('bash', `efp memory add "${wish}"`, `efp memory: ${String(e)}\n`);
+      if (!c.stop) await stream('text', zh ? '这看起来像密码或密钥，我没有记下：笔记每一轮都会给模型看。请把它放到连接器的设置里。' : 'That looks like a password or a key, so I kept nothing: a note is shown to the model on every turn. A connector’s settings are the place for it.');
+    }
   } else if (lead && /交给|交給|交办|交辦|委派|hand (it|this|that) (over|to)|hand over|delegate/i.test(text)) {
     // Work for another assistant: efp assistant hands it over and returns at once.
     const others = agents.filter((a) => a.managed && !a.main);
@@ -1377,6 +1402,13 @@ const mock: Api = {
     return mainView();
   },
   async ListErrands() { return errands; },
+  async ListNotes() { return notes; },
+  async AddNote(text) { return keepNote(text, 'member'); },
+  async ForgetNote(id) {
+    if (!notes.some((n) => n.id === id)) throw 'that note is no longer there';
+    notes = notes.filter((n) => n.id !== id);
+    emit('notes:changed', notes);
+  },
   async SetAgentModel(name, model) { setChoice({ name, model }); },
   async SetAgentEffort(name, effort) { setChoice({ name, effort: effort.trim() }); },
   async ListSessions(agent) {

@@ -1158,4 +1158,12 @@ export const en: typeof hans = {
   errandWaitsFor: 'It asks before it goes on with “{title}”, which the main assistant handed to it.',
   errandWaitsAsks: 'It has a question for you in its conversation.',
   errandWaitsOpen: 'Open its conversation',
+  notes: 'Kept for you',
+  notesNone: 'Nothing yet. Tell the main assistant what to remember (“from now on, …”), or write a note here.',
+  notesAdd: 'Write a note',
+  notesAddHint: 'One sentence the main assistant follows from now on',
+  notesKeep: 'Keep',
+  notesForget: 'Forget this note',
+  notesByYou: 'written by you',
+  notesByAssistant: 'kept by the main assistant',
 };
