@@ -147,7 +147,8 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
 
   // Everything "/" can call: the app's own commands, then what the server lists.
   const entries = useMemo(() => {
-    const own: Entry[] = builtIns.filter((c) => !(c.mainOnly && single)).map((c) => ({
+    // Typed all the same, a command that would make another conversation says why it does not.
+    const own: Entry[] = builtIns.filter((c) => !(c.mainOnly && single) && !(c.another && agent.main)).map((c) => ({
       name: c.name, about: t(c.about), takes: c.takes ? t(c.takes) : '', group: 'slashCommands', also: c.aliases ?? [], own: c,
     }));
     const taken = new Set(builtIns.flatMap((c) => [c.name, ...(c.aliases ?? [])]));
@@ -155,7 +156,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
       .filter((c) => !taken.has(c.name.toLowerCase()))
       .map((c) => ({ name: c.name, about: c.description, takes: '', group: groupOf(c.source), also: [] }));
     return [...own, ...served];
-  }, [commands, lang, single]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [commands, lang, single, agent.main]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The menu shows while the box holds only "/" and part of a name.
   const typed = /^\/([\w.:-]*)$/.exec(text);

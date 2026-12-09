@@ -24,14 +24,29 @@ func (a *App) ListSessions(agent string) (SessionList, error) {
 		return SessionList{Sessions: []opencode.Session{}}, err
 	}
 	list, live := h.Sessions()
+	if info, ok := a.data().Agent(agent); ok && info.Main {
+		// The main assistant has one conversation; what else its sandbox
+		// holds is shown again when it is no longer the main one.
+		one := []opencode.Session{}
+		for _, s := range list {
+			if s.ID == info.MainSession {
+				one = append(one, s)
+			}
+		}
+		list = one
+	}
 	return SessionList{Sessions: list, Live: live}, nil
 }
 
-// CreateSession starts a conversation.
+// CreateSession starts a conversation. The main assistant has one: asked for
+// another, it gives that one, made now when there was none.
 func (a *App) CreateSession(agent string) (opencode.Session, error) {
 	h, err := a.hub(agent)
 	if err != nil {
 		return opencode.Session{}, err
+	}
+	if a.isMain(agent) {
+		return a.mainConversation(h, agent)
 	}
 	return h.CreateSession()
 }
@@ -55,6 +70,9 @@ func (a *App) DeleteSession(agent, id string) error {
 	if err != nil {
 		return err
 	}
+	if info, ok := a.data().Agent(agent); ok && info.Main && info.MainSession == id {
+		return errors.New("this is the main assistant's one conversation; it goes when another assistant is made the main one")
+	}
 	return h.DeleteSession(id)
 }
 
@@ -65,7 +83,17 @@ func (a *App) SearchChats(agent, query string) (chat.SearchResult, error) {
 	if err != nil {
 		return chat.SearchResult{Agent: agent, Query: query, Hits: []chat.SearchHit{}}, err
 	}
-	return h.Search(query), nil
+	found := h.Search(query)
+	if info, ok := a.data().Agent(agent); ok && info.Main {
+		hits := []chat.SearchHit{}
+		for _, hit := range found.Hits {
+			if hit.SessionID == info.MainSession {
+				hits = append(hits, hit)
+			}
+		}
+		found.Hits = hits
+	}
+	return found, nil
 }
 
 // GetTranscript returns a conversation.
@@ -217,6 +245,9 @@ func (a *App) RedoSession(agent, id string) (bool, error) {
 func (a *App) ForkSession(agent, id, before string) (opencode.Session, error) {
 	h, err := a.hub(agent)
 	if err != nil {
+		return opencode.Session{}, err
+	}
+	if err := a.refuseSecond(agent); err != nil {
 		return opencode.Session{}, err
 	}
 	return h.Fork(id, before)

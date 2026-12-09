@@ -9,7 +9,8 @@
 // no Portal is set), ?apps=none|off|fail and ?tasks=none|fail change what the
 // Portal's lists hold, ?kit=error|pending shows an agent's instructions and
 // skills in those states, ?boot=<ms> holds the start that long to show the
-// splash (?boot=fail: the start fails). An app being made is tried beside its
+// splash (?boot=fail: the start fails), ?main=1 starts with the first
+// assistant as the main one (ask it to hand something over). An app being made is tried beside its
 // assistant's conversation with Spark's real helper in it; window.mockAppDev(op,
 // args) asks of it what the assistant's efp app would, and window.mockAppTouch()
 // stands for a change of its files.
@@ -21,7 +22,7 @@
 
 import type {
   AgentChoice, AgentView, Api, AppCard, AppDraft, AppList, AppOpening, AppRelease, AppTask, AppVisibility, Attachment,
-  ConnectorForm, Environment, FormField, FormItem, FormRows, FormValue, ManagedApp, ManagedView, McpServer, Message, Part,
+  ConnectorForm, Environment, Errand, FormField, FormItem, FormRows, FormValue, MainView, ManagedApp, ManagedView, McpServer, Message, Part,
   Permission, Published, PublishReady, PublishStep, QuestionRequest, SearchHit, SearchResult, Session,
   Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState, WindowTarget,
 } from '../api';
@@ -50,10 +51,12 @@ const environment = (): Environment => ({
   browser: query.get('browser') !== 'none', signIn: true,
 });
 
+const notMain = { main: false, mainSession: '' };
+
 export let agents: AgentView[] = query.get('empty') ? [] : [
-  { name: 'opencode-lor-work', workspace: 'C:\\workspace\\lor-work', model: '', effort: '', kit: { kind: 'folder', folder: 'C:\\workspace\\team-kit' }, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {} },
-  { name: 'opencode-billing-service', workspace: 'C:\\workspace\\billing-service', model: '', effort: '', kit: none, managed: true, sandbox: 'stopped', state: 'stopped', detail: '', fields: {} },
-  { name: 'scratch-sandbox', workspace: '', model: '', effort: '', kit: none, managed: false, sandbox: 'stopped', state: 'stopped', detail: '', fields: { workspace: 'C:\\workspace\\scratch' } },
+  { name: 'opencode-lor-work', workspace: 'C:\\workspace\\lor-work', model: '', effort: '', kit: { kind: 'folder', folder: 'C:\\workspace\\team-kit' }, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {}, ...notMain, main: query.get('main') === '1' },
+  { name: 'opencode-billing-service', workspace: 'C:\\workspace\\billing-service', model: '', effort: '', kit: none, managed: true, sandbox: 'stopped', state: 'stopped', detail: '', fields: {}, ...notMain },
+  { name: 'scratch-sandbox', workspace: '', model: '', effort: '', kit: none, managed: false, sandbox: 'stopped', state: 'stopped', detail: '', fields: { workspace: 'C:\\workspace\\scratch' }, ...notMain },
 ];
 
 interface Conversation {
@@ -246,12 +249,18 @@ const commands = [
   { name: 'write-tests', description: '给指定的代码写单元测试', source: 'skill' },
 ].map((c) => ({ ...c, ...leadOf(templates[c.name]) }));
 
+/** What Spark sends with a message of its own, by the message's text: what it is called, and what it says. */
+const carriedWith = new Map<string, { title: string; text: string }>();
+
 /**
  * A user's message as it comes back: a skill goes with what was typed, in a
  * part of its own (as Spark sends it); another command's message is its
  * whole template with the words put in (as OpenCode runs it).
  */
 function userParts(text: string): Part[] {
+  // A message of Spark's own carries what goes with it in a part the conversation folds away.
+  const carried = carriedWith.get(text);
+  if (carried) return [{ id: id('prt'), type: 'text', text }, { id: id('prt'), type: 'note', ...carried }];
   const m = /^\/([\w.:-]+)(?:\s+([\s\S]*))?$/.exec(text.trim());
   const c = m ? commands.find((x) => x.name === m[1]) : undefined;
   if (!m || !c) return [{ id: id('prt'), type: 'text', text }];
@@ -300,6 +309,70 @@ async function startAgent(name: string) {
 
 function transcript(agent: string, c: Conversation): Transcript {
   return { agent, sessionId: c.session.id, messages: c.messages, busy: c.busy, permissions: c.permissions, questions: c.questions, live: true };
+}
+
+// --- the main assistant: one conversation, and what it hands to the others ---
+
+let errands: Errand[] = [];
+
+const mainView = (): MainView => {
+  const main = agents.find((a) => a.main);
+  return { name: main?.name ?? '', session: main?.mainSession ?? '' };
+};
+
+function newConversation(agent: string, title: string): Conversation {
+  const session: Session = { id: id('ses'), title, created: Date.now(), updated: Date.now() };
+  const c: Conversation = { session, messages: [], busy: false, stop: false, waiting: new Map(), permissions: [], asking: new Map(), questions: [] };
+  conversations(agent).set(session.id, c);
+  return c;
+}
+
+/** The main assistant's one conversation, made when there is none; it is called after the assistant. */
+function mainConversation(agent: string): Conversation {
+  const known = conversations(agent).get(agents.find((a) => a.name === agent)?.mainSession ?? '');
+  if (known) return known;
+  const c = newConversation(agent, agent);
+  agents = agents.map((a) => (a.name === agent ? { ...a, mainSession: c.session.id } : a));
+  emit('chat:session', { agent, session: c.session, removed: false });
+  emit('main:changed', mainView());
+  return c;
+}
+
+/**
+ * Hands a piece of work to another assistant, as efp assistant send does: a
+ * conversation of that assistant's, whose reply Spark sends into the main
+ * assistant's conversation when the turn has ended.
+ */
+function handOver(main: string, to: string, title: string, brief: string): Errand {
+  const now = new Date().toISOString();
+  const errand: Errand = { id: Math.random().toString(16).slice(2, 8).padEnd(6, '0'), from: main, agent: to, session: '', title, started: now, sent: now, turns: 1, state: 'starting', told: false };
+  const put = (patch: Partial<Errand>) => {
+    errands = errands.map((e) => (e.id === errand.id ? { ...e, ...patch } : e));
+    emit('errands:changed', errands);
+  };
+  errands = [errand, ...errands];
+  put({});
+  void (async () => {
+    void startAgent(to);
+    for (let i = 0; i < 100 && agents.find((a) => a.name === to)?.state !== 'ready'; i++) await sleep(200);
+    if (agents.find((a) => a.name === to)?.state !== 'ready') {
+      put({ state: 'failed', error: `${to} could not be started`, ended: new Date().toISOString(), told: true });
+      return;
+    }
+    const c = newConversation(to, `${main} · ${title}`);
+    emit('chat:session', { agent: to, session: c.session, removed: false });
+    put({ session: c.session.id, state: 'working' });
+    await turn(to, c, `${brief}\n\n(Sent by the member's main assistant “${main}”.)`, '');
+    const reply = c.messages.filter((m) => m.role === 'assistant').flatMap((m) => m.parts).filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n').trim();
+    put({ state: c.stop ? 'stopped' : 'done', ended: new Date().toISOString(), told: true });
+    const lead = agents.find((a) => a.name === main && a.main);
+    if (!lead || lead.state !== 'ready') return;
+    // One line of what came of it; what the assistant said goes folded under it.
+    const told = `Errand ${errand.id} “${title}” ${c.stop ? `was stopped before ${to} had finished.` : `is done: ${to} has replied.`}\n\n(Sent by Spark for the assistant “${to}”.)`;
+    if (reply) carriedWith.set(told, { title: `What ${to} replied`, text: reply });
+    void mock.SendMessage(main, mainConversation(main).session.id, told, '', '');
+  })();
+  return errand;
 }
 
 async function turn(agent: string, c: Conversation, text: string, model: string, effort = '') {
@@ -376,7 +449,35 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
 
   await sleep(500);
   const zh = /[一-鿿]/.test(text);
-  if (/每天|每日|every (morning|day)/i.test(text) && !/由定时任务|由定時任務|sent by the schedule/i.test(text)) {
+  const lead = agents.find((a) => a.name === agent)?.main === true;
+  if (lead && /\(Sent by Spark for the assistant/.test(text)) {
+    // What an errand came to, sent by Spark: the main assistant tells the member.
+    const who = /assistant “([^”]+)”\.\)/.exec(text)?.[1] ?? '';
+    await stream('text', `**${who}** 做完了交办的工作，它的回复折叠在上面那条消息下面。它的对话里有完整的过程，需要的文件可以用 \`efp assistant fetch\` 取回。`);
+  } else if (lead && /交给|交給|交办|交辦|委派|hand (it|this|that) (over|to)|hand over|delegate/i.test(text)) {
+    // Work for another assistant: efp assistant hands it over and returns at once.
+    const others = agents.filter((a) => a.managed && !a.main);
+    await stream('reasoning', zh ? '这件事交给别的助手做：先看有哪些助手，再用 efp assistant send 交办，不等它。' : 'This goes to another assistant: see who there is, then hand it over with efp assistant send, without waiting.');
+    await tool('bash', 'efp assistant list', others.length
+      ? others.map((a) => `${a.name}  ${a.state === 'ready' ? 'connected' : 'stopped (Spark starts it for an errand)'}\n    project: ${a.workspace}`).join('\n') + '\n'
+      : 'The member has no other assistant.\n');
+    if (c.stop) {
+      // stopped meanwhile
+    } else if (others.length === 0) {
+      await stream('text', zh ? '现在没有其他助手可以交办。可以先在“助手”里新建一个。' : 'There is no other assistant to hand this to. Add one under Assistants first.');
+    } else {
+      const to = others[0].name;
+      const title = text.replace(/\s+/g, ' ').slice(0, 40);
+      const errand = handOver(agent, to, title, text);
+      await tool('bash', `efp assistant send ${to} "${title}"`,
+        `Handed to ${to} as errand ${errand.id} "${title}". Spark sends its reply into your conversation when the work is done: do not wait for it, poll it or sleep.\n`);
+      if (!c.stop) {
+        await stream('text', zh
+          ? `我把这件事交给了 **${to}**（交办 ${errand.id}）。它做完后，结果会回到这个对话里。`
+          : `I handed this to **${to}** (errand ${errand.id}). Its result comes back into this conversation when it is done.`);
+      }
+    }
+  } else if (/每天|每日|every (morning|day)/i.test(text) && !/由定时任务|由定時任務|sent by the schedule/i.test(text)) {
     // Something to do every day: efp schedule proposes it, and the card under this turn confirms it.
     await stream('reasoning', zh ? '这是定时要做的事：用 efp schedule 提议，成员确认后才开始。不能用 crontab。' : 'This is for a schedule: propose it with efp schedule, which starts once the member confirms. Not crontab.');
     const prompt = zh
@@ -1077,7 +1178,7 @@ const mock: Api = {
     const choice = checkKit(kit);
     await sleep(1800);
     if (/fail/.test(name)) throw 'lor run: exit status 1: this command needs an interactive terminal';
-    const view: AgentView = { name, workspace, model: '', effort: '', kit: choice, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {} };
+    const view: AgentView = { name, workspace, model: '', effort: '', kit: choice, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {}, ...notMain };
     agents = [...agents, view];
     void startAgent(name);
     return view;
@@ -1253,23 +1354,39 @@ const mock: Api = {
   },
   async StartAgent(name) { void startAgent(name); },
   async StopAgent(name) { await sleep(400); setAgent(name, { state: 'stopped', detail: '', sandbox: 'stopped' }); },
-  async RemoveAgent(name) { agents = agents.filter((a) => a.name !== name); },
+  async RemoveAgent(name) {
+    const was = agents.find((a) => a.name === name)?.main;
+    agents = agents.filter((a) => a.name !== name);
+    if (was) emit('main:changed', mainView());
+  },
+  async SetMainAssistant(name, session) {
+    await sleep(200);
+    if (name && !agents.some((a) => a.name === name && a.managed)) throw `no assistant named "${name}"`;
+    if (name && agents.find((a) => a.name === name)?.main) return mainView();
+    const known = name && session && conversations(name).has(session) ? session : '';
+    agents = agents.map((a) => ({ ...a, main: !!name && a.name === name, mainSession: a.name === name ? known : '' }));
+    emit('main:changed', mainView());
+    return mainView();
+  },
+  async ListErrands() { return errands; },
   async SetAgentModel(name, model) { setChoice({ name, model }); },
   async SetAgentEffort(name, effort) { setChoice({ name, effort: effort.trim() }); },
   async ListSessions(agent) {
-    const list = [...conversations(agent).values()].map((c) => c.session).sort((a, b) => b.updated - a.updated);
-    return { sessions: list, live: agents.find((a) => a.name === agent)?.state === 'ready' };
+    const lead = agents.find((a) => a.name === agent);
+    const list = [...conversations(agent).values()].map((c) => c.session).sort((a, b) => b.updated - a.updated)
+      .filter((x) => !lead?.main || x.id === lead.mainSession); // the main assistant lists its one conversation
+    return { sessions: list, live: lead?.state === 'ready' };
   },
   async CreateSession(agent) {
     await sleep(400); // as long as the sandbox takes, so a second message can come in meanwhile
-    const session: Session = { id: id('ses'), title: 'New session - ' + new Date().toISOString(), created: Date.now(), updated: Date.now() };
-    conversations(agent).set(session.id, {
-      session, messages: [], busy: false, stop: false, waiting: new Map(), permissions: [], asking: new Map(), questions: [],
-    });
-    return session;
+    if (agents.find((a) => a.name === agent)?.main) return mainConversation(agent).session; // never a second one
+    return newConversation(agent, 'New session - ' + new Date().toISOString()).session;
   },
   async RenameSession(agent, sessionId, title) { find(agent, sessionId).session.title = title; },
-  async DeleteSession(agent, sessionId) { conversations(agent).delete(sessionId); },
+  async DeleteSession(agent, sessionId) {
+    if (agents.find((a) => a.name === agent)?.mainSession === sessionId) throw 'the main assistant has one conversation, which is not deleted';
+    conversations(agent).delete(sessionId);
+  },
   async SearchChats(agent, q) {
     await sleep(90);
     const result: SearchResult = { agent, query: q, hits: [], pending: 0, fetching: false };
@@ -1410,6 +1527,7 @@ const mock: Api = {
     return true;
   },
   async ForkSession(agent, sessionId, before) {
+    if (agents.find((a) => a.name === agent)?.main) throw 'the main assistant has one conversation: it cannot be copied into another';
     const c = find(agent, sessionId);
     const session: Session = { id: id('ses'), title: `${c.session.title} (fork)`, created: Date.now(), updated: Date.now() };
     const upTo = before || c.session.revert;

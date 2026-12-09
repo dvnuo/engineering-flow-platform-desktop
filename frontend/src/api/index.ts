@@ -6,7 +6,7 @@
 export { api, appWindow, errorText, on, onFileDrop, windowShows, windowTarget } from './bridge';
 export type { Api } from './bridge';
 export type { Environment, Settings, UpdateState, WindowTarget, WindowsOpen } from './app';
-export type { AgentChoice, AgentKitView, AgentList, AgentStatus, AgentView, Command, ConnState, Model, Models } from './agents';
+export type { AgentChoice, AgentKitView, AgentList, AgentStatus, AgentView, Command, ConnState, Errand, ErrandState, MainView, Model, Models } from './agents';
 export type { Attachment, ChatError, Message, MessageUpdate, Part, Permission, PermissionRequest, PermissionResolved, Question, QuestionAsked, QuestionOption, QuestionRequest, QuestionResolved, SearchHit, SearchIndexed, SearchResult, Session, SessionList, SessionStatus, SessionUpdate, Step, Todo, Transcript } from './chat';
 export type { AssistantType, KitChoice, KitSkill, KitStatus, StarterAsk, StarterCard, StarterField, StarterGroup, StarterInput, StarterItem, StarterList, StarterSource } from './kit';
 export type { FileEntry, FileList, Preview, PreviewKind, Sheet, TerminalExit, TerminalOutput, TerminalView } from './panel';

@@ -42,7 +42,8 @@ export function ChatView() {
     );
   }
   const current = sessions?.list.find((s) => s.id === session);
-  const title = current ? sessionTitle(current, t('untitled')) : session ? '' : t('newChat');
+  // The main assistant has one conversation, which is never a new one beside others.
+  const title = current ? sessionTitle(current, t('untitled')) : session ? '' : t(agent.main ? 'mainAssistant' : 'newChat');
   const empty = chat.messages.length === 0 && chat.pending.length === 0;
   const fresh = !session && empty;
 
@@ -57,6 +58,7 @@ export function ChatView() {
                 <div className="home-mark"><Mark size={48} state={agent.state === 'starting' ? 'thinking' : agent.state === 'stopped' ? 'sleep' : 'idle'} /></div>
                 <h1>{t('greeting')}</h1>
                 {starters.welcome && <Welcome agent={agent.name} text={starters.welcome} />}
+                {agent.main && <p className="home-sub">{t('mainGreeting')}</p>}
                 <p className="home-sub">{t('greetingSub', { agent: agent.name, folder: agent.workspace })}</p>
                 <Composer key={`${agentName}\n`} agent={agent} chat={chat} session="" />
                 <Starters key={agentName} agent={agent} cards={starters.cards} />
@@ -416,7 +418,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
               <TurnView
                 key={turn.key} user={turn.user} replies={turn.replies} live={chat.busy && latest}
                 again={latest && !chat.busy && editable && chat.pending.length === 0} editable={editable}
-                forkAt={editable ? after(turn.replies[turn.replies.length - 1]) : null}
+                forkAt={editable && !agent.main ? after(turn.replies[turn.replies.length - 1]) : null}
               />
             );
           })}
@@ -609,6 +611,8 @@ const noCommands: Command[] = [];
 function UserMessage({ message, editable }: { message: Message; editable: boolean }) {
   const t = useT();
   const agent = useStore((s) => s.agent);
+  // A copy would be a second conversation with the main assistant.
+  const main = useStore((s) => agentOf(s, s.agent)?.main === true);
   const commands = useStore((s) => s.commands[agent]) ?? noCommands;
   const [editing, setEditing] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -618,6 +622,9 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
   // The skill the message called, sent with it unseen; or a command OpenCode
   // ran, whose message is the command's whole text: either shows folded.
   const skill = message.parts.find((p) => p.type === 'skill');
+  // What Spark sent with a message of its own, such as what an assistant replied to work handed to it: folded as well.
+  const note = message.parts.find((p) => p.type === 'note');
+  const [noteOpen, setNoteOpen] = useState(false);
   // again is what to copy, change and send again: the command as typed, when it can be told.
   const { ran, typed, again } = skill ? { ran: undefined, typed: body, again: body } : asTyped(body, commands);
   if (editing) {
@@ -651,6 +658,19 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
           )}
         </div>
       )}
+      {note && (
+        <div className={`msg-skill${noteOpen ? ' open' : ''}`} data-note={note.title}>
+          <button type="button" className="msg-skill-head" aria-expanded={noteOpen} data-action="message-note" onClick={() => setNoteOpen(!noteOpen)}>
+            <IconChevron size={12} />
+            <span>{note.title}</span>
+          </button>
+          {noteOpen && (
+            <div className="msg-skill-text">
+              <Markdown text={note.text ?? ''} streaming={false} />
+            </div>
+          )}
+        </div>
+      )}
       <div className="msg-actions">
         <button
           type="button" className="icon-btn sm" title={t('copy')}
@@ -662,12 +682,13 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
           {copied ? <IconCheck size={15} /> : <IconCopy size={15} />}
         </button>
         {/* Files the message carries itself could not go with it again. */}
-        {editable && own.length === 0 && (
+        {/* Nor is a message Spark sent the member's to write again. */}
+        {editable && own.length === 0 && !note && (
           <button type="button" className="icon-btn sm" title={t('editMessage')} data-action="message-edit" onClick={() => setEditing(true)}>
             <IconEdit size={15} />
           </button>
         )}
-        {editable && (
+        {editable && !main && !note && (
           <button
             type="button" className="icon-btn sm" title={t('forkMessage')} data-action="message-fork"
             onClick={() => void forkChat(message.id, { text: again, files })}

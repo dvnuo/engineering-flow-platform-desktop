@@ -1,6 +1,6 @@
 // How the page reaches the Go side: the methods it calls and the events it hears.
 
-import type { AgentKitView, AgentList, AgentView, Command, Models } from './agents';
+import type { AgentKitView, AgentList, AgentView, Command, Errand, MainView, Models } from './agents';
 import type { Environment, Settings, UpdateState, WindowTarget } from './app';
 import type {
   AppAnswer, AppDraft, AppGrant, AppList, AppOpening, AppVisibility, ManagedApp, ManagedView, Published, PublishReady,
@@ -37,6 +37,13 @@ export interface Api {
   SetAgentModel(name: string, model: string): Promise<void>;
   /** An OpenCode variant name, or empty for the model's default. */
   SetAgentEffort(name: string, effort: string): Promise<void>;
+  /**
+   * Makes an assistant the main one, and no other; an empty name leaves none. session is the conversation of its
+   * that goes on as its one; empty for one made with its first message.
+   */
+  SetMainAssistant(name: string, session: string): Promise<MainView>;
+  /** What the main assistant handed to the others, the latest first. */
+  ListErrands(): Promise<Errand[]>;
   ListSessions(agent: string): Promise<SessionList>;
   CreateSession(agent: string): Promise<Session>;
   RenameSession(agent: string, id: string, title: string): Promise<void>;

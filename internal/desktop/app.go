@@ -53,6 +53,11 @@ type App struct {
 
 	choiceMu sync.Mutex // picks of a model or level are stored and told in one order
 
+	mainMu       sync.Mutex      // one making of the main assistant's conversation at a time; see mainassistant.go
+	errandMu     sync.Mutex      // one look at the errands at a time; see errands.go
+	errandStarts map[string]bool // the errands being sent now, by id (under errandMu)
+	errandRead   map[string]bool // the errands whose conversation was read once to see how it stands (under errandMu)
+
 	appsMu    sync.Mutex
 	apps      *appHost            // Spark apps, once one was listed or opened; see apps.go
 	localApps map[string]localApp // apps opened from a folder, by id (under apps.mu)
@@ -111,6 +116,7 @@ func (a *App) startup(ctx context.Context) {
 	go a.watchUpdates(ctx)
 	go a.watchUsage(ctx)
 	go a.watchSchedules(ctx)
+	go a.watchErrands(ctx)
 	if a.main.Settings().StartAtSignIn {
 		go func() { _ = autostart.Set(true) }() // where Spark is now: an update may have moved it
 	}

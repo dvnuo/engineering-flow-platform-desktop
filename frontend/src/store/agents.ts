@@ -3,7 +3,7 @@
 import { api, errorText, type AgentStatus, type AgentView } from '../api';
 import { loadSessions, loadTranscript } from './chats';
 import { loadMcp } from './connectors';
-import { agentOf, chatKey, fail, set, state, t, type View } from './core';
+import { agentOf, chatKey, fail, set, state, t, toast, type View } from './core';
 import { orderByTime } from './order';
 import { markRead } from './windows';
 
@@ -34,6 +34,9 @@ export async function refreshAgents() {
 }
 
 export function selectAgent(name: string, session = '', view: View = 'agents') {
+  // The main assistant has one conversation: whatever opens it, opens that one.
+  const main = agentOf(state, name);
+  if (main?.managed && main.main) session = main.mainSession;
   set({ agent: name, session, view });
   if (session) markRead(chatKey(name, session));
   if (!state.single) localStorage.setItem('efp.agent', name); // what the main window opens on next
@@ -48,7 +51,13 @@ export function selectAgent(name: string, session = '', view: View = 'agents') {
 }
 
 export function newChat() {
-  if (state.agent) set({ session: '', view: 'agents' });
+  if (!state.agent) return;
+  if (agentOf(state, state.agent)?.main) {
+    // Nothing starts a second conversation with the main assistant.
+    toast(t('mainOneChat'));
+    return;
+  }
+  set({ session: '', view: 'agents' });
 }
 
 export function openSession(agent: string, id: string) {

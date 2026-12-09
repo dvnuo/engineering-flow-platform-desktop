@@ -29,6 +29,24 @@ func SkillParts(name, template, arguments, typed string) []map[string]any {
 	}
 }
 
+// NoteMeta is the key of the metadata that marks the part holding what Spark
+// sends with a message of its own, such as what an assistant replied to work
+// handed to it; its value is what the conversation calls the part.
+const NoteMeta = "sparkNote"
+
+// NoteParts is a message Spark sends that carries somebody's words: shown is
+// the message as the conversation shows it, and body goes with it in a
+// synthetic part, which the model reads and the conversation shows folded
+// under the message, under title. Without a body it is the message alone.
+func NoteParts(title, shown, body string) []map[string]any {
+	parts := []map[string]any{{"type": "text", "text": shown}}
+	if strings.TrimSpace(body) != "" {
+		parts = append(parts, map[string]any{"type": "text", "text": body, "synthetic": true,
+			"metadata": map[string]any{NoteMeta: title}})
+	}
+	return parts
+}
+
 // RunsShell says whether a template asks OpenCode to run a shell command when
 // it is used (!`command`): only OpenCode's own command call does that.
 func RunsShell(template string) bool { return shellRef.MatchString(template) }

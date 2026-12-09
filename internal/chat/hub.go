@@ -317,6 +317,11 @@ type Hub struct {
 	// skills come from. It is asked on every connect.
 	Kit KitSource
 
+	// Note, when set before Connect, is what else Spark tells this agent, in
+	// the file that names its tools: the main assistant's part ("" for none).
+	// It is asked whenever that file is written (RefreshTools).
+	Note func() string
+
 	// Usage, when set before Connect, hears what each model request used
 	// once it has ended: from the events, and from every conversation the hub
 	// loads, so the same request comes more than once. It is called without
@@ -863,10 +868,15 @@ func (h *Hub) writeTools() error {
 			}
 		}
 	}
-	return hosttools.WriteCommands(filepath.Join(h.workspace, FolderName), commands)
+	note := ""
+	if h.Note != nil {
+		note = h.Note()
+	}
+	return hosttools.WriteCommands(filepath.Join(h.workspace, FolderName), commands, note)
 }
 
-// RefreshTools brings a connected agent's commands in line with the switches.
+// RefreshTools brings a connected agent's commands in line with the switches,
+// and what Spark tells it besides (Note).
 func (h *Hub) RefreshTools() {
 	h.mu.Lock()
 	live := h.state == StateReady || h.state == StateStarting
@@ -1900,8 +1910,26 @@ func (h *Hub) Send(sessionID, text, model, variant string) error {
 		}
 		parts = opencode.SkillParts(c.Name, c.Template, args, strings.TrimSpace(text))
 	}
-	// A message sent while a turn runs joins it: OpenCode keeps it at once and
-	// the agent reads it when it has finished the step it is on.
+	return h.prompt(ctx, sessionID, parts, model, variant)
+}
+
+// SendNote posts a message Spark sends that carries somebody's words: shown
+// is the message, and body goes with it for the model to read, folded under
+// the message in the conversation, under title (opencode.NoteParts). It is
+// never read as a slash command.
+func (h *Hub) SendNote(sessionID, title, shown, body, model, variant string) error {
+	ctx, cancel, err := h.request()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	return h.prompt(ctx, sessionID, opencode.NoteParts(title, shown, body), model, variant)
+}
+
+// prompt sends a message's parts. A message sent while a turn runs joins it:
+// OpenCode keeps it at once and the agent reads it when it has finished the
+// step it is on.
+func (h *Hub) prompt(ctx context.Context, sessionID string, parts []map[string]any, model, variant string) error {
 	turn, running := h.begin(sessionID)
 	if err := h.oc.PromptParts(ctx, sessionID, parts, model, variant); err != nil {
 		if !running {

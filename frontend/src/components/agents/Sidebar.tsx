@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import type { AgentView, SearchHit, SearchResult, Session } from '../../api';
+import type { AgentView, Errand, SearchHit, SearchResult, Session } from '../../api';
 import { api } from '../../api';
 import {
-  chatKey, connect, fail, inOrder, moveSession, newChat, openDialog, openFound, openSession, openWindow, orderByTime, pinSession, refreshAgents,
-  renameSession, selectAgent, sessionTitle, splitPinned, stopAgent, unpinSession, useStore, useT, type Chat, type SessionsOf,
+  agentOf, chatKey, connect, fail, inOrder, mainShown, moveSession, newChat, openDialog, openErrand, openFound, openMain, openSession, openWindow, orderByTime,
+  pinSession, refreshAgents, renameSession, selectAgent, sessionTitle, splitPinned, stopAgent, unpinSession, useStore, useT, type Chat, type SessionsOf,
 } from '../../store';
 import type { Key } from '../../i18n';
 import {
-  IconBox, IconClock, IconEdit, IconFolder, IconMore, IconPlay, IconPlus, IconPower, IconPushpin, IconRefresh, IconSearch, IconShare, IconTrash, IconWindow,
-  IconX,
+  IconAlert, IconBox, IconCheck, IconClock, IconEdit, IconFolder, IconMore, IconPlay, IconPlus, IconPower, IconPushpin, IconRefresh, IconSearch, IconShare,
+  IconSparkles, IconStop, IconTrash, IconWindow, IconX,
 } from '../../icons';
 import { Menu, Spinner, type MenuItem } from '../Common';
 
@@ -52,22 +52,69 @@ export function stateLabel(agent: AgentView): Key {
   return agent.sandbox === 'missing' ? 'sandboxMissing' : 'stateStopped';
 }
 
-/** The list column of the Agents view: the agents and, under the selected one, its conversations. */
+/**
+ * The list column of the Agents view: the assistants and, under the selected
+ * one, its conversations. While the main assistant's conversation is open it
+ * shows that assistant and what it handed to the others instead; the main
+ * assistant is not among the assistants listed here.
+ */
 export function AgentsPane() {
+  const main = useStore(mainShown);
+  return main ? <MainPane name={main} /> : <AssistantsPane />;
+}
+
+/**
+ * The search of an assistant's conversations, by their titles and by what
+ * was said in them: the box, what it found, and which hit the arrow keys are on.
+ */
+function useSearch(agent: string) {
+  const [query, setQuery] = useState('');
+  const [cursor, setCursor] = useState(0);
+  const found = useFound(agent, query);
+  const hits = found?.hits ?? [];
+  const at = Math.min(cursor, hits.length - 1);
+  useEffect(() => setCursor(0), [query, agent]);
+  return { query, setQuery, found, hits, at, setCursor };
+}
+
+function SearchBox({ agent, search }: { agent: string; search: ReturnType<typeof useSearch> }) {
+  const t = useT();
+  const { query, setQuery, hits, at, setCursor } = search;
+  return (
+    <label className="side-search">
+      <IconSearch size={14} />
+      <input
+        value={query} placeholder={t('searchChats')} aria-label={t('searchChats')} spellCheck={false} data-search disabled={!agent}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          if (e.key === 'Escape') {
+            setQuery('');
+            e.currentTarget.blur();
+          } else if (e.key === 'Enter' && hits[at]) {
+            openFound(agent, hits[at], query);
+          } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && hits.length > 0) {
+            e.preventDefault();
+            setCursor((at + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length);
+          }
+        }}
+      />
+      {query && <button type="button" className="chip-x" aria-label={t('clear')} onClick={() => setQuery('')}><IconX size={12} /></button>}
+    </label>
+  );
+}
+
+function AssistantsPane() {
   const t = useT();
   const agents = useStore((s) => s.agents);
   const agentsError = useStore((s) => s.agentsError);
   const selected = useStore((s) => s.agent);
   const env = useStore((s) => s.env);
-  const managed = agents.filter((a) => a.managed);
+  const managed = agents.filter((a) => a.managed && !a.main);
   const others = agents.filter((a) => !a.managed);
   const usable = !!env && (!!env.lorPath || env.settings.demo);
-  const [query, setQuery] = useState('');
-  const [cursor, setCursor] = useState(0);
-  const found = useFound(selected, query);
-  const hits = found?.hits ?? [];
-  const at = Math.min(cursor, hits.length - 1);
-  useEffect(() => setCursor(0), [query, selected]);
+  const search = useSearch(selected);
+  const { found, at } = search;
 
   return (
     <aside className="pane">
@@ -86,26 +133,7 @@ export function AgentsPane() {
         <span>{t('newChat')}</span>
       </button>
       {/* The selected agent's conversations, by their titles and by what was said in them. */}
-      <label className="side-search">
-        <IconSearch size={14} />
-        <input
-          value={query} placeholder={t('searchChats')} aria-label={t('searchChats')} spellCheck={false} data-search disabled={!selected}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            if (e.key === 'Escape') {
-              setQuery('');
-              e.currentTarget.blur();
-            } else if (e.key === 'Enter' && hits[at]) {
-              openFound(selected, hits[at], query);
-            } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && hits.length > 0) {
-              e.preventDefault();
-              setCursor((at + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length);
-            }
-          }}
-        />
-        {query && <button type="button" className="chip-x" aria-label={t('clear')} onClick={() => setQuery('')}><IconX size={12} /></button>}
-      </label>
+      <SearchBox agent={selected} search={search} />
 
       <div className="side-scroll">
         {managed.map((agent) => (
@@ -133,6 +161,100 @@ export function AgentsPane() {
         )}
         {agentsError && usable && (
           <div className="side-error" title={agentsError}>{t('lsFailed')}: {agentsError}</div>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+const errandOver = (e: Errand) => e.state === 'done' || e.state === 'failed' || e.state === 'stopped';
+
+const errandLabel: Record<Errand['state'], Key> = {
+  starting: 'errandStarting', working: 'errandWorking', waiting: 'errandWaiting', done: 'errandDone', failed: 'errandFailed', stopped: 'errandStopped',
+};
+
+/** How many errands that are over the list shows: the main assistant can tell of the earlier ones. */
+const ERRANDS_SHOWN = 40;
+
+function ErrandMark({ state }: { state: Errand['state'] }) {
+  if (state === 'starting' || state === 'working') return <span className="activity"><Spinner size={11} /></span>;
+  if (state === 'waiting') return <span className="activity"><span className="activity-dot waiting" /></span>;
+  if (state === 'failed') return <span className="activity bad"><IconAlert size={13} /></span>;
+  if (state === 'stopped') return <span className="activity"><IconStop size={13} /></span>;
+  return <span className="activity"><IconCheck size={13} /></span>;
+}
+
+/**
+ * The list column while the main assistant's conversation is open: the
+ * assistant, the search of what was said in its conversation, and what it
+ * handed to the other assistants. A piece of work handed over is a
+ * conversation of the assistant that works on it, and opens as that: there
+ * the member reads what was done, and answers what that assistant asks.
+ */
+function MainPane({ name }: { name: string }) {
+  const t = useT();
+  const agent = useStore((s) => agentOf(s, name));
+  const all = useStore((s) => s.errands);
+  const sessions = useStore((s) => s.sessions[name]);
+  const demo = useStore((s) => s.env?.settings.demo === true);
+  const activity = useAgentActivity(name);
+  const search = useSearch(name);
+  if (!agent) return null;
+  const errands = all.filter((e) => e.from === name);
+  const going = errands.filter((e) => !errandOver(e));
+  const ended = errands.filter(errandOver).slice(0, ERRANDS_SHOWN);
+  const active = agent.state === 'ready' || agent.state === 'starting';
+  const items: MenuItem[] = [
+    active
+      ? { label: t('stop'), icon: <IconPower size={16} />, onSelect: () => void stopAgent(name) }
+      : { label: agent.state === 'error' ? t('reconnect') : t('start'), icon: <IconPlay size={16} />, onSelect: () => void connect(name),
+          disabled: agent.sandbox === 'missing' },
+    { label: t('openFolder'), icon: <IconFolder size={16} />, onSelect: () => void api.OpenWorkspace(name).catch(fail) },
+    { label: t('kitMenu'), icon: <IconBox size={16} />, onSelect: () => openDialog({ kind: 'kit', name }) },
+    { label: t('mainLeave'), icon: <IconSparkles size={16} />, onSelect: () => openDialog({ kind: 'main-assistant', name, leave: true }) },
+    { label: t('removeAgent'), icon: <IconTrash size={16} />, danger: true,
+      onSelect: () => openDialog({ kind: 'remove-agent', name, sandbox: agent.sandbox }) },
+  ];
+  const row = (e: Errand) => (
+    <div
+      key={e.id} className="session errand" data-errand={e.id} data-state={e.state} onClick={() => openErrand(e)}
+      title={`${e.title}\n${e.agent} · ${t(errandLabel[e.state])}${e.error ? `\n${e.error}` : ''}`}
+    >
+      <ErrandMark state={e.state} />
+      <span className="session-title">{e.title}</span>
+      <span className="errand-who">{e.agent}</span>
+    </div>
+  );
+  return (
+    <aside className="pane" data-pane="main">
+      <div className="pane-head">
+        <span className="pane-title">{t('mainAssistant')}</span>
+        {demo && <span className="badge">{t('demoBadge')}</span>}
+        <span className="grow" />
+      </div>
+      <div className="agent selected main-row">
+        <div className="agent-row" onClick={openMain} title={`${agent.name}\n${agent.workspace}\n${t(stateLabel(agent))}`}>
+          <span className={`dot ${agent.state}${agent.state === 'stopped' && agent.sandbox === 'missing' ? ' error' : ''}`} />
+          <span className="agent-name">{agent.name}</span>
+          <ActivityMark activity={activity} />
+          <Menu items={items} className="icon-btn sm row-more" align="left" title={agent.name}><IconMore size={16} /></Menu>
+        </div>
+      </div>
+      {/* Its one conversation, by what was said in it. */}
+      <SearchBox agent={name} search={search} />
+
+      <div className="side-scroll">
+        {search.found ? (
+          <FoundList agent={agent} sessions={sessions} found={search.found} cursor={search.at} />
+        ) : (
+          <>
+            <div className="side-label"><span>{t('errands')}</span></div>
+            {errands.length === 0 && <div className="session-empty flat">{t('errandsNone')}</div>}
+            {going.length > 0 && <div className="session-group flat">{t('errandsGoing')}</div>}
+            {going.map(row)}
+            {ended.length > 0 && <div className="session-group flat">{t('errandsEnded')}</div>}
+            {ended.map(row)}
+          </>
         )}
       </div>
     </aside>
@@ -195,6 +317,7 @@ function AgentItem({ agent, selected, found, cursor }: { agent: AgentView; selec
           disabled: agent.sandbox === 'missing' },
     { label: t('openFolder'), icon: <IconFolder size={16} />, onSelect: () => void api.OpenWorkspace(agent.name).catch(fail) },
     { label: t('kitMenu'), icon: <IconBox size={16} />, onSelect: () => openDialog({ kind: 'kit', name: agent.name }) },
+    { label: t('makeMain'), icon: <IconSparkles size={16} />, onSelect: () => openDialog({ kind: 'main-assistant', name: agent.name }) },
     { label: t('removeAgent'), icon: <IconTrash size={16} />, danger: true,
       onSelect: () => openDialog({ kind: 'remove-agent', name: agent.name, sandbox: agent.sandbox }) },
   ];
@@ -307,6 +430,13 @@ function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf 
     }
     return names;
   }, [schedules, agent]);
+  const errands = useStore((s) => s.errands);
+  // The conversations the main assistant handed work over in, with what the work is called.
+  const handed = useMemo(() => {
+    const titles = new Map<string, string>();
+    for (const e of errands) if (e.agent === agent && e.session) titles.set(e.session, e.title);
+    return titles;
+  }, [errands, agent]);
   const [renaming, setRenaming] = useState('');
   const [dragged, setDragged] = useState('');
   const [slot, setSlot] = useState(-1); // where the dragged one would land: before row `slot` of the unpinned, or after the last
@@ -372,6 +502,9 @@ function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf 
         <span className="session-title">{sessionTitle(s, t('untitled'))}</span>
         {scheduled.has(s.id) && (
           <span className="session-elsewhere" data-scheduled title={t('scheduledChat', { name: scheduled.get(s.id)! })}><IconClock size={13} /></span>
+        )}
+        {handed.has(s.id) && (
+          <span className="session-elsewhere" data-errand title={t('errandChat', { title: handed.get(s.id)! })}><IconSparkles size={13} /></span>
         )}
         {elsewhere[chatKey(agent, s.id)] && (
           <span className="session-elsewhere" title={t('inOwnWindow')}><IconWindow size={13} /></span>

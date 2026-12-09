@@ -16,6 +16,8 @@ type Standing struct {
 	Questions   []string // questions waiting for an answer, shown in this conversation
 	// Error says why the last reply failed; empty when it did not, or was stopped.
 	Error string
+	// Stopped says the last reply was stopped before its end.
+	Stopped bool
 	// Reply is the text of the last reply.
 	Reply string
 }
@@ -63,6 +65,20 @@ func (h *Hub) Running(fragment string) []string {
 	return found
 }
 
+// Working counts the member's conversations with the assistant that are in a
+// turn now.
+func (h *Hub) Working() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for id, s := range h.sessions {
+		if _, sub := h.parents[id]; s.busy && !sub {
+			n++
+		}
+	}
+	return n
+}
+
 // Has says whether the assistant has the conversation, as the sandbox lists
 // them; known is false when it could not be asked.
 func (h *Hub) Has(sessionID string) (has, known bool) {
@@ -97,6 +113,8 @@ func (h *Hub) Standing(sessionID string) Standing {
 			}
 			if m.Error != opencode.Aborted {
 				st.Error = m.Error
+			} else {
+				st.Stopped = true
 			}
 			var text strings.Builder
 			for _, p := range m.Parts {

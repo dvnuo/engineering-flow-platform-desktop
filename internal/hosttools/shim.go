@@ -129,8 +129,11 @@ type Command struct {
 // WriteCommands puts the entry command and the given tools' commands into the
 // app's folder in the project, and the note that tells the agent about them.
 // Commands that are no longer listed are removed, so switching a tool off
-// takes it away from the agent at once.
-func WriteCommands(folder string, commands []Command) error {
+// takes it away from the agent at once. notes are what else Spark tells this
+// agent (the main assistant's part, internal/desktop): they follow the tools
+// in the same file, which OpenCode reads again on every turn, so a change of
+// them reaches the agent with no restart.
+func WriteCommands(folder string, commands []Command, notes ...string) error {
 	bin := filepath.Join(folder, BinDir)
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		return err
@@ -161,7 +164,16 @@ func WriteCommands(folder string, commands []Command) error {
 			_ = os.Remove(filepath.Join(bin, e.Name()))
 		}
 	}
-	return os.WriteFile(filepath.Join(folder, ToolsFile), []byte(instructions(commands)), 0o644)
+	text := instructions(commands)
+	for _, note := range notes {
+		if note = strings.TrimSpace(note); note != "" {
+			if text != "" {
+				text += "\n"
+			}
+			text += note + "\n"
+		}
+	}
+	return os.WriteFile(filepath.Join(folder, ToolsFile), []byte(text), 0o644)
 }
 
 func writeScript(path, text string) error {

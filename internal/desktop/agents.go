@@ -22,16 +22,20 @@ import (
 
 // AgentView is one row of the agent list.
 type AgentView struct {
-	Name      string            `json:"name"`
-	Workspace string            `json:"workspace"`
-	Model     string            `json:"model"`
-	Effort    string            `json:"effort"`  // the thinking level picked; empty for the model's default
-	Kit       store.KitChoice   `json:"kit"`     // where its instructions and skills come from
-	Managed   bool              `json:"managed"` // in this app's list; false for a sandbox lor has that the app does not know
-	Sandbox   string            `json:"sandbox"` // running, stopped, unknown or missing
-	State     string            `json:"state"`   // the connection: stopped, starting, ready or error
-	Detail    string            `json:"detail"`
-	Fields    map[string]string `json:"fields"` // the row lor printed, for sandboxes not managed yet
+	Name      string          `json:"name"`
+	Workspace string          `json:"workspace"`
+	Model     string          `json:"model"`
+	Effort    string          `json:"effort"`  // the thinking level picked; empty for the model's default
+	Kit       store.KitChoice `json:"kit"`     // where its instructions and skills come from
+	Managed   bool            `json:"managed"` // in this app's list; false for a sandbox lor has that the app does not know
+	// Main marks the member's main assistant, and MainSession is its one
+	// conversation, empty until its first message (mainassistant.go).
+	Main        bool              `json:"main"`
+	MainSession string            `json:"mainSession"`
+	Sandbox     string            `json:"sandbox"` // running, stopped, unknown or missing
+	State       string            `json:"state"`   // the connection: stopped, starting, ready or error
+	Detail      string            `json:"detail"`
+	Fields      map[string]string `json:"fields"` // the row lor printed, for sandboxes not managed yet
 }
 
 // AgentList is the agents plus the reason the sandbox states are unknown, if they are.
@@ -58,7 +62,9 @@ func (a *App) hub(name string) (*chat.Hub, error) {
 	}
 	h := chat.New(agent.Name, agent.Workspace, lor, st, a.emit)
 	h.Tools = tools
-	h.Builtins = []hosttools.Builtin{a.appDev().Builtin(agent.Name), a.browserBuiltin(agent.Name), a.scheduleBuiltin(agent.Name), a.phoneBuiltin(agent.Name)}
+	h.Builtins = []hosttools.Builtin{a.appDev().Builtin(agent.Name), a.browserBuiltin(agent.Name), a.scheduleBuiltin(agent.Name), a.phoneBuiltin(agent.Name),
+		a.assistantBuiltin(agent.Name)}
+	h.Note = func() string { return a.mainNote(agent.Name) }
 	h.Kit = a.kitSource(agent.Name)
 	h.Usage = a.recordCall
 	a.hubs[name] = h
@@ -91,6 +97,7 @@ func (a *App) ListAgents() AgentList {
 	for _, agent := range st.Agents() {
 		managed[agent.Name] = true
 		view := AgentView{Name: agent.Name, Workspace: agent.Workspace, Model: agent.Model, Effort: agent.Effort, Kit: agent.Kit, Managed: true,
+			Main: agent.Main, MainSession: agent.MainSession,
 			Sandbox: "unknown", State: chat.StateStopped, Fields: map[string]string{}}
 		if sb, ok := state[agent.Name]; ok {
 			view.Sandbox = sb.State
@@ -296,7 +303,17 @@ func (a *App) RemoveAgent(name string, deleteSandbox bool) error {
 			return err
 		}
 	}
-	return st.RemoveAgent(name)
+	// Its errands end with it (errands.go), and a main assistant that is
+	// removed leaves none.
+	wasMain := a.isMain(name)
+	if err := st.RemoveAgent(name); err != nil {
+		return err
+	}
+	if wasMain {
+		a.refreshAllTools()
+		a.emit(evMain, MainView{})
+	}
+	return nil
 }
 
 // evAgentChoice tells every page, the main window's and those of the windows

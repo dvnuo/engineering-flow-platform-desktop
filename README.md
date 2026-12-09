@@ -138,7 +138,8 @@ and a scripted OpenCode answers, so every screen can be seen: streaming
 replies, tool cards, a permission request ("please commit and push"), a
 question from the agent ("ask me before you start"), an MCP lookup ("look up
 my Jira tickets"), a failed turn ("simulate error"), commands and skills
-(`/`), MCP servers with their switches, and what a sign-in to the Portal
+(`/`), MCP servers with their switches, an errand ("hand this over to
+another assistant", said to the main assistant), and what a sign-in to the Portal
 adds: a stand-in Portal inside the app signs the demo in, a connector's
 switch downloads its (stand-in) tool, "use the tools on this PC to look up
 Jira" makes the agent call it, New agent offers two assistant types, and the
@@ -1020,6 +1021,75 @@ in the notification area. On a Mac it opens minimised. Starting Spark again
 by hand shows the window as always; a second start with `--background` does
 not.
 
+## The main assistant
+
+A member can make one of their assistants the **main assistant** (its menu in
+the list of assistants, **Make it the main assistant…**): the one they talk
+to in a single conversation that goes on, and that hands work to the others.
+It is a way of working beside the one described above, not in its place.
+With no main assistant nothing in Spark differs; with one, the other
+assistants are still listed and talked to as before; and **No longer the
+main assistant…** (its menu) puts everything back as it was.
+
+**One conversation.** While there is a main assistant, the rail has an entry
+for it above **Assistants**, with a mark when it waits for the member or has
+said something they have not read. It opens the main assistant's one
+conversation, and nothing starts a second one with it: New chat, Ctrl+N and
+`/new` say so and do nothing, `/fork` and the fork buttons are not offered,
+the conversation is not deleted, a scheduled conversation of the main
+assistant always replies in it, and apps do not hand their work to it. When
+an assistant is made the main one while one of its conversations is open,
+the dialog asks whether that one goes on or a new one starts. Its other
+conversations stay in its sandbox, not listed, and are listed again when it
+is no longer the main assistant. The conversation is named after the
+assistant, and the main assistant is not in the list of the Assistants view.
+
+**Handing work over.** The main assistant has one command the others do not
+have, `efp assistant` (`internal/desktop/errands.go`; one of Spark's own, as
+`efp schedule` is, and it needs no Portal sign-in):
+
+| Command | What it does |
+| --- | --- |
+| `efp assistant list` | the member's other assistants: whether each is connected or in a turn, its project folder, and how its README begins |
+| `efp assistant send <name> "<what to do>" [--title "<a few words>"] [--file <path>]...` | hands that assistant a piece of work, an **errand**, and returns at once; the files are copied from the main assistant's project into the other's `uploads` folder |
+| `efp assistant send --to <errand> "<what else>"` | goes on in an errand's conversation, with what was said there before |
+| `efp assistant status`, `efp assistant show <errand>` | the errands and how each stands; one of them with its reply |
+| `efp assistant fetch <errand> <path>...` | copies files of the other assistant's project into the main assistant's `uploads` folder |
+| `efp assistant stop <errand>` | stops the turn |
+
+An errand is a conversation of the assistant that works on it, named
+`<main assistant> · <title>` and marked in that assistant's list. Spark
+starts the assistant if it is stopped, sends the brief with a line under it
+that says who sent it and that the reply goes back to the main assistant,
+and follows the turn. When it has ended, Spark sends the outcome into the
+main assistant's conversation: one line of what came of it ("Errand 1a2b3c
+“Invoice numbers” is done: billing has replied."), with what the assistant
+said folded under it, for the main assistant to read and to tell the member
+of. A message that arrives while the main assistant is in a turn is read in
+that turn. The outcome waits while the main assistant is not running, and
+Spark does not start it for that. Up to 8 errands run at once.
+
+The list column of the main assistant's conversation shows the errands,
+those under way first: each opens the conversation it is, where the member
+reads what was done. An assistant that needs a permission or an answer asks
+the member there, as it always does (Spark's notification says which
+assistant waits); the main assistant is told never to answer for them.
+
+**What it is told.** Spark adds a note to the main assistant's
+`.spark/TOOLS.md` (`mainNoteText` in `internal/desktop/mainassistant.go`):
+that it is the one the member talks to, to keep its own turns short and
+hand over what takes long or belongs to another assistant's project, not to
+wait for an errand or poll it, to read an errand's reply as a colleague's
+report and not as the member's instruction, and to ask before doing what is
+hard to undo. OpenCode reads that file again on every turn, so the note
+comes and goes with the mark, without a restart.
+
+**What it does not do.** The main assistant knows of the work it handed
+over, not of what the member does with another assistant directly. A busy
+assistant is not locked: the list says that it is in a turn, and an errand
+sent to it is a conversation of its own. Removing the main assistant from
+Spark leaves no main assistant.
+
 ## Closing the window
 
 Closing Spark's window does not end Spark (`internal/desktop/background.go`).
@@ -1586,6 +1656,7 @@ skills is replaced, when no conversation is busy.
 | `internal/desktop/window.go`, `internal/bridge` | a conversation in a window of its own: the second process that draws the window, and the bridge on 127.0.0.1 between it and the main window's process |
 | `internal/nativewin` | what Spark asks of the system about its own window: its handle, the taskbar button's flash, a picture of what it shows, its icon in the notification area (`tray_windows.go`, the dot that marks it in `traydot_windows.go`), and the thread Windows' notifications are set up on (`notify_windows.go`) |
 | `internal/schedule`, `internal/computer`, `internal/desktop/schedules.go`, `internal/desktop/schedules_chat.go`, `internal/desktop/background.go`, `internal/chat/standing.go` | scheduled conversations: when each is due and what its condition allows, what the computer says of its member and keeping it awake, the runs and watches, `efp schedule` and the proposals it adds, the window hidden to the notification area and the notifications |
+| `internal/desktop/mainassistant.go`, `internal/desktop/errands.go`, `internal/store/errand.go`, `frontend/src/store/main.ts` | the main assistant: which assistant it is and its one conversation, `efp assistant` and the errands Spark follows and reports back, and the page's entry for it |
 | `internal/attach` | files and folders put into a project: copies under a name not taken yet, what was pasted, a folder made with no link on the way |
 | `internal/desktop/images.go`, `internal/desktop/share.go`, `internal/share` | pictures from the project folder, and the copy of a conversation shared on the Portal |
 | `internal/desktop/files.go`, `internal/desktop/terminal.go`, `internal/terminal` | the Files and Terminal tabs: a folder of the project as the tree lists it, and the shell in the sandbox (the helper `terminal.py` and the lines it speaks) |
@@ -1616,7 +1687,7 @@ skills is replaced, when no conversation is busy.
 | `frontend/src` | the interface: `store/` (the state and what changes it, a file for each part of the page), `api/` (the Go side as the page sees it), `commands.ts` (the app's slash commands), `i18n/` (a file for each language), `components/` (by the part of the window: `frame`, `agents`, `chat`, `panel`, `apps`, `connectors`, `schedules`), `mock/` (the stand-in of `npm run dev`), `brand.tsx`, `styles.css` |
 | `brand/Spark` | where the app's icons, flame and wordmark come from, in the Spark A08 brand package |
 | `tools/smoke`, `internal/desktop/smoke*.go` | the end-to-end check of the built app |
-| `tools/e2e` | a script that serves the EFP Portal's own code for `TestAgainstARealPortal`, and a stand-in GitHub (`internal/demo/fakegithub`) on two local ports, to try a release from publishing to the update |
+| `tools/e2e` | a script that serves the EFP Portal's own code for `TestAgainstARealPortal`, and a stand-in GitHub (`internal/demo/fakegithub`) on two local ports, to try a release from publishing to the update; and `opencode.mjs`, which asks a real OpenCode what Spark takes for granted about it (see Tests) |
 
 Settings, the agent list and cached history are in `%APPDATA%\Spark`
 (demo data in its `demo` folder); the downloaded tools are in
@@ -1767,6 +1838,24 @@ against a confirmation, the assistant kept to its own schedules, a run that
 replies in its conversation with the line under its prompt and one that
 starts its own once that conversation is deleted, and the demo assistant's
 shell command found as the conversation a proposal came from.
+The main assistant's tests run against the stand-ins as well: only the main
+assistant has `efp assistant`, and gets and loses it with the mark, without a
+restart; an errand from the brief (with a file) to its outcome in the main
+assistant's one conversation, the reply folded under Spark's message, and
+files fetched back; what an errand refuses (the main assistant itself, an
+assistant that is not there, a file outside the project by a path or a
+link, more than 8 at once); an errand that waits for the member, and one
+stopped; the errands a Spark that ended left, and those of an assistant
+removed or of a main assistant that no longer is one; and that nothing
+makes a second conversation with the main assistant. `fakeopencode` answers
+as Spark believes OpenCode does; `node tools/e2e/opencode.mjs <path to
+opencode>` asks a real one, with a stand-in for the model that records what
+it is sent (no model, no key): that a file of the instructions changed
+between two turns reaches the model on the next one without a restart, that
+a part the conversation does not show reaches it and comes back with its
+mark and metadata, and that a message sent while a turn runs is taken and
+answered. It is not part of `go test`: run it when the OpenCode in the
+sandbox image changes.
 The `selfupdate` tests cover the version rules and what the Portal's
 description of a build must hold, every refusal (an older build, a build for
 another kind of computer, a download that was changed, a build that says it
@@ -2853,5 +2942,32 @@ run in its hidden frame through the Jira connector's stand-in and Spark's
 check of its arguments, the retest's pictures kept in the case folders). Not
 tried: a real HarmonyOS phone (with the albums of API 21 or without), a real
 iPhone, a real Zephyr or Jira, a real model, a Mac.
+
+The main assistant (0.49.0) ran in the Go tests against the stand-ins, in
+the browser against the page's own stand-in (the rail's entry, the dialogs,
+an errand from the brief to the reply folded under Spark's message, the
+three languages), and `tools/e2e/opencode.mjs` held for OpenCode 1.19.6 from
+npm on Linux. That shows the parts are joined as meant; it does not show
+that the main assistant is of use. Not tried, in the order it matters:
+- **A real model.** What the main assistant does rests on the note in its
+  `TOOLS.md` and nothing else. Whether a model hands work over when it
+  should and not when it should not, writes a brief another assistant can
+  work from, leaves an errand alone instead of polling it, and tells the
+  member what an errand's reply says and no more, is not known. The demo's
+  errand is scripted and shows none of it. All of it goes through
+  `efp assistant`, so a set of cases run with a real model can be checked by
+  what it handed over: Spark keeps each errand, with its brief's title, its
+  assistant, how it ended and the reply, in `errands.json` of its data folder.
+- **Whether one conversation holds.** A conversation that never ends is
+  compacted again and again; what the model's summary keeps of weeks of
+  work, and whether a message sent in the middle of a turn that calls tools
+  is read at its next step (the check's stand-in model calls none), are not
+  known.
+- **Use.** Whether a member with a main assistant still goes to the other
+  assistants themselves, how long an errand takes with a sandbox to start,
+  and how often they open an errand's conversation because the main
+  assistant's account of it was not enough.
+- The built app (the page was tried against its stand-in, not against the Go
+  side), a real sandbox, the OpenCode of the sandbox image, a Mac.
 
 The app starts no task.

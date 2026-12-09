@@ -104,6 +104,27 @@ export function onStatus(s: SessionStatus) {
   if (was && !s.busy) turnEnded(s.agent, s.sessionId);
 }
 
+/**
+ * Moves what the user sees from an assistant's unnamed draft to the
+ * conversation made for it, with what was written meanwhile. The main
+ * assistant's conversation can be made by Spark as well (a scheduled run, an
+ * errand's outcome), so this may be asked twice for one conversation: the
+ * second time finds nothing left to move.
+ */
+export function moveDraft(agent: string, id: string) {
+  const at = chatKey(agent, '');
+  const to = chatKey(agent, id);
+  const chats = { ...state.chats };
+  chats[to] = { ...(chats[at] ?? chats[to] ?? emptyChat), live: true };
+  delete chats[at];
+  const drafts = { ...state.drafts };
+  if (drafts[at]) {
+    drafts[to] = drafts[at];
+    delete drafts[at];
+  }
+  set({ chats, drafts, ...(state.agent === agent && state.session === '' ? { session: id } : {}) });
+}
+
 let localId = 0;
 
 /** The new conversations being made, by the draft they come from, to the id they get. */
@@ -138,20 +159,9 @@ async function sendTo(agent: string, session: string, text: string, attachments:
       if (!made) {
         made = (async () => {
           const created = await api.CreateSession(agent);
-          const id = created.id;
           putSession(agent, created);
-          // Move what the user sees from the unnamed draft to the real conversation,
-          // with what was written meanwhile.
-          const chats = { ...state.chats };
-          chats[chatKey(agent, id)] = { ...(chats[at] ?? emptyChat), live: true };
-          delete chats[at];
-          const drafts = { ...state.drafts };
-          if (drafts[at]) {
-            drafts[chatKey(agent, id)] = drafts[at];
-            delete drafts[at];
-          }
-          set({ chats, drafts, ...(state.agent === agent && state.session === draft ? { session: id } : {}) });
-          return id;
+          moveDraft(agent, created.id);
+          return created.id;
         })();
         creating.set(at, made);
         const done = () => creating.delete(at);

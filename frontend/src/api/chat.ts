@@ -18,8 +18,11 @@ export interface SessionList {
 
 export interface Part {
   id: string;
-  /** "skill" is the skill a user's message called: title is its name, text what was sent of it. */
-  type: 'text' | 'reasoning' | 'tool' | 'file' | 'skill' | string;
+  /**
+   * "skill" is the skill a user's message called: title is its name, text what was sent of it. "note" is what Spark
+   * sent with a message of its own: title is what it is called, text what it says.
+   */
+  type: 'text' | 'reasoning' | 'tool' | 'file' | 'skill' | 'note' | string;
   text?: string;
   tool?: string;
   status?: string;

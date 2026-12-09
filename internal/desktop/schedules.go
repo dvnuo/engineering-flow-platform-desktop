@@ -574,6 +574,15 @@ func (r *scheduleRun) start(prompt string) (*chat.Hub, string, error) {
 	if r.dropped() {
 		return nil, "", errDropped
 	}
+	// The main assistant has one conversation: its runs reply there, whatever
+	// the schedule says.
+	if r.a.isMain(r.s.Agent) {
+		one, err := r.a.mainConversation(h, r.s.Agent)
+		if err != nil {
+			return nil, "", err
+		}
+		r.s.Session = one.ID
+	}
 	if r.s.Session != "" {
 		has, known := h.Has(r.s.Session)
 		if has || !known {

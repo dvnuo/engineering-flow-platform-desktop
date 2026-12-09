@@ -21,6 +21,38 @@ export interface AgentView {
   state: ConnState;
   detail: string;
   fields: Record<string, string>;
+  /** The member's main assistant: it has one conversation, and hands work to the others. */
+  main: boolean;
+  /** That conversation; empty until its first message, and for every other assistant. */
+  mainSession: string;
+}
+
+/** The main assistant, as main:changed tells of it; the name is empty when there is none. */
+export interface MainView {
+  name: string;
+  session: string;
+}
+
+export type ErrandState = 'starting' | 'working' | 'waiting' | 'done' | 'failed' | 'stopped';
+
+/** A piece of work the main assistant handed to another assistant: a conversation of that assistant's. */
+export interface Errand {
+  id: string;
+  /** The main assistant that handed it over. */
+  from: string;
+  /** The assistant that works on it, and its conversation there; the conversation is empty until it is made. */
+  agent: string;
+  session: string;
+  title: string;
+  started: string;
+  /** When work was last sent into it. */
+  sent: string;
+  turns: number;
+  state: ErrandState;
+  error?: string;
+  ended?: string;
+  /** The main assistant was given the outcome. */
+  told: boolean;
 }
 
 export interface AgentList {

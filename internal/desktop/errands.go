@@ -1,0 +1,824 @@
+package desktop
+
+// Errands: work the main assistant hands to the member's other assistants
+// with efp assistant. An errand is a conversation of the other assistant's
+// that Spark starts with the main assistant's words, and follows: when its
+// turn ends, Spark sends the reply into the main assistant's own
+// conversation, marked as that assistant's words. Handing over returns at
+// once, so the main assistant's turn stays short and the member can go on
+// talking to it. The other assistant's conversation is the member's like any
+// other: it is in that assistant's list, marked, and they can read it, answer
+// what it asks, stop it or write in it.
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"engineering-flow-platform-spark/internal/attach"
+	"engineering-flow-platform-spark/internal/chat"
+	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/schedule"
+	"engineering-flow-platform-spark/internal/store"
+)
+
+const evErrands = "errands:changed" // the errands, newest first
+
+const (
+	maxErrandBrief = 32 << 10 // the main assistant's words for an errand
+	maxErrandFiles = 10
+	maxErrandTitle = 80
+	maxErrandReply = 24 << 10 // of a reply, what the main assistant is given
+	// maxErrandsGoing is how many errands may be under way at once: each is a
+	// model at work in a sandbox on this computer.
+	maxErrandsGoing = 8
+)
+
+const assistantHelp = `efp assistant: hand work to the member's other assistants. Each has a sandbox
+and a project folder of its own: you cannot see its files, and it knows nothing
+of your conversation.
+
+  efp assistant list
+      the other assistants: what each is for, and whether it is busy
+  efp assistant send <name> "<what to do>" [--title "<a few words>"] [--file <path>]...
+      hands that assistant a piece of work (an errand) in a conversation of its
+      own, and returns at once with the errand's id. Say everything the work
+      needs: the goal, what you already know, what to hand back and where.
+      The words can also come from standard input (send <name> - ...).
+      --file sends a file or folder of /workspace with it (copied into the
+      other assistant's project).
+  efp assistant send --to <errand> "<what else>" [--file <path>]...
+      goes on with an errand that is over, in the same conversation: the other
+      assistant still has what was said there
+  efp assistant status
+      your errands and how each stands
+  efp assistant show <errand>
+      one errand, with the other assistant's reply
+  efp assistant fetch <errand> <path>...
+      copies files or folders of the other assistant's /workspace into your
+      /workspace/uploads, and prints where they are
+  efp assistant stop <errand>
+      stops the work
+
+Do not wait for an errand, poll it or sleep: Spark sends the reply into your
+conversation when the work is done, marked as that assistant's words. An
+assistant that needs a permission or an answer asks the member, who is told.`
+
+// assistantBuiltin is efp assistant: the main assistant's alone.
+func (a *App) assistantBuiltin(agent string) hosttools.Builtin {
+	return hosttools.Builtin{
+		Command: hosttools.Command{
+			Name: "assistant", ViaEntry: true,
+			About: "hand work to the member's other assistants, each in a sandbox and project folder of its own, and get " +
+				"their replies sent into this conversation (`efp assistant --help`)",
+		},
+		Off: func() bool { return !a.isMain(agent) },
+		Run: func(ctx context.Context, call hosttools.BuiltinCall) int {
+			if len(call.Args) == 0 || call.Args[0] == "help" || call.Args[0] == "--help" || call.Args[0] == "-h" {
+				_, _ = io.WriteString(call.Stdout, assistantHelp+"\n")
+				return 0
+			}
+			out, err := a.assistantCommand(agent, call)
+			if out != "" {
+				if !strings.HasSuffix(out, "\n") {
+					out += "\n"
+				}
+				_, _ = io.WriteString(call.Stdout, out)
+			}
+			if err != nil {
+				fmt.Fprintf(call.Stderr, "efp assistant %s: %v\n", call.Args[0], err)
+				return 1
+			}
+			return 0
+		},
+	}
+}
+
+func (a *App) assistantCommand(agent string, c hosttools.BuiltinCall) (string, error) {
+	sub, rest := c.Args[0], c.Args[1:]
+	if !a.isMain(agent) {
+		return "", errors.New("only the member's main assistant hands work to the others")
+	}
+	switch sub {
+	case "list":
+		if len(rest) > 0 {
+			return "", errors.New("efp assistant list takes nothing more")
+		}
+		return a.roster(agent), nil
+	case "send":
+		p, err := parseScheduleArgs(rest, []string{"title", "file", "to"}, nil)
+		if err != nil {
+			return "", err
+		}
+		return a.sendErrand(agent, c, p)
+	case "status":
+		if len(rest) > 0 {
+			return "", errors.New("efp assistant status takes nothing more; efp assistant show <errand> has one errand")
+		}
+		return a.errandStatus(agent), nil
+	case "show", "stop":
+		if len(rest) != 1 {
+			return "", fmt.Errorf("name one errand: efp assistant %s <errand> (efp assistant status shows them)", sub)
+		}
+		e, err := a.ownErrand(agent, rest[0])
+		if err != nil {
+			return "", err
+		}
+		if sub == "show" {
+			return describeErrand(e, true), nil
+		}
+		return a.stopErrand(e)
+	case "fetch":
+		if len(rest) < 2 {
+			return "", errors.New("name the errand and what to copy: efp assistant fetch <errand> <path>...")
+		}
+		e, err := a.ownErrand(agent, rest[0])
+		if err != nil {
+			return "", err
+		}
+		return a.fetchFromErrand(agent, e, rest[1:])
+	}
+	return "", errors.New("there is no such command; efp assistant --help lists them")
+}
+
+// ownErrand is one of this main assistant's errands.
+func (a *App) ownErrand(agent, id string) (store.Errand, error) {
+	e, ok := a.data().Errand(strings.TrimSpace(id))
+	if !ok || e.From != agent {
+		return store.Errand{}, fmt.Errorf("you have no errand %q; efp assistant status shows yours", id)
+	}
+	return e, nil
+}
+
+// roster lists the other assistants, for the main one to pick from.
+func (a *App) roster(main string) string {
+	st := a.data()
+	going := map[string]int{}
+	for _, e := range st.Errands() {
+		if e.From == main && !e.Over() {
+			going[e.Agent]++
+		}
+	}
+	var b strings.Builder
+	for _, agent := range st.Agents() {
+		if agent.Name == main {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		a.mu.Lock()
+		h := a.hubs[agent.Name]
+		a.mu.Unlock()
+		state := "stopped: Spark starts it when you hand it work"
+		if h != nil {
+			switch h.Status().State {
+			case chat.StateReady:
+				state = "running, idle"
+				if n := h.Working(); n > 0 {
+					state = fmt.Sprintf("running, at work in %d conversation(s) now: work you hand it shares its project folder with them", n)
+				}
+			case chat.StateStarting:
+				state = "starting"
+			case chat.StateError:
+				state = "it did not start last time: " + h.Status().Detail
+			}
+		}
+		fmt.Fprintf(&b, "%s  %s\n", agent.Name, state)
+		fmt.Fprintf(&b, "    project folder: %s (its /workspace)\n", agent.Workspace)
+		if about := projectAbout(agent.Workspace); about != "" {
+			fmt.Fprintf(&b, "    its README begins: %s\n", about)
+		}
+		switch agent.Kit.Kind {
+		case store.KitType:
+			name := agent.Kit.TypeName
+			if name == "" {
+				name = agent.Kit.TypeID
+			}
+			fmt.Fprintf(&b, "    instructions and skills: the assistant type %q\n", name)
+		case store.KitFolder:
+			fmt.Fprintf(&b, "    instructions and skills: from the folder %s\n", filepath.Base(agent.Kit.Folder))
+		}
+		if n := going[agent.Name]; n > 0 {
+			fmt.Fprintf(&b, "    your errands with it: %d under way\n", n)
+		}
+	}
+	if b.Len() == 0 {
+		return "The member has no other assistant. They make one in Spark's Assistants view (New assistant); say so, and do the work yourself meanwhile."
+	}
+	return "The member's other assistants. Hand one work with: efp assistant send <name> \"<what to do>\"\n\n" + strings.TrimRight(b.String(), "\n")
+}
+
+// projectAbout is the first line of the project's README that says something,
+// for the roster.
+func projectAbout(workspace string) string {
+	for _, name := range []string{"README.md", "readme.md", "README", "README.txt"} {
+		f, err := os.Open(filepath.Join(workspace, name))
+		if err != nil {
+			continue
+		}
+		data, _ := io.ReadAll(io.LimitReader(f, 4<<10))
+		f.Close()
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), "#"))
+			if line != "" && utf8.ValidString(line) {
+				return cutText(line, 160)
+			}
+		}
+	}
+	return ""
+}
+
+// cutText is text cut to at most max bytes at a character's start, with a
+// mark when it was cut.
+func cutText(text string, max int) string {
+	if len(text) <= max {
+		return text
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut] + "…"
+}
+
+// realInside is path with every link followed, when that is still inside
+// root with its links followed: what the sandbox wrote in its project may
+// lead anywhere on this computer.
+func realInside(root, path string) (string, bool) {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", false
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", false
+	}
+	if !within(realRoot, real) {
+		return "", false
+	}
+	return real, true
+}
+
+func newErrandID() string {
+	raw := make([]byte, 3)
+	_, _ = rand.Read(raw)
+	return hex.EncodeToString(raw)
+}
+
+// sendErrand hands a piece of work to another assistant, or goes on with an
+// errand that is over. It returns once the errand is written down: the
+// assistant is started and the words sent behind it.
+func (a *App) sendErrand(main string, c hosttools.BuiltinCall, p scheduleArgs) (string, error) {
+	st := a.data()
+	to := strings.TrimSpace(p.one("to"))
+	words := p.words
+	target := ""
+	var again store.Errand
+	if to != "" {
+		e, err := a.ownErrand(main, to)
+		if err != nil {
+			return "", err
+		}
+		if !e.Over() {
+			return "", fmt.Errorf("errand %s is still under way; its reply comes into your conversation by itself", e.ID)
+		}
+		if e.Session == "" {
+			return "", fmt.Errorf("errand %s never reached %s; hand the work over anew", e.ID, e.Agent)
+		}
+		if p.has("title") {
+			return "", errors.New("--title names a new errand; one that goes on keeps its title")
+		}
+		again, target = e, e.Agent
+	} else {
+		if len(words) == 0 {
+			return "", errors.New(`name the assistant and say what to do: efp assistant send <name> "<what to do>" (efp assistant list shows them)`)
+		}
+		target, words = strings.TrimSpace(words[0]), words[1:]
+	}
+	info, ok := st.Agent(target)
+	switch {
+	case !ok && to != "":
+		return "", fmt.Errorf("the assistant %s is gone", target)
+	case !ok:
+		return "", fmt.Errorf("the member has no assistant named %q; efp assistant list shows them", target)
+	case target == main:
+		return "", errors.New("that is you: do the work yourself, or hand it to another assistant")
+	}
+
+	brief := ""
+	switch {
+	case len(words) > 1:
+		return "", errors.New(`give what to do as one argument, in quotes: efp assistant send <name> "<what to do>"`)
+	case len(words) == 1 && words[0] != "-":
+		brief = words[0]
+	case c.Stdin != nil:
+		data, err := io.ReadAll(io.LimitReader(c.Stdin, maxErrandBrief+1))
+		if err != nil {
+			return "", err
+		}
+		brief = string(data)
+	}
+	brief = strings.TrimSpace(brief)
+	switch {
+	case brief == "":
+		return "", errors.New(`say what to do: efp assistant send <name> "<what to do>"`)
+	case len(brief) > maxErrandBrief:
+		return "", fmt.Errorf("what to do is at most %d KB; put the rest in a file and send it with --file", maxErrandBrief>>10)
+	case !utf8.ValidString(brief):
+		return "", errors.New("what to do is not text")
+	}
+	title := strings.Join(strings.Fields(p.one("title")), " ")
+	if utf8.RuneCountInString(title) > maxErrandTitle {
+		return "", fmt.Errorf("a title is at most %d characters", maxErrandTitle)
+	}
+	if title == "" {
+		first, _, _ := strings.Cut(brief, "\n")
+		title = string([]rune(strings.Join(strings.Fields(first), " ")))
+		if r := []rune(title); len(r) > 60 {
+			title = string(r[:60]) + "…"
+		}
+	}
+
+	if len(p.flags["file"]) > maxErrandFiles {
+		return "", fmt.Errorf("at most %d files go with an errand", maxErrandFiles)
+	}
+	own, _ := st.Agent(main)
+	var paths []string
+	for _, f := range p.flags["file"] {
+		host, ok := c.Host(f)
+		if !ok {
+			return "", fmt.Errorf("%s is not in /workspace", f)
+		}
+		real, ok := realInside(own.Workspace, host)
+		if !ok {
+			return "", fmt.Errorf("%s is not there, or leads out of /workspace", c.Guest(host))
+		}
+		paths = append(paths, real)
+	}
+	going := 0
+	for _, e := range st.Errands() {
+		if e.From == main && !e.Over() {
+			going++
+		}
+	}
+	if going >= maxErrandsGoing {
+		return "", fmt.Errorf("%d errands are under way, which is as many as run at once; wait for one to come back (efp assistant status)", going)
+	}
+
+	// The files go into the other assistant's project now: what is sent is
+	// what they held when the work was handed over.
+	var files []schedule.File
+	if len(paths) > 0 {
+		attached, err := a.AttachPaths(target, paths)
+		if err != nil {
+			return "", fmt.Errorf("the files could not be put into %s's project: %w", target, err)
+		}
+		for _, f := range attached {
+			files = append(files, schedule.File{Name: f.Name, Path: f.Path})
+		}
+	}
+	w := a.words()
+	prompt := brief + "\n\n" + fmt.Sprintf(w.errandFrom, main, time.Now().In(schedule.Zone).Format("2006-01-02 15:04 Mon"))
+	if len(files) > 0 {
+		// Last, as the composer puts them, so the conversation shows them as files.
+		prompt = schedule.Attached(prompt, w.attachedFiles, files)
+	}
+
+	now := time.Now()
+	e := again
+	if to == "" {
+		e = store.Errand{ID: newErrandID(), From: main, Agent: target, Title: title, Started: now}
+	}
+	e.State, e.Error, e.Reply, e.Ended, e.Told, e.Sent = store.ErrandStarting, "", "", time.Time{}, false, now
+	e.Turns++
+	a.errandMu.Lock()
+	if a.errandStarts == nil {
+		a.errandStarts = map[string]bool{}
+	}
+	a.errandStarts[e.ID] = true
+	delete(a.errandRead, e.ID)
+	a.errandMu.Unlock()
+	if err := st.PutErrand(e); err != nil {
+		a.errandMu.Lock()
+		delete(a.errandStarts, e.ID)
+		a.errandMu.Unlock()
+		return "", err
+	}
+	a.emitErrands()
+	go a.startErrand(st, e, info, prompt, a.runGen.Load())
+
+	var b strings.Builder
+	if to == "" {
+		fmt.Fprintf(&b, "Handed to %s as errand %s %q.", target, e.ID, e.Title)
+	} else {
+		fmt.Fprintf(&b, "Errand %s %q goes on with %s.", e.ID, e.Title, target)
+	}
+	b.WriteString(" Spark sends its reply into your conversation when the work is done: do not wait for it, poll it or sleep. ")
+	b.WriteString("Tell the member in a sentence what you handed over and to whom, then go on or end your reply.")
+	return b.String(), nil
+}
+
+// startErrand starts the other assistant, opens the errand's conversation and
+// sends the words. What goes wrong ends the errand, and the main assistant is
+// told as of any other end.
+func (a *App) startErrand(st *store.Store, e store.Errand, info store.Agent, prompt string, gen int64) {
+	defer func() {
+		a.errandMu.Lock()
+		delete(a.errandStarts, e.ID)
+		a.errandMu.Unlock()
+		a.emitErrands()
+	}()
+	fail := func(err error) {
+		_, _, _ = st.UpdateErrand(e.ID, func(x *store.Errand) bool {
+			if x.State != store.ErrandStarting {
+				return false // stopped meanwhile
+			}
+			x.State, x.Error, x.Ended = store.ErrandFailed, err.Error(), time.Now()
+			return true
+		})
+	}
+	h, err := a.hub(e.Agent)
+	if err != nil {
+		fail(err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), startWait+time.Minute)
+	defer cancel()
+	if err := hubReady(ctx, h); err != nil {
+		fail(err)
+		return
+	}
+	// Spark switched its assistants meanwhile (the demo mode, another lor):
+	// this errand belongs to the ones it had.
+	if a.runGen.Load() != gen {
+		fail(errDropped)
+		return
+	}
+	session := e.Session
+	if session != "" {
+		if has, known := h.Has(session); known && !has {
+			fail(fmt.Errorf("the conversation of this errand was deleted; hand the work to %s anew", e.Agent))
+			return
+		}
+	} else {
+		made, err := h.CreateSession()
+		if err != nil {
+			fail(err)
+			return
+		}
+		session = made.ID
+		// Named before the first message, so OpenCode keeps the name.
+		_ = h.RenameSession(session, e.From+" · "+e.Title)
+	}
+	now, ok, _ := st.UpdateErrand(e.ID, func(x *store.Errand) bool {
+		if x.State != store.ErrandStarting {
+			return false
+		}
+		x.Session = session
+		return true
+	})
+	if !ok || now.State != store.ErrandStarting {
+		return // stopped before it was sent
+	}
+	if err := h.Send(session, prompt, info.Model, info.Effort); err != nil {
+		fail(err)
+		return
+	}
+	_, _, _ = st.UpdateErrand(e.ID, func(x *store.Errand) bool {
+		if x.State != store.ErrandStarting {
+			return false
+		}
+		x.State, x.Sent = store.ErrandWorking, time.Now()
+		return true
+	})
+}
+
+// stopErrand stops an errand's work. The main assistant did it itself, and
+// needs no word of it.
+func (a *App) stopErrand(e store.Errand) (string, error) {
+	if e.Over() {
+		return fmt.Sprintf("Errand %s is over already (%s).", e.ID, e.State), nil
+	}
+	_, _, err := a.data().UpdateErrand(e.ID, func(x *store.Errand) bool {
+		if x.Over() {
+			return false
+		}
+		x.State, x.Ended, x.Told = store.ErrandStopped, time.Now(), true
+		return true
+	})
+	if err != nil {
+		return "", err
+	}
+	if e.Session != "" {
+		a.mu.Lock()
+		h := a.hubs[e.Agent]
+		a.mu.Unlock()
+		if h != nil && h.Status().State == chat.StateReady {
+			_ = h.Abort(e.Session)
+		}
+	}
+	a.emitErrands()
+	return fmt.Sprintf("Stopped errand %s %q. What %s had done so far stays in its project and its conversation.", e.ID, e.Title, e.Agent), nil
+}
+
+// fetchFromErrand copies files of the other assistant's project into the
+// main assistant's uploads folder.
+func (a *App) fetchFromErrand(main string, e store.Errand, paths []string) (string, error) {
+	st := a.data()
+	own, _ := st.Agent(main)
+	other, ok := st.Agent(e.Agent)
+	if !ok {
+		return "", fmt.Errorf("the assistant %s is gone", e.Agent)
+	}
+	if len(paths) > maxErrandFiles {
+		return "", fmt.Errorf("at most %d paths at a time", maxErrandFiles)
+	}
+	uploads := filepath.Join(own.Workspace, "uploads")
+	var b strings.Builder
+	for _, guest := range paths {
+		rel := strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(guest)), "/workspace")
+		rel = strings.TrimPrefix(rel, "/")
+		host := filepath.Join(other.Workspace, filepath.FromSlash(rel))
+		if rel == "" || !within(other.Workspace, host) {
+			return b.String(), fmt.Errorf("%s is not a path in %s's /workspace", guest, e.Agent)
+		}
+		real, ok := realInside(other.Workspace, host)
+		if !ok {
+			return b.String(), fmt.Errorf("%s is not in %s's /workspace, or leads out of it", guest, e.Agent)
+		}
+		info, err := os.Stat(real)
+		if err != nil {
+			return b.String(), fmt.Errorf("%s is not in %s's /workspace", guest, e.Agent)
+		}
+		var name string
+		slash := ""
+		if info.IsDir() {
+			name, err = attach.Folder(uploads, real)
+			slash = "/"
+		} else {
+			name, err = attach.File(uploads, real)
+		}
+		if err != nil {
+			return b.String(), err
+		}
+		fmt.Fprintf(&b, "/workspace/uploads/%s%s\n", name, slash)
+	}
+	return b.String(), nil
+}
+
+// errandStatus lists the main assistant's errands: the ones under way, then
+// the latest that are over.
+func (a *App) errandStatus(main string) string {
+	list := a.ownErrands(main)
+	if len(list) == 0 {
+		return "You have handed over no work yet. efp assistant send <name> \"<what to do>\" does."
+	}
+	var b strings.Builder
+	shown := 0
+	for _, e := range list {
+		if e.Over() && shown >= 12 {
+			continue
+		}
+		shown++
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(describeErrand(e, false))
+	}
+	return b.String()
+}
+
+// ownErrands are a main assistant's errands: those under way first, then the
+// others, each newest first.
+func (a *App) ownErrands(main string) []store.Errand {
+	var list []store.Errand
+	for _, e := range a.data().Errands() {
+		if e.From == main {
+			list = append(list, e)
+		}
+	}
+	slices.SortStableFunc(list, func(x, y store.Errand) int {
+		if x.Over() != y.Over() {
+			if x.Over() {
+				return 1
+			}
+			return -1
+		}
+		return y.Sent.Compare(x.Sent)
+	})
+	return list
+}
+
+// describeErrand says how an errand stands, for the main assistant.
+func describeErrand(e store.Errand, whole bool) string {
+	var b strings.Builder
+	state := e.State
+	switch e.State {
+	case store.ErrandStarting:
+		state = "on its way to " + e.Agent
+	case store.ErrandWorking:
+		state = e.Agent + " works on it"
+	case store.ErrandWaiting:
+		state = e.Agent + " waits for the member to answer what it asked"
+	case store.ErrandDone:
+		state = "done"
+	case store.ErrandFailed:
+		state = "failed: " + e.Error
+	case store.ErrandStopped:
+		state = "stopped"
+	}
+	fmt.Fprintf(&b, "%s  %s\n", e.ID, e.Title)
+	fmt.Fprintf(&b, "    handed to %s %s; %s\n", e.Agent, e.Sent.In(schedule.Zone).Format("2006-01-02 15:04"), state)
+	if whole && e.Reply != "" {
+		fmt.Fprintf(&b, "    reply:\n%s\n", indent(e.Reply, "      "))
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// ListErrands returns the errands as the page lists them, newest first:
+// without the replies, which the page shows in their conversations.
+func (a *App) ListErrands() []store.Errand {
+	list := a.data().Errands()
+	slices.SortStableFunc(list, func(x, y store.Errand) int { return y.Sent.Compare(x.Sent) })
+	for i := range list {
+		list[i].Reply = ""
+	}
+	return list
+}
+
+func (a *App) emitErrands() { a.emit(evErrands, a.ListErrands()) }
+
+// watchErrands follows the errands under way.
+func (a *App) watchErrands(ctx context.Context) {
+	tick := time.NewTicker(followEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			a.checkErrands()
+		}
+	}
+}
+
+// checkErrands looks at each errand that is not over, or not told of yet:
+// how its conversation stands, and whether the main assistant can be given
+// the outcome now. An assistant that is not running is not started for it:
+// what it was doing is found when it is connected again, and an outcome
+// waits for the main assistant to run.
+func (a *App) checkErrands() {
+	a.errandMu.Lock()
+	defer a.errandMu.Unlock()
+	st := a.data()
+	changed := false
+	for _, e := range st.Errands() {
+		if e.Over() && e.Told {
+			continue
+		}
+		if !e.Over() {
+			if a.followErrand(st, e) {
+				changed = true
+			}
+			e, _ = st.Errand(e.ID)
+		}
+		if e.Over() && !e.Told {
+			if a.tellMain(st, e) {
+				changed = true
+			}
+		}
+	}
+	if changed {
+		a.emitErrands()
+	}
+}
+
+// followErrand brings one errand's state in line with its conversation, and
+// says whether it changed.
+func (a *App) followErrand(st *store.Store, e store.Errand) bool {
+	set := func(state, problem, reply string) bool {
+		_, _, err := st.UpdateErrand(e.ID, func(x *store.Errand) bool {
+			if x.Over() || x.State == state {
+				return false
+			}
+			x.State = state
+			if state == store.ErrandDone || state == store.ErrandFailed || state == store.ErrandStopped {
+				x.Error, x.Reply, x.Ended = problem, reply, time.Now()
+			}
+			return true
+		})
+		return err == nil
+	}
+	if _, ok := st.Agent(e.Agent); !ok {
+		return set(store.ErrandFailed, "the assistant was removed from Spark", "")
+	}
+	if e.State == store.ErrandStarting {
+		if a.errandStarts[e.ID] {
+			return false
+		}
+		// Spark ended while it was being sent.
+		return set(store.ErrandFailed, "Spark was closed before the work reached the assistant", "")
+	}
+	a.mu.Lock()
+	h := a.hubs[e.Agent]
+	a.mu.Unlock()
+	if h == nil {
+		return false
+	}
+	stand := h.Standing(e.Session)
+	if !stand.Connected {
+		return false
+	}
+	switch {
+	case stand.Waiting():
+		if e.State == store.ErrandWaiting {
+			return false
+		}
+		if !set(store.ErrandWaiting, "", "") {
+			return false
+		}
+		// While the window is hidden the member hears of it as of any
+		// conversation that waits (background.go).
+		if !a.inTray.Load() {
+			w := a.words()
+			go a.notify(fmt.Sprintf(w.errandWaitingTitle, e.Agent), fmt.Sprintf(w.errandWaitingBody, e.Title), e.Agent, e.Session)
+		}
+		return true
+	case stand.Busy:
+		return e.State != store.ErrandWorking && set(store.ErrandWorking, "", "")
+	}
+	// Not in a turn. A conversation this run of Spark has not read says
+	// nothing yet of how its turn ended: read it once, and look again.
+	if stand.Reply == "" && stand.Error == "" && !stand.Stopped && !a.errandRead[e.ID] {
+		if a.errandRead == nil {
+			a.errandRead = map[string]bool{}
+		}
+		a.errandRead[e.ID] = true
+		if has, known := h.Has(e.Session); known && !has {
+			return set(store.ErrandFailed, "its conversation was deleted", "")
+		}
+		go func() { _, _ = h.Transcript(e.Session) }()
+		return false
+	}
+	reply := cutText(strings.TrimSpace(stand.Reply), maxErrandReply)
+	switch {
+	case stand.Error != "":
+		return set(store.ErrandFailed, stand.Error, reply)
+	case stand.Stopped:
+		return set(store.ErrandStopped, "", reply)
+	}
+	return set(store.ErrandDone, "", reply)
+}
+
+// tellMain sends an errand's outcome into the main assistant's conversation,
+// and says whether it did. A message sent while the main assistant is in a
+// turn joins that turn, which is what an errand's reply is for.
+func (a *App) tellMain(st *store.Store, e store.Errand) bool {
+	told := func() bool {
+		_, _, err := st.UpdateErrand(e.ID, func(x *store.Errand) bool { x.Told = true; return true })
+		return err == nil
+	}
+	h, main := a.mainReady()
+	if main.Name != e.From {
+		return told() // the one that handed it over is no longer the main assistant
+	}
+	if h == nil {
+		return false
+	}
+	session, err := a.mainConversation(h, main.Name)
+	if err != nil {
+		return false
+	}
+	// The message says what came of it, in a line; what the assistant said
+	// goes with it for the main assistant to read, folded under the message.
+	w := a.words()
+	var shown strings.Builder
+	switch e.State {
+	case store.ErrandFailed:
+		fmt.Fprintf(&shown, w.errandFailed, e.ID, e.Title, e.Agent, e.Error)
+	case store.ErrandStopped:
+		fmt.Fprintf(&shown, w.errandStopped, e.ID, e.Title, e.Agent)
+	default:
+		fmt.Fprintf(&shown, w.errandDone, e.ID, e.Title, e.Agent)
+	}
+	shown.WriteString("\n\n")
+	fmt.Fprintf(&shown, w.errandBy, e.Agent, time.Now().In(schedule.Zone).Format("2006-01-02 15:04 Mon"))
+	reply := ""
+	if e.Reply != "" {
+		reply = fmt.Sprintf(w.errandReply, e.Agent, e.ID) + "\n\n" + e.Reply
+	}
+	if err := h.SendNote(session.ID, fmt.Sprintf(w.errandReplyTitle, e.Agent), shown.String(), reply, main.Model, main.Effort); err != nil {
+		return false
+	}
+	return told()
+}
