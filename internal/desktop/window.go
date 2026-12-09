@@ -161,6 +161,24 @@ func (w *Window) Call(method string, args []json.RawMessage) (json.RawMessage, e
 			return nil, err
 		}
 		return answer(pickFolder(w.ctx, title, start))
+	case "SaveData":
+		var name, data string
+		if err := errors.Join(arg(0, &name), arg(1, &data)); err != nil {
+			return nil, err
+		}
+		return answer(saveData(w.ctx, name, data))
+	case "SaveFileCopy":
+		// The main window's process says where the file is (and that it is
+		// one of the project folder); the dialog and the copy are this window's.
+		where, err := w.main.Call(w.ctx, "LocalPath", args)
+		if err != nil {
+			return nil, err
+		}
+		var full string
+		if err := json.Unmarshal(where, &full); err != nil {
+			return nil, err
+		}
+		return answer(saveCopy(w.ctx, full))
 	case "PickLor":
 		return answer(pickLor(w.ctx))
 	case "AttachFiles":

@@ -259,8 +259,9 @@ people know:
   (none with animation effects turned off in Windows).
 - **Pictures.** A picture attached to a message or pasted into it shows as a
   small picture in the message, and so does a picture a reply shows from the
-  project folder; a click opens it full size. Only pictures inside the project
-  folder are shown.
+  project folder; a click opens it full size, where two buttons copy the
+  picture and save a copy of it. Only pictures inside the project folder are
+  shown.
 - **Rich replies.** A reply draws math (`$...$` and `\(...\)` in a line,
   `$$...$$` and `\[...\]` as a block, with KaTeX; a dollar sign before a
   number stays a price), a `mermaid` block as a diagram once the reply is
@@ -282,7 +283,9 @@ people know:
   out, and at most 2,000 entries of a folder are listed. A file opens in the
   Preview tab. The folders shown are read again when a turn of the
   assistant ends, when the window comes back to the front, and with the
-  refresh button.
+  refresh button. A right click on a file offers to copy the file, copy its
+  path on this PC, save a copy and show it in its folder; on a folder, its
+  path and showing it.
 - **Terminal.** A shell inside the assistant's sandbox, in `/workspace`: the
   same machine the assistant works on, with the same files, programs and
   network. One shell per assistant; it keeps running while the panel is
@@ -318,6 +321,34 @@ people know:
   computer's own app (documents and media only: never a program, a script,
   or a page, whose scripts a browser would run with the network), and show
   it in its folder. A presentation is not drawn: it opens in PowerPoint.
+- **Taking it to this computer.** What the Preview tab shows can be taken out
+  of the project folder with two buttons at its top. **Copy** puts it on the
+  clipboard in the form that pastes best: the text of Markdown, code and
+  text; a table of values or the sheet shown of a workbook as cells (text
+  with tabs between them, and a table for Excel or a mail up to 50,000
+  cells); a Word document as formatted text; a picture, an SVG file or a
+  diagram as a PNG picture (an SVG and a diagram drawn on white at 1,200
+  pixels wide or more, a diagram in its light colours whatever the look); the
+  source of a page a reply wrote; and for a PDF, a video, a sound, a page of
+  the project folder or a file Spark does not show, the file itself, as the
+  file manager copies one, to paste into a folder, a mail or a chat.
+  **Download** asks where and saves a copy of the file, starting in the
+  Downloads folder and after that in the folder last saved to; a file with
+  the same name is replaced only after the dialog asked. A page, a picture or
+  a diagram that is only in a reply is saved as `page.html`, `picture.svg` or
+  `diagram.png`. A right click on the tab offers every way there is: the
+  other form (the text of a table, the source of a diagram), the text
+  selected, the file itself, its path on this PC, *Save as a PNG picture…*
+  for an SVG file and a diagram, the source of a diagram of a reply, and the
+  two buttons that open the file and show its folder. A page and a PDF keep
+  the browser's own menu inside their frame. Where only the start of a large
+  file is shown, only that start is copied, and Spark says so; Download and
+  *Copy the file* always take the whole file. The page puts text and pictures
+  on the clipboard itself, and Go does where the browser engine refuses; a
+  file goes on the clipboard, and is saved, through Go. Only a file of the
+  project folder can be taken, never a folder; what the page hands over to be
+  saved is a picture, a page or text under a name Spark cleans, never a
+  program or a script.
 - **Fork.** Under a reply, Fork copies the conversation up to that reply into
   a new one. On a message of the member, it copies what came before the
   message and puts the message in the new conversation's box, to change and
@@ -1559,6 +1590,7 @@ skills is replaced, when no conversation is busy.
 | `internal/desktop/images.go`, `internal/desktop/share.go`, `internal/share` | pictures from the project folder, and the copy of a conversation shared on the Portal |
 | `internal/desktop/files.go`, `internal/desktop/terminal.go`, `internal/terminal` | the Files and Terminal tabs: a folder of the project as the tree lists it, and the shell in the sandbox (the helper `terminal.py` and the lines it speaks) |
 | `internal/desktop/preview.go`, `internal/apps/preview.go`, `internal/sheet` | the Preview tab: what it is given of a file, pages and PDFs served to its frame by the apps' loopback server, and Excel workbooks read with the standard library |
+| `internal/desktop/take.go`, `internal/clipboard`, `frontend/src/store/take.ts`, `frontend/src/clipboard.ts`, `frontend/src/pictures.ts` | taking what the panel shows to this computer: a copy saved where the member says, a file and a picture on the clipboard as Windows and macOS keep them, and in the page the ways to copy each kind and an SVG drawn as a PNG |
 | `internal/lorica` | running `lor`: list, create, start, stop, remove, exec |
 | `internal/opencode` | OpenCode's HTTP API and event stream, over a `lor exec` runner |
 | `internal/chat` | one hub per agent: connect, sessions, messages, permissions, questions, the agent's instructions and skills, recovery |
@@ -1838,6 +1870,19 @@ reply and opens each file in the Preview tab, with pictures of the page
 workbook and the document; the csv is written again while it is shown and
 must be shown anew.
 
+`-Script tools\smoke\take.js -WindowScript tools\smoke\take-window.js` takes
+those files to this computer. Each kind is copied with the Copy button and
+the clipboard is read back through Go, which a page cannot do: the text of
+the Markdown file, the sheet as cells, the SVG picture and the diagram as
+pixels of the size expected, the PDF as the file itself, a path from the
+Files tab's menu. Download and the menu's *Save as a PNG picture…* save into
+the run's `saved` folder, which `run.ps1` gives in place of an answer to the
+save dialog (`EFP_DESKTOP_SMOKE_SAVE`), and each file saved must be there
+with something in it. The report says for each copy whether the page put it
+on the clipboard or Go did. Then the conversation is opened in a window of
+its own, which saves and copies in the same ways. The run replaces what is
+on the clipboard of the computer it runs on.
+
 `-Script tools\smoke\mobile.js` drives the Mobile tab with the demo's
 stand-ins: BrowserStack switched on with the phones of this computer, the
 check in its card, the stand-in Appium started, checked (`driver doctor`) and
@@ -1996,6 +2041,20 @@ it keeps to the rules and runs the check is what the guide and the first
 message ask, and nothing more), a real sandbox, a Mac (`:has()` and subgrid
 need Safari 16; without subgrid a form's fields fall back to columns that
 do not share their lines, which was never looked at).
+
+Copy and Download in the panel (0.48.0) ran in the Go tests (a copy saved
+under a clean name with the file's own time, the kinds the page may hand
+over, the list of files and the picture as Windows keeps them on the
+clipboard), in the browser against the stand-in (each kind's buttons and
+menu, the three languages, light and dark, an SVG and a diagram drawn as
+PNG pictures, a picture shown full size) and in the built app on Windows in
+demo mode (`tools\smoke\take.js` with `take-window.js`: in WebView2 the
+page itself wrote the text, the table and the pictures, and Go's way for a
+picture was tried beside it). Not tried: the real save dialog (the run
+answers in its place), a paste into Excel, Word, a mail or a chat program
+looked at by a person, a real sandbox's files, and a Mac, where copying a
+file and a picture goes through `osascript` and was never run, nor was
+WKWebView's clipboard.
 
 Spark apps (0.15.0) ran in the built app on Windows against the stand-in
 Portal. Not tried: a Mac (a sandboxed frame from the loopback address in

@@ -1,11 +1,13 @@
 // Pictures in a conversation: the ones attached to a message and the ones a
 // reply shows from the project folder. They are read through Go, by their
-// path in the sandbox, and shown small; a click opens one at full size.
+// path in the sandbox, and shown small; a click opens one at full size, where
+// it can be copied or saved to this computer.
 
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
-import { fail, openDialog, showPreview, useT } from '../../store';
-import { IconFile, IconFolder, IconX } from '../../icons';
+import { fail, openDialog, saveDrawn, showPreview, takePicture, useT } from '../../store';
+import { dataOf, pngOf } from '../../pictures';
+import { IconCopy, IconDownload, IconFile, IconFolder, IconX } from '../../icons';
 
 /** Names of the pictures that are shown, not only named: raster formats, never SVG. */
 const PICTURE = /\.(png|jpe?g|gif|webp|bmp)$/i;
@@ -134,6 +136,20 @@ export function showPictures(root: HTMLElement | null, agent: string) {
   });
 }
 
+/** What each kind of picture is saved as. */
+const SAVED_AS: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/bmp': 'bmp' };
+
+/**
+ * A picture shown at full size, as a file to save: its own bytes under its
+ * own name where the page holds them, and drawn as a PNG where it does not.
+ */
+function savedPicture(src: string, name: string): { name: string; made: () => Promise<Blob> } {
+  const base = name.replace(/\.[^.]+$/, '') || 'picture';
+  if (!src.startsWith('data:')) return { name: `${base}.png`, made: () => pngOf(src) };
+  const { type, bytes } = dataOf(src);
+  return { name: isPicture(name) ? name : `${base}.${SAVED_AS[type] ?? 'png'}`, made: async () => new Blob([bytes], { type }) };
+}
+
 /** One picture at full size, over the window. Escape, the close button and a click beside it close it. */
 export function PictureView({ src, name }: { src: string; name: string }) {
   const t = useT();
@@ -151,6 +167,18 @@ export function PictureView({ src, name }: { src: string; name: string }) {
       <div className="overlay-drag" />
       <div className="lightbox-bar">
         <span className="lightbox-name" title={name}>{name}</span>
+        <button type="button" className="icon-btn" aria-label={t('takeCopyPicture')} title={t('takeCopyPicture')} data-action="picture-copy" onClick={() => void takePicture(() => pngOf(src))}>
+          <IconCopy />
+        </button>
+        <button
+          type="button" className="icon-btn" aria-label={t('takeSave')} title={t('takeSave')} data-action="picture-save"
+          onClick={() => {
+            const saved = savedPicture(src, name);
+            void saveDrawn(saved.name, saved.made);
+          }}
+        >
+          <IconDownload />
+        </button>
         <button ref={close} type="button" className="icon-btn" aria-label={t('close')} title={t('close')} onClick={() => openDialog(null)}>
           <IconX />
         </button>

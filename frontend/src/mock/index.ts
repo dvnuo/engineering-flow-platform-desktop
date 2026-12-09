@@ -25,7 +25,7 @@ import type {
   Permission, Published, PublishReady, PublishStep, QuestionRequest, SearchHit, SearchResult, Session,
   Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState, WindowTarget,
 } from '../api';
-import { demoFolder, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './files';
+import { demoFolder, demoPicture, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './files';
 import { demoTerminals } from './terminal';
 import { demoBrowser } from './browser';
 import { demoMobile } from './mobile';
@@ -1518,6 +1518,35 @@ const mock: Api = {
   },
   async RevealFile(_agent, path) {
     console.info(`[mock] showed ${path} in its folder`);
+  },
+  async SaveFileCopy(_agent, path) {
+    demoPreviewFile(path); // one that is not there says so
+    console.info(`[mock] saved a copy of ${path}`);
+    return `C:\\Users\\you\\Downloads\\${path.split('/').pop()}`;
+  },
+  async SaveData(name, data) {
+    if (!/\.(png|jpe?g|gif|webp|bmp|svg|html|md|txt|csv|mmd)$/i.test(name)) throw `Spark does not save a "${name.slice(name.lastIndexOf('.'))}" file from the page`;
+    console.info(`[mock] saved ${name}, ${Math.round((data.length * 3) / 4)} bytes`);
+    (window as unknown as { __saved?: { name: string; data: string } }).__saved = { name, data };
+    return `C:\\Users\\you\\Downloads\\${name}`;
+  },
+  async CopyFile(_agent, path) {
+    demoPreviewFile(path);
+    console.info(`[mock] put ${path} on the clipboard as a file`);
+  },
+  async CopyText(text) {
+    console.info(`[mock] put ${text.length} characters on the clipboard`);
+    (window as unknown as { __copiedText?: string }).__copiedText = text;
+  },
+  async CopyPicture(data) {
+    console.info(`[mock] put a picture of ${Math.round((data.length * 3) / 4)} bytes on the clipboard`);
+    (window as unknown as { __copiedPicture?: string }).__copiedPicture = data;
+  },
+  async LocalPath(_agent, path) {
+    return `C:\\Projects\\demo${path.replace(/^\/workspace/, '').replace(/\//g, '\\')}`;
+  },
+  async PictureData(_agent, path) {
+    return demoPicture(path);
   },
   async OpenWorkspace() { /* nothing to open in a browser */ },
   async ProjectFiles(_agent, path) {

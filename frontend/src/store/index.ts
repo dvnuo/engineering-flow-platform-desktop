@@ -4,6 +4,8 @@
 // one part of the page, and this file names what components may use.
 
 export { agentOf, chatKey, chatOf, dismissToast, emptyDraft, fail, getState, openDialog, toast, useStore, useT } from './core';
+export { saveCopy, saveDrawn, takeCells, takeDocument, takeFile, takePath, takePicture, takeText } from './take';
+export type { TakenFile } from './take';
 export type {
   Chat, Dialog, Draft, FindRequest, Listing, McpOf, MobileReplayDone, MobileRun, MobileSaved, Panel, Pending, PreviewSource, PreviewState, PublishRun, SessionsOf,
   State, Toast, Trial, TrialMark, View,
