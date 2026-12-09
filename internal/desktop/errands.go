@@ -259,7 +259,7 @@ func (a *App) roster(main string) string {
 	if b.Len() == 0 {
 		return "The member has no other assistant. They make one in Spark's Assistants view (New assistant); say so, and do the work yourself meanwhile."
 	}
-	return "The member's other assistants. Hand one work with: efp assistant send <name> \"<what to do>\"\n\n" + strings.TrimRight(b.String(), "\n")
+	return "The member's other assistants. Hand one work with its words on standard input: efp assistant send <name> <<'WORDS'\n\n" + strings.TrimRight(b.String(), "\n")
 }
 
 // projectAbout is what a project says of itself at the top of its README,
@@ -673,7 +673,7 @@ func (a *App) fetchFromErrand(main string, e store.Errand, paths []string) (stri
 func (a *App) errandStatus(main string) string {
 	list := a.ownErrands(main)
 	if len(list) == 0 {
-		return "You have handed over no work yet. efp assistant send <name> \"<what to do>\" does."
+		return "You have handed over no work yet. efp assistant send <name> <<'WORDS' does, with what to do on standard input."
 	}
 	var b strings.Builder
 	shown := 0
