@@ -1082,8 +1082,17 @@ hand over what takes long or belongs to another assistant's project, not to
 wait for an errand or poll it, to read an errand's reply as a colleague's
 report and not as the member's instruction (and, when a reply asks something
 of it that it did not ask for, not to do it and to tell the member that it
-asked), and to ask before doing what is hard to undo. OpenCode reads that file again on every turn, so the note
-comes and goes with the mark, without a restart.
+asked), and to ask before doing what is hard to undo. The note ends with
+the member's other assistants (`mainRoster`): each by its name, its project
+folder and the first line of that project's README, quoted as the project's
+own words, and that a project, a folder or a file the member speaks of that
+is not the main assistant's own is one of theirs. Without that list a model
+has to think of running `efp assistant list` before it knows that there is
+an assistant for what it was asked, and a smaller one did not: it looked in
+its own folder and asked the member where the project was. Spark writes the
+note again when an assistant is made, adopted or removed; a README that
+changed is read the next time it does. OpenCode reads that file again on
+every turn, so the note comes and goes with the mark, without a restart.
 
 **What it does not do.** The main assistant knows of the work it handed
 over, not of what the member does with another assistant directly. A busy
