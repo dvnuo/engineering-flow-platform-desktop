@@ -441,8 +441,8 @@ follows the group's defaults is shown read-only there, and the band's button,
 **Make it my own**, is the way to change it; on the member's own settings the
 band has **Follow the group's default again**.
 
-**Many instances.** A list of six cards or more (the accounts of AWS, the
-instances of Splunk) is kept short: each card is one line, its name and what
+**Many instances.** A list of six saved cards or more (the accounts of AWS,
+the instances of Splunk) is kept short: each card is one line, its name and what
 else it says, until the member opens it, and a box above the list narrows it
 to the cards that have every word typed there, in any field but a
 credential. Ctrl+F goes to that box, and it stays in sight while the list is
@@ -456,7 +456,8 @@ an instance of Jira, Confluence, Jenkins, Nexus, Splunk or PostgreSQL is
 signed in to with `<tool> --instance=<name> --json auth test`, and an AWS
 account with `aws-auth login --account=<name> --json`, which signs in and
 then asks AWS who that is (so a test of an account leaves the assistant
-signed in to it). A connector that is one sign-in has one Test under its
+signed in to it; the accounts are tested one at a time, whichever buttons
+are pressed). A connector that is one sign-in has one Test under its
 fields: `auth test` of `inspect-image`, `heet` and `mobile-auto`, and for
 GitHub `gh api user`, with the sign-in gh is given for that run alone.
 BrowserStack has none while its settings name no account, only the phones of

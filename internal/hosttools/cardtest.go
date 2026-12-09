@@ -30,7 +30,13 @@ type connectorTest struct {
 	args func(name string) []string
 	// limit is how long the tool may take; 0 is cardTestTime.
 	limit time.Duration
+	// signsIn: the test leaves a sign-in behind, in files the tool's other
+	// runs of the test would write too, so its tests run one at a time.
+	signsIn bool
 }
+
+// signInTurn is held by the one test that signs in at a time.
+var signInTurn = make(chan struct{}, 1)
 
 // TestWhole is what ConnectorStatus.Test says of a connector that is tried
 // as a whole.
@@ -68,7 +74,7 @@ var connectorTests = map[string]connectorTest{
 	// An AWS account is tried by signing in to it, which is what the
 	// assistant does before anything else there. aws-auth then asks AWS who
 	// it is. The sign-in page of a company takes its time.
-	"aws": {tool: "aws-auth", rows: "aws_accounts", limit: 3 * time.Minute, args: func(name string) []string {
+	"aws": {tool: "aws-auth", rows: "aws_accounts", limit: 3 * time.Minute, signsIn: true, args: func(name string) []string {
 		return []string{"login", "--account=" + name, "--json"}
 	}},
 }
@@ -94,17 +100,22 @@ func (c Connector) test() string {
 // account at BrowserStack; without one mobile-auto drives only the phones of
 // this computer.
 func (c Connector) hasBrowserStackAccount() bool {
-	if !c.hasConfig() {
+	return browserStackAccount(c.mobileAutoSettings())
+}
+
+// tested says whether the member's connector of that id has a test now.
+func (m *Manager) tested(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.profile == nil {
 		return false
 	}
-	var config map[string]any
-	if json.Unmarshal(c.Config, &config) != nil {
-		return false
+	for _, c := range m.profile.Connectors {
+		if c.ID == id {
+			return c.test() != ""
+		}
 	}
-	section, _ := config[mobileAutoTool].(map[string]any)
-	account, _ := section["browserstack"].(map[string]any)
-	user, _ := account["username"].(string)
-	return strings.TrimSpace(user) != ""
+	return false
 }
 
 // TestAgent is who ran a test, in the log: the member, from the connector's
@@ -145,7 +156,7 @@ type envelope struct {
 func (m *Manager) TestCard(ctx context.Context, connector, name string) (CardTest, error) {
 	name = strings.TrimSpace(name)
 	test, known := connectorTests[connector]
-	if !known || !m.connectorOffers(connector, test.tool) {
+	if !known || !m.connectorOffers(connector, test.tool) || !m.tested(connector) {
 		return CardTest{}, fmt.Errorf("Spark has no test for %s", connector)
 	}
 	switch {
@@ -153,6 +164,15 @@ func (m *Manager) TestCard(ctx context.Context, connector, name string) (CardTes
 		return CardTest{}, fmt.Errorf("%s is tested as a whole: it has no cards", connector)
 	case test.rows != "" && (name == "" || len(name) > 200 || strings.IndexFunc(name, unicode.IsControl) >= 0):
 		return CardTest{}, errors.New("the card needs a name to be tested")
+	}
+	if test.signsIn {
+		// Two sign-ins at once would write the same files: the second waits.
+		select {
+		case signInTurn <- struct{}{}:
+			defer func() { <-signInTurn }()
+		case <-ctx.Done():
+			return CardTest{Message: "Another test was still signing in. Try this one again."}, nil
+		}
 	}
 	launch, err := m.Lookup(test.tool)
 	if err != nil {

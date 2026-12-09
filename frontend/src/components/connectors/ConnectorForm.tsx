@@ -14,7 +14,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorText, type CardTest, type ConnectorBody, type ConnectorForm, type FormField, type FormRows, type FormValue } from '../../api';
-import { toast, useStore, useT } from '../../store';
+import { getState, toast, useStore, useT } from '../../store';
+import { isMac } from '../../platform';
 import { IconAlert, IconChevron, IconChevronDown, IconEdit, IconSearch, IconUsers, IconX } from '../../icons';
 import { Spinner } from '../Common';
 
@@ -25,8 +26,13 @@ type Card = { uid: string; key: Record<string, string>; values: Record<string, F
 /** What ToolConnector.test says of a connector that is tried as a whole. */
 const WHOLE = 'whole';
 
-/** A list of this many cards is a long one: its cards are one line each until opened, and a box narrows it. */
+/** A list of this many stored cards is a long one: its cards are one line each until opened, and a
+ * box narrows it. The stored ones are counted, so a list keeps its shape while cards are added or removed. */
 const LONG = 6;
+const isLong = (rows: FormRows) => rows.rows.length >= LONG;
+
+/** A card known by its place in the list, for want of anything the Portal matches it by. */
+const byPlace = (uid: string) => /:#\d+$/.test(uid);
 
 /** A test, of a card or of the connector as a whole: running, or how it ended. */
 type Tested = { busy: boolean; result?: CardTest; error?: string };
@@ -82,13 +88,18 @@ function blank(field: FormField): FormValue {
   return '';
 }
 
-/** What a card says in words: its fields in order, without its credentials and switches. */
-function cardWords(rows: FormRows, card: Card): string[] {
+/** What a card says in words: its fields in order, without its credentials and switches.
+ * A choice is said as the member reads it; raw: as it is stored as well, for a search. */
+function cardWords(rows: FormRows, card: Card, raw = false): string[] {
   return rows.fields
     .filter((f) => f.kind !== 'secret' && f.kind !== 'toggle')
-    .map((f) => {
+    .flatMap((f) => {
       const v = card.values[f.name];
-      return (Array.isArray(v) ? v.join(', ') : String(v ?? '')).trim();
+      if (Array.isArray(v)) return [v.join(', ')];
+      const stored = String(v ?? '').trim();
+      // An empty choice ("Any region") says nothing of the card.
+      const label = f.kind === 'select' && stored ? f.options?.find((o) => o.value === stored)?.label.trim() : undefined;
+      return label && label !== stored ? (raw ? [label, stored] : [label]) : [stored];
     })
     .filter(Boolean);
 }
@@ -141,6 +152,8 @@ export function ConnectorSettings({ id, ready = false, test = '' }: { id: string
     setDraft(draftOf(next));
     setRefused('');
     setTests({});
+    // The places of a form shown anew are not the ones the member opened.
+    setOpened((all) => all.filter((uid) => !byPlace(uid)));
   };
 
   useEffect(() => {
@@ -191,9 +204,9 @@ export function ConnectorSettings({ id, ready = false, test = '' }: { id: string
   // Ctrl+F (Cmd+F on a Mac) goes to the box that narrows the cards, when a list has one.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.isComposing || (e.key.toLowerCase() !== 'f' && e.code !== 'KeyF')) return;
+      if (!(isMac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || e.isComposing || (e.key.toLowerCase() !== 'f' && e.code !== 'KeyF')) return;
       const box = root.current?.querySelector<HTMLInputElement>('.conn-find input');
-      if (!box) return;
+      if (!box || getState().dialog) return;
       e.preventDefault();
       box.focus();
       box.select();
@@ -232,10 +245,10 @@ export function ConnectorSettings({ id, ready = false, test = '' }: { id: string
   const shownOf = (rows: FormRows): Card[] => {
     const cards = draft.rows[rows.name];
     const words = (finds[rows.name] ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-    if (words.length === 0 || cards.length < LONG) return cards;
+    if (words.length === 0 || !isLong(rows)) return cards;
     return cards.filter((c) => {
       if (inHand(c) || kept.includes(c.uid)) return true;
-      const text = cardWords(rows, c).join('\n').toLowerCase();
+      const text = cardWords(rows, c, true).join('\n').toLowerCase();
       return words.every((w) => text.includes(w));
     });
   };
@@ -499,7 +512,7 @@ export function ConnectorSettings({ id, ready = false, test = '' }: { id: string
         if (item.kind === 'heading') return <h3 key={i} className="conn-heading">{item.label}</h3>;
         if (isRows(item)) {
           const all = draft.rows[item.name];
-          const long = all.length >= LONG;
+          const long = isLong(item);
           const shown = new Set(shownOf(item));
           const find = finds[item.name] ?? '';
           return (

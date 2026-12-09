@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"engineering-flow-platform-spark/internal/hosttools"
 )
@@ -157,5 +158,29 @@ func TestBrowserStackWithoutAnAccountHasNoTest(t *testing.T) {
 	}
 	if got := hosttools.HowTested(hosttools.Connector{ID: "proxy"}); got != "" {
 		t.Errorf("a connector Spark has no tool for: %q", got)
+	}
+}
+
+// A test that signs in (an AWS account's) writes files the next one would
+// write too: the second waits its turn, and says so when it waited too long.
+func TestSignInTestsRunOneAtATime(t *testing.T) {
+	d := newDesk(t)
+	d.signIn()
+	d.switchOn("aws")
+	release := hosttools.HoldSignIn()
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	got, err := d.m.TestCard(ctx, "aws", "dev")
+	cancel()
+	if err != nil || got.OK || !strings.Contains(got.Message, "still signing in") {
+		t.Errorf("while another signs in: %+v %v", got, err)
+	}
+	// One that does not sign in does not wait.
+	d.switchOn("heet")
+	if got, err := d.m.TestCard(context.Background(), "heet", ""); err != nil || !got.OK {
+		t.Errorf("heet meanwhile: %+v %v", got, err)
+	}
+	release()
+	if got, err := d.m.TestCard(context.Background(), "aws", "dev"); err != nil || !got.OK {
+		t.Errorf("after its turn came: %+v %v", got, err)
 	}
 }
