@@ -105,9 +105,13 @@ var errandAllows = []string{"git restore --staged *"}
 // throws away what was not committed. They come last.
 var errandAsksAgain = []string{"git restore *--worktree*", "git restore * -W*", "git restore * -SW*"}
 
-// errandRules are the permission rules of an errand's conversation.
+// errandRules are the permission rules of an errand's conversation. Its
+// model is not offered subagents (OpenCode's task tool): a subagent works in
+// a conversation of its own, which OpenCode (1.19.6) gives the rules of this
+// one that deny and none that ask, so what it deletes would be deleted
+// unasked.
 func errandRules() []opencode.Rule {
-	rules := make([]opencode.Rule, 0, len(errandAsks)+len(errandAllows)+len(errandAsksAgain))
+	rules := make([]opencode.Rule, 0, len(errandAsks)+len(errandAllows)+len(errandAsksAgain)+1)
 	for _, pattern := range errandAsks {
 		rules = append(rules, opencode.Rule{Permission: "bash", Pattern: pattern, Action: "ask"})
 	}
@@ -117,7 +121,7 @@ func errandRules() []opencode.Rule {
 	for _, pattern := range errandAsksAgain {
 		rules = append(rules, opencode.Rule{Permission: "bash", Pattern: pattern, Action: "ask"})
 	}
-	return rules
+	return append(rules, opencode.Rule{Permission: "task", Pattern: "*", Action: "deny"})
 }
 
 const assistantHelp = `efp assistant: hand work to the member's other assistants. Each has a sandbox
@@ -662,8 +666,10 @@ func (a *App) startErrand(st *store.Store, e store.Errand, info store.Agent, pro
 	}
 	// The brief begins a turn of its own. An errand that goes on does so in
 	// a conversation the member can open and talk in: while a turn of theirs
-	// runs there, or waits for them, more work is not put into it.
-	err = h.SendFor(byMain, true, session, prompt, info.Model, info.Effort)
+	// runs there, or waits for them, more work is not put into it. Its work
+	// is done in the conversation, under its rules: a brief that begins with
+	// a command that may run as a subagent is sent as written (SendHere).
+	err = h.SendHere(byMain, true, session, prompt, info.Model, info.Effort)
 	if errors.Is(err, chat.ErrInTurn) {
 		err = fmt.Errorf("the conversation of this errand is in a turn that is not yours: the member is talking to %s there. "+
 			"Nothing was sent. Send it again when that turn is over, or hand the work over anew", e.Agent)
