@@ -45,9 +45,20 @@ test('what was sent before quotes had cards reads the same', () => {
   assert.deepEqual(splitQuotes('>\n\nwords'), { text: 'words', quotes: [] });
 });
 
+test('a line that begins with ">" and no space is no quote', () => {
+  assert.deepEqual(splitQuotes('>100ms on every request, is that expected?'), { text: '>100ms on every request, is that expected?', quotes: [] });
+  assert.deepEqual(splitQuotes('/review\n\n>5 items'), { text: '/review\n\n>5 items', quotes: [] });
+  assert.deepEqual(splitQuotes('> ours\n\n>100ms?'), { text: '>100ms?', quotes: ['ours'] });
+});
+
+test('quoted code keeps the spaces its first line begins with', () => {
+  assert.equal(cleanQuote('\n  \n    if (tries > 3) {\n      return\n    }\n'), '    if (tries > 3) {\n      return\n    }');
+  assert.deepEqual(back('why?', ['    if (tries > 3) {\n      return\n    }']), { text: 'why?', quotes: ['    if (tries > 3) {\n      return\n    }'] });
+});
+
 test('a quote is kept clean and once', () => {
-  assert.equal(cleanQuote('\r\n a\r\nb \r\n'), 'a\nb');
-  assert.deepEqual(withQuote(undefined, ' one '), ['one']);
+  assert.equal(cleanQuote('\r\na\r\nb \r\n'), 'a\nb');
+  assert.deepEqual(withQuote(undefined, 'one '), ['one']);
   assert.deepEqual(withQuote(['one'], 'one\n'), ['one']);
   assert.deepEqual(withQuote(['one'], '  '), ['one']);
   assert.deepEqual(withQuote(['one'], 'two'), ['one', 'two']);

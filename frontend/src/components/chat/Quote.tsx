@@ -23,7 +23,8 @@ export function Quoted({ text, onRemove }: { text: string; onRemove?: () => void
     watch.observe(el);
     return () => watch.disconnect();
   }, [open, text]);
-  const folds = more || open;
+  // Folded, its lines are joined: one of several lines opens too, to show them as they are.
+  const folds = more || open || text.includes('\n');
   const toggle = () => {
     // The click that ends a selection of these words is not one on the quote.
     const selection = window.getSelection();
@@ -43,7 +44,7 @@ export function Quoted({ text, onRemove }: { text: string; onRemove?: () => void
           setOpen(!open);
         } : undefined}
       >
-        {open ? text : text.replace(/\s+/g, ' ')}
+        {open ? text : text.replace(/\s+/g, ' ').trim()}
       </div>
       {onRemove && (
         <button type="button" className="chip-x" data-action="quote-remove" title={t('delete')} aria-label={t('delete')} onClick={onRemove}>
@@ -153,7 +154,9 @@ export function QuoteSelection({ root, onHold }: { root: RefObject<HTMLDivElemen
     if (s.agent !== picked.agent || s.session !== picked.session || s.dialog) { setPicked(null); return; }
     const key = chatKey(picked.agent, picked.session);
     const draft = s.drafts[key] ?? emptyDraft;
-    setDraft(key, { ...draft, quotes: withQuote(draft.quotes, picked.text) });
+    // Words that are quoted already are not quoted again, and make no step to undo.
+    const quotes = withQuote(draft.quotes, picked.text);
+    if (quotes.length !== (draft.quotes ?? []).length) setDraft(key, { ...draft, quotes });
     dismissed.current = true;
     setPicked(null);
     window.getSelection()?.removeAllRanges();

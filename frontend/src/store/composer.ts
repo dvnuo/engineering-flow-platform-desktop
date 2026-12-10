@@ -3,7 +3,7 @@
 import { api, type Attachment, type Command } from '../api';
 import { translate, type Lang } from '../i18n';
 import { beginsFramed, serializePastes, splitPastes, type PastedText } from '../pastedText';
-import { mergeQuotes, serializeQuotes, splitQuotes } from '../quotes';
+import { mergeQuotes, quoteLine, serializeQuotes, splitQuotes } from '../quotes';
 import { selectAgent } from './agents';
 import { agentOf, chatKey, emptyDraft, fail, set, state, t, toast, type Draft } from './core';
 
@@ -214,7 +214,7 @@ export function asTyped(text: string, commands: Command[]): { ran?: Command; typ
   if (!ran?.lead) return { typed: text, again: text };
   const words = ran.words ? text.slice(ran.lead.length).trim() : '';
   // A pasted text or a quote sent as a command's only words comes back without the blank line it begins after.
-  const typed = words ? `/${ran.name}${beginsFramed(words) || words.startsWith('>') ? '\n\n' : ' '}${words}` : `/${ran.name}`;
+  const typed = words ? `/${ran.name}${beginsFramed(words) || quoteLine(words.split('\n', 1)[0]) ? '\n\n' : ' '}${words}` : `/${ran.name}`;
   return { ran, typed, again: ran.words ? typed : text };
 }
 

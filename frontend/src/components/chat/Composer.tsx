@@ -7,6 +7,7 @@ import {
 import { builtInFor, builtIns, type BuiltIn } from '../../commands';
 import { useChatLook } from '../../chatlook';
 import { newPaste, PASTE_THRESHOLD } from '../../pastedText';
+import { mergeQuotes } from '../../quotes';
 import { isMac } from '../../platform';
 import type { Key } from '../../i18n';
 import { IconArrowUp, IconFile, IconFolder, IconPlus, IconQuote, IconStop, IconX } from '../../icons';
@@ -286,7 +287,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
       if (said) {
         e.preventDefault();
         const parsed = asWritten(said);
-        setDraft(key, { ...current(), text: parsed.text, quotes: parsed.quotes, pastes: parsed.pastes });
+        setDraft(key, { ...current(), text: parsed.text, quotes: mergeQuotes(parsed.quotes), pastes: parsed.pastes });
       }
       return;
     }
@@ -478,7 +479,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
             const said = q.text.trim() || q.quotes[0]?.replace(/\s+/g, ' ');
             return (
               <div key={q.id} className="queue-row" data-queued={q.id}>
-                <span className="queue-text" title={q.text}>{said || t('queuedOnlyFiles')}</span>
+                <span className="queue-text" title={q.text.trim() ? q.text : said}>{said || t('queuedOnlyFiles')}</span>
                 {q.quotes.length > 0 && <span className="queue-beside" title={q.quotes.join('\n\n')}><IconQuote size={13} />{q.quotes.length}</span>}
                 {beside > 0 && <span className="queue-beside" title={[...q.pastes.map((p) => pasteLabel(p.name, t)), ...q.files.map((f) => f.name)].join('\n')}><IconFile size={13} />{beside}</span>}
                 <button type="button" className="btn small ghost" data-action="queued-edit" onClick={() => editQueued(q.id)}>{t('editMessage')}</button>

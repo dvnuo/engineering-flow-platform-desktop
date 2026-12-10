@@ -17,6 +17,7 @@ import { Composer } from './Composer';
 import { Quoted, QuoteSelection } from './Quote';
 import { PasteChip } from './PastedText';
 import { withoutFrames } from '../../pastedText';
+import { mergeQuotes } from '../../quotes';
 import { FindBar, type FindStart } from './Find';
 import { Attached, FileChip } from './Images';
 import { SidePanel } from '../panel/Panel';
@@ -692,7 +693,7 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
         {editable && (
           <button
             type="button" className="icon-btn sm" title={t('forkMessage')} data-action="message-fork"
-            onClick={() => { const parsed = asWritten(again); void forkChat(message.id, { text: parsed.text, files, quotes: parsed.quotes, pastes: parsed.pastes }); }}
+            onClick={() => { const parsed = asWritten(again); void forkChat(message.id, { text: parsed.text, files, quotes: mergeQuotes(parsed.quotes), pastes: parsed.pastes }); }}
           >
             <IconFork size={15} />
           </button>

@@ -6,17 +6,22 @@
 
 const mark = (text: string) => text.split('\n').map((line) => (line ? `> ${line}` : '>')).join('\n');
 const unmark = (lines: string[]) => lines.map((line) => line.replace(/^> ?/, '')).join('\n');
-const quoted = (line: string | undefined) => line !== undefined && line.startsWith('>');
+/** Whether a line is one of a quote, as they are written here: ">100" at a line's start is not. */
+export const quoteLine = (line: string | undefined) => line !== undefined && (line === '>' || line.startsWith('> '));
 const command = (text: string) => text.trimStart().startsWith('/');
 
-/** What is quoted, as it is kept: its lines ended one way, nothing blank around it. */
-export const cleanQuote = (text: string) => text.replace(/\r\n?/g, '\n').trim();
+/**
+ * What is quoted, as it is kept: its lines ended one way, no blank line before
+ * it and nothing blank after it. The first line keeps the spaces it begins
+ * with, as the lines after it do: code stays in line.
+ */
+export const cleanQuote = (text: string) => text.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '').trimEnd();
 
 /** Quotes with one more; the same words are quoted once. */
 export function withQuote(quotes: readonly string[] | undefined, text: string): string[] {
   const clean = cleanQuote(text);
   const list = quotes ?? [];
-  return !clean || list.includes(clean) ? [...list] : [...list, clean];
+  return !clean.trim() || list.includes(clean) ? [...list] : [...list, clean];
 }
 
 /** Lists of quotes as one, each quote once. */
@@ -46,7 +51,7 @@ export function splitQuotes(text: string): { text: string; quotes: string[] } {
     while (end > 0 && lines[end - 1].trim() === '') end--;
     for (;;) {
       let start = end;
-      while (start > 0 && quoted(lines[start - 1])) start--;
+      while (start > 0 && quoteLine(lines[start - 1])) start--;
       // The command's own line comes first, and a blank line before each quote.
       if (start === end || start < 2 || lines[start - 1] !== '') break;
       quotes.unshift(unmark(lines.slice(start, end)));
@@ -57,7 +62,7 @@ export function splitQuotes(text: string): { text: string; quotes: string[] } {
     let at = 0;
     for (;;) {
       let end = at;
-      while (quoted(lines[end])) end++;
+      while (quoteLine(lines[end])) end++;
       // Words that run on from a quote's last line are part of it in Markdown: that one was typed.
       if (end === at || (end < lines.length && lines[end] !== '')) break;
       quotes.push(unmark(lines.slice(at, end)));
@@ -65,6 +70,6 @@ export function splitQuotes(text: string): { text: string; quotes: string[] } {
     }
     rest = lines.slice(at).join('\n').replace(/^\n+/, '');
   }
-  const told = quotes.map((q) => q.trim()).filter((q) => q !== '');
+  const told = quotes.map(cleanQuote).filter((q) => q.trim() !== '');
   return quotes.length ? { text: rest, quotes: told } : { text, quotes: [] };
 }
