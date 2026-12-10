@@ -219,7 +219,7 @@ func TestASaveDoneInPartLeavesWhatIsLeft(t *testing.T) {
 		t.Fatalf("the Portal was sent %q", sent)
 	}
 	left := waiting(a)
-	if len(left) != 1 || left[0].ID != p.ID || left[0].Switch != "on" || left[0].Card != "" || left[0].List != "" || left[0].CardDo != "" ||
+	if len(left) != 1 || left[0].ID != p.ID || left[0].Switch != "on" || left[0].Card != "main" || left[0].List != "nexus" || left[0].CardDo != "" ||
 		len(left[0].Fields) != 0 || len(left[0].Asks) != 0 || left[0].Mode != "" || left[0].Message != "Saved." || left[0].Level != "success" ||
 		proposalWords(left[0].ConnectorProposal) != "Nexus: its switch on this computer turned on" {
 		t.Fatalf("what is left of the proposal: %+v", left)
