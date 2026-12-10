@@ -74,7 +74,8 @@ const (
 // such rules.
 var errandAsks = append([]string{
 	"rm *", "rmdir *", "unlink *", "shred *", "truncate *",
-	"find -delete*", "find * -delete*", "find -exec rm*", "find * -exec rm*", "xargs rm*", "xargs * rm*",
+	"find -delete*", "find * -delete*", "find -exec rm*", "find * -exec rm*", "find -execdir rm*", "find * -execdir rm*",
+	"xargs rm*", "xargs * rm*",
 	"git clean*", "git reset --hard*", "git reset * --hard*", "git checkout -- *", "git checkout * -- *", "git checkout .",
 	"git restore *",
 	"git push --force*", "git push -f*", "git push * --force*", "git push * -f*", "git push +*", "git push * +*",

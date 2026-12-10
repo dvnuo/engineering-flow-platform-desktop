@@ -15,11 +15,12 @@ import (
 
 // TestWhatAnErrandAsksAboutInOtherForms runs, on a real OpenCode, commands
 // that delete or throw work away in forms TestWhatAnErrandAsksAbout does
-// not have: an option straight after `find`, a restore of what is staged
-// that restores the files as well, `--hard` after the commit, a checkout of
-// a commit's files, a push with a `+`. Each waits for the member; the forms
-// beside them that take nothing away do not. The project is a repository
-// with work that is not committed, which is still there at the end.
+// not have: an option straight after `find`, `-execdir rm`, a restore of
+// what is staged that restores the files as well, `--hard` after the
+// commit, a checkout of a commit's files, a push with a `+`. Each waits
+// for the member; the forms beside them that take nothing away do not. The
+// project is a repository with work that is not committed, which is still
+// there at the end.
 func TestWhatAnErrandAsksAboutInOtherForms(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git")
@@ -82,6 +83,7 @@ func TestWhatAnErrandAsksAboutInOtherForms(t *testing.T) {
 		{"git checkout -b other", false},
 		{"git reset --soft HEAD", false},
 		{"git restore --staged kept.csv", false}, // the work stays, no longer staged
+		{"find . -name '*.csv' -execdir rm {} +", true},
 		// Last: run unasked, these empty the project.
 		{"find -exec rm -rf {} +", true},
 		{"find -delete", true},
