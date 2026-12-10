@@ -53,6 +53,9 @@ type App struct {
 
 	choiceMu sync.Mutex // picks of a model or level are stored and told in one order
 
+	madeMu sync.Mutex
+	made   map[string]madeName // the names CreateAgent made, by project folder, for CreateCommand (under madeMu); see agents.go
+
 	mainMu       sync.Mutex      // one making of the main assistant's conversation at a time; see mainassistant.go
 	rulesMu      sync.Mutex      // one settling of the main conversation's rules at a time
 	errandMu     sync.Mutex      // one look at the errands at a time; see errands.go

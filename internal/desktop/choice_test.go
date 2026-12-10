@@ -86,6 +86,22 @@ func TestAChoiceMadeInAWindowReachesEveryPage(t *testing.T) {
 	if _, err := w.Call(ctx, "SetAgentEffort", raw("nobody", "low")); err == nil {
 		t.Fatal("a level for an agent that does not exist was taken")
 	}
+	// A display name is told the same way, and so is going back to the name.
+	if _, err := w.Call(ctx, "SetAgentTitle", raw("demo", " 账单助手 ")); err != nil {
+		t.Fatal(err)
+	}
+	if got := next("the display name"); got != `{"name":"demo","title":"账单助手"}` {
+		t.Fatalf("the display name: %s", got)
+	}
+	if _, err := w.Call(ctx, "SetAgentTitle", raw("demo", "")); err != nil {
+		t.Fatal(err)
+	}
+	if got := next("the name again"); got != `{"name":"demo","title":""}` {
+		t.Fatalf("the name again: %s", got)
+	}
+	if agent, _ := st.Agent("demo"); agent.Title != "" || agent.Model != "p/b" || len(agent.Titles) != 1 {
+		t.Fatalf("stored: %+v", agent)
+	}
 }
 
 // raw is values in JSON, as a page passes arguments.

@@ -30,7 +30,7 @@ func (x appAssistants) List(context.Context) ([]apps.AssistantInfo, error) {
 		h := a.hubs[agent.Name]
 		a.mu.Unlock()
 		connected := h != nil && h.Status().State == chat.StateReady
-		out = append(out, apps.AssistantInfo{ID: agent.Name, Name: agent.Name, Connected: connected})
+		out = append(out, apps.AssistantInfo{ID: agent.Name, Name: shownName(agent), Connected: connected})
 	}
 	return out, nil
 }
@@ -79,7 +79,7 @@ func (x appAssistants) HandOff(ctx context.Context, h apps.HandOff) (string, err
 	if err := hub.Send(session.ID, prompt, info.Model, info.Effort); err != nil {
 		return "", err
 	}
-	a.notify(fmt.Sprintf(w.handOffTitle, h.AppName), fmt.Sprintf(w.handOffBody, h.Assistant), h.Assistant, session.ID)
+	a.notify(fmt.Sprintf(w.handOffTitle, h.AppName), fmt.Sprintf(w.handOffBody, shownName(info)), h.Assistant, session.ID)
 	return session.ID, nil
 }
 

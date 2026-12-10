@@ -11,6 +11,7 @@ import '@xterm/xterm/css/xterm.css';
 import { api, errorText, on, type AgentView, type TerminalExit, type TerminalOutput } from '../../api';
 import { connect, getState, useStore, useT } from '../../store';
 import { isMac } from '../../platform';
+import { shownName } from '../../names';
 import { IconPower, IconRefresh, IconTerminal } from '../../icons';
 import { copyText, Spinner } from '../Common';
 
@@ -218,7 +219,7 @@ export function TerminalTab({ agent, shown }: { agent: AgentView; shown: boolean
     <div className={`terminal-tab${shown ? '' : ' hidden'}`}>
       <div className="terminal-head">
         <IconTerminal size={14} />
-        <span className="terminal-title" title={agent.workspace}>{t('terminalWhere', { agent: agent.name })}</span>
+        <span className="terminal-title" title={agent.workspace}>{t('terminalWhere', { agent: shownName(agent) })}</span>
         {up && !shell && !error && <Spinner />}
         <span className="grow" />
         {up && (
