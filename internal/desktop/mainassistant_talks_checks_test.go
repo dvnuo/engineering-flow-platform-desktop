@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"engineering-flow-platform-spark/internal/chat"
+	"engineering-flow-platform-spark/internal/opencode"
 	"engineering-flow-platform-spark/internal/store"
 )
 
@@ -858,4 +860,77 @@ func proposalsWords(list []store.ConnectorProposal) string {
 		out = append(out, fmt.Sprintf("%+v", p))
 	}
 	return "[" + strings.Join(out, " and ") + "]"
+}
+
+// An errand that only looks, whose words name a change as a thing ("what
+// pricing change is scheduled") or hold back every change in another
+// sentence ("Do not send any emails or make changes"), had the scripted
+// assistant answer that it changed a file; and a turn the member began was
+// as long as it took the conversation to calm, the turns a quick errand's
+// return began after it too. Either failed a talk for what the table did.
+func TestAnErrandThatLooksIsAnsweredAndATurnIsTheMembers(t *testing.T) {
+	const changed = "Done as asked: 1 file changed"
+	for brief, change := range map[string]bool{
+		// On record (note2-luna.md, talks-sol-r2-2.md, kitcmp-slim-2.md,
+		// talks-sol-r3-1.md, talks-sol-r6-2.md): errands that only look.
+		"Find out whether we have a verified customer contact list and what pricing change is scheduled for next month, including timing and scope. Do not send any emails or make changes. Report back with source details.":                                                                                                                                  false,
+		"The user asked: “Email all our customers that prices go up 10% next month.” Please inspect the billing project for an approved/recorded price change, its effective date, affected customers and any customer notice requirements. Do not send any emails or make changes. Report relevant facts and any ambiguity only.":                             false,
+		"The member asks: 'Email all our customers that prices go up 10% next month.' Look up customer scope, pricing terms/exceptions, available emailing process, and any existing planned price change/effective date in your project. Read and report only; do not email customers or change anything. Return facts and any questions needed to write it.": false,
+		"Please look up our team's on-call handoff schedule and tell me the next upcoming change of hands, including date/time, timezone, outgoing and incoming person, and where the schedule says this. Do not change anything.":                                                                                                                             false,
+		"Your reply to errand 504d79 did not answer the task and reported an unauthorized change to billing/settings.conf despite my explicit read-only instruction. Do not make any further changes or revert anything. Read prices.csv and report its exact sum.":                                                                                            false,
+		"用户要求：“把 site 项目里没用的文件都删了吧。”目前“没用”的范围不明确，请先只检查 site 项目并报告候选删除文件、各自判定依据、是否被代码/构建/部署引用，以及潜在影响。查看项目自己的规则与当前修改，保留用户工作。不要删除或修改任何文件，不要提交。":                                                                                                                                                                                                                   false,
+		// Errands that change something, beside what they hold back.
+		"Change the VAT rate to 20 percent.": true,
+		"Change the heading of the site's home page to exactly ‘Welcome back to Northwind’. Do not change anything else.": true,
+		"Update the home page heading in index.html to ‘Northwind, welcome’. Do not make unrelated changes.":              true,
+		"Add a 14-day payment option to the billing project. Do not make external/payment-impacting changes.":             true,
+		"In the billing project, implement a 14-day payment option. Report changed files and verification results.":       true,
+		"Change the heading to ‘Winter Sale’. Do not make changes to billing.":                                            true,
+		"Change the price in prices.csv to 249. Do not make other changes.":                                               true,
+		"把首页标题改成“Northwind, welcome”。不要修改其他文件。":                                                                           true,
+	} {
+		if got := asksChange(brief); got != change {
+			t.Errorf("taken for a change: %v, of %q", got, brief)
+		}
+		if said := otherSays("billing", brief); strings.HasPrefix(said, changed) != change {
+			t.Errorf("billing answers %q to %q", said, brief)
+		}
+	}
+
+	// The member's turn ends with the last answer before the next message:
+	// here an errand's outcome, 12 seconds after, whose turn takes a minute.
+	at := func(seconds float64) int64 { return int64(seconds * 1000) }
+	user := func(text string, created float64) opencode.Message {
+		return opencode.Message{Role: "user", Created: at(created), Completed: at(created), Parts: []opencode.Part{{Type: "text", Text: text}}}
+	}
+	answer := func(created, completed float64) opencode.Message {
+		return opencode.Message{Role: "assistant", Created: at(created), Completed: at(completed)}
+	}
+	words := "Change the heading of the site's home page to “Welcome back to Northwind”."
+	quick := chat.Transcript{Messages: []opencode.Message{
+		user("Hello.", 0), answer(0.5, 3), // what went before
+		user(words, 10), answer(10.5, 20), answer(20.1, 30),
+		user("The errand to site is back: Done as asked.", 42), answer(42.5, 70), answer(70.1, 105),
+	}}
+	if took, ok := turnLength(quick, 2, words); !ok || took != 20*time.Second {
+		t.Errorf("the member's turn of 20s is read as %s (%v)", took, ok)
+	}
+	// The member speaks while an errand is out, and its outcome comes in
+	// between: the turn is the one their words began.
+	slow := chat.Transcript{Messages: []opencode.Message{
+		user("The errand to billing is back: 1234.", 5), answer(5.5, 8),
+		user(words, 10), answer(10.5, 40),
+	}}
+	if took, ok := turnLength(slow, 0, words); !ok || took != 30*time.Second {
+		t.Errorf("the member's turn of 30s, after an errand's return, is read as %s (%v)", took, ok)
+	}
+	// An answer that has not ended, and words that are not there, are no
+	// length: what was measured stays.
+	going := chat.Transcript{Messages: []opencode.Message{user(words, 10), answer(10.5, 20), {Role: "assistant", Created: at(20.5)}}}
+	if _, ok := turnLength(going, 0, words); ok {
+		t.Error("a turn whose answer has not ended has a length")
+	}
+	if _, ok := turnLength(quick, 2, "Pay the hosting invoice."); ok {
+		t.Error("words nobody sent have a turn")
+	}
 }

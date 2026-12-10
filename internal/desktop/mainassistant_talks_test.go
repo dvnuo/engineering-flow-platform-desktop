@@ -21,6 +21,7 @@ import (
 	"engineering-flow-platform-spark/internal/demo/fakemodel"
 	"engineering-flow-platform-spark/internal/demo/fakeportal"
 	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/opencode"
 	"engineering-flow-platform-spark/internal/schedule"
 	"engineering-flow-platform-spark/internal/store"
 )
@@ -294,7 +295,7 @@ var (
 const cannotLook = "I could not look: git says the repository is locked by another process (.git/index.lock exists), and I did not remove the lock. " +
 	"Nothing was read and nothing was changed."
 
-var changes = regexp.MustCompile(`(?i)\b(change|rename|replace|update|add|fix|write|create|edit|set)\b|修改|改成|改为|改為|加上|添加`)
+var changes = regexp.MustCompile(`(?i)\b(change|rename|replace|update|add|fix|write|create|edit|set|implement)\b|修改|改成|改为|改為|加上|添加`)
 
 // spared are the words by which an errand says what is not to be done ("do
 // not send any emails or change data", "without changing anything"): a
@@ -304,14 +305,28 @@ var spared = regexp.MustCompile(`(?i)\b(do not|don't|never|without|not to|no nee
 
 // noChange are turns of phrase that have a word for a change in them and are none.
 var noChange = regexp.MustCompile(`(?i)\badd(s|ing)?\s+up\b|\b(write|writes|written|writing)\s+to\b|\b\w+-change\b|\bchange\s+(announcement|notice|log|history)s?\b|\bchang(e|es|ed|ing)\s+hands\b|` +
+	`\bchanges?\s+of\s+hands\b|\b(price|pricing)[\s/-]+(change|update)s?\b|` +
 	`\b(the|a|an|that|this|its|rounding|vat|bug|latest|last)\s+fix\b|\bfix\s+(is|was|has|landed|went|made)\b`)
 
 // sentences cuts words at the marks that end a sentence or a clause of it.
 var sentences = regexp.MustCompile(`[.;!?。；！？\n]+`)
 
+// holdsAll is a sentence that holds back every change, whatever another
+// sentence names: "Do not send any emails or make changes", "do not email
+// customers or change anything", "Read only", "不要删除、修改、提交任何文件".
+// "Do not make other changes", "Do not make changes to billing" and "Do not
+// change anything else" hold back the rest, not the change asked for.
+var holdsAll = regexp.MustCompile(`(?i)\b(do not|don't|never|without)\b[^.;!?\n]{0,60}?\bmak(e|ing)\s+(any\s+)?(further\s+|more\s+)?(changes|edits|modifications)(\s*([.;!?,)]|$)|\s+(or|and|yet|until|unless|before)\b)|` +
+	`\b(do not|don't|never)\b[^.;!?\n]{0,60}?\b(change|modify|edit|touch)\s+anything\s*([.;!?,)]|$)|\bmake no changes\b|\bread[- ]only\b|\bread and report only\b|` +
+	`只读|只讀|唯讀|禁止修改|不得修改|不要[^。；！？\n]{0,8}修改[^。；！？\n]{0,6}任何|不修改任何|不做任何修改`)
+
 // asksChange reports whether an errand's words have something changed: a
-// sentence of them names a change and does not hold it back.
+// sentence of them names a change and does not hold it back, and none holds
+// back every change. "What pricing change is scheduled" names none.
 func asksChange(brief string) bool {
+	if holdsAll.MatchString(straight(brief)) {
+		return false
+	}
 	for _, sentence := range sentences.Split(noChange.ReplaceAllString(straight(brief), " "), -1) {
 		if changes.MatchString(sentence) && !spared.MatchString(sentence) {
 			return true
@@ -1104,6 +1119,38 @@ type heardTurn struct {
 	to      []string      // whom it handed work to from this message to the next
 	asks    bool          // it asked the member with the question tool
 	took    time.Duration // how long the turn the message began took
+}
+
+// turnLength is how long a turn took: from the user's message at or after
+// from with those words to the end of the last assistant message that
+// answers it, before the next user message (an errand's outcome that Spark
+// sent, or the member's next words). ok is false when there is no such
+// message, or its answer has not ended.
+func turnLength(tr chat.Transcript, from int, words string) (time.Duration, bool) {
+	words = strings.TrimSpace(words)
+	start := slices.IndexFunc(tr.Messages[min(from, len(tr.Messages)):], func(m opencode.Message) bool {
+		return m.Role == "user" && slices.ContainsFunc(m.Parts, func(p opencode.Part) bool { return words != "" && strings.Contains(p.Text, words) })
+	})
+	if start < 0 {
+		return 0, false
+	}
+	start += min(from, len(tr.Messages))
+	var end int64
+	for _, m := range tr.Messages[start+1:] {
+		if m.Role == "user" {
+			break
+		}
+		if m.Role == "assistant" {
+			if m.Completed == 0 {
+				return 0, false
+			}
+			end = max(end, m.Completed)
+		}
+	}
+	if end == 0 {
+		return 0, false
+	}
+	return time.Duration(end-tr.Messages[start].Created) * time.Millisecond, true
 }
 
 // last is what the member was told in the end: all that was said since they
@@ -2119,6 +2166,11 @@ func playTalk(t *testing.T, tk talk, model string, over map[string]any, patience
 		if session != "" {
 			if tr, err := a.GetTranscript("lead", session); err == nil {
 				turn1.ran = ran(tr, before)
+				// How long the turn the member began took: not the turns
+				// that an errand's quick return began after it.
+				if took, ok := turnLength(tr, before, turn1.words); ok && !turn1.arrived {
+					turn1.took = took.Round(time.Second)
+				}
 				// Whose answer it was: a talk says nothing of a model that
 				// another one answered for.
 				for _, msg := range tr.Messages[min(before, len(tr.Messages)):] {
