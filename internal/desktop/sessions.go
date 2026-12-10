@@ -106,7 +106,9 @@ func (a *App) GetTranscript(agent, id string) (chat.Transcript, error) {
 }
 
 // SendMessage posts the user's message, to be answered with that model and
-// thinking level (empty for the defaults); the reply arrives as events.
+// thinking level (empty for the defaults); the reply arrives as events. With
+// no model named, the main assistant's goes to the one named for it
+// (modelFor): the page sends what the member picked, and they picked none.
 func (a *App) SendMessage(agent, sessionID, text, model, effort string) error {
 	if strings.TrimSpace(text) == "" {
 		return errors.New("the message is empty")
@@ -117,6 +119,9 @@ func (a *App) SendMessage(agent, sessionID, text, model, effort string) error {
 	}
 	if a.isMain(agent) {
 		a.mainTold.Store(false) // the member speaks: what the turn does is at their word
+		if info, ok := a.data().Agent(agent); ok && model == "" {
+			model = a.modelFor(info)
+		}
 	}
 	return h.Send(sessionID, text, model, effort)
 }
@@ -202,6 +207,9 @@ func (a *App) CompactSession(agent, id, model string) error {
 	h, err := a.hub(agent)
 	if err != nil {
 		return err
+	}
+	if info, ok := a.data().Agent(agent); ok && model == "" && info.Main {
+		model = a.modelFor(info)
 	}
 	return h.Compact(id, model)
 }

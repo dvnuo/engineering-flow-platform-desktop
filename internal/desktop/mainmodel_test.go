@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"testing"
+	"time"
 
 	"engineering-flow-platform-spark/internal/opencode"
 	"engineering-flow-platform-spark/internal/store"
@@ -116,6 +117,64 @@ func TestTheMainAssistantWorksWithTheModelNamedForIt(t *testing.T) {
 	}
 	if got := a.modelFor(store.Agent{Name: "hand", Model: "p/x"}); got != "p/x" {
 		t.Fatalf("another assistant's pick: %q", got)
+	}
+}
+
+// The page sends a message with the model the member picked, and with none
+// when they picked none: the main assistant's then goes to the model named
+// for it, and another assistant's is left to the platform.
+func TestTheMembersOwnMessageGoesToTheMainAssistantsModel(t *testing.T) {
+	a, _, _ := mainApp(t)
+	before := MainModel
+	t.Cleanup(func() { MainModel = before })
+	MainModel = "google-vertex/gemini-3.7-pro"
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	connected(t, a, "lead")
+	connected(t, a, "hand")
+	went := func(agent, picked string) string {
+		t.Helper()
+		made, err := a.CreateSession(agent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The main assistant's conversation is the one it has: the message
+		// looked for is the one that was not there before.
+		mine := func() []string {
+			var models []string
+			if tr, err := a.GetTranscript(agent, made.ID); err == nil {
+				for _, m := range tr.Messages {
+					if m.Role == "user" {
+						models = append(models, m.Model)
+					}
+				}
+			}
+			return models
+		}
+		before := len(mine())
+		if err := a.SendMessage(agent, made.ID, "Say hello.", picked, ""); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(20 * time.Second)
+		for {
+			if now := mine(); len(now) > before {
+				return now[len(now)-1]
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no message of the member's in %s's conversation", agent)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	if got := went("lead", ""); got != MainModel {
+		t.Errorf("the member's message to the main assistant went to %q", got)
+	}
+	if got := went("lead", "github-copilot/gpt-5.5"); got != "github-copilot/gpt-5.5" {
+		t.Errorf("with a model picked, it went to %q", got)
+	}
+	if got := went("hand", ""); got == MainModel {
+		t.Errorf("another assistant's message went to the main assistant's model")
 	}
 }
 

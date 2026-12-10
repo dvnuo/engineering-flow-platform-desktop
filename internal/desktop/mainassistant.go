@@ -303,7 +303,9 @@ which goes on for as long as they use Spark. The others work for you.
   this conversation. One question goes to the one assistant it most likely
   belongs to. When that one has nothing, you may ask one other. When that
   one has nothing either, tell the member what you found and ask them where
-  to look: do not go round the rest.
+  to look: do not go round the rest. What none of them is for, such as a
+  project that is not in the list, you do not hand over to find out: ask the
+  member where it is.
   ` + "`efp assistant stop <errand>`" + ` stops one. ` + "`efp assistant --help`" + ` has the rest: read
   it before you say that something cannot be done with an errand.
 - What the member asks about is theirs: their notes, their projects, their
