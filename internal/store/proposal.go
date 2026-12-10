@@ -54,8 +54,9 @@ type ConnectorProposal struct {
 	// types on the card.
 	Fields []ProposedField `json:"fields,omitempty"`
 	Asks   []ProposedField `json:"asks,omitempty"`
-	// KeepsSecret says an address changes and the credential stored with it
-	// stays: it would be used with the new address.
+	// KeepsSecret says an address changes and a credential is stored with
+	// it: it would be used with the new address, unless it is one of Asks and
+	// the member types a new one.
 	KeepsSecret bool `json:"keepsSecret,omitempty"`
 
 	State   string `json:"state"`

@@ -732,7 +732,10 @@ func (a *App) proposeConnector(ctx context.Context, agent string, args scheduleA
 	if len(p.Asks) > 0 {
 		b.WriteString("They type " + labels(p.Asks) + " on that card. ")
 	}
-	if p.KeepsSecret {
+	switch {
+	case p.KeepsSecret && slices.ContainsFunc(p.Asks, func(f store.ProposedField) bool { return f.Stored }):
+		b.WriteString("Left empty, the stored credential stays and would be used with the new address; the card says so. ")
+	case p.KeepsSecret:
 		b.WriteString("The credential stored with it would be used with the new address; the card says so. ")
 	}
 	if p.Mode == "custom" {
@@ -876,14 +879,16 @@ func (a *App) fillProposal(p *store.ConnectorProposal, form connectorForm, args 
 		}
 		return nil
 	}
-	// An address that changes while the credential stored with it stays.
+	// An address that changes while a credential is stored with it. One that
+	// is asked for stays as well when the member leaves it empty, so whether
+	// the card warns is not for the assistant to choose with --ask.
 	for _, changed := range p.Fields {
 		f, _ := fieldOf(fields, changed.Name)
 		if changed.Kind != "text" || !isAddress(f, changed.To) {
 			continue
 		}
 		for _, f := range fields {
-			if f.Kind == "secret" && stored[f.Name] && !asked[f.Name] {
+			if f.Kind == "secret" && stored[f.Name] {
 				p.KeepsSecret = true
 			}
 		}
