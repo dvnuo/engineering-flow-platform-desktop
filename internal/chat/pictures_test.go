@@ -13,17 +13,8 @@ import (
 	"engineering-flow-platform-spark/internal/opencode"
 )
 
-// pictureParts counts the pictures a conversation keeps, and the notes that
+// picturesIn counts the pictures a conversation keeps, and the notes that
 // stand where pictures were taken out.
-func pictureParts(t *testing.T, f *fixture, sessionID string) (pictures, notes int) {
-	t.Helper()
-	tr, err := f.hub.Transcript(sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return picturesIn(tr)
-}
-
 func picturesIn(tr Transcript) (pictures, notes int) {
 	for _, m := range tr.Messages {
 		for _, p := range m.Parts {
@@ -200,9 +191,8 @@ func TestAConversationCopilotTurnedDownGoesOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.rec.wait(t, 0, "the refused turn", idle(s.ID))
-	tr, _ := f.hub.Transcript(s.ID)
-	if last := tr.Messages[len(tr.Messages)-1]; !strings.Contains(last.Error, "Vision has been disabled") {
-		t.Fatalf("the turn after the picture: %+v", last)
+	if tr, err := f.hub.Transcript(s.ID); err != nil || len(tr.Messages) == 0 || !strings.Contains(tr.Messages[len(tr.Messages)-1].Error, "Vision has been disabled") {
+		t.Fatalf("the turn after the picture: %+v, %v", tr.Messages, err)
 	}
 
 	// The next message goes, as the picture is taken out first.
@@ -211,12 +201,16 @@ func TestAConversationCopilotTurnedDownGoesOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.rec.wait(t, from, "the next turn", idle(s.ID))
-	tr, _ = f.hub.Transcript(s.ID)
-	if last := tr.Messages[len(tr.Messages)-1]; last.Error != "" {
-		t.Errorf("after the picture was taken out: %+v", last)
-	}
-	if pictures, notes := pictureParts(t, f, s.ID); pictures != 0 || notes != 1 {
-		t.Errorf("%d pictures, %d notes", pictures, notes)
+	if err := f.answered(s.ID, 2, func(tr Transcript, reply opencode.Message) error {
+		if reply.Error != "" {
+			return fmt.Errorf("after the picture was taken out: %+v", reply)
+		}
+		if pictures, notes := picturesIn(tr); pictures != 0 || notes != 1 {
+			return fmt.Errorf("%d pictures, %d notes", pictures, notes)
+		}
+		return nil
+	}); err != nil {
+		t.Error(err)
 	}
 }
 
