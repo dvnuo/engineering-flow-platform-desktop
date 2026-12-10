@@ -169,8 +169,8 @@ func TestAConversationCopilotTurnedDownGoesOn(t *testing.T) {
 }
 
 func TestTheModelsThatTakeNoPicturesFollowTheServer(t *testing.T) {
-	if !takesNoPictures("github-copilot/gpt-5.5") || takesNoPictures("google-vertex/gemini-3.7-flash") ||
-		takesNoPictures("github-copilot-enterprise/x") || takesNoPictures("") {
+	if !takesNoPictures("github-copilot/gpt-5.5") || !takesNoPictures("github-copilot-enterprise/x") ||
+		takesNoPictures("google-vertex/gemini-3.7-flash") || takesNoPictures("github-copilot") || takesNoPictures("") {
 		t.Error("takesNoPictures")
 	}
 	got := textOnlyConfig(map[string]bool{"github-copilot/a": true, "github-copilot/b.1": false, "bad": true, "x/": true})
@@ -189,6 +189,9 @@ func TestTheModelsThatTakeNoPicturesFollowTheServer(t *testing.T) {
 		{ID: "github-copilot/gone"}, {ID: "github-copilot/auto"}, {ID: "github-copilot/kept", Context: 128000},
 		{ID: "github-copilot/new", Context: 64000}, {ID: "github-copilot/new-auto"}, {ID: "google-vertex/gemini", Context: 1},
 	})
+	if len(textOnlyFrom(old, []opencode.Model{{ID: "google-vertex/gemini", Context: 1}})) != 0 {
+		t.Error("a listing without Copilot names none")
+	}
 	if !reflect.DeepEqual(now, map[string]bool{"github-copilot/auto": false, "github-copilot/kept": true,
 		"github-copilot/new": true, "github-copilot/new-auto": false}) {
 		t.Errorf("textOnlyFrom: %v", now)

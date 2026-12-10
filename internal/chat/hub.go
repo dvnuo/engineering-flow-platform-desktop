@@ -1926,7 +1926,9 @@ func (h *Hub) Send(sessionID, text, model, variant string) error {
 		// the way for the other commands, and for a skill that runs a shell
 		// command as it is used, which only OpenCode's call does.
 		if c.Source != "skill" || c.Template == "" || opencode.RunsShell(c.Template) {
-			h.clearPictures(ctx, sessionID, model)
+			if err := h.clearPictures(ctx, sessionID, model); err != nil {
+				return err
+			}
 			h.inBackground(sessionID, func(run context.Context) error {
 				return h.oc.Command(run, sessionID, c.Name, args, model, variant)
 			})
@@ -1936,7 +1938,9 @@ func (h *Hub) Send(sessionID, text, model, variant string) error {
 	}
 	// A message sent while a turn runs joins it: OpenCode keeps it at once and
 	// the agent reads it when it has finished the step it is on.
-	h.clearPictures(ctx, sessionID, model)
+	if err := h.clearPictures(ctx, sessionID, model); err != nil {
+		return err
+	}
 	turn, running := h.begin(sessionID)
 	if err := h.oc.PromptParts(ctx, sessionID, parts, model, variant); err != nil {
 		if !running {
@@ -2031,7 +2035,9 @@ func (h *Hub) Compact(sessionID, model string) error {
 	if model == "" {
 		return errors.New("no model to write the summary with")
 	}
-	h.clearPictures(ctx, sessionID, model)
+	if err := h.clearPictures(ctx, sessionID, model); err != nil {
+		return err
+	}
 	h.inBackground(sessionID, func(run context.Context) error {
 		return h.oc.Summarize(run, sessionID, model)
 	})

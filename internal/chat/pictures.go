@@ -22,6 +22,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -32,13 +33,14 @@ import (
 	"engineering-flow-platform-spark/internal/opencode"
 )
 
-// noPictures is the provider whose models are never sent a picture.
+// noPictures begins the ids of the providers whose models are never sent a
+// picture: github-copilot and github-copilot-enterprise.
 const noPictures = "github-copilot"
 
 // takesNoPictures says whether a model ("provider/model") is one of them.
 func takesNoPictures(model string) bool {
-	provider, _, _ := strings.Cut(model, "/")
-	return provider == noPictures
+	provider, _, ok := strings.Cut(model, "/")
+	return ok && strings.HasPrefix(provider, noPictures)
 }
 
 // What stands in for a picture taken out, for the model to read.
@@ -111,6 +113,10 @@ func (h *Hub) learnModels(ctx context.Context) (changed bool) {
 	h.mu.Unlock()
 	old := h.textOnlyModels()
 	now := textOnlyFrom(old, list.Items)
+	if len(now) == 0 {
+		// No Copilot listed at all, for now: what was known stands.
+		return false
+	}
 	if reflect.DeepEqual(now, old) {
 		return false
 	}
@@ -144,9 +150,9 @@ func textOnlyFrom(old map[string]bool, models []opencode.Model) map[string]bool 
 
 // clearPictures takes the pictures out of a conversation before a message
 // goes to a model that takes none. model "" is the server's default. It does
-// what it can: a conversation it could not clear is tried again next time,
-// and the model service says why it turns the message down.
-func (h *Hub) clearPictures(ctx context.Context, sessionID, model string) {
+// says why when it cannot: the message is not sent then, as the model service
+// would only turn it down.
+func (h *Hub) clearPictures(ctx context.Context, sessionID, model string) error {
 	h.mu.Lock()
 	if model == "" {
 		model = h.defaultModel
@@ -154,17 +160,27 @@ func (h *Hub) clearPictures(ctx context.Context, sessionID, model string) {
 	s := h.sess(sessionID)
 	state, seen := s.pictures, s.pictureEvents
 	h.mu.Unlock()
+	if model == "" {
+		if list, err := h.oc.Models(ctx); err == nil && list.Default != "" {
+			model = list.Default
+			h.mu.Lock()
+			h.defaultModel = model
+			h.mu.Unlock()
+		}
+	}
 	if !takesNoPictures(model) || state == picturesNone {
-		return
+		return nil
 	}
 	raw, err := h.oc.RawMessages(ctx, sessionID)
-	if err != nil {
-		return
-	}
-	for _, part := range opencode.WithoutPictures(raw, pictureGone, pictureFileGone) {
-		if err := h.oc.UpdatePart(ctx, part); err != nil {
-			return
+	if err == nil {
+		for _, part := range opencode.WithoutPictures(raw, pictureGone, pictureFileGone) {
+			if err = h.oc.UpdatePart(ctx, part); err != nil {
+				break
+			}
 		}
+	}
+	if err != nil {
+		return fmt.Errorf("the pictures in this conversation could not be taken out, and GitHub Copilot takes none: %w", err)
 	}
 	// None now, unless a picture came in meanwhile.
 	h.mu.Lock()
@@ -172,6 +188,7 @@ func (h *Hub) clearPictures(ctx context.Context, sessionID, model string) {
 		s.pictures = picturesNone
 	}
 	h.mu.Unlock()
+	return nil
 }
 
 // picturesOf says whether a conversation held in memory has pictures.
