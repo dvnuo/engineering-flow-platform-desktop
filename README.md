@@ -3399,9 +3399,10 @@ stand-in for the model, on a real OpenCode (1.19.6)
 it ran the same way on Linux. A kit built from the agents repository's
 master, alone or with the skills repository's master under `skills`, is the
 same, file for file, as before guides were read. Not tried: a real model
-reading the note's sentences on guides, a real sandbox, a Mac, and on
-Windows the tests of links, which are skipped where the system does not let
-a test make a link.
+reading the note's sentences on guides, a real sandbox (so the form of the
+path its OpenCode shows as a skill's location, and which of two skills of
+one name it offers), a Mac, and on Windows the tests of links, which are
+skipped where the system does not let a test make a link.
 
 The apps' kit and `efp app check` (0.47.0) ran in the Go tests, the
 examples' node tests, a browser against a stand-in SDK (the hello example,
