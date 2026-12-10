@@ -830,7 +830,7 @@ func (m *Manager) environmentLocked(c Connector, t Tool) []string {
 	}
 	path = append(path, os.Getenv("PATH"))
 	env = append(env, "PATH="+strings.Join(unique(path), string(os.PathListSeparator)))
-	env = append(env, sysproxy.Env(c.Hosts)...)
+	env = append(env, sysproxy.Env(withComputerSTS(c.Hosts))...)
 	env = append(env, m.bundleEnvLocked()...)
 
 	// Sign-ins the tools make are kept apart from the member's own: an agent

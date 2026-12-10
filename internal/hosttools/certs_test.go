@@ -195,3 +195,22 @@ func TestTheFileHoldsThePortalsCertificatesThenTheComputersNotAmongThem(t *testi
 		t.Fatal("a file without the Portal's list")
 	}
 }
+
+func TestTheComputersOwnRegionJoinsAWSsSignInAddresses(t *testing.T) {
+	t.Setenv("AWS_DEFAULT_REGION", " AP-East-1 ")
+	t.Setenv("AWS_REGION", "cn-north-1")
+	hosts := []string{"https://adfs.example", "https://sts.amazonaws.com", "https://sts.ap-east-1.amazonaws.com"}
+	got := hosttools.WithComputerSTS(hosts)
+	want := []string{"https://adfs.example", "https://sts.amazonaws.com", "https://sts.ap-east-1.amazonaws.com", "https://sts.cn-north-1.amazonaws.com.cn"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("got %v", got)
+	}
+	if got := hosttools.WithComputerSTS([]string{"https://jira.example"}); len(got) != 1 {
+		t.Fatalf("a connector that does not sign in to AWS got %v", got)
+	}
+	t.Setenv("AWS_DEFAULT_REGION", "evil.example/x")
+	t.Setenv("AWS_REGION", "")
+	if got := hosttools.WithComputerSTS(hosts[:2]); len(got) != 2 {
+		t.Fatalf("an address from a name that is no region: %v", got)
+	}
+}

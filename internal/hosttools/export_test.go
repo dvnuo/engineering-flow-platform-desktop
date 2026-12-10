@@ -19,3 +19,6 @@ var ComposeBundle = composeBundle
 // WaitCertificates waits for the refreshes of the certificate authorities
 // that are under way.
 func (m *Manager) WaitCertificates() { m.certRuns.Wait() }
+
+// WithComputerSTS is the addresses the proxy choice is asked about for a connector.
+var WithComputerSTS = withComputerSTS

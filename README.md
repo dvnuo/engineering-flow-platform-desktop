@@ -676,7 +676,11 @@ Android ones alone (BrowserStack's iPhones are offered there as anywhere).
 **Network.** The tools use this PC's proxy settings (Windows' own, a proxy
 script included), turned into `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` for
 each tool; when the app itself was started with those variables, they win.
-So does the app when it talks to the Portal.
+So does the app when it talks to the Portal. For AWS the addresses asked
+about are the sign-in page, AWS's sign-in (`sts.amazonaws.com`) and that of
+each region the connector names, and the one of the region this computer
+names (`AWS_DEFAULT_REGION`), where an account with no region of its own
+signs in.
 
 **Certificates.** The AWS CLI and the sign-in helper `aws-auth` starts
 (`adfs-assume`) are Python programs that carry a list of certificate
