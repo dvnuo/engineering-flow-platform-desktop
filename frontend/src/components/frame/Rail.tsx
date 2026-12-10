@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { openDialog, setView, togglePane, useStore, useT, type View } from '../../store';
-import { IconChat, IconClock, IconDownload, IconGrid, IconPlug, IconSettings, IconSidebar } from '../../icons';
+import { chatKey, mainOf, mainShown, openAssistants, openDialog, openMain, setView, togglePane, useStore, useT, type View } from '../../store';
+import { IconChat, IconClock, IconDownload, IconGrid, IconPlug, IconSettings, IconSidebar, IconSparkles } from '../../icons';
 
 /**
  * The first column: what the window shows. Picking the view that is already
@@ -10,6 +10,10 @@ import { IconChat, IconClock, IconDownload, IconGrid, IconPlug, IconSettings, Ic
  * As on the Portal, what one works with is at the top, and the connectors sit
  * at the foot with the settings. Help (keys and commands) is in the settings
  * and behind /help.
+ *
+ * A member who made one of their assistants the main one has it above the
+ * others: its one conversation, with a mark when it waits for them or has
+ * said something they have not read. The Agents view under it is as it was.
  */
 export function Rail() {
   const t = useT();
@@ -17,15 +21,31 @@ export function Rail() {
   const pane = useStore((s) => s.pane);
   const update = useStore((s) => s.update);
   const member = useStore((s) => s.tools?.signedIn === true);
+  const main = useStore((s) => mainOf(s)?.name ?? '');
+  const mainOpen = useStore((s) => mainShown(s) !== '');
+  // The main assistant is the one selected, in whatever view: the Agents view opens another.
+  const mainPicked = useStore((s) => !!s.agent && mainOf(s)?.name === s.agent);
+  const mainMark = useStore((s) => {
+    const m = mainOf(s);
+    if (!m || !m.mainSession) return '';
+    const key = chatKey(m.name, m.mainSession);
+    const chat = s.chats[key];
+    if (chat && (chat.questions.length > 0 || chat.permissions.length > 0)) return 'waiting';
+    return s.unread[key] ? 'unread' : '';
+  });
 
-  const item = (id: View, icon: ReactNode, label: string) => (
-    <button
-      type="button" data-nav={id} className={`rail-btn${view === id ? ' on' : ''}`} title={label} aria-label={label}
-      aria-pressed={view === id} onClick={() => (view === id ? togglePane() : setView(id))}
-    >
-      {icon}
-    </button>
-  );
+  const item = (id: View, icon: ReactNode, label: string) => {
+    const on = view === id && !(id === 'agents' && mainOpen);
+    const open = () => (id === 'agents' && mainPicked ? openAssistants() : setView(id));
+    return (
+      <button
+        type="button" data-nav={id} className={`rail-btn${on ? ' on' : ''}`} title={label} aria-label={label}
+        aria-pressed={on} onClick={() => (on ? togglePane() : open())}
+      >
+        {icon}
+      </button>
+    );
+  };
 
   return (
     <nav className="rail">
@@ -34,6 +54,15 @@ export function Rail() {
           <IconSidebar size={18} />
         </button>
       </div>
+      {main && (
+        <button
+          type="button" data-nav="main" className={`rail-btn marked${mainOpen ? ' on' : ''}`} title={`${t('mainAssistant')}: ${main}`}
+          aria-label={t('mainAssistant')} aria-pressed={mainOpen} onClick={() => (mainOpen ? togglePane() : openMain())}
+        >
+          <IconSparkles size={18} />
+          {mainMark && <span className={`rail-dot ${mainMark}`} title={t(mainMark === 'waiting' ? 'needsYou' : 'unreadReply')} />}
+        </button>
+      )}
       {item('agents', <IconChat size={18} />, t('agents'))}
       {member && item('apps', <IconGrid size={18} />, t('apps'))}
       {item('schedules', <IconClock size={18} />, t('schedules'))}

@@ -15,9 +15,27 @@ const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(
 
 /** A text pasted into a draft, under the first number no other one there has. */
 export function newPaste(others: readonly PastedText[], content: string): PastedText {
+  return { id: newId(), name: freeName(others), content };
+}
+
+function freeName(others: readonly PastedText[]): string {
   let n = 1;
   while (others.some((p) => p.name === named(n))) n++;
-  return { id: newId(), name: named(n), content };
+  return named(n);
+}
+
+/**
+ * The pasted texts of several drafts put together, each once. Each draft
+ * numbers its own from one, so a text whose name an earlier one has takes the
+ * first number that is free.
+ */
+export function joinPastes(...lists: readonly (readonly PastedText[] | undefined)[]): PastedText[] {
+  const all: PastedText[] = [];
+  for (const p of lists.flatMap((list) => list ?? [])) {
+    if (all.some((o) => o.id === p.id)) continue;
+    all.push(all.some((o) => o.name === p.name) ? { ...p, name: freeName(all) } : p);
+  }
+  return all;
 }
 
 /** The number in a name given here, for the name to be said in the member's language; 0 for any other name. */

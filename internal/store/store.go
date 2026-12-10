@@ -18,7 +18,6 @@ import (
 // Settings are the few things the user can change.
 type Settings struct {
 	LorPath       string `json:"lorPath"`       // absolute path of lor (lor.exe on Windows)
-	WorkspaceRoot string `json:"workspaceRoot"` // host folder Lorica allows projects under
 	Demo          bool   `json:"demo"`          // run against the built-in stand-in instead of Lorica
 	Language      string `json:"language"`      // en, zh-Hans or zh-Hant-HK; empty follows the system
 	Theme         string `json:"theme"`         // light or dark; empty follows the system
@@ -26,7 +25,16 @@ type Settings struct {
 	NoBrowser     bool   `json:"noBrowser"`     // assistants may not use the browser beside their conversation
 	NoPhones      bool   `json:"noPhones"`      // assistants may not reach the phones plugged into this computer (efp phone)
 	StartAtSignIn bool   `json:"startAtSignIn"` // Spark starts in the background when the member signs in to the computer
+	OnClose       string `json:"onClose"`       // what closing the window does on Windows: CloseAsk, CloseBackground or CloseQuit
 }
+
+// What closing Spark's window does on Windows (Settings.OnClose). A Mac keeps
+// its own way: the red button hides Spark, and Quit ends it.
+const (
+	CloseAsk        = ""           // the member is asked each time
+	CloseBackground = "background" // Spark goes on in the notification area
+	CloseQuit       = "quit"       // Spark ends
+)
 
 // Where an agent's instructions and skills come from.
 const (
@@ -55,6 +63,16 @@ type Agent struct {
 	McpOff []string `json:"mcpOff,omitempty"`
 	// Kit is where its instructions and skills come from.
 	Kit KitChoice `json:"kit"`
+	// Main marks the member's main assistant: the one they talk to in one
+	// conversation, which hands work to the others (errand.go). At most one
+	// agent has it.
+	Main bool `json:"main,omitempty"`
+	// MainSession is the main assistant's one conversation; empty until its
+	// first message.
+	MainSession string `json:"mainSession,omitempty"`
+	// MainRuled is the conversation Spark gave the main assistant's rules,
+	// from which they are taken again when it is that no longer.
+	MainRuled string `json:"mainRuled,omitempty"`
 }
 
 // Store reads and writes JSON files under one folder.
@@ -117,9 +135,6 @@ func (s *Store) Settings() Settings {
 	defer s.mu.Unlock()
 	settings := Settings{}
 	_ = s.read("settings.json", &settings)
-	if settings.WorkspaceRoot == "" {
-		settings.WorkspaceRoot = `C:\workspace`
-	}
 	return settings
 }
 

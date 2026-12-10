@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -56,5 +57,30 @@ func TestAuthTestSignsInToTheInstanceItIsGiven(t *testing.T) {
 	t.Setenv("EFPD_S1", "")
 	if ok, says := run("--instance=main", "--json", "auth", "test"); ok || says != "auth_missing" {
 		t.Errorf("without its credential: %v %q", ok, says)
+	}
+}
+
+// Asked what it can do, the stand-in for jira says so, and what it says is
+// not an answer to a search.
+func TestTheStandInSaysWhatItCanDoWhenAsked(t *testing.T) {
+	for _, args := range [][]string{{"--help"}, {"-h"}, {"help"}, {}, {"issue", "--help"}, {"issue", "search", "-h"}} {
+		var out strings.Builder
+		if code := Main("jira", args, &out, io.Discard); code != 0 {
+			t.Fatalf("jira %v ended with %d", args, code)
+		}
+		if got := out.String(); !strings.Contains(got, "jira issue search --jql") || strings.Contains(got, "DEMO-128") {
+			t.Errorf("jira %v:\n%s", args, got)
+		}
+	}
+	var out strings.Builder
+	Main("jira", []string{"issue", "search", "--jql", `assignee = "demo"`, "--json"}, &out, io.Discard)
+	if got := out.String(); !strings.Contains(got, "DEMO-128") {
+		t.Errorf("a search:\n%s", got)
+	}
+	// Whose the credential is: an account, and no issues.
+	out.Reset()
+	Main("jira", []string{"myself", "--json"}, &out, io.Discard)
+	if got := out.String(); !strings.Contains(got, `"displayName": "Demo Member"`) || strings.Contains(got, "DEMO-128") {
+		t.Errorf("jira myself:\n%s", got)
 	}
 }

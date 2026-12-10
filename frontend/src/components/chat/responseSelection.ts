@@ -1,11 +1,6 @@
 // Quote the visible prose/code of one reply, never transcript controls or tools.
 const excluded = 'button, input, textarea, select, script, style, svg, .diagram, .code-head, .work, .tool, .reasoning, .todo-card, .msg-foot, [hidden], [aria-hidden="true"]';
 
-export function appendQuote(draft: string, text: string): string {
-  const quote = text.replace(/\r\n?/g, '\n').trim().split('\n').map((line) => line ? `> ${line}` : '>').join('\n');
-  return `${draft}${draft ? draft.endsWith('\n\n') ? '' : draft.endsWith('\n') ? '\n' : '\n\n' : ''}${quote}\n\n`;
-}
-
 export function responseSelection(root: HTMLElement, selection: Selection | null): { text: string; range: Range } | null {
   if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return null;
   const range = selection.getRangeAt(0);

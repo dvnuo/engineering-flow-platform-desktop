@@ -39,6 +39,21 @@ func (a *App) portalAddress() string {
 	return address
 }
 
+// toolsChanged writes every connected assistant's note again: the tools it
+// can run changed, or who is signed in. A tool that was still being fetched
+// when an assistant connected reaches it this way.
+func (a *App) toolsChanged() {
+	a.mu.Lock()
+	hubs := make([]interface{ RefreshTools() }, 0, len(a.hubs))
+	for _, h := range a.hubs {
+		hubs = append(hubs, h)
+	}
+	a.mu.Unlock()
+	for _, h := range hubs {
+		h.RefreshTools()
+	}
+}
+
 // toolbox is the member's connectors and tools. The demo mode has its own,
 // kept apart from the real one and fed by a stand-in Portal inside the app.
 func (a *App) toolbox() *hosttools.Manager {
@@ -54,18 +69,8 @@ func (a *App) toolbox() *hosttools.Manager {
 			a.emit(evTools, st)
 			a.noteOutdated(st)
 		},
-		Changed: func() {
-			a.mu.Lock()
-			hubs := make([]interface{ RefreshTools() }, 0, len(a.hubs))
-			for _, h := range a.hubs {
-				hubs = append(hubs, h)
-			}
-			a.mu.Unlock()
-			for _, h := range hubs {
-				h.RefreshTools()
-			}
-		},
-		HTTP: portalClient(),
+		Changed: a.toolsChanged,
+		HTTP:    portalClient(),
 	}
 	if s.Demo {
 		self, _ := os.Executable()

@@ -2,7 +2,8 @@
 
 import { api, type Attachment, type Command } from '../api';
 import { translate, type Lang } from '../i18n';
-import { beginsFramed, serializePastes, splitPastes } from '../pastedText';
+import { beginsFramed, serializePastes, splitPastes, type PastedText } from '../pastedText';
+import { mergeQuotes, quoteLine, serializeQuotes, splitQuotes } from '../quotes';
 import { selectAgent } from './agents';
 import { agentOf, chatKey, emptyDraft, fail, set, state, t, toast, type Draft } from './core';
 
@@ -22,11 +23,14 @@ export function addToComposer(agent: string, text: string, files: Attachment[] =
 /** Puts text into the composer of the open conversation for the user to edit and send. */
 export function fillComposer(text: string) {
   const key = chatKey(state.agent, state.session);
-  const parsed = splitPastes(text);
-  // The words are replaced; what is beside them stays, the texts pasted there as the files do.
+  const parsed = asWritten(text);
+  // The words are replaced; what is beside them stays, the quotes and the texts pasted there as the files do.
   const draft = state.drafts[key] ?? emptyDraft;
   const kept = draft.pastes ?? [];
-  setDraft(key, { ...draft, text: parsed.text, pastes: [...kept, ...parsed.pastes.filter((p) => !kept.some((k) => k.id === p.id))] });
+  setDraft(key, {
+    ...draft, text: parsed.text, quotes: mergeQuotes(draft.quotes, parsed.quotes),
+    pastes: [...kept, ...parsed.pastes.filter((p) => !kept.some((k) => k.id === p.id))],
+  });
   set({ seed: { nonce: state.seed.nonce + 1 } });
 }
 
@@ -55,7 +59,7 @@ function putDraft(key: string, draft: Draft) {
   const artifact = source?.kind === 'paste' && source.draftKey === key
     ? draft.pastes?.find((p) => p.id === source.artifact.id) ?? state.drafts[key]?.pastes?.find((p) => p.id === source.artifact.id) : undefined;
   const drafts = { ...state.drafts };
-  if (!draft.text && draft.files.length === 0 && !draft.pastes?.length) delete drafts[key];
+  if (!draft.text && draft.files.length === 0 && !draft.pastes?.length && !draft.quotes?.length) delete drafts[key];
   else drafts[key] = draft;
   set({ drafts, ...(preview && source?.kind === 'paste' && artifact ? {
     preview: { ...preview, source: { ...source, artifact }, shown: { kind: 'text', name: artifact.name, text: artifact.content, size: new TextEncoder().encode(artifact.content).length } },
@@ -92,6 +96,11 @@ export function clearDraft(key: string) {
 export function moveDraftHistory(from: string, to: string) {
   const history = draftHistory.get(from);
   if (history) { draftHistory.set(to, history); draftHistory.delete(from); }
+}
+
+/** Forgets the steps of a draft that is no more. */
+export function dropDraftHistory(key: string) {
+  draftHistory.delete(key);
 }
 
 /** Adds files to what is being written in a conversation. */
@@ -162,6 +171,16 @@ function base64Of(file: Blob): Promise<string> {
 // under a line that names them, in any of the app's languages.
 const attachedLabels = ['en', 'zh-Hans', 'zh-Hant-HK'].map((lang) => translate(lang as Lang, 'attachedFiles'));
 
+/** A message's text as it is sent: what was written, with what is quoted and the texts pasted beside it. */
+export const asSent = (text: string, quotes: readonly string[] = [], pastes: readonly PastedText[] = []) =>
+  serializePastes(serializeQuotes(text, quotes), pastes);
+
+/** A message's text as it was written: its words, and what was quoted and pasted beside them. */
+export function asWritten(text: string): { text: string; quotes: string[]; pastes: PastedText[] } {
+  const pasted = splitPastes(text);
+  return { ...splitQuotes(pasted.text), pastes: pasted.pastes };
+}
+
 /** The text that is sent for a message with files: the files are named by their paths in the sandbox. */
 export function withAttachments(text: string, files: Attachment[]): string {
   const parsed = splitPastes(text);
@@ -199,8 +218,8 @@ export function asTyped(text: string, commands: Command[]): { ran?: Command; typ
   const ran = commands.find((c) => c.lead && text.startsWith(c.lead));
   if (!ran?.lead) return { typed: text, again: text };
   const words = ran.words ? text.slice(ran.lead.length).trim() : '';
-  // A pasted text sent as a command's only words comes back without the blank line its frame begins after.
-  const typed = words ? `/${ran.name}${beginsFramed(words) ? '\n\n' : ' '}${words}` : `/${ran.name}`;
+  // A pasted text or a quote sent as a command's only words comes back without the blank line it begins after.
+  const typed = words ? `/${ran.name}${beginsFramed(words) || quoteLine(words.split('\n', 1)[0]) ? '\n\n' : ' '}${words}` : `/${ran.name}`;
   return { ran, typed, again: ran.words ? typed : text };
 }
 

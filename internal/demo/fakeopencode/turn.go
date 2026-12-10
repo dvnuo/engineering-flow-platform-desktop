@@ -32,6 +32,30 @@ func (r *run) pause(n int) bool {
 	}
 }
 
+// retry stands for a model that pushes back (a rate limit, an overload), as
+// OpenCode reports it: a call that failed says that it is being retried,
+// why and when; the turn waits, and is busy again while the call is made
+// once more. The last of them goes through. false means the turn was
+// stopped.
+func (r *run) retry(message string, attempts int) bool {
+	status := func(status obj) {
+		r.s.mu.Lock()
+		r.s.publish("session.status", obj{"sessionID": r.sessionID, "status": status})
+		r.s.mu.Unlock()
+	}
+	for attempt := 1; attempt <= attempts; attempt++ {
+		status(obj{"type": "retry", "attempt": attempt, "message": message, "next": time.Now().Add(40 * r.s.Pace).UnixMilli()})
+		if !r.pause(40) {
+			return false
+		}
+		status(obj{"type": "busy"})
+		if !r.pause(4) { // the call takes a moment to fail again, or to answer
+			return false
+		}
+	}
+	return true
+}
+
 func (r *run) addPart(part obj) obj {
 	r.s.mu.Lock()
 	part["id"] = r.s.id("prt")
@@ -171,9 +195,17 @@ func (s *Server) idLocked(prefix string) string {
 	return s.id(prefix)
 }
 
-// permission asks the user and waits; true means allowed.
+// permission asks the user and waits; true means allowed. What was allowed
+// "always" is not asked about again.
 func (r *run) permission(tool, command, callID string) bool {
 	r.s.mu.Lock()
+	for _, pattern := range r.s.always {
+		kind, wild := strings.CutSuffix(pattern, " *")
+		if command == pattern || wild && (command == kind || strings.HasPrefix(command, kind+" ")) {
+			r.s.mu.Unlock()
+			return true
+		}
+	}
 	id := r.s.id("per")
 	info := obj{"id": id, "sessionID": r.sessionID, "permission": tool, "patterns": []string{command},
 		"metadata": obj{"command": command}, "always": []string{strings.SplitN(command, " ", 3)[0] + " *"},
@@ -386,13 +418,17 @@ func (s *Server) reply(ctx context.Context, sess *fsession, sessionID string, us
 	}
 	// What the conversation so far costs the model: it grows with each message.
 	before := len(sess.Messages)
+	refused := s.refuses(modelOf(model), sess.Messages)
 	sess.Messages = append(sess.Messages, msg)
 	s.publish("message.updated", obj{"info": clone(msg.Info)})
 	s.mu.Unlock()
 
 	r := &run{s: s, ctx: ctx, sessionID: sessionID, msg: msg, zh: hasCJK(text), hant: traditional(text)}
 	r.addPart(obj{"type": "step-start"}) // a part the UI does not show
-	failure := r.play(text)
+	failure := copilotRefusal
+	if !refused {
+		failure = r.play(text)
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"engineering-flow-platform-spark/internal/chat"
@@ -37,6 +38,25 @@ const (
 	followEvery   = 2 * time.Second
 	startWait     = 5 * time.Minute // for the assistant to start
 )
+
+// limitUnit is what a schedule's limit counts in, and checkUnit what a watch
+// counts between its checks: minutes. A test makes them less.
+var limitUnit, checkUnit atomic.Int64
+
+func init() {
+	limitUnit.Store(int64(time.Minute))
+	checkUnit.Store(int64(time.Minute))
+}
+
+// limitOf is how long a run of the schedule may work.
+func limitOf(s schedule.Schedule) time.Duration {
+	return time.Duration(s.Limit) * time.Duration(limitUnit.Load())
+}
+
+// everyOf is how long a watch waits between two checks.
+func everyOf(s schedule.Schedule) time.Duration {
+	return time.Duration(s.Rule.Every) * time.Duration(checkUnit.Load())
+}
 
 // ScheduleView is a scheduled conversation as the page shows it.
 type ScheduleView struct {
@@ -488,10 +508,10 @@ func (a *App) runSchedule(st *store.Store, s schedule.Schedule, runID string) {
 	}
 	began := time.Now()
 	h, session, err := r.start(prompt)
-	if errors.Is(err, errRecorded) {
-		return
-	}
 	for {
+		if errors.Is(err, errRecorded) {
+			return
+		}
 		if err != nil {
 			r.fail(err, session)
 			return
@@ -499,6 +519,13 @@ func (a *App) runSchedule(st *store.Store, s schedule.Schedule, runID string) {
 		stand, ok := r.follow(h, session)
 		if !ok {
 			return // it ended there, and the member was told
+		}
+		// The main assistant's turn ends with the work handed over: what it
+		// has to say comes when the other assistants are back.
+		if r.a.isMain(s.Agent) {
+			if stand, ok = r.back(h, session); !ok {
+				return
+			}
 		}
 		if !watch {
 			r.end(schedule.Done, "", "")
@@ -508,7 +535,7 @@ func (a *App) runSchedule(st *store.Store, s schedule.Schedule, runID string) {
 			return
 		}
 		over, line := schedule.Verdict(stand.Reply)
-		every := time.Duration(s.Rule.Every) * time.Minute
+		every := everyOf(s)
 		next := time.Now().Add(every)
 		r.change(func(run *schedule.Run) {
 			run.Checks++
@@ -530,13 +557,26 @@ func (a *App) runSchedule(st *store.Store, s schedule.Schedule, runID string) {
 			r.tell(fmt.Sprintf(w.runGaveUp, s.Rule.For), session)
 			return
 		}
-		r.rest()
-		if !r.wait(next) {
-			return
+		for {
+			r.rest()
+			if !r.wait(next) {
+				return
+			}
+			r.wake()
+			r.change(func(run *schedule.Run) { run.NextCheck = time.Time{} })
+			if err = r.again(h, session); !errors.Is(err, errBusy) {
+				break
+			}
+			// The conversation stayed in somebody else's turn: this check is
+			// left out, and the watch looks again at the next one.
+			next = time.Now().Add(every)
+			if next.Sub(began) > time.Duration(s.Rule.For)*time.Hour {
+				r.end(schedule.Stopped, schedule.WhyGaveUp, "")
+				r.tell(fmt.Sprintf(w.runGaveUp, s.Rule.For), session)
+				return
+			}
+			r.change(func(run *schedule.Run) { run.NextCheck = next })
 		}
-		r.wake()
-		r.change(func(run *schedule.Run) { run.NextCheck = time.Time{} })
-		err = r.again(h, session)
 	}
 }
 
@@ -574,14 +614,28 @@ func (r *scheduleRun) start(prompt string) (*chat.Hub, string, error) {
 	if r.dropped() {
 		return nil, "", errDropped
 	}
+	// The main assistant has one conversation: its runs reply there, whatever
+	// the schedule says.
+	if r.a.isMain(r.s.Agent) {
+		one, err := r.a.mainConversation(h, r.s.Agent)
+		if err != nil {
+			return nil, "", err
+		}
+		r.s.Session = one.ID
+	}
 	if r.s.Session != "" {
 		has, known := h.Has(r.s.Session)
 		if has || !known {
-			if err := r.quiet(h, r.s.Session); err != nil {
-				return h, r.s.Session, err
+			err := r.enter(h, r.s.Session, prompt, chatWait)
+			if errors.Is(err, errBusy) {
+				// The member is working there: the run is left out.
+				r.end(schedule.Skipped, schedule.WhyChat, "")
+				err = errRecorded
 			}
-			r.change(func(run *schedule.Run) { run.Session = r.s.Session })
-			return h, r.s.Session, r.send(h, r.s.Session, prompt)
+			if !errors.Is(err, errRecorded) {
+				r.change(func(run *schedule.Run) { run.Session = r.s.Session })
+			}
+			return h, r.s.Session, err
 		}
 		// The member deleted the conversation: the runs start their own now.
 		_, _, _ = r.st.UpdateSchedule(r.s.ID, func(s *schedule.Schedule) bool {
@@ -610,11 +664,46 @@ var errRecorded = errors.New("recorded")
 // turn going on in it (the member is working there) before it is skipped.
 var chatWait = 30 * time.Minute
 
-// quiet waits until the conversation a run replies in is not in a turn and
+// errBusy says the conversation a run sends into stayed in a turn, or kept
+// waiting for the member, for as long as the run would wait.
+var errBusy = errors.New("the conversation stayed busy")
+
+// foundQuiet is for a test: it is called when a run has found its
+// conversation quiet and is about to send into it, which is when somebody
+// else's message can still come first.
+var foundQuiet atomic.Pointer[func(session string)]
+
+// word is at whose word the run sends its messages (chat.Standing.By): by it
+// the run knows the turns that are its own, and its errands.
+func (r *scheduleRun) word() string { return byRun(r.id) }
+
+// enter sends text into a conversation as a turn of its own. It waits, for
+// as long as wait, until the conversation is in no turn and waits for
+// nobody; and what it sends then begins the turn in the step that checks
+// once more (chat.ErrInTurn), so the member's message, or another run's,
+// that came first has its turn first and is not joined. A conversation that
+// stays busy answers errBusy.
+func (r *scheduleRun) enter(h *chat.Hub, session, text string, wait time.Duration) error {
+	deadline := time.Now().Add(wait)
+	for {
+		if err := r.quiet(h, session, deadline); err != nil {
+			return err
+		}
+		if hook := foundQuiet.Load(); hook != nil {
+			(*hook)(session)
+		}
+		err := r.send(h, session, text)
+		if !errors.Is(err, chat.ErrInTurn) {
+			return err
+		}
+		time.Sleep(followEvery)
+	}
+}
+
+// quiet waits until the conversation a run sends into is not in a turn and
 // waits for nobody, so the prompt is not taken into what goes on there. A
-// conversation that stays busy has the run skipped (errRecorded).
-func (r *scheduleRun) quiet(h *chat.Hub, session string) error {
-	deadline := time.Now().Add(chatWait)
+// conversation that stays busy until deadline answers errBusy.
+func (r *scheduleRun) quiet(h *chat.Hub, session string, deadline time.Time) error {
 	// Waiting is not working: the computer may sleep meanwhile.
 	r.rest()
 	defer r.wake()
@@ -639,31 +728,37 @@ func (r *scheduleRun) quiet(h *chat.Hub, session string) error {
 			return errDropped
 		}
 		if time.Now().After(deadline) {
-			r.end(schedule.Skipped, schedule.WhyChat, "")
-			return errRecorded
+			return errBusy
 		}
 		time.Sleep(followEvery)
 	}
 }
 
 // again asks a watch's question once more, starting the assistant again if
-// it was stopped meanwhile.
+// it was stopped meanwhile. The question waits for a turn of its own as the
+// prompt did, but no longer than to the check after it: errBusy leaves this
+// check out.
 func (r *scheduleRun) again(h *chat.Hub, session string) error {
 	if err := r.ready(h); err != nil {
 		return err
 	}
-	return r.send(h, session, schedule.WatchAgain)
+	wait := everyOf(r.s)
+	if wait > chatWait {
+		wait = chatWait
+	}
+	return r.enter(h, session, schedule.WatchAgain, wait)
 }
 
 // send uses the schedule's model and thinking level, or with none picked,
-// the assistant's as they are now.
+// the assistant's as they are now. The message begins a turn of its own, at
+// the run's word, or is not sent (chat.ErrInTurn).
 func (r *scheduleRun) send(h *chat.Hub, session, text string) error {
 	model, effort := r.s.Model, r.s.Effort
 	if model == "" {
 		agent, _ := r.st.Agent(r.s.Agent)
-		model, effort = agent.Model, agent.Effort
+		model, effort = r.a.modelFor(agent), agent.Effort
 	}
-	return h.Send(session, text, model, effort)
+	return h.SendFor(r.word(), true, session, text, model, effort)
 }
 
 // wait waits for a watch's next check. It says false when the watch ended
@@ -688,9 +783,14 @@ func (r *scheduleRun) wait(until time.Time) bool {
 // does not count towards the limit. It says false when the run ended there:
 // it failed, ran too long, or Spark dropped the assistant; the run is then
 // recorded and the member told.
+//
+// The run refuses what the turn asks, and stops it at the limit, only while
+// the turn is its own: one the member spoke into, or that carries the
+// outcome of an errand of theirs, is the member's too. Their questions wait
+// for them, and at the limit the run ends and the turn goes on.
 func (r *scheduleRun) follow(h *chat.Hub, session string) (chat.Standing, bool) {
 	w := r.a.words()
-	limit := time.Duration(r.s.Limit) * time.Minute
+	limit := limitOf(r.s)
 	var worked time.Duration
 	last := time.Now()
 	waiting, told := false, false
@@ -710,8 +810,9 @@ func (r *scheduleRun) follow(h *chat.Hub, session string) (chat.Standing, bool) 
 			r.fail(errors.New("the assistant stopped before the reply was done"), session)
 			return chat.Standing{}, false
 		}
+		own := stand.At(r.word())
 		if stand.Waiting() {
-			if r.s.Asks == schedule.AsksRefuse {
+			if r.s.Asks == schedule.AsksRefuse && own {
 				for _, id := range stand.Permissions {
 					_ = h.ReplyPermission(id, "reject")
 				}
@@ -744,11 +845,97 @@ func (r *scheduleRun) follow(h *chat.Hub, session string) (chat.Standing, bool) 
 			return stand, true
 		}
 		if worked > limit {
-			_ = h.Abort(session)
+			if own {
+				_ = h.Abort(session)
+			}
 			r.end(schedule.Stopped, schedule.WhyLimit, "")
 			r.tell(fmt.Sprintf(w.runStopped, r.s.Limit), session)
 			return chat.Standing{}, false
 		}
+	}
+}
+
+// back waits, in a run of the main assistant, for the errands the run handed
+// to other assistants: a run is over when they are back and the main
+// assistant has said what came of them, in the turn Spark starts with each
+// reply. Until then a report is only asked for, and "done" would tell the
+// member of nothing to read. The computer stays awake while another
+// assistant works for the run, and may sleep while all that is left waits
+// for the member. The time errands work counts against the schedule's limit
+// as a turn's does: past it they are stopped, and the run with them. It
+// says false when the run ended here, as follow does.
+//
+// The run's errands are the ones its own turns handed over (store.Errand.Run):
+// what the member has the main assistant hand over meanwhile, in the same
+// conversation, is not waited for and not stopped.
+func (r *scheduleRun) back(h *chat.Hub, session string) (chat.Standing, bool) {
+	w := r.a.words()
+	limit := limitOf(r.s)
+	var worked time.Duration
+	last := time.Now()
+	waiting := false
+	for {
+		var out []store.Errand
+		asking := 0
+		for _, e := range r.st.Errands() {
+			if e.From != r.s.Agent || e.Told || e.Run != r.id {
+				continue
+			}
+			out = append(out, e)
+			if e.State == store.ErrandWaiting {
+				asking++
+			}
+		}
+		if waiting && (len(out) == 0 || asking < len(out)) {
+			waiting = false
+			r.wake()
+			r.change(func(run *schedule.Run) { run.Outcome = schedule.Running })
+		}
+		if len(out) == 0 {
+			now := h.Standing(session)
+			if !now.Connected {
+				r.fail(errors.New("the assistant stopped before the reply was done"), session)
+				return chat.Standing{}, false
+			}
+			if !now.Busy && !now.Waiting() {
+				if now.Error != "" {
+					r.fail(errors.New(now.Error), session)
+					return chat.Standing{}, false
+				}
+				return now, true
+			}
+			// The turn a reply started, which may hand over more.
+			if _, ok := r.follow(h, session); !ok {
+				return chat.Standing{}, false
+			}
+			last = time.Now()
+			continue
+		}
+		if r.dropped() {
+			r.end(schedule.Stopped, schedule.WhyClosed, "")
+			return chat.Standing{}, false
+		}
+		now := time.Now()
+		if asking == len(out) {
+			// Each of them told the member that it waits (watchErrands).
+			if !waiting {
+				waiting = true
+				r.rest()
+				r.change(func(run *schedule.Run) { run.Outcome = schedule.Waiting })
+			}
+		} else {
+			worked += now.Sub(last)
+		}
+		last = now
+		if worked > limit {
+			for _, e := range out {
+				_, _ = r.a.stopErrand(e)
+			}
+			r.end(schedule.Stopped, schedule.WhyLimit, "")
+			r.tell(fmt.Sprintf(w.runStopped, r.s.Limit), session)
+			return chat.Standing{}, false
+		}
+		time.Sleep(followEvery)
 	}
 }
 

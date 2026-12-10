@@ -261,7 +261,7 @@ func TestDecode(t *testing.T) {
 	if d := event(`{"type":"message.part.updated","properties":{"part":{"id":"p","sessionID":"s","messageID":"m","type":"step-finish"}}}`); d.Kind != KindPart || d.Visible || d.PartID != "p" {
 		t.Errorf("hidden part: %+v", d)
 	}
-	if d := event(`{"type":"session.status","properties":{"sessionID":"s","status":{"type":"retry","message":"overloaded","attempt":2}}}`); d.Kind != KindStatus || !d.Busy || d.Retry != "overloaded" {
+	if d := event(`{"type":"session.status","properties":{"sessionID":"s","status":{"type":"retry","message":"overloaded","attempt":2,"next":1796900000000}}}`); d.Kind != KindStatus || !d.Busy || d.Retry != "overloaded" || d.RetryNext != 1796900000000 {
 		t.Errorf("retry: %+v", d)
 	}
 	if d := event(`{"type":"session.idle","properties":{"sessionID":"s"}}`); d.Kind != KindStatus || d.Busy {

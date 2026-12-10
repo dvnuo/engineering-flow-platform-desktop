@@ -3,7 +3,6 @@
 
 export interface Settings {
   lorPath: string;
-  workspaceRoot: string;
   demo: boolean;
   language: string;
   theme: string;
@@ -15,7 +14,12 @@ export interface Settings {
   noPhones: boolean;
   /** Spark starts in the background when the member signs in to the computer, so schedules run. */
   startAtSignIn: boolean;
+  /** What closing the window does on Windows: '' asks each time. */
+  onClose: '' | CloseChoice;
 }
+
+/** What closing the window comes to: Spark goes on in the notification area, or quits. */
+export type CloseChoice = 'background' | 'quit';
 
 export interface Environment {
   version: string;

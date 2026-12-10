@@ -1,18 +1,28 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import type { AgentView, SearchHit, SearchResult, Session } from '../../api';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import type { AgentView, Errand, Note, SearchHit, SearchResult, Session } from '../../api';
 import { api } from '../../api';
 import {
-  chatKey, connect, fail, inOrder, moveSession, newChat, openDialog, openFound, openSession, openWindow, orderByTime, pinSession, refreshAgents,
-  renameSession, selectAgent, sessionTitle, splitPinned, stopAgent, unpinSession, useStore, useT, type Chat, type SessionsOf,
+  addNote, agentOf, chatKey, connect, fail, forgetNote, inOrder, mainShown, moveSession, newChat, openDialog, openErrand, openFound, openMain, openSession, openWindow, orderByTime,
+  pinSession, refreshAgents, renameSession, selectAgent, sessionTitle, splitPinned, stopAgent, toggleFold, unpinSession, useStore, useT, type Chat, type SessionsOf,
 } from '../../store';
 import type { Key } from '../../i18n';
 import {
-  IconBox, IconClock, IconEdit, IconFolder, IconMore, IconPlay, IconPlus, IconPower, IconPushpin, IconRefresh, IconSearch, IconShare, IconTrash, IconWindow,
-  IconX,
+  IconAlert, IconBox, IconCheck, IconChevron, IconClock, IconEdit, IconFolder, IconMore, IconPlay, IconPlus, IconPower, IconPushpin, IconRefresh, IconSearch,
+  IconShare, IconSparkles, IconStop, IconTrash, IconWindow, IconX,
 } from '../../icons';
 import { Menu, Spinner, type MenuItem } from '../Common';
 
 type Activity = 'waiting' | 'busy' | 'unread' | '';
+
+const rank: Record<Activity, number> = { waiting: 3, busy: 2, unread: 1, '': 0 };
+
+/** The most pressing of some conversations' activities: waiting for the user, then working, then unread. */
+function mostPressing(activities: Activity[]): Activity {
+  return activities.reduce<Activity>((found, a) => (rank[a] > rank[found] ? a : found), '');
+}
+
+/** How many rows a part of the list shows before a line that shows the others. */
+const shownAtFirst = 20;
 
 /** What a conversation is doing, for its row: waiting for the user, working, or done with a reply not read yet. */
 function activityOf(chat: Chat | undefined, unread: boolean): Activity {
@@ -33,7 +43,6 @@ function ActivityMark({ activity }: { activity: Activity }) {
 function useAgentActivity(agent: string): Activity {
   return useStore((s) => {
     let found: Activity = '';
-    const rank = { waiting: 3, busy: 2, unread: 1, '': 0 };
     for (const key of Object.keys(s.chats)) {
       if (!key.startsWith(agent + '\n')) continue;
       const a = activityOf(s.chats[key], !!s.unread[key]);
@@ -52,22 +61,69 @@ export function stateLabel(agent: AgentView): Key {
   return agent.sandbox === 'missing' ? 'sandboxMissing' : 'stateStopped';
 }
 
-/** The list column of the Agents view: the agents and, under the selected one, its conversations. */
+/**
+ * The list column of the Agents view: the assistants and, under the selected
+ * one, its conversations. While the main assistant's conversation is open it
+ * shows that assistant and what it handed to the others instead; the main
+ * assistant is not among the assistants listed here.
+ */
 export function AgentsPane() {
+  const main = useStore(mainShown);
+  return main ? <MainPane name={main} /> : <AssistantsPane />;
+}
+
+/**
+ * The search of an assistant's conversations, by their titles and by what
+ * was said in them: the box, what it found, and which hit the arrow keys are on.
+ */
+function useSearch(agent: string) {
+  const [query, setQuery] = useState('');
+  const [cursor, setCursor] = useState(0);
+  const found = useFound(agent, query);
+  const hits = found?.hits ?? [];
+  const at = Math.min(cursor, hits.length - 1);
+  useEffect(() => setCursor(0), [query, agent]);
+  return { query, setQuery, found, hits, at, setCursor };
+}
+
+function SearchBox({ agent, search }: { agent: string; search: ReturnType<typeof useSearch> }) {
+  const t = useT();
+  const { query, setQuery, hits, at, setCursor } = search;
+  return (
+    <label className="side-search">
+      <IconSearch size={14} />
+      <input
+        value={query} placeholder={t('searchChats')} aria-label={t('searchChats')} spellCheck={false} data-search disabled={!agent}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          if (e.key === 'Escape') {
+            setQuery('');
+            e.currentTarget.blur();
+          } else if (e.key === 'Enter' && hits[at]) {
+            openFound(agent, hits[at], query);
+          } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && hits.length > 0) {
+            e.preventDefault();
+            setCursor((at + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length);
+          }
+        }}
+      />
+      {query && <button type="button" className="chip-x" aria-label={t('clear')} onClick={() => setQuery('')}><IconX size={12} /></button>}
+    </label>
+  );
+}
+
+function AssistantsPane() {
   const t = useT();
   const agents = useStore((s) => s.agents);
   const agentsError = useStore((s) => s.agentsError);
   const selected = useStore((s) => s.agent);
   const env = useStore((s) => s.env);
-  const managed = agents.filter((a) => a.managed);
+  const managed = agents.filter((a) => a.managed && !a.main);
   const others = agents.filter((a) => !a.managed);
   const usable = !!env && (!!env.lorPath || env.settings.demo);
-  const [query, setQuery] = useState('');
-  const [cursor, setCursor] = useState(0);
-  const found = useFound(selected, query);
-  const hits = found?.hits ?? [];
-  const at = Math.min(cursor, hits.length - 1);
-  useEffect(() => setCursor(0), [query, selected]);
+  const search = useSearch(selected);
+  const { found, at } = search;
 
   return (
     <aside className="pane">
@@ -86,26 +142,7 @@ export function AgentsPane() {
         <span>{t('newChat')}</span>
       </button>
       {/* The selected agent's conversations, by their titles and by what was said in them. */}
-      <label className="side-search">
-        <IconSearch size={14} />
-        <input
-          value={query} placeholder={t('searchChats')} aria-label={t('searchChats')} spellCheck={false} data-search disabled={!selected}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            if (e.key === 'Escape') {
-              setQuery('');
-              e.currentTarget.blur();
-            } else if (e.key === 'Enter' && hits[at]) {
-              openFound(selected, hits[at], query);
-            } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && hits.length > 0) {
-              e.preventDefault();
-              setCursor((at + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length);
-            }
-          }}
-        />
-        {query && <button type="button" className="chip-x" aria-label={t('clear')} onClick={() => setQuery('')}><IconX size={12} /></button>}
-      </label>
+      <SearchBox agent={selected} search={search} />
 
       <div className="side-scroll">
         {managed.map((agent) => (
@@ -133,6 +170,171 @@ export function AgentsPane() {
         )}
         {agentsError && usable && (
           <div className="side-error" title={agentsError}>{t('lsFailed')}: {agentsError}</div>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+const errandOver = (e: Errand) => e.state === 'done' || e.state === 'failed' || e.state === 'stopped';
+
+const errandLabel: Record<Errand['state'], Key> = {
+  starting: 'errandStarting', working: 'errandWorking', waiting: 'errandWaiting', done: 'errandDone', failed: 'errandFailed', stopped: 'errandStopped',
+};
+
+/** How many errands that are over the list shows: the main assistant can tell of the earlier ones. */
+const ERRANDS_SHOWN = 40;
+
+function ErrandMark({ state }: { state: Errand['state'] }) {
+  if (state === 'starting' || state === 'working') return <span className="activity"><Spinner size={11} /></span>;
+  if (state === 'waiting') return <span className="activity"><span className="activity-dot waiting" /></span>;
+  if (state === 'failed') return <span className="activity bad"><IconAlert size={13} /></span>;
+  if (state === 'stopped') return <span className="activity"><IconStop size={13} /></span>;
+  return <span className="activity"><IconCheck size={13} /></span>;
+}
+
+/**
+ * A piece of work handed over, as a row of the list. While the model of the
+ * assistant that works on it is being retried, the row says so on hover, in
+ * the words its conversation shows.
+ */
+function ErrandRow({ e }: { e: Errand }) {
+  const t = useT();
+  const retry = useStore((s) => (e.state === 'working' && s.chats[chatKey(e.agent, e.session)]?.retry) || '');
+  return (
+    <div
+      className="session errand" data-errand={e.id} data-state={e.state} onClick={() => openErrand(e)}
+      title={`${e.title}\n${e.agent} · ${retry ? t('retrying', { reason: retry }) : t(errandLabel[e.state])}${e.error ? `\n${e.error}` : ''}`}
+    >
+      <ErrandMark state={e.state} />
+      <span className="session-title">{e.title}</span>
+      <span className="errand-who">{e.agent}</span>
+    </div>
+  );
+}
+
+/**
+ * The list column while the main assistant's conversation is open: the
+ * assistant, the search of what was said in its conversation, and what it
+ * handed to the other assistants. A piece of work handed over is a
+ * conversation of the assistant that works on it, and opens as that: there
+ * the member reads what was done, and answers what that assistant asks.
+ */
+/**
+ * The member's notes: what they asked the main assistant to keep, which it
+ * is shown on every turn. They are the member's to read, to write and to
+ * forget here, whatever the assistant did with them.
+ */
+function Notes() {
+  const t = useT();
+  const notes = useStore((s) => s.notes);
+  const [writing, setWriting] = useState(false);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const keep = async () => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    const kept = await addNote(text.trim());
+    setBusy(false);
+    if (kept) {
+      setText('');
+      setWriting(false);
+    }
+  };
+  const row = (n: Note) => (
+    <div key={n.id} className="note" data-note={n.id} title={`${n.text}\n${t(n.by === 'member' ? 'notesByYou' : 'notesByAssistant')} · ${n.made.slice(0, 10)}`}>
+      <span className="note-text">{n.text}</span>
+      <button type="button" className="icon-btn sm note-forget" aria-label={t('notesForget')} title={t('notesForget')} onClick={() => void forgetNote(n.id)}>
+        <IconX size={13} />
+      </button>
+    </div>
+  );
+  return (
+    <>
+      <div className="side-label">
+        <span>{t('notes')}</span>
+        <span className="grow" />
+        <button type="button" className="icon-btn sm" aria-label={t('notesAdd')} title={t('notesAdd')} onClick={() => setWriting(!writing)}><IconPlus size={14} /></button>
+      </div>
+      {notes.length === 0 && !writing && <div className="session-empty flat">{t('notesNone')}</div>}
+      {notes.map(row)}
+      {writing && (
+        <form className="note-write" onSubmit={(e) => { e.preventDefault(); void keep(); }}>
+          <textarea
+            autoFocus rows={2} value={text} maxLength={400} placeholder={t('notesAddHint')} aria-label={t('notesAdd')}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void keep();
+              } else if (e.key === 'Escape') {
+                setWriting(false);
+              }
+            }}
+          />
+          <button type="submit" className="btn sm primary" disabled={!text.trim() || busy}>{t('notesKeep')}</button>
+        </form>
+      )}
+    </>
+  );
+}
+
+function MainPane({ name }: { name: string }) {
+  const t = useT();
+  const agent = useStore((s) => agentOf(s, name));
+  const all = useStore((s) => s.errands);
+  const sessions = useStore((s) => s.sessions[name]);
+  const demo = useStore((s) => s.env?.settings.demo === true);
+  const activity = useAgentActivity(name);
+  const search = useSearch(name);
+  if (!agent) return null;
+  const errands = all.filter((e) => e.from === name);
+  const going = errands.filter((e) => !errandOver(e));
+  const ended = errands.filter(errandOver).slice(0, ERRANDS_SHOWN);
+  const active = agent.state === 'ready' || agent.state === 'starting';
+  const items: MenuItem[] = [
+    active
+      ? { label: t('stop'), icon: <IconPower size={16} />, onSelect: () => void stopAgent(name) }
+      : { label: agent.state === 'error' ? t('reconnect') : t('start'), icon: <IconPlay size={16} />, onSelect: () => void connect(name),
+          disabled: agent.sandbox === 'missing' },
+    { label: t('openFolder'), icon: <IconFolder size={16} />, onSelect: () => void api.OpenWorkspace(name).catch(fail) },
+    { label: t('kitMenu'), icon: <IconBox size={16} />, onSelect: () => openDialog({ kind: 'kit', name }) },
+    { label: t('mainLeave'), icon: <IconSparkles size={16} />, onSelect: () => openDialog({ kind: 'main-assistant', name, leave: true }) },
+    { label: t('removeAgent'), icon: <IconTrash size={16} />, danger: true,
+      onSelect: () => openDialog({ kind: 'remove-agent', name, sandbox: agent.sandbox }) },
+  ];
+  const row = (e: Errand) => <ErrandRow key={e.id} e={e} />;
+  return (
+    <aside className="pane" data-pane="main">
+      <div className="pane-head">
+        <span className="pane-title">{t('mainAssistant')}</span>
+        {demo && <span className="badge">{t('demoBadge')}</span>}
+        <span className="grow" />
+      </div>
+      <div className="agent selected main-row">
+        <div className="agent-row" onClick={openMain} title={`${agent.name}\n${agent.workspace}\n${t(stateLabel(agent))}`}>
+          <span className={`dot ${agent.state}${agent.state === 'stopped' && agent.sandbox === 'missing' ? ' error' : ''}`} />
+          <span className="agent-name">{agent.name}</span>
+          <ActivityMark activity={activity} />
+          <Menu items={items} className="icon-btn sm row-more" align="left" title={agent.name}><IconMore size={16} /></Menu>
+        </div>
+      </div>
+      {/* Its one conversation, by what was said in it. */}
+      <SearchBox agent={name} search={search} />
+
+      <div className="side-scroll">
+        {search.found ? (
+          <FoundList agent={agent} sessions={sessions} found={search.found} cursor={search.at} />
+        ) : (
+          <>
+            <div className="side-label"><span>{t('errands')}</span></div>
+            {errands.length === 0 && <div className="session-empty flat">{t('errandsNone')}</div>}
+            {going.length > 0 && <div className="session-group flat">{t('errandsGoing')}</div>}
+            {going.map(row)}
+            {ended.length > 0 && <div className="session-group flat">{t('errandsEnded')}</div>}
+            {ended.map(row)}
+            <Notes />
+          </>
         )}
       </div>
     </aside>
@@ -187,6 +389,8 @@ function AgentItem({ agent, selected, found, cursor }: { agent: AgentView; selec
   const t = useT();
   const sessions = useStore((s) => s.sessions[agent.name]);
   const activity = useAgentActivity(agent.name);
+  // The selected one's conversations, folded away by clicking its row again.
+  const folded = useStore((s) => !!s.folded[agent.name]?.includes('list'));
   const active = agent.state === 'ready' || agent.state === 'starting';
   const items: MenuItem[] = [
     active
@@ -195,19 +399,33 @@ function AgentItem({ agent, selected, found, cursor }: { agent: AgentView; selec
           disabled: agent.sandbox === 'missing' },
     { label: t('openFolder'), icon: <IconFolder size={16} />, onSelect: () => void api.OpenWorkspace(agent.name).catch(fail) },
     { label: t('kitMenu'), icon: <IconBox size={16} />, onSelect: () => openDialog({ kind: 'kit', name: agent.name }) },
+    { label: t('makeMain'), icon: <IconSparkles size={16} />, onSelect: () => openDialog({ kind: 'main-assistant', name: agent.name }) },
     { label: t('removeAgent'), icon: <IconTrash size={16} />, danger: true,
       onSelect: () => openDialog({ kind: 'remove-agent', name: agent.name, sandbox: agent.sandbox }) },
   ];
   return (
     <div className={`agent${selected ? ' selected' : ''}`}>
-      <div className="agent-row" onClick={() => selectAgent(agent.name)} title={`${agent.name}\n${agent.workspace}\n${t(stateLabel(agent))}`}>
+      <div
+        className="agent-row" aria-expanded={selected ? !folded : undefined}
+        onClick={() => {
+          if (!selected) return selectAgent(agent.name);
+          toggleFold(agent.name, 'list');
+          // As selecting it did: a stopped one whose sandbox runs connects.
+          if (agent.state === 'stopped' && agent.sandbox === 'running') void connect(agent.name);
+        }}
+        title={`${agent.name}\n${agent.workspace}\n${t(stateLabel(agent))}`}
+      >
         <span className={`dot ${agent.state}${agent.state === 'stopped' && agent.sandbox === 'missing' ? ' error' : ''}`} />
         <span className="agent-name">{agent.name}</span>
-        {/* Its conversations are listed under it when it is selected, each with its own mark. */}
-        {!selected && <ActivityMark activity={activity} />}
+        {/* Its conversations are listed under it when it is selected and not folded, each with its own mark. */}
+        {(!selected || folded) && <ActivityMark activity={activity} />}
+        {selected && <span className={`fold-mark${folded ? '' : ' open'}`} title={t(folded ? 'unfold' : 'fold')}><IconChevron size={13} /></span>}
         <Menu items={items} className="icon-btn sm row-more" align="left" title={agent.name}><IconMore size={16} /></Menu>
       </div>
-      {selected && (found ? <FoundList agent={agent} sessions={sessions} found={found} cursor={cursor} /> : <SessionList agent={agent.name} sessions={sessions} />)}
+      {/* A search shows what it found even in a folded list. */}
+      {selected && (found
+        ? <FoundList agent={agent} sessions={sessions} found={found} cursor={cursor} />
+        : !folded && <SessionList agent={agent.name} sessions={sessions} />)}
     </div>
   );
 }
@@ -280,6 +498,12 @@ function FoundList({ agent, sessions, found, cursor }: { agent: AgentView; sessi
   );
 }
 
+/** A part of an agent's list: the rows under one heading, or all of them in the member's order (key ''). */
+interface Part {
+  key: Key | '';
+  rows: { s: Session; i: number | null }[]; // i: the row's place among the unpinned; null for a pinned one
+}
+
 /**
  * An agent's conversations: the ones the member pinned on top, the latest
  * pinned first; then the others by their latest activity under Today,
@@ -287,6 +511,11 @@ function FoundList({ agent, sessions, found, cursor }: { agent: AgentView; sessi
  * on they are in the member's order (new ones on top) until the member asks
  * for the order by time again. Pinned ones are not dragged; unpinned, one
  * goes back to its place.
+ *
+ * A heading folds its rows away when clicked, and the fold is kept on this
+ * computer; a part longer than shownAtFirst shows that many, and a line that
+ * shows the rest. The open conversation shows in either case, and what is
+ * hidden carries the mark of the most pressing of its conversations.
  */
 function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf | undefined }) {
   const t = useT();
@@ -297,6 +526,7 @@ function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf 
   const member = useStore((s) => s.tools?.signedIn === true);
   const kept = useStore((s) => s.order[agent]);
   const pins = useStore((s) => s.pinned[agent]);
+  const folds = useStore((s) => s.folded[agent]);
   const schedules = useStore((s) => s.schedules.data);
   // The conversations scheduled runs opened, with the schedule's name.
   const scheduled = useMemo(() => {
@@ -307,9 +537,17 @@ function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf 
     }
     return names;
   }, [schedules, agent]);
+  const errands = useStore((s) => s.errands);
+  // The conversations the main assistant handed work over in, with what the work is called.
+  const handed = useMemo(() => {
+    const titles = new Map<string, string>();
+    for (const e of errands) if (e.agent === agent && e.session) titles.set(e.session, e.title);
+    return titles;
+  }, [errands, agent]);
   const [renaming, setRenaming] = useState('');
   const [dragged, setDragged] = useState('');
   const [slot, setSlot] = useState(-1); // where the dragged one would land: before row `slot` of the unpinned, or after the last
+  const [whole, setWhole] = useState<string[]>([]); // the parts the member asked to see all of, until folded
   if (!sessions?.loaded) return null;
   if (sessions.list.length === 0) return <div className="session-empty">{t('noSessions')}</div>;
   const { pinned, rest: list } = splitPinned(sessions.list, pins, kept);
@@ -317,16 +555,22 @@ function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf 
   const from = list.findIndex((s) => s.id === dragged);
   const ours = (e: DragEvent<HTMLDivElement>) => from >= 0 && e.dataTransfer.types.includes(sessionType);
   // Where a drop at the pointer's height puts the dragged row, worked out from
-  // the rows as they are now (one may have come or gone since the drag began):
-  // before the first row whose middle is below the pointer, else after the last.
-  // A heading or the space below the last row is a place to drop as well; the
-  // pinned rows above are not.
+  // the rows as they are shown now (one may have come or gone since the drag
+  // began): before the first row whose middle is below the pointer, else after
+  // the last. Between two rows with hidden ones in between (a folded heading,
+  // a line that shows more), it goes right after the row above. A heading or
+  // the space below the last row is a place to drop as well; the pinned rows
+  // above are not.
   const slotAt = (e: DragEvent<HTMLDivElement>) => {
-    for (const row of e.currentTarget.querySelectorAll<HTMLElement>('[data-slot]')) {
+    const shown = [...e.currentTarget.querySelectorAll<HTMLElement>('[data-slot]')];
+    let above = -1;
+    for (const row of shown) {
       const box = row.getBoundingClientRect();
-      if (e.clientY < box.top + box.height / 2) return Number(row.dataset.slot);
+      const at = Number(row.dataset.slot);
+      if (e.clientY < box.top + box.height / 2) return above >= 0 && above + 1 !== at && e.clientY < box.top ? above + 1 : at;
+      above = at;
     }
-    return list.length;
+    return above >= 0 ? above + 1 : list.length;
   };
   const end = () => {
     setDragged('');
@@ -335,18 +579,31 @@ function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf 
   // A slot right before or after the dragged row would leave it where it is.
   const shows = (s: number) => from >= 0 && slot === s && s !== from && s !== from + 1;
 
-  // One flat run of headings and rows: a row whose conversation moves under
-  // another heading while it is dragged is moved, not made anew, so the end
-  // of the drag still reaches it.
+  // The parts of the list, and the rows each shows.
   const now = Date.now();
-  let heading: Key | '' = '';
-  const headingOf = (s: Session): Key | '' => {
-    if (kept) return '';
-    const key = groupOf(s.updated, now);
-    if (key === heading) return '';
-    heading = key;
-    return key;
+  const parts: Part[] = pinned.length > 0 ? [{ key: 'pinnedChats', rows: pinned.map((s) => ({ s, i: null })) }] : [];
+  list.forEach((s, i) => {
+    const key = kept ? '' : groupOf(s.updated, now);
+    const last = parts[parts.length - 1];
+    if (last?.key === key) last.rows.push({ s, i });
+    else parts.push({ key, rows: [{ s, i }] });
+  });
+  const activity = (s: Session) => activityOf(chats[chatKey(agent, s.id)], !!unread[chatKey(agent, s.id)]);
+  const visible = new Set<number>(); // the unpinned rows shown, by their place
+  const laid = parts.map((part) => {
+    const folded = part.key !== '' && !!folds?.includes(part.key);
+    // One row more than shownAtFirst is shown rather than a line for it.
+    const all = !folded && (part.rows.length <= shownAtFirst + 1 || whole.includes(part.key));
+    const rows = all ? part.rows : part.rows.filter((r, n) => (!folded && n < shownAtFirst) || r.s.id === open || r.s.id === dragged);
+    const shown = new Set(rows);
+    for (const r of rows) if (r.i !== null) visible.add(r.i);
+    return { part, folded, rows, hidden: part.rows.filter((r) => !shown.has(r)) };
+  });
+  const fold = (key: Key) => {
+    toggleFold(agent, key);
+    setWhole((keys) => keys.filter((k) => k !== key));
   };
+
   const row = (s: Session, i: number | null) => {
     const on = i === null;
     if (renaming === s.id) {
@@ -360,7 +617,7 @@ function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf 
     return (
       <div
         key={s.id} data-slot={on ? undefined : i} draggable={!on && movable} data-pinned={on || undefined}
-        className={`session${open === s.id ? ' open' : ''}${s.id === dragged ? ' dragging' : ''}${i === 0 && shows(0) ? ' drop-before' : ''}${i !== null && shows(i + 1) ? ' drop-after' : ''}`}
+        className={`session${open === s.id ? ' open' : ''}${s.id === dragged ? ' dragging' : ''}${i !== null && shows(i) && !visible.has(i - 1) ? ' drop-before' : ''}${i !== null && shows(i + 1) ? ' drop-after' : ''}`}
         onClick={() => openSession(agent, s.id)}
         onDragStart={on ? undefined : (e) => {
           e.dataTransfer.setData(sessionType, s.id);
@@ -372,6 +629,9 @@ function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf 
         <span className="session-title">{sessionTitle(s, t('untitled'))}</span>
         {scheduled.has(s.id) && (
           <span className="session-elsewhere" data-scheduled title={t('scheduledChat', { name: scheduled.get(s.id)! })}><IconClock size={13} /></span>
+        )}
+        {handed.has(s.id) && (
+          <span className="session-elsewhere" data-errand title={t('errandChat', { title: handed.get(s.id)! })}><IconSparkles size={13} /></span>
         )}
         {elsewhere[chatKey(agent, s.id)] && (
           <span className="session-elsewhere" title={t('inOwnWindow')}><IconWindow size={13} /></span>
@@ -415,21 +675,44 @@ function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf 
         end();
       }}
     >
-      {pinned.length > 0 && (
-        <>
-          <div className="session-group pinned-group"><IconPushpin size={12} /><span>{t('pinnedChats')}</span></div>
-          {pinned.map((s) => row(s, null))}
-        </>
-      )}
-      {kept && (
-        <div className="session-group own">
-          <span>{t('orderOwn')}</span>
-          <button type="button" className="link-btn" title={t('orderByTimeHint')} onClick={() => orderByTime(agent)}>{t('orderByTime')}</button>
-        </div>
-      )}
-      {list.flatMap((s, i) => {
-        const group = headingOf(s);
-        return group ? [<div key={`group-${group}`} className="session-group">{t(group)}</div>, row(s, i)] : [row(s, i)];
+      {/* One flat run of headings and rows: a row whose conversation moves under
+          another heading while it is dragged is moved, not made anew, so the end
+          of the drag still reaches it. */}
+      {laid.flatMap(({ part, folded, rows, hidden }) => {
+        const out: ReactNode[] = [];
+        const key = part.key;
+        if (key === '') {
+          out.push(
+            <div key="own" className="session-group own">
+              <span>{t('orderOwn')}</span>
+              <button type="button" className="link-btn" title={t('orderByTimeHint')} onClick={() => orderByTime(agent)}>{t('orderByTime')}</button>
+            </div>,
+          );
+        } else {
+          out.push(
+            <button
+              key={`group-${key}`} type="button" className={`session-group fold${key === 'pinnedChats' ? ' pinned-group' : ''}`}
+              aria-expanded={!folded} title={t(folded ? 'unfold' : 'fold')} onClick={() => fold(key)}
+            >
+              {key === 'pinnedChats' && <IconPushpin size={12} />}
+              <span>{t(key)}</span>
+              {folded && <span className="group-count">{part.rows.length}</span>}
+              <span className={`fold-mark${folded ? '' : ' open'}`}><IconChevron size={12} /></span>
+              <span className="grow" />
+              {folded && <ActivityMark activity={mostPressing(hidden.map((r) => activity(r.s)))} />}
+            </button>,
+          );
+        }
+        out.push(...rows.map((r) => row(r.s, r.i)));
+        if (!folded && hidden.length > 0) {
+          out.push(
+            <button key={`more-${key}`} type="button" className="session-more" onClick={() => setWhole((keys) => [...keys, key])}>
+              <span>{t('showMore', { count: String(hidden.length) })}</span>
+              <ActivityMark activity={mostPressing(hidden.map((r) => activity(r.s)))} />
+            </button>,
+          );
+        }
+        return out;
       })}
     </div>
   );

@@ -4,9 +4,11 @@ import {
   api, errorText, type Attachment, type Message, type MessageUpdate, type Part, type SearchHit, type SearchIndexed,
   type Session, type SessionStatus, type Transcript,
 } from '../api';
+import { joinPastes } from '../pastedText';
+import { mergeQuotes } from '../quotes';
 import { ensureReady, openSession } from './agents';
-import { moveDraftHistory, withAttachments } from './composer';
-import { agentOf, chatKey, chatOf, emptyChat, fail, set, state, updateChat, type Pending } from './core';
+import { dropDraftHistory, moveDraftHistory, setDraft, withAttachments } from './composer';
+import { agentOf, chatKey, chatOf, emptyChat, fail, set, state, updateChat, type Draft, type Pending } from './core';
 import { effortOf } from './models';
 import { dropFromOrder } from './order';
 import { turnEnded } from './windows';
@@ -55,29 +57,78 @@ export async function loadTranscript(agent: string, session: string) {
 
 export function applyTranscript(tr: Transcript) {
   const was = state.chats[chatKey(tr.agent, tr.sessionId)]?.busy ?? false;
-  updateChat(tr.agent, tr.sessionId, (c) => ({
-    ...c,
-    messages: tr.messages,
-    pending: settle(c.pending, tr.messages),
-    permissions: tr.live ? tr.permissions : [],
-    questions: tr.live ? tr.questions ?? [] : [],
-    busy: tr.live ? tr.busy || c.pending.some((p) => !p.error && !echoed(p, tr.messages)) : false,
-    loaded: true,
-    live: tr.live,
-  }));
+  updateChat(tr.agent, tr.sessionId, (c) => {
+    const settled = settle(c.pending, tr.messages);
+    const pending = tr.live && !tr.busy ? doubted(settled) : settled;
+    return {
+      ...c,
+      messages: tr.messages,
+      pending,
+      permissions: tr.live ? tr.permissions : [],
+      questions: tr.live ? tr.questions ?? [] : [],
+      busy: tr.live ? tr.busy || pending.some((p) => !p.error) : false,
+      loaded: true,
+      live: tr.live,
+    };
+  });
   // The whole conversation can say a turn has ended before its status does.
   if (was && tr.live && !state.chats[chatKey(tr.agent, tr.sessionId)]?.busy) ended(tr.agent, tr.sessionId);
   // A conversation that is no longer followed has no turn's end to wait for.
   if (!tr.live) queueBack(tr.agent, tr.sessionId);
 }
 
-const echoed = (p: Pending, messages: Message[]) => messages.some((m) => m.role === 'user' && m.id > p.afterId);
+const written = (d?: Draft): d is Draft => !!d && (d.text.trim() !== '' || d.files.length > 0 || !!d.pastes?.length || !!d.quotes?.length);
 
-/** Drops the placeholders the server has echoed back as real messages. */
+/** What a message of the member's says, as the conversation shows it. */
+const said = (m: Message) => m.parts.filter((part) => part.type === 'text').map((part) => part.text ?? '').join('').trim();
+
+/**
+ * Drops the placeholders the server has echoed back as real messages. A
+ * message of the member's that came after one was handed to the assistant
+ * stands for it, and for that one alone. Of several on their way, each is
+ * the one that says what it said, in whatever order they come: the words go
+ * to OpenCode as they were written. A slash command comes in OpenCode's own
+ * words, so the first message that is no other's stands for it. Until a
+ * message is handed over nothing that comes is that message; nor is a
+ * message of Spark's own that carries somebody's words (an errand's outcome
+ * in the main assistant's conversation), nor one whose words have not come
+ * yet.
+ */
 function settle(pending: Pending[], messages: Message[]): Pending[] {
-  if (pending.length === 0) return pending;
-  const left = pending.filter((p) => p.error || !echoed(p, messages));
-  return left.length === pending.length ? pending : left;
+  const open = (p: Pending) => !!p.sent && !p.error;
+  if (!pending.some(open)) return pending;
+  const echoes = messages.filter((m) => m.role === 'user' && !m.parts.some((part) => part.type === 'note'));
+  const taken = new Set<string>();
+  const echoOf = new Map<string, string>();
+  const free = (p: Pending, m: Message) => m.id > p.afterId && !taken.has(m.id) && !p.others?.includes(m.id);
+  const take = (p: Pending, echo?: Message) => {
+    if (!echo) return;
+    taken.add(echo.id);
+    echoOf.set(p.id, echo.id);
+  };
+  for (const p of pending) {
+    if (open(p)) take(p, echoes.find((m) => free(p, m) && said(m) === p.text.trim()));
+  }
+  // A command's echo is what the command made of it; it carries what was
+  // written after the command's name, where the command uses it. An echo that
+  // carries another command's words and not this one's is the other's.
+  const command = (p: Pending) => open(p) && !echoOf.has(p.id) && p.text.trimStart().startsWith('/');
+  const carries = (m: Message, p: Pending) => {
+    const words = p.text.trim().replace(/^\S+/, '').trim();
+    return words !== '' && said(m).includes(words);
+  };
+  for (const p of pending) {
+    if (!command(p)) continue;
+    const echo = echoes.filter((m) => free(p, m) && said(m) !== '' &&
+      !pending.some((q) => open(q) && !echoOf.has(q.id) && said(m) === q.text.trim()));
+    take(p, echo.find((m) => carries(m, p)) ??
+      echo.find((m) => !pending.some((q) => q !== p && command(q) && carries(m, q))));
+  }
+  if (echoOf.size === 0) return pending;
+  // What came for one is never another's, in a later look too.
+  return pending
+    .filter((p) => !echoOf.has(p.id))
+    .map((p) => (open(p) ? { ...p, others: [...(p.others ?? []), ...taken] } : p));
 }
 
 export function onMessage(u: MessageUpdate) {
@@ -102,7 +153,7 @@ export function onStatus(s: SessionStatus) {
   const was = state.chats[chatKey(s.agent, s.sessionId)]?.busy ?? false;
   // A turn that has ended waits for nothing: what it asked goes with it.
   updateChat(s.agent, s.sessionId, (c) => ({
-    ...c, busy: s.busy, retry: s.retry ?? '', ...(s.busy ? {} : { permissions: [], questions: [] }),
+    ...c, busy: s.busy, retry: s.retry ?? '', ...(s.busy ? {} : { permissions: [], questions: [], pending: doubted(c.pending) }),
   }));
   if (was && !s.busy) ended(s.agent, s.sessionId);
 }
@@ -111,6 +162,73 @@ export function onStatus(s: SessionStatus) {
 function ended(agent: string, session: string) {
   turnEnded(agent, session);
   queueAtTurnEnd(agent, session);
+}
+
+/**
+ * Moves what the user sees from an assistant's unnamed draft to the
+ * conversation made for it, with what was written meanwhile. The main
+ * assistant's conversation can be made by Spark as well (a scheduled run, an
+ * errand's outcome), whichever assistant the window shows then, so this may
+ * be asked twice for one conversation: the second time finds nothing left to
+ * move. A conversation the page already holds keeps what it shows and what
+ * is being written in it, and takes what the draft had besides.
+ */
+export function moveDraft(agent: string, id: string) {
+  const at = chatKey(agent, '');
+  const to = chatKey(agent, id);
+  const draft = state.drafts[at];
+  const there = state.drafts[to];
+  if (written(there)) {
+    // Something is being written in the conversation already: the draft's
+    // words come after it, in a step that can be undone, and the draft's
+    // own steps go with the draft.
+    if (written(draft)) {
+      const files = [...there.files, ...draft.files];
+      setDraft(to, {
+        ...there,
+        text: [there.text, draft.text].filter((words) => words.trim() !== '').join('\n\n'),
+        files: files.filter((f, i) => files.findIndex((o) => o.path === f.path) === i),
+        pastes: joinPastes(there.pastes, draft.pastes),
+        quotes: mergeQuotes(there.quotes, draft.quotes),
+      });
+    }
+    dropDraftHistory(at);
+  } else {
+    moveDraftHistory(at, to);
+  }
+  const drafts = { ...state.drafts };
+  if (!written(there) && draft) drafts[to] = draft;
+  delete drafts[at];
+  const chats = { ...state.chats };
+  const from = chats[at];
+  const held = chats[to];
+  const coming = from?.pending ?? [];
+  // A message on its way keeps the conversation it arrives in busy, as it did the draft.
+  chats[to] = held
+    ? { ...held, pending: [...held.pending, ...coming], queue: [...held.queue, ...(from?.queue ?? [])], busy: held.busy || coming.some((p) => !p.error), live: true }
+    : { ...(from ?? emptyChat), live: true };
+  delete chats[at];
+  // A pasted text of the draft that is open beside the conversation follows it, under the name it has there.
+  const preview = state.preview;
+  const source = preview?.source;
+  const shown = preview && source?.kind === 'paste' && source.draftKey === at
+    ? drafts[to]?.pastes?.find((p) => p.id === source.artifact.id) ?? source.artifact : undefined;
+  set({
+    chats, drafts,
+    ...(preview && source?.kind === 'paste' && shown ? {
+      preview: { ...preview, source: { ...source, draftKey: to, artifact: shown }, shown: preview.shown && { ...preview.shown, name: shown.name } },
+    } : {}),
+    ...(state.agent === agent && state.session === '' ? { session: id } : {}),
+  });
+}
+
+/** The conversation of an assistant that holds a message on its way: the one it was written in, or the one it was moved to meanwhile. */
+function holding(agent: string, pending: string, first: string): string {
+  const prefix = chatKey(agent, '');
+  for (const [key, chat] of Object.entries(state.chats)) {
+    if (key.startsWith(prefix) && chat.pending.some((p) => p.id === pending)) return key.slice(prefix.length);
+  }
+  return first;
 }
 
 let localId = 0;
@@ -147,25 +265,9 @@ export async function sendTo(agent: string, session: string, text: string, attac
       if (!made) {
         made = (async () => {
           const created = await api.CreateSession(agent);
-          const id = created.id;
           putSession(agent, created);
-          // Move what the user sees from the unnamed draft to the real conversation,
-          // with what was written meanwhile.
-          const chats = { ...state.chats };
-          chats[chatKey(agent, id)] = { ...(chats[at] ?? emptyChat), live: true };
-          delete chats[at];
-          const drafts = { ...state.drafts };
-          if (drafts[at]) {
-            drafts[chatKey(agent, id)] = drafts[at];
-            delete drafts[at];
-          }
-          moveDraftHistory(at, chatKey(agent, id));
-          const preview = state.preview;
-          const source = preview?.source;
-          set({ chats, drafts,
-            ...(preview && source?.kind === 'paste' && source.draftKey === at ? { preview: { ...preview, source: { ...source, draftKey: chatKey(agent, id) } } } : {}),
-            ...(state.agent === agent && state.session === draft ? { session: id } : {}) });
-          return id;
+          moveDraft(agent, created.id);
+          return created.id;
         })();
         creating.set(at, made);
         const done = () => creating.delete(at);
@@ -173,17 +275,73 @@ export async function sendTo(agent: string, session: string, text: string, attac
       }
       session = await made;
     }
-    await api.SendMessage(agent, session, full, agentOf(state, agent)?.model ?? '', effortOf(state, agent));
-  } catch (e) {
+    // The message goes where its bubble is: it may have been moved meanwhile
+    // to the one conversation of an assistant that became the main one.
+    session = holding(agent, pending.id, session) || session;
+    // From here on a message of the member's that comes is this one: not what
+    // was said, by Spark too, while the assistant started or the conversation was made.
     updateChat(agent, session, (c) => ({
       ...c,
-      busy: running && c.busy,
-      pending: c.pending.map((p) => (p.id === pending.id ? { ...p, error: errorText(e) } : p)),
+      pending: c.pending.map((p) => (p.id === pending.id
+        ? { ...p, sent: true, afterId: c.messages.length ? c.messages[c.messages.length - 1].id : '' } : p)),
     }));
+    await api.SendMessage(agent, session, full, agentOf(state, agent)?.model ?? '', effortOf(state, agent));
+    const at = holding(agent, pending.id, session);
+    updateChat(agent, at, (c) => ({ ...c, pending: c.pending.map((p) => (p.id === pending.id ? { ...p, kept: true } : p)) }));
+    // In doubt, it may have come and its turn ended before its send answered.
+    if (chatOf(state, agent, at).pending.some((p) => p.id === pending.id && p.doubt)) void loadTranscript(agent, at);
+  } catch (e) {
+    // The message may have been moved meanwhile, to a conversation Spark made
+    // for the main assistant: it is marked where it is, not where it was written.
+    const at = holding(agent, pending.id, session);
+    const moved = at !== draft;
+    const gone = !chatOf(state, agent, at).pending.some((p) => p.id === pending.id);
+    updateChat(agent, at, (c) => ({
+      ...c,
+      busy: (running || moved) && c.busy,
+      pending: failed(c.pending, pending, errorText(e)),
+    }));
+    // A message of the same words now in doubt may already have had its turn.
+    if (gone) void loadTranscript(agent, at);
+    // A conversation the message was moved to can have a turn of its own
+    // running (Spark's): the assistant says whether one does. This is no
+    // turn's end: nothing that waited is sent for it.
+    if (moved) {
+      let turn = false;
+      try {
+        turn = (await api.GetTranscript(agent, at)).busy;
+      } catch {
+        // nothing the page can wait for
+      }
+      updateChat(agent, at, (c) => ({ ...c, busy: turn || c.pending.some((p) => !p.error) }));
+    }
     // With no turn running, what waited behind this message has nothing to wait for.
-    if (!chatOf(state, agent, session).busy) queueBack(agent, session);
+    if (!chatOf(state, agent, at).busy) queueBack(agent, at);
   }
 }
+
+/**
+ * Marks a message that could not be sent. One that is no longer on its way
+ * had a message with the same words taken for it: its own, if OpenCode kept
+ * it all the same, or that of another sent after it with those words. The
+ * earliest of those still on its way is then in doubt: if its own words come
+ * it was sent, and if its send has answered and the turn ends first, the
+ * failure was the one that came in its place (doubted).
+ */
+function failed(pending: Pending[], sent: Pending, error: string): Pending[] {
+  if (pending.some((p) => p.id === sent.id)) return pending.map((p) => (p.id === sent.id ? { ...p, error } : p));
+  const twin = pending.find((p) => p.sent && !p.error && !p.doubt && p.text === sent.text)?.id;
+  return pending.map((p) => (p.id === twin ? { ...p, doubt: error } : p));
+}
+
+/**
+ * At a turn's end, what is in doubt, was taken by the assistant and has not
+ * come has failed. One whose send has not answered yet may still start a
+ * turn of its own; one whose send fails is marked by that failure.
+ */
+const doubtful = (p: Pending) => !!p.doubt && !p.error && !!p.kept;
+const doubted = (pending: Pending[]) =>
+  pending.some(doubtful) ? pending.map((p) => (doubtful(p) ? { ...p, error: p.doubt! } : p)) : pending;
 
 export function dropPending(id: string) {
   updateChat(state.agent, state.session, (c) => ({ ...c, pending: c.pending.filter((p) => p.id !== id) }));
@@ -228,8 +386,9 @@ export async function abort() {
   }
 }
 
-export async function replyPermission(id: string, response: 'once' | 'always' | 'reject') {
-  const { agent, session } = state;
+/** Answers a permission request: in the conversation shown, or in the one named (an errand's, answered from the main assistant's). */
+export async function replyPermission(id: string, response: 'once' | 'always' | 'reject', at?: { agent: string; session: string }) {
+  const { agent, session } = at ?? state;
   try {
     await api.ReplyPermission(agent, id, response);
     updateChat(agent, session, (c) => ({ ...c, permissions: c.permissions.filter((p) => p.id !== id) }));

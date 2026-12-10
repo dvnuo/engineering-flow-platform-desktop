@@ -43,11 +43,15 @@ type Server struct {
 	// agent asks there for the tools the app runs on the member's PC, as the
 	// commands of a real sandbox do.
 	HostFolder string
+	// NoRules stands for an OpenCode that refuses a session's own permission
+	// rules when one is created with them.
+	NoRules bool
 
 	mu       sync.Mutex
 	sessions map[string]*fsession
 	subs     map[chan []byte]bool
 	waiting  map[string]*ask   // permission id -> the turn waiting on it
+	always   []string          // what was allowed "always": for every conversation, until the server ends
 	asking   map[string]*quest // question id -> the turn waiting on it
 	mcpOff   map[string]bool   // MCP servers that were disconnected
 	seq      int
@@ -55,6 +59,10 @@ type Server struct {
 
 	skillsOnce sync.Once
 	skills     []obj // the skills its configuration names, read when first asked for
+
+	textOnlyOnce   sync.Once
+	textOnlyModels map[string]bool // the models its configuration says take no pictures (pictures.go)
+	patched        int             // parts written again
 }
 
 type ask struct {
@@ -91,6 +99,7 @@ func New() *Server {
 	mux.HandleFunc("PATCH /session/{id}", s.patchSession)
 	mux.HandleFunc("DELETE /session/{id}", s.deleteSession)
 	mux.HandleFunc("GET /session/{id}/message", s.messages)
+	mux.HandleFunc("PATCH /session/{id}/message/{mid}/part/{pid}", s.patchPart)
 	mux.HandleFunc("POST /session/{id}/prompt_async", s.prompt)
 	mux.HandleFunc("POST /session/{id}/command", s.command)
 	mux.HandleFunc("POST /session/{id}/abort", s.abort)
@@ -486,6 +495,10 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	var body obj
 	_ = json.NewDecoder(r.Body).Decode(&body)
+	if _, has := body["permission"]; has && s.NoRules {
+		writeJSON(w, 400, obj{"name": "BadRequest", "data": obj{"message": "unknown key: permission"}})
+		return
+	}
 	s.mu.Lock()
 	id := s.id("ses")
 	title, _ := body["title"].(string)
@@ -496,6 +509,11 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		"time": obj{"created": now(), "updated": now()}}
 	if parent, _ := body["parentID"].(string); parent != "" {
 		info["parentID"] = parent
+	}
+	// A session's own permission rules are kept and given back, as OpenCode
+	// does. The fake's turns are scripted and do not read them.
+	if rules, _ := body["permission"].([]any); len(rules) > 0 {
+		info["permission"] = rules
 	}
 	s.sessions[id] = &fsession{Info: info}
 	s.publish("session.created", obj{"info": info})
@@ -533,6 +551,13 @@ func (s *Server) patchSession(w http.ResponseWriter, r *http.Request) {
 		sess.Info["title"] = title
 		sess.Info["time"].(obj)["updated"] = now()
 		s.publish("session.updated", obj{"info": sess.Info})
+		s.save()
+	}
+	// More rules of its own, after those it has, as OpenCode takes them:
+	// none is taken away, and an empty list changes nothing.
+	if rules, _ := body["permission"].([]any); len(rules) > 0 && !s.NoRules {
+		had, _ := sess.Info["permission"].([]any)
+		sess.Info["permission"] = append(had, rules...)
 		s.save()
 	}
 	writeJSON(w, 200, sess.Info)
@@ -598,6 +623,13 @@ func (s *Server) replyPermission(w http.ResponseWriter, r *http.Request) {
 	a := s.waiting[r.PathValue("pid")]
 	delete(s.waiting, r.PathValue("pid"))
 	if a != nil {
+		// As OpenCode 1.19.6 keeps it: with the server and not with the
+		// conversation, so the next command of that kind runs unasked in any
+		// of them.
+		if response == "always" {
+			patterns, _ := a.info["always"].([]string)
+			s.always = append(s.always, patterns...)
+		}
 		s.publish("permission.replied", obj{"sessionID": r.PathValue("id"), "requestID": r.PathValue("pid"), "reply": response})
 	}
 	s.mu.Unlock()

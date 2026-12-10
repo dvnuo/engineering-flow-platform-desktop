@@ -10,3 +10,4 @@ func windowHooks(*options.App) {}
 func smokePick() string        { return "" }
 func smokeSave() string        { return "" }
 func smokeNoticed(_, _ string) {}
+func smokeClosing() bool       { return false }

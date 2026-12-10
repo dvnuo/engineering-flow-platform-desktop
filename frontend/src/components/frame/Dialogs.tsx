@@ -3,8 +3,8 @@ import { api, errorText, type AppGrant, type KitChoice, type Settings } from '..
 import { isMac } from '../../platform';
 import { MAX_CHAT_ZOOM, MIN_CHAT_ZOOM, resetChatLook, setChatLook, useChatLook, zoomChat } from '../../chatlook';
 import {
-  addAgent, allowApp, checkForUpdate, forgetApp, deleteSession, installUpdate, openDialog, removeAgent, removeSchedule, saveSettings, sessionTitle,
-  updating, useStore, useT, type Dialog,
+  addAgent, allowApp, checkForUpdate, forgetApp, deleteSession, installUpdate, mainOf, openDialog, removeAgent, removeSchedule, saveSettings, sessionTitle,
+  setMainAssistant, updating, useStore, useT, type Dialog,
 } from '../../store';
 import { builtIns } from '../../commands';
 import { langForTag, languages } from '../../i18n';
@@ -24,6 +24,7 @@ export function DialogHost() {
     case 'new-agent': return <NewAgent />;
     case 'adopt': return <Adopt dialog={dialog} />;
     case 'remove-agent': return <RemoveAgent dialog={dialog} />;
+    case 'main-assistant': return dialog.leave ? <LeaveMain name={dialog.name} /> : <MakeMain name={dialog.name} />;
     case 'kit': return <KitDialog dialog={dialog} />;
     case 'delete-session': return <DeleteSession dialog={dialog} />;
     case 'remove-schedule': return <RemoveSchedule dialog={dialog} />;
@@ -43,9 +44,27 @@ export function DialogHost() {
 
 const close = () => openDialog(null);
 
+/** A folder under root, with root's own separator. */
 function joinPath(root: string, name: string) {
   if (!root) return name;
-  return root.replace(/[\\/]+$/, '') + '\\' + name;
+  const sep = root.includes('/') && !root.includes('\\') ? '/' : '\\';
+  const parts = name.split(/[\\/]+/).map((part) => part.trim()).filter(Boolean);
+  return root.replace(/[\\/]+$/, '') + sep + parts.join(sep);
+}
+
+/** Whether a path is a full one: a drive or a share on Windows, / elsewhere. */
+function isFull(path: string) {
+  return /^([A-Za-z]:[\\/]|[\\/])/.test(path.trim());
+}
+
+/** Where path is under root, with / between its parts; null when it is not under it. Case is ignored, as Windows and a Mac do. */
+function under(root: string, path: string): string | null {
+  const plain = (p: string) => p.trim().replace(/[\\/]+/g, '/').replace(/\/+$/, '');
+  const r = plain(root);
+  const p = plain(path);
+  if (!r || p.length <= r.length + 1 || p[r.length] !== '/') return null;
+  const head = p.slice(0, r.length);
+  return head.toLowerCase() === r.toLowerCase() ? p.slice(r.length + 1) : null;
 }
 
 function baseName(path: string) {
@@ -60,7 +79,15 @@ function suggestName(folder: string) {
 function NewAgent() {
   const t = useT();
   const env = useStore((s) => s.env)!;
-  const [folder, setFolder] = useState(joinPath(env.workspaceRoot, ''));
+  // The project folder is one under the folder Lorica shares folders from:
+  // the member names it, or picks it with Browse.
+  const root = env.workspaceRoot;
+  const [sub, setSub] = useState('');
+  const [outside, setOutside] = useState('');
+  // A full path typed or pasted counts by its part under the root.
+  // The root itself is no name yet.
+  const typed = root && isFull(sub) ? under(root, sub) ?? (under(root, sub.trim() + '/x') === 'x' ? '' : null) : sub;
+  const folder = typed === null ? '' : joinPath(root, typed);
   const [name, setName] = useState('');
   const [nameEdited, setNameEdited] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -69,13 +96,17 @@ function NewAgent() {
   const [copied, setCopied] = useState(false);
   const [kit, setKit] = useState<KitChoice>(noKit);
   const [kitProblem, setKitProblem] = useState('');
-  const shownName = nameEdited ? name : suggestName(folder);
-  const valid = /^[A-Za-z0-9_-]{1,64}$/.test(shownName) && baseName(folder) !== '' && folder.trim().length > 3 && kitValid(kit);
+  const shownName = nameEdited ? name : typed?.trim() ? suggestName(folder) : '';
+  const subValid = typed !== null && typed.trim() !== '' && !typed.split(/[\\/]/).some((part) => part.trim() === '..') && (!!root || typed.trim().length > 3);
+  const valid = /^[A-Za-z0-9_-]{1,64}$/.test(shownName) && baseName(folder) !== '' && subValid && kitValid(kit);
 
   const browse = async () => {
     try {
-      const picked = await api.PickFolder(t('projectFolder'), env.workspaceRoot);
-      if (picked) setFolder(picked);
+      const picked = await api.PickFolder(t('projectFolder'), root);
+      if (!picked) return;
+      const inside = root ? under(root, picked) : picked;
+      setOutside(inside === null ? picked : '');
+      setSub(inside ?? '');
     } catch (e) {
       setError(errorText(e));
     }
@@ -126,10 +157,25 @@ function NewAgent() {
       <label className="field">
         <span>{t('projectFolder')}</span>
         <div className="row">
-          <input value={folder} onChange={(e) => setFolder(e.target.value)} disabled={busy} spellCheck={false} data-autofocus />
+          <div className={`prefixed${busy ? ' disabled' : ''}`}>
+            {/* A long one loses its start, not the end next to the name. */}
+            {root && <span className="prefix" dir="rtl" title={root}><bdi dir="ltr">{joinPath(root, '')}</bdi></span>}
+            <input
+              value={sub} disabled={busy} spellCheck={false} data-autofocus data-field="folder" placeholder={root ? 'my-project' : ''}
+              aria-label={t('projectFolder')}
+              onChange={(e) => {
+                setSub(e.target.value);
+                setOutside('');
+              }}
+            />
+          </div>
           <button type="button" className="btn" onClick={() => void browse()} disabled={busy}>{t('browse')}</button>
         </div>
-        <small>{t('projectFolderHint', { root: env.workspaceRoot })}</small>
+        <small>
+          {outside || typed === null
+            ? <span className="bad">{t('projectFolderOutside', { root, folder: outside || sub.trim() })}</span>
+            : t('projectFolderHint')}
+        </small>
       </label>
       <label className="field">
         <span>{t('agentName')}</span>
@@ -183,7 +229,8 @@ function Adopt({ dialog }: { dialog: Extract<Dialog, { kind: 'adopt' }> }) {
   const t = useT();
   const env = useStore((s) => s.env)!;
   // lor may print the project folder in one of its columns; offer it when it does.
-  const guess = Object.values(dialog.fields).find((v) => /^[A-Za-z]:[\\/]/.test(v)) ?? '';
+  const fields = Object.values(dialog.fields);
+  const guess = fields.find((v) => under(env.workspaceRoot, v) !== null) ?? fields.find((v) => /^[A-Za-z]:[\\/]/.test(v)) ?? '';
   const [folder, setFolder] = useState(guess);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -271,6 +318,80 @@ function RemoveAgent({ dialog }: { dialog: Extract<Dialog, { kind: 'remove-agent
   );
 }
 
+/**
+ * Makes an assistant the main one: says what that changes, and asks which
+ * conversation goes on as its one when one of its conversations is open.
+ */
+function MakeMain({ name }: { name: string }) {
+  const t = useT();
+  // The conversation of this assistant the window shows, if it does: it can be the one that goes on.
+  const open = useStore((s) => (s.agent === name && s.session ? s.sessions[name]?.list.find((x) => x.id === s.session) : undefined));
+  const before = useStore((s) => mainOf(s)?.name ?? '');
+  const [keep, setKeep] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    if (await setMainAssistant(name, keep && open ? open.id : '')) close();
+    else setBusy(false);
+  };
+  return (
+    <Modal
+      title={t('mainMakeTitle', { name })} onClose={close} busy={busy}
+      footer={
+        <>
+          <span className="grow" />
+          <button type="button" className="btn" onClick={close} disabled={busy}>{t('cancel')}</button>
+          <button type="button" className="btn primary" data-action="main-confirm" onClick={() => void run()} disabled={busy} data-autofocus>
+            {busy ? <Spinner /> : null} {t('mainMakeConfirm')}
+          </button>
+        </>
+      }
+    >
+      <p className="lead">{t('mainMakeOne')}</p>
+      <p className="lead">{t('mainMakeWork')}</p>
+      <p className="lead">{t('mainMakeKept')}</p>
+      {before && before !== name && <p className="lead">{t('mainMakeReplaces', { name: before })}</p>}
+      {open && (
+        <div className="choices">
+          <label className="choice">
+            <input type="radio" name="main-start" checked={!keep} onChange={() => setKeep(false)} disabled={busy} />
+            <span>{t('mainStartNew')}</span>
+          </label>
+          <label className="choice">
+            <input type="radio" name="main-start" checked={keep} onChange={() => setKeep(true)} disabled={busy} />
+            <span>{t('mainStartOpen', { title: sessionTitle(open, t('untitled')) })}</span>
+          </label>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+/** The main assistant becomes an assistant like the others again. */
+function LeaveMain({ name }: { name: string }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    if (await setMainAssistant('')) close();
+    else setBusy(false);
+  };
+  return (
+    <Modal
+      title={t('mainLeaveTitle', { name })} onClose={close} busy={busy}
+      footer={
+        <>
+          <span className="grow" />
+          <button type="button" className="btn" onClick={close} disabled={busy} data-autofocus>{t('cancel')}</button>
+          <button type="button" className="btn primary" data-action="main-leave-confirm" onClick={() => void run()} disabled={busy}>{t('mainLeaveConfirm')}</button>
+        </>
+      }
+    >
+      <p className="lead">{t('mainLeaveBody')}</p>
+    </Modal>
+  );
+}
+
 function DeleteSession({ dialog }: { dialog: Extract<Dialog, { kind: 'delete-session' }> }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
@@ -336,12 +457,12 @@ function Segmented(props: { label: string; value: string; options: Array<{ value
   );
 }
 
-type Advanced = Pick<Settings, 'demo' | 'portalUrl' | 'lorPath' | 'workspaceRoot'>;
-const advancedOf = (s: Settings): Advanced => ({ demo: s.demo, portalUrl: s.portalUrl, lorPath: s.lorPath, workspaceRoot: s.workspaceRoot });
+type Advanced = Pick<Settings, 'demo' | 'portalUrl' | 'lorPath'>;
+const advancedOf = (s: Settings): Advanced => ({ demo: s.demo, portalUrl: s.portalUrl, lorPath: s.lorPath });
 
 /**
  * Settings. The language and the look take effect as they are picked. Where
- * lor is, the Portal's address and the projects folder are set up once, for
+ * lor is and the Portal's address are set up once, for
  * the most part by whoever installs the app: they sit under Advanced, open
  * only while lor has not been found, and are saved together.
  */
@@ -407,6 +528,18 @@ function SettingsDialog() {
             options={[{ value: 'on', label: t('browserOn') }, { value: 'off', label: t('browserOff') }]}
           />
         </div>
+        {!isMac && (
+          <div className="setting" data-setting="on-close">
+            <span className="setting-main">
+              <span className="setting-name">{t('onCloseSetting')}</span>
+              <small className="setting-hint">{t('onCloseSettingHint')}</small>
+            </span>
+            <Segmented
+              label={t('onCloseSetting')} value={env.settings.onClose} onPick={(v) => apply({ onClose: v as Settings['onClose'] })}
+              options={[{ value: '', label: t('onCloseAsk') }, { value: 'background', label: t('onCloseBackground') }, { value: 'quit', label: t('onCloseQuit') }]}
+            />
+          </div>
+        )}
         {env.signIn && (
           <div className="setting" data-setting="sign-in">
             <span className="setting-main">
@@ -459,16 +592,6 @@ function SettingsDialog() {
                   ? <span className="ok">{t('lorFound', { version: env.lorVersion })}</span>
                   : <span className="bad">{t('lorNotFound')}{env.lorError && env.lorPath ? `: ${env.lorError}` : ''}</span>)}
               </small>
-            </label>
-            <label className="field">
-              <span>{t('workspaceRoot')}</span>
-              <div className="row">
-                <input value={form.workspaceRoot} onChange={(e) => put({ workspaceRoot: e.target.value })} spellCheck={false} />
-                <button type="button" className="btn" onClick={() => void api.PickFolder(t('workspaceRoot'), form.workspaceRoot).then((p) => p && put({ workspaceRoot: p })).catch(() => undefined)}>
-                  {t('browse')}
-                </button>
-              </div>
-              <small>{t('workspaceRootHint')}</small>
             </label>
           </fieldset>
           <div className="row advanced-foot">

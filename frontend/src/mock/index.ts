@@ -9,7 +9,8 @@
 // no Portal is set), ?apps=none|off|fail and ?tasks=none|fail change what the
 // Portal's lists hold, ?kit=error|pending shows an agent's instructions and
 // skills in those states, ?boot=<ms> holds the start that long to show the
-// splash (?boot=fail: the start fails). An app being made is tried beside its
+// splash (?boot=fail: the start fails), ?main=1 starts with the first
+// assistant as the main one (ask it to hand something over). An app being made is tried beside its
 // assistant's conversation with Spark's real helper in it; window.mockAppDev(op,
 // args) asks of it what the assistant's efp app would, and window.mockAppTouch()
 // stands for a change of its files.
@@ -21,25 +22,27 @@
 
 import type {
   AgentChoice, AgentView, Api, AppCard, AppDraft, AppList, AppOpening, AppRelease, AppTask, AppVisibility, Attachment,
-  ConnectorForm, Environment, FormField, FormItem, FormRows, FormValue, ManagedApp, ManagedView, McpServer, Message, Part,
+  ConnectorForm, ConnectorProposal, Environment, Errand, FormField, FormItem, FormRows, FormValue, MainView, ManagedApp, ManagedView, McpServer, Message, Note, Part,
   Permission, Published, PublishReady, PublishStep, QuestionRequest, SearchHit, SearchResult, Session,
   Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState, WindowTarget,
 } from '../api';
 import { demoFolder, demoPicture, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './files';
 import { demoTerminals } from './terminal';
+import { isMac } from '../platform';
 import { demoBrowser } from './browser';
 import { demoMobile } from './mobile';
 import { demoSchedules, proposeInDemo, scheduledCall } from './schedules';
 import { emit, handlers, id, lorAt, none, query, sleep, type Handler } from './core';
 import { mockForms } from './forms';
 import { splitPastes } from '../pastedText';
+import { splitQuotes } from '../quotes';
 import { assistantTypes, checkKit, kitStatus, kitView, mockList, mockSources } from './kit';
 import { samplePage, trialPage } from './pages';
 
 export let settings: Settings = {
   lorPath: query.get('lor') === 'missing' ? '' : lorAt,
-  workspaceRoot: 'C:\\workspace', demo: false, language: query.get('lang') ?? '', theme: query.get('theme') ?? '',
-  portalUrl: '', noBrowser: false, noPhones: false, startAtSignIn: false,
+  demo: false, language: query.get('lang') ?? '', theme: query.get('theme') ?? '',
+  portalUrl: '', noBrowser: false, noPhones: false, startAtSignIn: false, onClose: '',
 };
 
 let appVersion = '0.31.1';
@@ -47,14 +50,17 @@ let appVersion = '0.31.1';
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
   lorVersion: settings.lorPath || settings.demo ? 'lor 0.28.0 (mock)' : '', lorError: settings.lorPath || settings.demo ? '' : 'lor was not found',
-  workspaceRoot: settings.demo ? 'C:\\Users\\me\\AppData\\Roaming\\Spark\\demo\\workspace' : settings.workspaceRoot,
+  workspaceRoot: settings.demo ? (isMac ? '/Users/me/Library/Application Support/Spark/demo/workspace' : 'C:\\Users\\me\\AppData\\Roaming\\Spark\\demo\\workspace')
+    : isMac ? '/Users/me/workspace' : 'C:\\workspace',
   browser: query.get('browser') !== 'none', signIn: true,
 });
 
+const notMain = { main: false, mainSession: '' };
+
 export let agents: AgentView[] = query.get('empty') ? [] : [
-  { name: 'opencode-lor-work', workspace: 'C:\\workspace\\lor-work', model: '', effort: '', kit: { kind: 'folder', folder: 'C:\\workspace\\team-kit' }, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {} },
-  { name: 'opencode-billing-service', workspace: 'C:\\workspace\\billing-service', model: '', effort: '', kit: none, managed: true, sandbox: 'stopped', state: 'stopped', detail: '', fields: {} },
-  { name: 'scratch-sandbox', workspace: '', model: '', effort: '', kit: none, managed: false, sandbox: 'stopped', state: 'stopped', detail: '', fields: { workspace: 'C:\\workspace\\scratch' } },
+  { name: 'opencode-lor-work', workspace: 'C:\\workspace\\lor-work', model: '', effort: '', kit: { kind: 'folder', folder: 'C:\\workspace\\team-kit' }, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {}, ...notMain, main: query.get('main') === '1' },
+  { name: 'opencode-billing-service', workspace: 'C:\\workspace\\billing-service', model: '', effort: '', kit: none, managed: true, sandbox: 'stopped', state: 'stopped', detail: '', fields: {}, ...notMain },
+  { name: 'scratch-sandbox', workspace: '', model: '', effort: '', kit: none, managed: false, sandbox: 'stopped', state: 'stopped', detail: '', fields: { workspace: 'C:\\workspace\\scratch' }, ...notMain },
 ];
 
 interface Conversation {
@@ -109,6 +115,11 @@ function seed() {
   make('opencode-lor-work', 'Explain the retry middleware', 26 * 3600 * 1000, 'What does the retry middleware do?',
     'It wraps the handler and retries **idempotent** requests up to three times with exponential backoff.\n\n1. `GET`, `HEAD` and `PUT` are retried\n2. `POST` is passed through once\n\nSee [the RFC](https://www.rfc-editor.org/rfc/rfc9110) for which methods are idempotent.');
   make('opencode-lor-work', '整理上周的构建失败', 5 * day, '上周构建失败了几次？', '一共 **4 次**，其中 3 次是同一个不稳定的测试。');
+  // A month of a nightly check's conversations: a list long enough to fold, and to show only part of.
+  for (let n = 8; n < 38; n++) {
+    const on = new Date(Date.now() - n * day);
+    make('opencode-lor-work', `夜间构建检查 ${on.getMonth() + 1}月${on.getDate()}日`, n * day, '看一下昨晚的构建结果。', n % 6 ? '全部通过。' : '有 **1 个**测试失败：`TestRetryBackoff` 超时。');
+  }
   make('opencode-billing-service', '账单导出漏掉最后一小时', 9 * day, '夜间导出为什么漏掉最后一小时？', '导出任务用的是本地时间，查询条件却按 UTC 截断。');
 
   // Conversations of several turns, with words worth searching for.
@@ -247,12 +258,18 @@ const commands = [
   { name: 'write-tests', description: '给指定的代码写单元测试', source: 'skill' },
 ].map((c) => ({ ...c, ...leadOf(templates[c.name]) }));
 
+/** What Spark sends with a message of its own, by the message's text: what it is called, and what it says. */
+const carriedWith = new Map<string, { title: string; text: string }>();
+
 /**
  * A user's message as it comes back: a skill goes with what was typed, in a
  * part of its own (as Spark sends it); another command's message is its
  * whole template with the words put in (as OpenCode runs it).
  */
 function userParts(text: string): Part[] {
+  // A message of Spark's own carries what goes with it in a part the conversation folds away.
+  const carried = carriedWith.get(text);
+  if (carried) return [{ id: id('prt'), type: 'text', text }, { id: id('prt'), type: 'note', ...carried }];
   const m = /^\/([\w.:-]+)(?:\s+([\s\S]*))?$/.exec(text.trim());
   const c = m ? commands.find((x) => x.name === m[1]) : undefined;
   if (!m || !c) return [{ id: id('prt'), type: 'text', text }];
@@ -301,6 +318,95 @@ async function startAgent(name: string) {
 
 function transcript(agent: string, c: Conversation): Transcript {
   return { agent, sessionId: c.session.id, messages: c.messages, busy: c.busy, permissions: c.permissions, questions: c.questions, live: true };
+}
+
+// --- the main assistant: one conversation, and what it hands to the others ---
+
+let errands: Errand[] = [];
+
+/** An errand's conversation: what is allowed there is allowed once, as Spark marks it. */
+const ofErrand = (agent: string, session: string) => errands.some((e) => e.agent === agent && e.session === session) || undefined;
+let notes: Note[] = [];
+
+/** What looks like a credential is no note, as in Spark itself. */
+const secretLike = (text: string) => /\b(sk|pk)[-_][A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|(password|api[ _-]?key|token|密码|密碼)\s*(is|=|:|是)\s*\S*\d\S*/i.test(text);
+
+function keepNote(text: string, by: Note['by']): Note {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) throw 'the note is empty';
+  if (secretLike(clean)) throw 'that looks like a password or a key, and a note is no place for one. Nothing was kept.';
+  const note: Note = { id: Math.random().toString(16).slice(2, 6).padEnd(4, '0'), text: clean, made: new Date().toISOString(), by };
+  notes = [...notes, note];
+  emit('notes:changed', notes);
+  return note;
+}
+
+const mainView = (): MainView => {
+  const main = agents.find((a) => a.main);
+  return { name: main?.name ?? '', session: main?.mainSession ?? '' };
+};
+
+function newConversation(agent: string, title: string): Conversation {
+  const session: Session = { id: id('ses'), title, created: Date.now(), updated: Date.now() };
+  const c: Conversation = { session, messages: [], busy: false, stop: false, waiting: new Map(), permissions: [], asking: new Map(), questions: [] };
+  conversations(agent).set(session.id, c);
+  return c;
+}
+
+/** The main assistant's one conversation, made when there is none; it is called after the assistant. */
+function mainConversation(agent: string): Conversation {
+  const known = conversations(agent).get(agents.find((a) => a.name === agent)?.mainSession ?? '');
+  if (known) return known;
+  const c = newConversation(agent, agent);
+  agents = agents.map((a) => (a.name === agent ? { ...a, mainSession: c.session.id } : a));
+  emit('chat:session', { agent, session: c.session, removed: false });
+  emit('main:changed', mainView());
+  return c;
+}
+
+/**
+ * Hands a piece of work to another assistant, as efp assistant send does: a
+ * conversation of that assistant's, whose reply Spark sends into the main
+ * assistant's conversation when the turn has ended.
+ */
+function handOver(main: string, to: string, title: string, brief: string): Errand {
+  const now = new Date().toISOString();
+  const errand: Errand = { id: Math.random().toString(16).slice(2, 8).padEnd(6, '0'), from: main, agent: to, session: '', title, started: now, sent: now, turns: 1, state: 'starting', told: false };
+  const put = (patch: Partial<Errand>) => {
+    errands = errands.map((e) => (e.id === errand.id ? { ...e, ...patch } : e));
+    emit('errands:changed', errands);
+  };
+  errands = [errand, ...errands];
+  put({});
+  void (async () => {
+    void startAgent(to);
+    for (let i = 0; i < 100 && agents.find((a) => a.name === to)?.state !== 'ready'; i++) await sleep(200);
+    if (agents.find((a) => a.name === to)?.state !== 'ready') {
+      put({ state: 'failed', error: `${to} could not be started`, ended: new Date().toISOString(), told: true });
+      return;
+    }
+    const c = newConversation(to, `${main} · ${title}`);
+    emit('chat:session', { agent: to, session: c.session, removed: false });
+    put({ session: c.session.id, state: 'working' });
+    // An errand whose assistant asks the member something waits, as Spark's own watch finds it.
+    const watch = setInterval(() => {
+      const waits = c.permissions.length > 0 || c.questions.length > 0;
+      const now = errands.find((e) => e.id === errand.id)?.state;
+      if (waits && now === 'working') put({ state: 'waiting' });
+      else if (!waits && now === 'waiting') put({ state: 'working' });
+    }, 300);
+    await turn(to, c, `${brief}\n\n(Sent by the member's main assistant “${main}”.)`, '');
+    clearInterval(watch);
+    const reply = c.messages.filter((m) => m.role === 'assistant').flatMap((m) => m.parts).filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n').trim();
+    put({ state: c.stop ? 'stopped' : 'done', ended: new Date().toISOString(), told: true });
+    const lead = agents.find((a) => a.name === main && a.main);
+    if (!lead || lead.state !== 'ready') return;
+    // One line of what came of it; what the assistant said goes folded under it.
+    const told = `Errand ${errand.id} “${title}” ${c.stop ? `was stopped before ${to} had finished.` : `is done: ${to} has replied.`}\n\n(Sent by Spark for the assistant “${to}”.)`;
+    if (reply) carriedWith.set(told, { title: `What ${to} replied`, text: reply });
+    void mock.SendMessage(main, mainConversation(main).session.id, told, '', '');
+  })();
+  return errand;
 }
 
 async function turn(agent: string, c: Conversation, text: string, model: string, effort = '') {
@@ -377,7 +483,62 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
 
   await sleep(500);
   const zh = /[一-鿿]/.test(text);
-  if (/每天|每日|every (morning|day)/i.test(text) && !/由定时任务|由定時任務|sent by the schedule/i.test(text)) {
+  const lead = agents.find((a) => a.name === agent)?.main === true;
+  if (lead && /\(Sent by Spark for the assistant/.test(text)) {
+    // What an errand came to, sent by Spark: the main assistant tells the member.
+    const who = /assistant “([^”]+)”\.\)/.exec(text)?.[1] ?? '';
+    await stream('text', `**${who}** 做完了交办的工作，它的回复折叠在上面那条消息下面。它的对话里有完整的过程，需要的文件可以用 \`efp assistant fetch\` 取回。`);
+  } else if (lead && /^(请|請)?(记住|記住|以后|以後)|^(please )?remember\b|^from now on\b/i.test(text.trim())) {
+    // Something to keep: efp memory writes the note, and Spark shows it under the main assistant.
+    const wish = text.trim().replace(/^(请|請)?(记住|記住)[：:，,\s]*/, '').replace(/^(please )?remember( that)?[:,\s]*/i, '');
+    try {
+      const note = keepNote(wish, 'assistant');
+      await tool('bash', `efp memory add "${wish}"`, `Kept as note ${note.id}: ${note.text}\nTell the member what you kept. They see their notes in Spark, under the main assistant.\n`);
+      if (!c.stop) await stream('text', zh ? `记下了：「${note.text}」它在左边“替你记着的”里，随时可以忘掉。` : `Kept: “${note.text}” It is on the left under “Kept for you”, where you can forget it any time.`);
+    } catch (e) {
+      await tool('bash', `efp memory add "${wish}"`, `efp memory: ${String(e)}\n`);
+      if (!c.stop) await stream('text', zh ? '这看起来像密码或密钥，我没有记下：笔记每一轮都会给模型看。请把它放到连接器的设置里。' : 'That looks like a password or a key, so I kept nothing: a note is shown to the model on every turn. A connector’s settings are the place for it.');
+    }
+  } else if (lead && /交给|交給|交办|交辦|委派|hand (it|this|that) (over|to)|hand over|delegate/i.test(text)) {
+    // Work for another assistant: efp assistant hands it over and returns at once.
+    const others = agents.filter((a) => a.managed && !a.main);
+    await stream('reasoning', zh ? '这件事交给别的助手做：先看有哪些助手，再用 efp assistant send 交办，不等它。' : 'This goes to another assistant: see who there is, then hand it over with efp assistant send, without waiting.');
+    await tool('bash', 'efp assistant list', others.length
+      ? others.map((a) => `${a.name}  ${a.state === 'ready' ? 'connected' : 'stopped (Spark starts it for an errand)'}\n    project: ${a.workspace}`).join('\n') + '\n'
+      : 'The member has no other assistant.\n');
+    if (c.stop) {
+      // stopped meanwhile
+    } else if (others.length === 0) {
+      await stream('text', zh ? '现在没有其他助手可以交办。可以先在“助手”里新建一个。' : 'There is no other assistant to hand this to. Add one under Assistants first.');
+    } else {
+      const to = others[0].name;
+      const title = text.replace(/\s+/g, ' ').slice(0, 40);
+      const errand = handOver(agent, to, title, text);
+      await tool('bash', `efp assistant send ${to} "${title}"`,
+        `Handed to ${to} as errand ${errand.id} "${title}". Spark sends its reply into your conversation when the work is done: do not wait for it, poll it or sleep.\n`);
+      if (!c.stop) {
+        await stream('text', zh
+          ? `我把这件事交给了 **${to}**（交办 ${errand.id}）。它做完后，结果会回到这个对话里。`
+          : `I handed this to **${to}** (errand ${errand.id}). Its result comes back into this conversation when it is done.`);
+      }
+    }
+  } else if (lead && /jira/i.test(text) && /(https?:\/\/[^\s，。)）]+)|token|令牌/i.test(text)) {
+    // A change to a connector: efp connector proposes it, and the member saves it on the card under this turn.
+    // A token the member wrote is in no command: its field is asked for, and they type it on the card.
+    const address = (/https?:\/\/[^\s，。)）]+/.exec(text)?.[0] ?? '').replace(/[.,;:]+$/, '');
+    await stream('reasoning', zh ? '这是改连接器的设置：先看它现在是什么，再用 efp connector propose 提议，成员在卡片上保存。令牌不能写进命令。' : 'This changes a connector: look at how it is set, then propose with efp connector, which the member saves on its card. A token is never part of a command.');
+    const card = String(mockForms.jira?.own.rows.jira?.[0]?.values.name ?? 'main');
+    await tool('bash', 'efp connector show jira', `Jira (jira): ready; the member's own settings\n  jira_enabled = true  (Enabled)\n  cards (Instance), 1:\n    card ${card}\n      url = ${String(mockForms.jira?.own.rows.jira?.[0]?.values.url ?? '')}  (URL)\n      token: a credential, stored  (API token)\n`);
+    const proposed = proposeJiraInDemo(agent, sessionId, address);
+    await tool('bash', address ? `efp connector propose jira --card ${card} url=${address}` : `efp connector propose jira --card ${card} --ask token`,
+      `Proposed (${proposed?.id ?? ''}): Jira: in the card ${card}, ${address ? `URL to "${address}"` : 'a new API token that the member types'}.\n`
+      + 'Nothing has changed: the member saves it on the card Spark shows in this conversation, or turns it down there. Tell them that in one sentence; do not propose it again.\n');
+    if (!c.stop) {
+      await stream('text', address
+        ? (zh ? `我提议把 Jira（${card}）的地址改成 ${address}。还没有改：请在下面的卡片上保存。已保存的令牌会用于新地址。` : `I proposed changing the address of Jira (${card}) to ${address}. Nothing has changed yet: save it on the card below. The stored token would be used with the new address.`)
+        : (zh ? `我提议给 Jira（${card}）换一个新的 API Token。请在下面的卡片上输入并保存：令牌不要写在对话里，写在这里的会留在对话记录中。` : `I proposed a new API token for Jira (${card}). Type it on the card below and save: a token does not belong in the conversation, where what is written stays in its record.`));
+    }
+  } else if (/每天|每日|every (morning|day)/i.test(text) && !/由定时任务|由定時任務|sent by the schedule/i.test(text)) {
     // Something to do every day: efp schedule proposes it, and the card under this turn confirms it.
     await stream('reasoning', zh ? '这是定时要做的事：用 efp schedule 提议，成员确认后才开始。不能用 crontab。' : 'This is for a schedule: propose it with efp schedule, which starts once the member confirms. Not crontab.');
     const prompt = zh
@@ -393,6 +554,11 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
         ? '我提议了一个定时任务：工作日每天早上 8 点后你第一次用电脑时，在这个对话里汇总昨天的 Confluence 和 Jira。请在下面的卡片上确认，它才会开始。'
         : "I proposed a schedule: on weekdays, the first time you are at the computer after 08:00, I sum up yesterday's Confluence and Jira here. Confirm it on the card below and it starts.");
     }
+  } else if (/copilot.*(截图|screenshot)|(截图|screenshot).*copilot/i.test(text)) {
+    // GitHub Copilot turning down a conversation that holds a picture (internal/chat/pictures.go).
+    await tool('read', 'shots/now.png', 'Image read successfully');
+    reply.error = 'Vision has been disabled for your enterprise, organization or user.';
+    emit('chat:error', { agent, sessionId, message: reply.error });
   } else if (/模拟错误|simulate error/i.test(text)) {
     await stream('reasoning', '用户想看出错时的样子。');
     reply.error = '模型服务返回 503：上游暂时不可用（预设的错误）。';
@@ -452,6 +618,7 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
       new Promise<boolean>((resolve) => {
         const permission: Permission = {
           id: id('per'), sessionId, tool: 'bash', title: 'bash', patterns: ['git push origin HEAD'], detail: 'git push origin HEAD',
+          once: ofErrand(agent, sessionId),
         };
         c.permissions.push(permission);
         c.waiting.set(permission.id, (answer) => resolve(answer !== 'reject'));
@@ -465,7 +632,7 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
       new Promise<boolean>((resolve) => {
         const permission: Permission = {
           id: id('per'), sessionId, tool: 'edit', title: 'Edit src/config.go', patterns: ['src/config.go'],
-          detail: '/workspace/src/config.go', diff,
+          detail: '/workspace/src/config.go', diff, once: ofErrand(agent, sessionId),
         };
         c.permissions.push(permission);
         c.waiting.set(permission.id, (answer) => resolve(answer !== 'reject'));
@@ -571,7 +738,7 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
   c.permissions = [];
   c.questions = [];
   if (first && /^New session - /.test(c.session.title)) {
-    c.session = { ...c.session, title: (splitPastes(text).text || text).slice(0, 36), updated: Date.now() };
+    c.session = { ...c.session, title: (splitQuotes(splitPastes(text).text).text || text).slice(0, 36), updated: Date.now() };
     emit('chat:session', { agent, session: c.session, removed: false });
   }
   emit('chat:snapshot', transcript(agent, c));
@@ -875,6 +1042,30 @@ async function publishMock(draftId: string, visibility: AppVisibility | ''): Pro
 
 // --- a connector's settings, changed from the app: the forms the Portal lays out ---
 
+// The changes the main assistant proposed (efp connector propose): each waits
+// for the member on its card in the main conversation.
+let proposals: ConnectorProposal[] = [];
+
+/** A change to the first Jira card, as the main assistant proposes one: a new address, or a new token to type. */
+function proposeJiraInDemo(agent: string, session: string, address: string): ConnectorProposal | null {
+  const card = mockForms.jira?.own.rows.jira?.[0];
+  if (!card) return null;
+  const name = String(card.values.name ?? '');
+  const p: ConnectorProposal = {
+    id: id('c'), agent, session, connector: 'jira', title: 'Jira', made: new Date().toISOString(), list: 'jira', card: name,
+    state: 'proposed', test: 'jira',
+  };
+  if (address) {
+    p.fields = [{ name: 'url', label: 'URL', kind: 'text', was: String(card.values.url ?? ''), to: address }];
+    p.keepsSecret = String(card.values.token ?? '').trim() !== '';
+  } else {
+    p.asks = [{ name: 'token', label: 'API Token', kind: 'secret', was: '', to: '', stored: String(card.values.token ?? '').trim() !== '' }];
+  }
+  proposals = [...proposals.filter((o) => !(o.state === 'proposed' && o.connector === 'jira' && o.card === name)), p];
+  emit('connectors:proposals', proposals);
+  return p;
+}
+
 function describeMock(id: string): ConnectorForm {
   const f = mockForms[id];
   const shown = f.managed && f.mode === 'system' ? f.group : f.own;
@@ -1038,6 +1229,28 @@ const mock: Api = {
     mockConnectorChanged(id);
     return { level: 'success', message: 'Done.', connector: describeMock(id) };
   },
+  async ListConnectorProposals() { return proposals; },
+  async SaveConnectorProposal(proposal, typed) {
+    await sleep(700);
+    const p = proposals.find((o) => o.id === proposal);
+    if (!p || p.state !== 'proposed') throw 'that proposal is answered already, or gone';
+    const f = mockForms[p.connector];
+    const card = (f?.own.rows[p.list ?? ''] ?? []).find((c) => String(c.values.name ?? '') === p.card);
+    if (!f || !card) throw `the card ${p.card} is no longer there: the proposal is out of date`;
+    for (const x of p.fields ?? []) card.values[x.name] = x.to;
+    // What the member typed on the card: kept by the Portal, and nowhere in the proposal.
+    for (const x of p.asks ?? []) if ((typed[x.name] ?? '').trim()) card.values[x.name] = typed[x.name];
+    card.key = { name: String(card.values.name ?? ''), url: String(card.values.url ?? '') };
+    mockConnectorChanged(p.connector);
+    const saved: ConnectorProposal = { ...p, state: 'saved', message: 'Saved.', ended: new Date().toISOString() };
+    proposals = proposals.map((o) => (o.id === proposal ? saved : o));
+    emit('connectors:proposals', proposals);
+    return saved;
+  },
+  async DeclineConnectorProposal(proposal) {
+    proposals = proposals.map((o) => (o.id === proposal && o.state === 'proposed' ? { ...o, state: 'declined', ended: new Date().toISOString() } : o));
+    emit('connectors:proposals', proposals);
+  },
   async TestConnectorCard(id, instance) {
     await sleep(900);
     const row = toolRows.find((c) => c.id === id);
@@ -1067,18 +1280,30 @@ const mock: Api = {
   },
   async SaveSettings(s) {
     if (s.lorPath && !/(\.exe|\/lor)$/i.test(s.lorPath)) throw `${s.lorPath} is not a file`;
-    settings = { ...s };
+    settings = { ...s, onClose: s.onClose === 'background' || s.onClose === 'quit' ? s.onClose : '' };
+    return environment();
+  },
+  async CloseAsked() { return true; },
+  async CloseChoice(choice, remember) {
+    if ((choice === 'background' || choice === 'quit') && remember) settings = { ...settings, onClose: choice };
+    // A browser has no window to hide or end: the console says what the app would do.
+    if (choice) console.info(`[mock] closing the window: ${choice}`);
     return environment();
   },
   async PickLor() { return lorAt; },
-  async PickFolder(_title, start) { return `${start || 'C:\\workspace'}\\picked-project`; },
+  async PickFolder(_title, start) {
+    // ?pick=outside picks a folder outside the projects folder.
+    if (query.get('pick') === 'outside') return isMac ? '/Users/me/Documents/elsewhere' : 'D:\\elsewhere';
+    const sep = start.includes('/') ? '/' : '\\';
+    return `${start || 'C:\\workspace'}${sep}picked-project`;
+  },
   async ListAgents() { return { agents, error: '' }; },
   async CreateCommand(name, workspace) { return `lor run opencode -w ${workspace} --name ${name}`; },
   async CreateAgent(name, workspace, kit) {
     const choice = checkKit(kit);
     await sleep(1800);
     if (/fail/.test(name)) throw 'lor run: exit status 1: this command needs an interactive terminal';
-    const view: AgentView = { name, workspace, model: '', effort: '', kit: choice, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {} };
+    const view: AgentView = { name, workspace, model: '', effort: '', kit: choice, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {}, ...notMain };
     agents = [...agents, view];
     void startAgent(name);
     return view;
@@ -1254,23 +1479,46 @@ const mock: Api = {
   },
   async StartAgent(name) { void startAgent(name); },
   async StopAgent(name) { await sleep(400); setAgent(name, { state: 'stopped', detail: '', sandbox: 'stopped' }); },
-  async RemoveAgent(name) { agents = agents.filter((a) => a.name !== name); },
+  async RemoveAgent(name) {
+    const was = agents.find((a) => a.name === name)?.main;
+    agents = agents.filter((a) => a.name !== name);
+    if (was) emit('main:changed', mainView());
+  },
+  async SetMainAssistant(name, session) {
+    await sleep(200);
+    if (name && !agents.some((a) => a.name === name && a.managed)) throw `no assistant named "${name}"`;
+    if (name && agents.find((a) => a.name === name)?.main) return mainView();
+    const known = name && session && conversations(name).has(session) ? session : '';
+    agents = agents.map((a) => ({ ...a, main: !!name && a.name === name, mainSession: a.name === name ? known : '' }));
+    emit('main:changed', mainView());
+    return mainView();
+  },
+  async ListErrands() { return errands; },
+  async ListNotes() { return notes; },
+  async AddNote(text) { return keepNote(text, 'member'); },
+  async ForgetNote(id) {
+    if (!notes.some((n) => n.id === id)) throw 'that note is no longer there';
+    notes = notes.filter((n) => n.id !== id);
+    emit('notes:changed', notes);
+  },
   async SetAgentModel(name, model) { setChoice({ name, model }); },
   async SetAgentEffort(name, effort) { setChoice({ name, effort: effort.trim() }); },
   async ListSessions(agent) {
-    const list = [...conversations(agent).values()].map((c) => c.session).sort((a, b) => b.updated - a.updated);
-    return { sessions: list, live: agents.find((a) => a.name === agent)?.state === 'ready' };
+    const lead = agents.find((a) => a.name === agent);
+    const list = [...conversations(agent).values()].map((c) => c.session).sort((a, b) => b.updated - a.updated)
+      .filter((x) => !lead?.main || x.id === lead.mainSession); // the main assistant lists its one conversation
+    return { sessions: list, live: lead?.state === 'ready' };
   },
   async CreateSession(agent) {
     await sleep(400); // as long as the sandbox takes, so a second message can come in meanwhile
-    const session: Session = { id: id('ses'), title: 'New session - ' + new Date().toISOString(), created: Date.now(), updated: Date.now() };
-    conversations(agent).set(session.id, {
-      session, messages: [], busy: false, stop: false, waiting: new Map(), permissions: [], asking: new Map(), questions: [],
-    });
-    return session;
+    if (agents.find((a) => a.name === agent)?.main) return mainConversation(agent).session; // never a second one
+    return newConversation(agent, 'New session - ' + new Date().toISOString()).session;
   },
   async RenameSession(agent, sessionId, title) { find(agent, sessionId).session.title = title; },
-  async DeleteSession(agent, sessionId) { conversations(agent).delete(sessionId); },
+  async DeleteSession(agent, sessionId) {
+    if (agents.find((a) => a.name === agent)?.mainSession === sessionId) throw 'the main assistant has one conversation, which is not deleted';
+    conversations(agent).delete(sessionId);
+  },
   async SearchChats(agent, q) {
     await sleep(90);
     const result: SearchResult = { agent, query: q, hits: [], pending: 0, fetching: false };
@@ -1368,7 +1616,12 @@ const mock: Api = {
     }
     throw 'this request is no longer waiting';
   },
-  async ListModels() { return models; },
+  // The main assistant's default is the larger model, as the demo mode names it (demoMainModel).
+  async ListModels(agent) {
+    return agents.find((a) => a.name === agent)?.main
+      ? { ...models, default: 'google-vertex/gemini-3.7-pro', platform: models.default }
+      : models;
+  },
   async ListCommands() { return commands; },
   async McpStatus() {
     await sleep(300);
@@ -1411,6 +1664,7 @@ const mock: Api = {
     return true;
   },
   async ForkSession(agent, sessionId, before) {
+    if (agents.find((a) => a.name === agent)?.main) throw 'the main assistant has one conversation: it cannot be copied into another';
     const c = find(agent, sessionId);
     const session: Session = { id: id('ses'), title: `${c.session.title} (fork)`, created: Date.now(), updated: Date.now() };
     const upTo = before || c.session.revert;
@@ -1690,6 +1944,11 @@ export function installMock() {
   Object.assign(window, {
     go: { desktop: { App: mock, ...(single ? { Window: { Opened: opened, Shows: async () => undefined, Call: call } } : {}) } },
     runtime: {
+      // The close button: asked, as in the app, unless the member chose once for all.
+      Quit() {
+        if (settings.onClose) console.info(`[mock] closing the window: ${settings.onClose}`);
+        else emit('window:close-ask', null);
+      },
       EventsOn(event: string, handler: Handler) {
         let set = handlers.get(event);
         if (!set) handlers.set(event, (set = new Set()));

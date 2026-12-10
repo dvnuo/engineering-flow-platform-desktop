@@ -1,6 +1,9 @@
 package fakeopencode
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // Characters written differently in Traditional and Simplified Chinese, in
 // their Traditional form: one of them in a message means the user writes
@@ -48,6 +51,94 @@ func (r *run) play(text string) string {
 					"Build #483 has finished.\n\n[DONE] Build #483 passed: 1,207 tests, 0 failures."),
 			}[again])
 
+	case mentions(text, "(sent by spark for the assistant", "（由 spark 代助手"):
+		// The outcome of an errand, which Spark sent into the main assistant's
+		// conversation: the other assistant's words, passed on to the member.
+		// First, since those words may hold anything the cases below look for.
+		who := between(text, "for the assistant “", "”")
+		if who == "" {
+			who = between(text, "代助手「", "」")
+		}
+		_ = r.stream("reasoning", say("这是交办回来的结果，核对一下再告诉成员。", "這是交辦回來的結果，核對一下再告訴成員。",
+			"This is an errand's outcome. Check it against what was asked, then tell the member.")) &&
+			r.stream("text", say(
+				"**"+who+"** 那边有结果了，它的回复折叠在上面那条消息下面。\n\n> 这是演示模式的预设回答；真实的主助手会核对结果，再把要点告诉你。\n",
+				"**"+who+"** 那邊有結果了，它的回覆摺疊在上面那則訊息下面。\n\n> 這是示範模式的預設回答；真實的主助手會核對結果，再把重點告訴你。\n",
+				"**"+who+"** is back with a result: its reply is folded under the message above.\n\n> This is a scripted answer of the demo mode; a real main assistant checks the result and tells you what matters.\n"))
+
+	case mentions(text, "交给", "交給", "交办", "交辦", "委派", "hand over", "hand it", "hand this", "delegate") &&
+		!mentions(text, "(sent by the member's main assistant", "（由成员的主助手", "（由成員的主助手"):
+		// Work for another assistant: the main assistant hands it over with
+		// efp assistant, and Spark sends the reply back into this conversation.
+		if !r.stream("reasoning", say("这件事交给别的助手做：先看有哪些助手，再用 efp assistant send 交办，不用等它。",
+			"這件事交給別的助手做：先看有哪些助手，再用 efp assistant send 交辦，不用等它。",
+			"This is work for another assistant: see which there are, hand it over with efp assistant send, and do not wait for it.")) {
+			break
+		}
+		listed, succeeded, going := r.hostTool("See the member's other assistants", "efp", "assistant", "list")
+		if !going {
+			break
+		}
+		who := ""
+		if succeeded {
+			who = firstListed(listed)
+		}
+		if who == "" {
+			reason := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(listed), "efp:"))
+			r.stream("text", say("没能交办出去：\n\n> "+reason+"\n\n只有主助手能把工作交给别的助手，而且要先有别的助手。\n",
+				"未能交辦出去：\n\n> "+reason+"\n\n只有主助手可以把工作交給別的助手，而且要先有別的助手。\n",
+				"The work could not be handed over:\n\n> "+reason+"\n\nOnly the main assistant hands work to the others, and there has to be another one.\n"))
+			break
+		}
+		output, succeeded, going := r.hostTool("Hand the work to "+who, "efp", "assistant", "send", who, short(text, 400))
+		switch {
+		case !going:
+		case succeeded:
+			r.stream("text", say(
+				"我把这件事交给了 **"+who+"**，它在自己的项目里做。做完后 Spark 会把它的回复送到这个对话里，你可以接着跟我说别的。",
+				"我把這件事交給了 **"+who+"**，它在自己的項目裏做。做完後 Spark 會把它的回覆送到這個對話裏，你可以接着跟我說別的。",
+				"I handed this to **"+who+"**, which works on it in its own project. Spark sends its reply into this conversation when it is done; meanwhile you can go on with me."))
+		default:
+			r.stream("text", say("没能交办出去：\n\n> "+strings.TrimSpace(output), "未能交辦出去：\n\n> "+strings.TrimSpace(output),
+				"The work could not be handed over:\n\n> "+strings.TrimSpace(output)))
+		}
+
+	case mentions(text, "jira") && mentions(text, "connector", "连接器", "連接器") &&
+		(webAddress(text) != "" || mentions(text, "token", "令牌", "權杖")):
+		// A change to the member's Jira connector: the main assistant proposes
+		// it with efp connector, and the member saves it on the card Spark
+		// shows. A token is asked for on the card and is in no command.
+		if !r.stream("reasoning", say("这是要改连接器的设置：用 efp connector 提议，成员在卡片上保存后才生效。令牌不写进命令。",
+			"這是要改連接器的設定：用 efp connector 提議，成員在卡片上儲存後才生效。權杖不寫進指令。",
+			"This is a change to a connector: propose it with efp connector, and it holds once the member saves it on the card. A token goes in no command.")) {
+			break
+		}
+		args := []string{"efp", "connector", "propose", "jira", "--card", "main"}
+		address := webAddress(text)
+		if address != "" {
+			args = append(args, "url="+address)
+		} else {
+			args = append(args, "--ask", "token")
+		}
+		output, succeeded, going := r.hostTool("Propose the change for the member to save", args...)
+		switch {
+		case !going:
+		case succeeded && address != "":
+			r.stream("text", say(
+				"我提议把 Jira（main）的地址改成 "+address+"。现在什么都还没改：请在下面的卡片上保存，或者不要它。",
+				"我提議把 Jira（main）的地址改成 "+address+"。現在甚麼都還沒改：請在下面的卡片上儲存，或者不要它。",
+				"I proposed changing the address of Jira (main) to "+address+". Nothing has changed yet: save it on the card below, or decline it there."))
+		case succeeded:
+			r.stream("text", say(
+				"我提议给 Jira（main）换一个新的 API 令牌。请在下面的卡片上输入并保存：令牌不该写在对话里，写在这里的内容会留在记录中。",
+				"我提議為 Jira（main）換一個新的 API 權杖。請在下面的卡片上輸入並儲存：權杖不應寫在對話裏，寫在這裏的內容會留在記錄中。",
+				"I proposed a new API token for Jira (main). Type it on the card below and save: a token does not belong in the conversation, where what is written stays in its record."))
+		default:
+			r.stream("text", say("没能提议这项修改：\n\n> "+strings.TrimSpace(output),
+				"未能提議這項修改：\n\n> "+strings.TrimSpace(output),
+				"The change could not be proposed:\n\n> "+strings.TrimSpace(output)))
+		}
+
 	case mentions(text, "模拟错误", "模擬錯誤", "simulate error"):
 		if r.stream("reasoning", say("用户想看出错时的样子。", "用戶想看看出錯時的樣子。", "The user wants to see what a failure looks like.")) {
 			r.pause(10)
@@ -55,6 +146,17 @@ func (r *run) play(text string) string {
 		return say("模型服务返回 503：上游暂时不可用（这是演示模式里预设的错误）。",
 			"模型服務傳回 503：上游暫時無法使用（這是示範模式裏預設的錯誤）。",
 			"The model service answered 503: upstream unavailable (a scripted error of the demo mode).")
+
+	case mentions(text, "模拟重试", "模擬重試", "simulate retry"):
+		// A model that pushes back: OpenCode asks it again by itself and says
+		// so meanwhile, and the turn goes on when the model answers.
+		_ = r.stream("reasoning", say("用户想看模型服务繁忙、自动重试时的样子。", "用戶想看看模型服務繁忙、自動重試時的樣子。",
+			"The user wants to see a model service that pushes back and is retried.")) &&
+			r.retry("Provider is overloaded", 3) &&
+			r.stream("text", say(
+				"模型服务刚才繁忙，自动重试了 3 次才答复，这一轮照常做完了。\n\n> 这是演示模式里预设的重试；真实的助手遇到限流或过载时，也是这样自己重试，不用你做什么。\n",
+				"模型服務剛才繁忙，自動重試了 3 次才回覆，這一輪照常完成了。\n\n> 這是示範模式裏預設的重試；真實的助手遇到限流或過載時，也是這樣自行重試，不用你做甚麼。\n",
+				"The model service pushed back just now and answered at the third retry; the turn went on as usual.\n\n> This is a scripted retry of the demo mode; a real assistant is retried the same way when its model is rate limited or overloaded, with nothing for you to do.\n"))
 
 	case strings.HasPrefix(strings.TrimSpace(text), "/"):
 		name := strings.Fields(strings.TrimPrefix(strings.TrimSpace(text), "/"))[0]
@@ -66,6 +168,27 @@ func (r *run) play(text string) string {
 				"已按技能 **"+name+"** 的步骤处理完。\n\n1. 读取了技能说明\n2. 查看了项目里的 `README.md`\n3. 下面是结果\n\n> 这是演示模式的预设回答；接上真实沙盒后，这里是技能的实际输出。\n",
 				"已按技能 **"+name+"** 的步驟處理完成。\n\n1. 讀取了技能說明\n2. 查看了項目裏的 `README.md`\n3. 結果如下\n\n> 這是示範模式的預設回答；接上真實沙盒後，這裏是技能的實際輸出。\n",
 				"Done, following the steps of the **"+name+"** skill.\n\n1. Read the skill\n2. Looked at `README.md` in the project\n3. The result is below\n\n> This is a scripted answer of the demo mode; with a real sandbox this is the skill's own output.\n"))
+
+	case mentions(text, "截图", "截圖", "screenshot", "图片", "圖片", "picture"):
+		// The read tool on a picture; GitHub Copilot is then sent it with
+		// the next request, and turns it down unless the configuration says
+		// the model takes text only, when OpenCode sends a line instead.
+		if !r.stream("reasoning", say("先打开截图看看。", "先打開截圖看看。", "Open the screenshot first.")) || !r.readPicture() {
+			break
+		}
+		model := modelOf(obj{"providerID": r.msg.Info["providerID"], "modelID": r.msg.Info["modelID"]})
+		switch {
+		case !strings.HasPrefix(model, "github-copilot/"):
+			r.stream("text", say("截图里是登录页，用户名和密码两个输入框，下面是蓝色的“登录”按钮。",
+				"截圖裏是登入頁，有用戶名稱和密碼兩個輸入框，下面是藍色的「登入」按鈕。",
+				"The screenshot shows a sign-in page: a user name and a password box, and a blue Sign in button below them."))
+		case r.s.textOnly(model):
+			r.stream("text", say("我用的这个模型看不到图片，没法读这张截图。可以用 inspect-image 看，或者告诉我上面写了什么。",
+				"我用的這個模型看不到圖片，無法讀這張截圖。可以用 inspect-image 看，或者告訴我上面寫了甚麼。",
+				"The model I am on cannot see pictures, so I could not read the screenshot. inspect-image can look at it, or tell me what it shows."))
+		default:
+			return copilotRefusal
+		}
 
 	case mentions(text, "问我", "問我", "ask me"):
 		if !r.stream("reasoning", say("有两种做法，先问用户要哪一种。", "有兩種做法，先問用戶要哪一種。",
@@ -194,6 +317,46 @@ func (r *run) play(text string) string {
 				"这是演示模式的预设回答。你问的是：**"+topic+"**\n\n## 我做了什么\n\n- 列出了项目目录\n- 读了 `README.md`\n\n## 示例代码\n\n```go\nfunc Health(w http.ResponseWriter, r *http.Request) {\n\tw.WriteHeader(http.StatusOK)\n\tfmt.Fprintln(w, \"ok\")\n}\n```\n\n可以试试这些说法，看不同的界面效果：\n\n1. “帮我**提交**并推送” — 会弹出许可请求\n2. “查一下 **Jira** 工单” — 走 MCP 工具并返回表格\n3. “**模拟错误**” — 看出错时的提示\n4. “动手前先**问我**” — 助手会向你提问\n5. 输入 `/` — 选择技能\n",
 				"這是示範模式的預設回答。你問的是：**"+topic+"**\n\n## 我做了甚麼\n\n- 列出了項目目錄\n- 讀了 `README.md`\n\n## 範例程式碼\n\n```go\nfunc Health(w http.ResponseWriter, r *http.Request) {\n\tw.WriteHeader(http.StatusOK)\n\tfmt.Fprintln(w, \"ok\")\n}\n```\n\n可以試試以下說法，看看介面的其他部分：\n\n1. 「幫我**提交**並推送」會彈出許可請求\n2. 「查一下 **Jira** 工單」會使用 MCP 工具並傳回表格\n3. 「**模擬錯誤**」可以看到出錯時的提示\n4. 「動手前先**問我**」助手會向你提問\n5. 輸入 `/` 選擇技能\n",
 				"This is a scripted answer of the demo mode. You asked: **"+topic+"**\n\n## What I did\n\n- Listed the project folder\n- Read `README.md`\n\n## Sample code\n\n```go\nfunc Health(w http.ResponseWriter, r *http.Request) {\n\tw.WriteHeader(http.StatusOK)\n\tfmt.Fprintln(w, \"ok\")\n}\n```\n\nTry these to see other parts of the interface:\n\n1. \"**commit** and push this\" asks for permission\n2. \"look up the **Jira** tickets\" uses an MCP tool and answers with a table\n3. \"**simulate error**\" shows a failed turn\n4. \"**ask me** before you start\" has the assistant ask you a question\n5. Type `/` to pick a skill\n"))
+	}
+	return ""
+}
+
+// addressShape is how a web address begins; it ends at a space or at what
+// closes a sentence in English or in Chinese.
+var addressShape = regexp.MustCompile(`https?://[^\s，。、；）)"'<>]+`)
+
+// webAddress is the first web address in a text, without the full stop or
+// comma of the sentence it ends.
+func webAddress(text string) string {
+	return strings.TrimRight(addressShape.FindString(text), ".,;:!?")
+}
+
+// between is what text holds between the first open and the close after it.
+func between(text, open, close string) string {
+	_, rest, ok := strings.Cut(text, open)
+	if !ok {
+		return ""
+	}
+	inner, _, ok := strings.Cut(rest, close)
+	if !ok {
+		return ""
+	}
+	return inner
+}
+
+// firstListed is the first assistant efp assistant list names: the first line
+// after its heading that is not indented.
+func firstListed(listed string) string {
+	_, rows, ok := strings.Cut(listed, "\n\n")
+	if !ok {
+		return ""
+	}
+	for _, line := range strings.Split(rows, "\n") {
+		if line != "" && !strings.HasPrefix(line, " ") {
+			if fields := strings.Fields(line); len(fields) > 0 {
+				return fields[0]
+			}
+		}
 	}
 	return ""
 }

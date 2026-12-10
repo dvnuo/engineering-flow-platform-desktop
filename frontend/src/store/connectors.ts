@@ -1,8 +1,9 @@
 // What an assistant can reach: its MCP servers, and the tools that run on this PC.
 
-import { api, errorText, type ToolsStatus } from '../api';
-import { fail, noListing, set, state, type McpOf, type State } from './core';
+import { api, errorText, type ConnectorProposal, type ToolsStatus } from '../api';
+import { fail, noListing, set, state, t, toast, type McpOf, type State } from './core';
 import { asked } from './portal';
+import { mine } from './windows';
 
 // --- connectors ---
 
@@ -80,6 +81,51 @@ export const setToolConnector = (id: string, on: boolean) => toolsCall(id, () =>
 export async function portalCancelSignIn() {
   try {
     putTools(await api.PortalCancelSignIn());
+  } catch (e) {
+    fail(e);
+  }
+}
+
+// --- changes the main assistant proposed (internal/desktop/connectors_chat.go) ---
+
+export async function loadProposals() {
+  if (state.single) return; // the main window keeps them
+  try {
+    set({ proposals: await api.ListConnectorProposals() });
+  } catch {
+    // Spark's own call: nothing for the member to do
+  }
+}
+
+/** The proposed changes as they are now (connectors:proposals). One that is new and not in view gets a word. */
+export function putProposals(list: ConnectorProposal[]) {
+  if (state.single) return;
+  const known = new Set(state.proposals.map((p) => p.id));
+  for (const p of list) {
+    if (known.has(p.id) || p.state !== 'proposed') continue;
+    const inView = state.view === 'agents' && state.agent === p.agent && state.session === p.session && !!p.session;
+    if (!inView || !mine(p.agent, p.session)) toast(t('connProposalToast', { agent: p.agent }));
+  }
+  set({ proposals: list });
+}
+
+/** Saves a proposed change with what the member typed on its card; false when it was refused, and they are told why. */
+export async function saveProposal(id: string, typed: Record<string, string>): Promise<boolean> {
+  try {
+    const saved = await api.SaveConnectorProposal(id, typed);
+    set({ proposals: state.proposals.map((p) => (p.id === id ? saved : p)) });
+    toast(t('connSaved'));
+    return true;
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+}
+
+export async function declineProposal(id: string) {
+  try {
+    await api.DeclineConnectorProposal(id);
+    set({ proposals: state.proposals.map((p) => (p.id === id ? { ...p, state: 'declined' as const } : p)) });
   } catch (e) {
     fail(e);
   }

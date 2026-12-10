@@ -25,6 +25,8 @@ export interface BuiltIn {
   run(args: string, tell: (key: Key) => string): void | Promise<void>;
   /** Only in the main window: what it opens is not in a window of one conversation. */
   mainOnly?: true;
+  /** Makes another conversation: not offered with the main assistant, which has one. */
+  another?: true;
 }
 
 async function copyTranscript(tell: (key: Key) => string) {
@@ -39,11 +41,11 @@ async function copyTranscript(tell: (key: Key) => string) {
 }
 
 export const builtIns: BuiltIn[] = [
-  { name: 'new', aliases: ['clear'], about: 'cmdNew', run: () => newChat() },
+  { name: 'new', aliases: ['clear'], about: 'cmdNew', run: () => newChat(), another: true },
   { name: 'compact', aliases: ['summarize'], about: 'cmdCompact', run: () => compactChat() },
   { name: 'undo', about: 'cmdUndo', run: () => undoChat() },
   { name: 'redo', about: 'cmdRedo', run: () => redoChat() },
-  { name: 'fork', about: 'cmdFork', run: () => forkChat() },
+  { name: 'fork', about: 'cmdFork', run: () => forkChat(), another: true },
   { name: 'rename', about: 'cmdRename', takes: 'cmdRenameTakes', run: (args) => renameChat(args) },
   // Claude Code's command; OpenCode's terminal cycles the levels with Ctrl+T instead.
   { name: 'effort', about: 'cmdEffort', takes: 'cmdEffortTakes', run: (args) => effortCommand(args) },

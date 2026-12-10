@@ -3,6 +3,7 @@ package chat
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"engineering-flow-platform-spark/internal/opencode"
 )
@@ -14,11 +15,38 @@ type Standing struct {
 	Busy        bool     // in a turn
 	Permissions []string // requests waiting for an answer, shown in this conversation
 	Questions   []string // questions waiting for an answer, shown in this conversation
+	// Retry says why the model is being asked again in the turn that runs,
+	// in OpenCode's words: the model side pushed back (a rate limit, an
+	// overload, a usage limit) and OpenCode retries by itself, so the turn
+	// waits and nothing of it is lost. It holds from the first try that
+	// failed, through each wait and each call made again, until something
+	// of a reply arrives or the turn ends: one look between two tries does
+	// not find it gone. Empty when the model is not being retried.
+	Retry string
+	// RetryNext is when OpenCode makes the call again, as it said with
+	// Retry: seconds away as a rule, and as far off as the model service
+	// said when it named a time (hours or days, for a limit that was
+	// reached). Zero when OpenCode did not say; past while the call is made.
+	RetryNext time.Time
 	// Error says why the last reply failed; empty when it did not, or was stopped.
 	Error string
+	// Stopped says the last reply was stopped before its end.
+	Stopped bool
 	// Reply is the text of the last reply.
 	Reply string
+	// By is whose word the last message sent into the conversation was: ""
+	// the member's own, anything else what Spark sent it for (SendFor,
+	// SendNote). A conversation nothing was sent into since Spark started
+	// stands at the member's word.
+	By string
+	// Shared says the turn that runs, or the last one, is not at one word
+	// alone: messages at different words went into it, or it began without
+	// a message from here.
+	Shared bool
 }
+
+// At says the conversation's turn is at this word and no other.
+func (s Standing) At(by string) bool { return s.By == by && !s.Shared }
 
 // Waiting says the conversation waits for the member.
 func (s Standing) Waiting() bool { return len(s.Permissions) > 0 || len(s.Questions) > 0 }
@@ -63,6 +91,20 @@ func (h *Hub) Running(fragment string) []string {
 	return found
 }
 
+// Working counts the member's conversations with the assistant that are in a
+// turn now.
+func (h *Hub) Working() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for id, s := range h.sessions {
+		if _, sub := h.parents[id]; s.busy && !sub {
+			n++
+		}
+	}
+	return n
+}
+
 // Has says whether the assistant has the conversation, as the sandbox lists
 // them; known is false when it could not be asked.
 func (h *Hub) Has(sessionID string) (has, known bool) {
@@ -84,7 +126,10 @@ func (h *Hub) Standing(sessionID string) Standing {
 	defer h.mu.Unlock()
 	st := Standing{Connected: h.state == StateReady}
 	if s := h.sessions[sessionID]; s != nil {
-		st.Busy = s.busy
+		st.Busy, st.Retry, st.By, st.Shared = s.busy, s.retried, s.by, s.shared
+		if s.retryAt > 0 {
+			st.RetryNext = time.UnixMilli(s.retryAt)
+		}
 		// The last reply after the member's last message: none when that
 		// message has none yet.
 		for i := len(s.order) - 1; i >= 0; i-- {
@@ -97,6 +142,8 @@ func (h *Hub) Standing(sessionID string) Standing {
 			}
 			if m.Error != opencode.Aborted {
 				st.Error = m.Error
+			} else {
+				st.Stopped = true
 			}
 			var text strings.Builder
 			for _, p := range m.Parts {

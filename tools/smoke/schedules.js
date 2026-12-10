@@ -124,6 +124,8 @@
     await app.SaveSchedule({ ...base, name: 'Due in the background', when: '', rule: { kind: 'once', at: later } });
     await report('background schedule due at ' + later);
     one('.window-controls button.close').click();
+    await until('the question on closing', () => one('[data-action=close-background]'), 10000);
+    one('[data-action=close-background]').click();
     await sleep(3000);
     await report('after close: page visibility=' + document.visibilityState);
     await until('the background run to end', async () => over(await lastRun('Due in the background')), 300000);

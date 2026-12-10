@@ -7,19 +7,20 @@
 // longer shows the conversation.
 
 import type { Attachment } from '../api';
-import { serializePastes, type PastedText } from '../pastedText';
+import { joinPastes, type PastedText } from '../pastedText';
+import { mergeQuotes } from '../quotes';
 import { sendTo } from './chats';
-import { focusComposer, setDraft } from './composer';
+import { asSent, focusComposer, setDraft } from './composer';
 import { chatKey, emptyDraft, state, updateChat, type Queued } from './core';
 import { mine } from './windows';
 
 let queuedId = 0;
 
 /** Keeps a message of the open conversation for the end of the turn that runs. */
-export function queueMessage(text: string, files: Attachment[], pastes: PastedText[]) {
+export function queueMessage(text: string, files: Attachment[], pastes: PastedText[], quotes: string[]) {
   const { agent, session } = state;
-  if (!agent || (!text.trim() && files.length === 0 && pastes.length === 0)) return;
-  updateChat(agent, session, (c) => ({ ...c, queue: [...c.queue, { id: `queued-${++queuedId}`, text, files, pastes }] }));
+  if (!agent || (!text.trim() && files.length === 0 && pastes.length === 0 && quotes.length === 0)) return;
+  updateChat(agent, session, (c) => ({ ...c, queue: [...c.queue, { id: `queued-${++queuedId}`, text, files, pastes, quotes }] }));
 }
 
 /** Takes one of the open conversation's waiting messages out of the line, and gives it back. */
@@ -38,7 +39,7 @@ export function dropQueued(id: string) {
 export function sendQueued(id: string) {
   const { agent, session } = state;
   const q = take(id);
-  if (q) void sendTo(agent, session, serializePastes(q.text, q.pastes), q.files);
+  if (q) void sendTo(agent, session, asSent(q.text, q.quotes, q.pastes), q.files);
 }
 
 /** Puts a waiting message back into the message box, to be changed. */
@@ -50,15 +51,15 @@ export function editQueued(id: string) {
   focusComposer();
 }
 
-/** Messages put before what is being written: their words, files and pasted texts, each once. */
+/** Messages put before what is being written: their words, quotes, files and pasted texts, each once. */
 function toDraft(key: string, items: Queued[]) {
   const draft = state.drafts[key] ?? emptyDraft;
   const files = [...items.flatMap((q) => q.files), ...draft.files];
-  const pastes = [...items.flatMap((q) => q.pastes), ...(draft.pastes ?? [])];
   setDraft(key, {
     text: [...items.map((q) => q.text), draft.text].filter((words) => words.trim() !== '').join('\n\n'),
     files: files.filter((f, i) => files.findIndex((o) => o.path === f.path) === i),
-    pastes: pastes.filter((p, i) => pastes.findIndex((o) => o.id === p.id) === i),
+    pastes: joinPastes(...items.map((q) => q.pastes), draft.pastes),
+    quotes: mergeQuotes(...items.map((q) => q.quotes), draft.quotes),
   });
 }
 
@@ -98,5 +99,5 @@ export function queueAtTurnEnd(agent: string, session: string) {
   }
   const next = chat.queue[0];
   updateChat(agent, session, (c) => ({ ...c, queue: c.queue.filter((q) => q.id !== next.id) }));
-  void sendTo(agent, session, serializePastes(next.text, next.pastes), next.files);
+  void sendTo(agent, session, asSent(next.text, next.quotes, next.pastes), next.files);
 }

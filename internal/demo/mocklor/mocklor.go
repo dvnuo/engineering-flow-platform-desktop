@@ -2,7 +2,8 @@
 // run without Lorica: sandboxes are entries in a file, `lor exec ... curl` is
 // carried out against a fake OpenCode server on this machine, and /workspace
 // paths map to the sandbox's project folder. The tests use it, and so does the
-// app's demo mode.
+// app's demo mode. A test that is asked to puts a real OpenCode in the fake
+// one's place (real.go).
 package mocklor
 
 import (
@@ -319,7 +320,11 @@ func execIn(args []string, stdout, stderr io.Writer) int {
 }
 
 // serve is the fake `opencode serve`: it runs until this process is killed.
+// Asked to, it is a real one (real.go).
 func serve(name, workspace string, stderr io.Writer) int {
+	if program := realOpenCode(); program != "" {
+		return serveReal(program, name, workspace, stderr)
+	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		fmt.Fprintln(stderr, "opencode serve:", err)
@@ -339,6 +344,7 @@ func serve(name, workspace string, stderr io.Writer) int {
 	server := fakeopencode.New()
 	server.StatePath = filepath.Join(home(), name+".conversations.json")
 	server.HostFolder = filepath.Join(workspace, ".spark")
+	server.NoRules = os.Getenv("MOCKLOR_NO_RULES") == "1"
 	if ms, _ := strconv.Atoi(os.Getenv("MOCKLOR_PACE_MS")); ms > 0 {
 		server.Pace = time.Duration(ms) * time.Millisecond
 	}

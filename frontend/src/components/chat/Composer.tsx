@@ -1,18 +1,20 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { api, type AgentView, type Attachment, type Command, type Model } from '../../api';
 import {
-  abort, asTyped, attachPasted, chatKey, clearDraft, compactChat, contextUse, dropPreview, dropQueued, editQueued, effortLabel, effortOf, emptyDraft, fail,
+  abort, asSent, asTyped, asWritten, attachPasted, chatKey, clearDraft, compactChat, contextUse, dropPreview, dropQueued, editQueued, effortLabel, effortOf, emptyDraft, fail,
   getState, modelChoices, modelOf, queueMessage, send, sendQueued, setDraft, setEffort, setModel, splitAttachments, undoDraft, useStore, useT, type Chat,
 } from '../../store';
 import { builtInFor, builtIns, type BuiltIn } from '../../commands';
 import { useChatLook } from '../../chatlook';
-import { newPaste, PASTE_THRESHOLD, serializePastes, splitPastes } from '../../pastedText';
+import { newPaste, PASTE_THRESHOLD } from '../../pastedText';
+import { mergeQuotes } from '../../quotes';
 import { isMac } from '../../platform';
 import type { Key } from '../../i18n';
-import { IconArrowUp, IconFile, IconFolder, IconPlus, IconStop, IconX } from '../../icons';
+import { IconArrowUp, IconFile, IconFolder, IconPlus, IconQuote, IconStop, IconX } from '../../icons';
 import { Menu, type MenuItem } from '../Common';
 import { ComposerFile } from './Images';
 import { PasteChip, pasteLabel } from './PastedText';
+import { Quoted } from './Quote';
 import { changedEnd, useUndoStep } from './typing';
 
 const noCommands: Command[] = [];
@@ -93,6 +95,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
   const draft = useStore((s) => s.drafts[key]) ?? emptyDraft;
   const { text, files } = draft;
   const pastes = draft.pastes ?? [];
+  const quotes = draft.quotes ?? [];
   const [pick, setPick] = useState(0);
   const [menuOff, setMenuOff] = useState(false); // the user closed the slash menu with Escape
   const single = useStore((s) => s.single !== null);
@@ -127,10 +130,16 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
     }
   }, [seed]);
 
+  // A conversation that opens gives the box the keys, unless what the
+  // assistant waits for has them: Escape there says no, here it stops the turn.
   useEffect(() => {
     const el = area.current;
-    el?.focus();
-    el?.setSelectionRange(el.value.length, el.value.length);
+    if (!el) return;
+    const card = document.activeElement?.closest('.permission, .question') ? (document.activeElement as HTMLElement) : null;
+    if (!card) el.focus();
+    // The caret is after what is written either way: what is typed while the card has the keys lands there.
+    el.setSelectionRange(el.value.length, el.value.length);
+    if (card && document.activeElement !== card) card.focus({ preventScroll: true });
   }, []);
 
   useLayoutEffect(() => {
@@ -157,7 +166,8 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
 
   // Everything "/" can call: the app's own commands, then what the server lists.
   const entries = useMemo(() => {
-    const own: Entry[] = builtIns.filter((c) => !(c.mainOnly && single)).map((c) => ({
+    // Typed all the same, a command that would make another conversation says why it does not.
+    const own: Entry[] = builtIns.filter((c) => !(c.mainOnly && single) && !(c.another && agent.main)).map((c) => ({
       name: c.name, about: t(c.about), takes: c.takes ? t(c.takes) : '', group: 'slashCommands', also: c.aliases ?? [], own: c,
     }));
     const taken = new Set(builtIns.flatMap((c) => [c.name, ...(c.aliases ?? [])]));
@@ -165,7 +175,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
       .filter((c) => !taken.has(c.name.toLowerCase()))
       .map((c) => ({ name: c.name, about: c.description, takes: '', group: groupOf(c.source), also: [] }));
     return [...own, ...served];
-  }, [commands, lang, single]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [commands, lang, single, agent.main]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The menu shows while the box holds only "/" and part of a name.
   const typed = /^\/([\w.:-]*)$/.exec(text);
@@ -205,7 +215,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
     area.current?.focus();
   };
 
-  const canSend = (text.trim().length > 0 || files.length > 0 || pastes.length > 0) && agent.sandbox !== 'missing';
+  const canSend = (text.trim().length > 0 || files.length > 0 || pastes.length > 0 || quotes.length > 0) && agent.sandbox !== 'missing';
 
   // A message waits for the turn that runs, but not for one that itself waits
   // for the member (a permission, a question): there it would wait for ever.
@@ -216,6 +226,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
   // now: not to wait for the turn that runs, but to join it.
   const submit = (now = false) => {
     // The app's own commands do not wait for a turn to end: /undo stops one.
+    // (What is quoted stays beside the box: such a command takes no message.)
     const own = builtInFor(text);
     if (own && files.length === 0 && pastes.length === 0) {
       setText('');
@@ -233,15 +244,16 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
     // While a turn runs the message waits for its end, as in Claude Code. Sent
     // now, it joins the turn: OpenCode reads it at the turn's next step.
     // (The conversation as it is now: a turn may have begun or ended since this was drawn.)
-    if (!now && waitsFor(getState().chats[key] ?? chat)) queueMessage(written.text, attached, written.pastes ?? []);
-    else void send(serializePastes(written.text, written.pastes), attached);
+    if (!now && waitsFor(getState().chats[key] ?? chat)) queueMessage(written.text, attached, written.pastes ?? [], written.quotes ?? []);
+    else void send(asSent(written.text, written.quotes, written.pastes), attached);
   };
 
-  // What the user said last in this conversation, without its files.
+  // What the user said last in this conversation, without its files. A
+  // message Spark sent (an errand's outcome) is not theirs to write again.
   const lastSaid = () => {
     for (let i = chat.messages.length - 1; i >= 0; i--) {
       const m = chat.messages[i];
-      if (m.role !== 'user') continue;
+      if (m.role !== 'user' || m.parts.some((p) => p.type === 'note')) continue;
       const said = m.parts.filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n');
       return asTyped(splitAttachments(said).body, commands).again; // includes artifact content for recall
     }
@@ -272,7 +284,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
       return;
     }
     // An empty box takes back what was said last, to change it and send it again.
-    if (e.key === 'ArrowUp' && !text && files.length === 0 && pastes.length === 0 && !menuOpen) {
+    if (e.key === 'ArrowUp' && !text && files.length === 0 && pastes.length === 0 && quotes.length === 0 && !menuOpen) {
       // What still waits comes back first, the last of it.
       if (chat.queue.length > 0) {
         e.preventDefault();
@@ -282,8 +294,8 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
       const said = lastSaid();
       if (said) {
         e.preventDefault();
-        const parsed = splitPastes(said);
-        setDraft(key, { ...current(), text: parsed.text, pastes: parsed.pastes });
+        const parsed = asWritten(said);
+        setDraft(key, { ...current(), text: parsed.text, quotes: mergeQuotes(parsed.quotes), pastes: parsed.pastes });
       }
       return;
     }
@@ -374,6 +386,11 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
     void attachPasted(agent.name, session, pasted);
   };
 
+  const unquote = (quote: string) => {
+    setDraft(key, { ...current(), quotes: current().quotes?.filter((q) => q !== quote) });
+    area.current?.focus();
+  };
+
   const unattach = (path: string) => {
     const gone = current().files.find((x) => x.path === path);
     if (gone?.preview) dropPreview(gone.preview);
@@ -394,7 +411,8 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
     modelLabel = using?.name ?? t('defaultModel');
     if (using) modelTitle = `${t('modelMenu')}: ${using.name} · ${using.providerName}`;
     menu.push({
-      label: fallback?.name ?? t('defaultModel'), hint: fallback ? `${t('modelDefault')} · ${fallback.providerName}` : undefined, name: 'model-default',
+      label: fallback?.name ?? t('defaultModel'),
+      hint: fallback ? `${t(models.platform ? 'modelMainDefault' : 'modelDefault')} · ${fallback.providerName}` : undefined, name: 'model-default',
       checked: !current || current === fallback, onSelect: () => void setModel(agent.name, ''),
     });
     // Under the provider's name, as two providers may offer models of one name.
@@ -466,9 +484,12 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
           <div className="queue-head">{t(chat.busy ? 'queuedHead' : 'queuedNext')}</div>
           {chat.queue.map((q) => {
             const beside = q.files.length + q.pastes.length;
+            // A message of quotes alone shows the first of them.
+            const said = q.text.trim() || q.quotes[0]?.replace(/\s+/g, ' ');
             return (
               <div key={q.id} className="queue-row" data-queued={q.id}>
-                <span className="queue-text" title={q.text}>{q.text.trim() || t('queuedOnlyFiles')}</span>
+                <span className="queue-text" title={q.text.trim() ? q.text : said}>{said || t('queuedOnlyFiles')}</span>
+                {q.quotes.length > 0 && <span className="queue-beside" title={q.quotes.join('\n\n')}><IconQuote size={13} />{q.quotes.length}</span>}
                 {beside > 0 && <span className="queue-beside" title={[...q.pastes.map((p) => pasteLabel(p.name, t)), ...q.files.map((f) => f.name)].join('\n')}><IconFile size={13} />{beside}</span>}
                 <button type="button" className="btn small ghost" data-action="queued-edit" onClick={() => editQueued(q.id)}>{t('editMessage')}</button>
                 <button type="button" className="btn small ghost" data-action="queued-send" title={t('sendNow')} onClick={() => sendQueued(q.id)}>{t('queuedSendNow')}</button>
@@ -479,6 +500,11 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
         </div>
       )}
       <div className="composer">
+        {quotes.length > 0 && (
+          <div className="quotes" role="group" aria-label={t('quoted')}>
+            {quotes.map((q) => <Quoted key={q} text={q} onRemove={() => unquote(q)} />)}
+          </div>
+        )}
         {pastes.length > 0 && <div className="attachments">{pastes.map((p) => <PasteChip key={p.id} artifact={p} draftKey={key} />)}</div>}
         {files.length > 0 && (
           <div className="attachments">

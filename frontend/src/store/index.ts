@@ -11,19 +11,21 @@ export type {
   State, Toast, Trial, TrialMark, View,
 } from './core';
 export { boot, saveSettings } from './boot';
+export { answerClose } from './closing';
 export { openApp, openConnector, setView, togglePane } from './views';
 export { closePanel, loadBrowserProfiles, openPanel, patchTrial, putBrowser, putBrowserProfiles, setTrial, showPreview, togglePanel } from './panel';
 export {
-  addToComposer, againOf, asTyped, attachDropped, attachPasted, clearDraft, dropPreview, fillComposer, focusComposer, setDraft, setDragging, splitAttachments,
+  addToComposer, againOf, asSent, asTyped, asWritten, attachDropped, attachPasted, clearDraft, dropPreview, fillComposer, focusComposer, setDraft, setDragging, splitAttachments,
   undoDraft, withAttachments,
 } from './composer';
 export { dropQueued, editQueued, queueMessage, sendQueued } from './queue';
 export { addAgent, connect, newChat, openSession, refreshAgents, removeAgent, selectAgent, stopAgent } from './agents';
+export { addNote, forgetNote, loadErrands, loadNotes, mainOf, mainShown, openAssistants, openErrand, openMain, setMainAssistant } from './main';
 export { contextUse, effortCommand, effortLabel, effortOf, modelChoices, modelOf, setEffort, setModel } from './models';
 export { abort, clearFind, deleteSession, dropPending, loadSessions, loadTranscript, openFound, rejectQuestion, renameSession, replyPermission, replyQuestion, resend, resendFrom, send } from './chats';
 export { openWindow, windowFocused } from './windows';
-export { inOrder, moveSession, orderByTime, pinSession, splitPinned, unpinSession } from './order';
-export { loadMcp, loadTools, portalCancelSignIn, portalSignIn, portalSignOut, refreshTools, setMcp, setToolConnector } from './connectors';
+export { inOrder, moveSession, orderByTime, pinSession, splitPinned, toggleFold, unpinSession } from './order';
+export { declineProposal, loadMcp, loadProposals, loadTools, portalCancelSignIn, portalSignIn, portalSignOut, refreshTools, saveProposal, setMcp, setToolConnector } from './connectors';
 export { loadApps } from './portal';
 export { allowApp, closeApp, endPublish, forgetApp, forgetDraft, keepMaking, loadMaking, makeApp, publishApp, reloadApp, runApp, runAppFolder } from './apps';
 export { loadKit, saveKit } from './kit';

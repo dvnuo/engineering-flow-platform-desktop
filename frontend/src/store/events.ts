@@ -1,16 +1,18 @@
 // What the Go side tells the page, and where each event goes.
 
 import {
-  on, type AgentChoice, type AgentStatus, type AgentView, type BrowserProfile, type BrowserState, type ChatError, type KitStatus,
-  type MessageUpdate, type PermissionRequest, type PermissionResolved, type PublishStep, type QuestionAsked,
+  on, type AgentChoice, type AgentStatus, type AgentView, type BrowserProfile, type BrowserState, type ChatError, type ConnectorProposal, type Errand, type KitStatus, type Note,
+  type MainView, type MessageUpdate, type PermissionRequest, type PermissionResolved, type PublishStep, type QuestionAsked,
   type QuestionResolved, type ScheduledAppView, type ScheduleList, type SearchIndexed, type SessionStatus, type SessionUpdate, type ToolsStatus,
   type Transcript, type UpdateState, type WindowsOpen,
 } from '../api';
 import { choose, onAgentStatus } from './agents';
 import { onPublishStep } from './apps';
 import { applyTranscript, onIndexed, onMessage, onStatus, putSession } from './chats';
-import { putTools } from './connectors';
+import { putProposals, putTools } from './connectors';
 import { agentOf, chatOf, set, state, updateChat } from './core';
+import { onCloseAsk, onCloseDropped } from './closing';
+import { onMain, putErrands, putNotes } from './main';
 import { dropFromOrder } from './order';
 import { onBrowserSigned, onBrowserState, putBrowserProfiles, revealBrowser } from './panel';
 import { addAppRun, endAppRun, onProposed, openRun, putSchedules } from './schedules';
@@ -80,6 +82,7 @@ export function wire() {
   on<QuestionResolved>('chat:question-resolved', onQuestionResolved);
   on<KitStatus>('agent:kit', onKit);
   on<ToolsStatus>('tools:status', putTools);
+  on<ConnectorProposal[]>('connectors:proposals', putProposals);
   on<UpdateState>('update:state', onUpdate);
   on<WindowsOpen>('windows:changed', onWindows);
   on<PublishStep>('apps:publish', onPublishStep);
@@ -89,9 +92,14 @@ export function wire() {
   on<BrowserProfile[]>('browser:profiles', putBrowserProfiles);
   on<{ agent: string; name: string; site: string }>('browser:signed', onBrowserSigned);
   on<ScheduleList>('schedules:changed', putSchedules);
+  on('window:close-ask', onCloseAsk);
+  on('window:close-dropped', onCloseDropped);
   // The member clicked a notification, or opened Spark from its icon while it said something waited.
   on<{ agent: string; session: string }>('schedules:open', ({ agent, session }) => openRun(agent, session));
   on<ScheduledAppView>('schedules:app', addAppRun);
   on<{ agent: string; session: string; id: string }>('schedules:proposed', onProposed);
   on<{ session: string }>('schedules:app-end', ({ session }) => endAppRun(session));
+  on<MainView>('main:changed', onMain);
+  on<Errand[]>('errands:changed', putErrands);
+  on<Note[]>('notes:changed', putNotes);
 }

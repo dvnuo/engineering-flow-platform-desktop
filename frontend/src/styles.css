@@ -202,6 +202,10 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .rail-btn.update { position: relative; color: var(--text); }
 .rail-dot { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px var(--side); }
 .rail-btn.update.must .rail-dot { background: var(--bad); }
+/* The main assistant waits for the member, or said something not read yet. */
+.rail-btn.marked { position: relative; }
+.rail-dot.waiting { background: var(--warn); }
+.rail-dot.unread { background: var(--text); }
 
 /* ---------- pane ---------- */
 
@@ -251,6 +255,19 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .session-group.own .link-btn { font-size: 11.5px; color: var(--faint); }
 .session-group.own .link-btn:hover { color: var(--text); }
 .session-group.pinned-group { display: flex; align-items: center; gap: 4px; }
+/* A heading folds its rows away when clicked; its arrow shows on hover and while it is folded. The marks on the
+   right line up with the rows' marks. */
+button.session-group { display: flex; align-items: center; gap: 4px; width: 100%; padding-right: 30px; border: none; background: none; border-radius: 6px; text-align: left; }
+button.session-group:hover { color: var(--text); }
+.group-count { font-variant-numeric: tabular-nums; }
+.fold-mark { display: inline-flex; flex: 0 0 auto; color: var(--faint); transition: transform 0.15s ease; }
+.fold-mark.open { transform: rotate(90deg); }
+.session-group .fold-mark { opacity: 0; }
+.session-group:hover .fold-mark, .session-group:focus-visible .fold-mark, .session-group[aria-expanded='false'] .fold-mark { opacity: 1; }
+/* The line under a long part that shows the rest of it. */
+.session-more { display: flex; align-items: center; gap: 4px; width: 100%; height: 26px; padding: 0 30px 0 24px; border: none; background: none; border-radius: 8px; color: var(--faint); font-size: 12px; text-align: left; }
+.session-more:hover { background: var(--hover); color: var(--text); }
+.session-more > span:first-child { flex: 1 1 auto; }
 .session { position: relative; display: flex; align-items: center; gap: 4px; padding: 0 4px 0 24px; border-radius: 8px; color: var(--muted); height: 28px; }
 /* Dragged to another place in the list: the row goes faint, and a line shows where it would land. */
 .session.dragging { opacity: 0.45; }
@@ -262,6 +279,19 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .session-title { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-elsewhere { display: inline-flex; flex: 0 0 auto; color: var(--faint); }
 .session-empty { padding: 4px 8px 8px 24px; color: var(--faint); font-size: 12px; }
+/* What the main assistant handed over: its state, what it is called, and who works on it. */
+.main-row { margin: 0 8px 4px; }
+.session.errand { padding-left: 5px; gap: 6px; cursor: default; }
+.session-group.flat { padding-left: 8px; }
+.note { display: flex; align-items: flex-start; gap: 4px; padding: 4px 4px 4px 8px; border-radius: 7px; font-size: 12.5px; line-height: 1.4; color: var(--text); }
+.note:hover { background: var(--hover); }
+.note-text { flex: 1 1 auto; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.note-forget { flex: 0 0 auto; visibility: hidden; }
+.note:hover .note-forget, .note-forget:focus-visible { visibility: visible; }
+.note-write { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; padding: 4px 4px 8px 8px; }
+.note-write textarea { width: 100%; resize: vertical; font: inherit; font-size: 12.5px; padding: 5px 7px; border-radius: 7px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); }
+.errand-who { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--faint); }
+.activity.bad { color: var(--bad); }
 /* What a search of the conversations found: the title, and a piece of the first message with the words. */
 .hit { padding: 5px 8px 6px 24px; border-radius: 8px; color: var(--muted); cursor: default; }
 .hit:hover, .hit.cursor { background: var(--hover); }
@@ -440,6 +470,20 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .jump:hover { color: var(--text); }
 .quote-selection { position: fixed; z-index: 20; max-width: calc(100vw - 16px); padding: 5px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); font: 13px/1.5 var(--font); box-shadow: var(--shadow); --wails-draggable: no-drag; }
 .quote-selection:hover { background: var(--hover); }
+/* Words quoted from a reply, beside a message: above its box while it is written, in its bubble once sent. */
+.quotes { display: flex; flex-direction: column; gap: 4px; padding: 0 0 6px; }
+.quoted { display: flex; align-items: flex-start; gap: 7px; min-width: 0; white-space: normal; cursor: auto; }
+.quoted > svg { flex: 0 0 auto; margin-top: 3px; color: var(--faint); }
+.quoted-text { flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.5; color: var(--muted); border-radius: 4px; user-select: text; }
+.quoted-text[role="button"] { cursor: pointer; }
+.quoted-text[role="button"]:hover { color: var(--text); }
+.quoted.open .quoted-text { display: block; white-space: pre-wrap; }
+.quotes .quoted { padding: 6px 7px 6px 9px; border: 1px solid var(--border); border-radius: 9px; background: var(--sunken); }
+.quotes .quoted.open .quoted-text { max-height: 30vh; overflow-y: auto; }
+.quotes .quoted .chip-x { margin-top: 3px; }
+.bubble .quoted { margin: 2px 0 6px; padding-left: 9px; border-left: 2px solid var(--faint); }
+.bubble .quoted:last-child { margin-bottom: 2px; }
+.bubble .quoted > svg { display: none; }
 .paste-open { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 2px 0; font: inherit; text-align: left; min-width: 0; }
 .paste-open > span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .paste-open .muted { white-space: nowrap; }
@@ -704,10 +748,27 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 /* In the conversation, right after the step that asks. */
 .thread .permission, .thread .question { margin: 12px 0; }
 /* A schedule the assistant proposed: what it asks, in the member's words, not code. */
+.errand-waits .permission-head { color: var(--primary); }
+.errand-ask { margin-bottom: 9px; }
 .proposal .permission-head { color: var(--primary); }
 .proposal .permission-tool { font-family: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proposal-prompt { font-family: inherit; max-height: 120px; }
 .proposal-files { color: var(--muted); font-family: var(--mono); font-size: 11.5px; margin: -4px 0 9px; overflow-wrap: anywhere; }
+/* A change to a connector the main assistant proposed: what changes, and the credentials the member types. */
+.conn-proposal-changes { margin: 2px 0 9px; font-size: 13px; }
+.conn-proposal-changes > div { margin: 2px 0; }
+.conn-proposal-card { font-weight: 600; }
+.conn-proposal-changes dl { margin: 4px 0 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; }
+.conn-proposal-changes dl > div { display: contents; }
+.conn-proposal-changes dt { color: var(--muted); }
+.conn-proposal-changes dd { margin: 0; overflow-wrap: anywhere; }
+.conn-proposal-was { color: var(--muted); text-decoration: line-through; }
+.conn-proposal-warn { display: flex; align-items: flex-start; gap: 6px; color: var(--warning, #b45309); font-size: 12.5px; margin: 0 0 9px; }
+.conn-proposal-warn svg { flex: none; margin-top: 2px; }
+.conn-proposal-ask { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 4px 12px; margin: 0 0 6px; font-size: 13px; }
+.conn-proposal-ask > span { color: var(--muted); }
+.conn-proposal-ask input { min-width: 0; }
+.conn-proposal-note .conn-test-result { margin: 0; }
 .proposal-hint { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; color: var(--muted); font-size: 12.5px; margin: -2px 0 9px; }
 /* The key that answers, shown while the card has the keys. */
 .key-hint { display: none; margin-left: 7px; padding: 0 5px; font-size: 10.5px; line-height: 15px; border-bottom-width: 1px; color: var(--muted); }
@@ -748,6 +809,9 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .modal-body { padding: 6px 18px 12px; overflow-y: auto; }
 .modal-body h3 { font-size: 12.5px; font-weight: 600; margin: 14px 0 6px; }
 .modal-foot { display: flex; align-items: center; gap: 8px; padding: 8px 18px 14px; }
+.close-ask .check { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 13px; cursor: pointer; user-select: none; }
+.close-ask .check input { margin: 0; }
+.close-ask .check small { color: var(--faint); font-size: 12px; }
 .foot-note { display: inline-flex; align-items: center; gap: 8px; color: var(--faint); font-size: 12px; }
 .lead { color: var(--muted); margin-bottom: 12px; line-height: 1.55; }
 
@@ -759,6 +823,14 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .field input, .field select { width: 100%; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--control); background: var(--bg); outline: none; user-select: text; min-width: 0; }
 .field input:focus, .field select:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); }
 .field input:disabled, .field select:disabled { color: var(--muted); background: var(--sunken); }
+/* A field whose start is fixed, as a project folder under the folder Lorica shares folders from: the start in grey,
+   then what the member types, in one box. */
+.prefixed { flex: 1 1 auto; display: flex; align-items: center; min-width: 0; border: 1px solid var(--control); border-radius: 8px; background: var(--bg); }
+.prefixed:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); }
+.prefixed.disabled { background: var(--sunken); }
+.prefixed .prefix { flex: 0 1 auto; min-width: 0; padding-left: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; }
+.field .prefixed input { flex: 1 1 80px; min-width: 80px; padding-left: 1px; border: none; border-radius: 8px; background: transparent; }
+.field .prefixed input:focus { box-shadow: none; }
 /* A credential's field: what is stored is never shown, so the field says it, with Clear beside it. */
 .field > .secret-row { display: flex; gap: 8px; align-items: center; font-weight: normal; margin-bottom: 0; }
 .secret-row input { flex: 1; }
