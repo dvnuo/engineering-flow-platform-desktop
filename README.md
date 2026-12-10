@@ -499,8 +499,8 @@ make the conversation's text larger, smaller and its usual size.
 the size of the conversation's text (80% to 160%, in steps of 10) and its
 width (standard, wide, or the whole window), kept on this computer,
 and under Advanced, open by itself only while `lor` has not been found,
-demo mode, the Portal's address, where `lor` is and the projects folder,
-which are saved together.
+demo mode, the Portal's address and where `lor` is, which are saved
+together.
 
 ## Connectors
 
@@ -1575,7 +1575,14 @@ built without cgo cannot tell.
 from the Dock only the system's folders, so the app adds `/opt/homebrew/bin`,
 `/usr/local/bin`, `~/.local/bin` and `~/bin`; a `lor` anywhere else is named
 in Settings. `lor run` is given a terminal of the app's own (a pseudo
-terminal), as on Windows. The app assumes that `lor` on a Mac takes the
+terminal), as on Windows, 120 columns by 40 rows; the size is given once both
+ends are open, since macOS clears it when the terminal's own end is first
+opened, and lor refuses a terminal of 0x0.
+
+**Project folders.** Lorica shares with a sandbox only folders inside one
+folder: `C:\workspace` on Windows, `workspace` in the member's home folder on
+a Mac (`/Users/<name>/workspace`). Spark puts project folders there and has no
+setting for it. The app assumes that `lor` on a Mac takes the
 commands it takes on Windows.
 
 **Files.** Settings, the agent list and cached history are in
@@ -1656,7 +1663,10 @@ at a terminal and refuses to work through pipes. The app gives it a console of
 its own that has no window (a Windows pseudo console), so nobody has to run
 `lor` in a terminal first:
 
-- **New agent** runs `lor run opencode -w <folder> --name <name> -- --version`
+- **New agent** asks only for the project folder's name under that folder
+  (Browse picks one inside it; one outside is refused where it was picked),
+  makes the folder when missing, and runs
+  `lor run opencode -w <folder> --name <name> -- --version`
   there; the trailing `--version` makes the agent print its version and return
   instead of opening its full screen;
 - connecting to an agent whose sandbox is stopped runs
@@ -2180,6 +2190,16 @@ crontab), real OpenCode's bash tool and the timing of its running state, a
 conversation in its own window (the card shows in the main window only; its
 proposal is confirmed in Scheduled), a real morning's first use after
 sign-in, a Mac.
+
+Project folders under the workspace folder and the Mac's terminal size
+(0.56.0) ran in the Go tests (the folder per system, a folder inside it, not
+it, not outside), `go vet` for Windows and for darwin/arm64, and in the page
+against its stand-in (as on Windows and as on a Mac: a name typed, a nested
+one, `..` refused, Browse inside and outside the folder, an assistant made,
+the Advanced settings without the folder, the folder Add guesses, Simplified
+Chinese and English). Not tried: a Mac, where the terminal's size was the
+fault (lor's exit status 69, "a terminal cannot be 0x0") and the folder
+under the member's home is the change.
 
 Folding the conversation list (0.55.0) ran in the page against its stand-in
 (a month of a nightly check's conversations: 20 shown and the line for the

@@ -121,11 +121,16 @@ func within(root, path string) bool {
 }
 
 func (a *App) checkWorkspace(workspace string) (string, error) {
+	return workspaceIn(a.workspaceRoot(), workspace)
+}
+
+// workspaceIn checks a project folder: a full path inside root (when root is
+// known), not root itself.
+func workspaceIn(root, workspace string) (string, error) {
 	workspace = filepath.Clean(strings.TrimSpace(workspace))
 	if !filepath.IsAbs(workspace) {
 		return "", errors.New("the project folder must be a full path")
 	}
-	root := a.workspaceRoot()
 	if root != "" && (!within(root, workspace) || strings.EqualFold(filepath.Clean(root), workspace)) {
 		return "", fmt.Errorf("the project folder must be inside %s", root)
 	}

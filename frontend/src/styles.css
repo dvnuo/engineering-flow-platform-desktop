@@ -789,6 +789,14 @@ button.session-group:hover { color: var(--text); }
 .field input, .field select { width: 100%; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--control); background: var(--bg); outline: none; user-select: text; min-width: 0; }
 .field input:focus, .field select:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); }
 .field input:disabled, .field select:disabled { color: var(--muted); background: var(--sunken); }
+/* A field whose start is fixed, as a project folder under the folder Lorica shares folders from: the start in grey,
+   then what the member types, in one box. */
+.prefixed { flex: 1 1 auto; display: flex; align-items: center; min-width: 0; border: 1px solid var(--control); border-radius: 8px; background: var(--bg); }
+.prefixed:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); }
+.prefixed.disabled { background: var(--sunken); }
+.prefixed .prefix { flex: 0 1 auto; min-width: 0; padding-left: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; }
+.field .prefixed input { flex: 1 1 80px; min-width: 80px; padding-left: 1px; border: none; border-radius: 8px; background: transparent; }
+.field .prefixed input:focus { box-shadow: none; }
 /* A credential's field: what is stored is never shown, so the field says it, with Clear beside it. */
 .field > .secret-row { display: flex; gap: 8px; align-items: center; font-weight: normal; margin-bottom: 0; }
 .secret-row input { flex: 1; }
