@@ -821,8 +821,12 @@ func (a *App) fillProposal(p *store.ConnectorProposal, form connectorForm, args 
 		// field's value is: with the shape of a credential it is not kept as
 		// a new card's name, and not said back.
 		if what := secretIn(card); found < 0 && what != "" {
-			return false, fmt.Errorf("what was given as the card's name looks like %s, and a credential is never part of a command: "+
-				"the member types it on the card. Nothing was proposed", what)
+			if args.has("add") {
+				return false, fmt.Errorf("what was given as the new card's name looks like %s, and a credential is never part of a command. "+
+					"Nothing was proposed. The member names a card in the connector's settings in Spark", what)
+			}
+			return false, fmt.Errorf("what was given as the card's name looks like %s, and a credential is never part of a command. "+
+				"Nothing was proposed. efp connector show %s lists its cards", what, form.ID)
 		}
 		switch {
 		case args.has("add"):

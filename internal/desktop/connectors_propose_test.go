@@ -257,7 +257,7 @@ func TestACardIsNotNamedByACredential(t *testing.T) {
 		{"--remove", token},
 	} {
 		out, errs, code := runConnector(t, a, append([]string{"propose", "jira"}, args...)...)
-		if code == 0 || !strings.Contains(errs, "what was given as the card's name looks like a") || !strings.Contains(errs, "a credential is never part of a command") ||
+		if code == 0 || !strings.Contains(errs, "card's name looks like a") || !strings.Contains(errs, "a credential is never part of a command") ||
 			!strings.Contains(errs, "Nothing was proposed") || strings.Contains(out+errs, "ghp_") || strings.Contains(out+errs, "Winter2024") {
 			t.Errorf("%v: %q %q %d", args, out, errs, code)
 		}
