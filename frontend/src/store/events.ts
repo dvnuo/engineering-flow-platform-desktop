@@ -51,11 +51,12 @@ function onQuestionResolved(r: QuestionResolved) {
   updateChat(r.agent, r.sessionId, (c) => ({ ...c, questions: c.questions.filter((q) => q.id !== r.id) }));
 }
 
-/** A model or thinking level picked in any window: every window shows it and sends with it. */
+/** A model, thinking level or display name picked in any window: every window shows it and sends with it. */
 function onAgentChoice(c: AgentChoice) {
   const patch: Partial<AgentView> = {};
   if (c.model !== undefined) patch.model = c.model;
   if (c.effort !== undefined) patch.effort = c.effort;
+  if (c.title !== undefined) patch.title = c.title;
   choose(c.name, patch);
 }
 

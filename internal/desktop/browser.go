@@ -258,7 +258,7 @@ func (a *App) browserTitle(agent, profile, page string, waiting bool) string {
 	if browser.IsApp(agent) {
 		parts = append(parts, fmt.Sprintf(a.words().appWindow, a.appSessionName(agent)))
 	} else {
-		parts = append(parts, agent)
+		parts = append(parts, a.shownNameOf(agent))
 	}
 	return strings.Join(parts, " · ")
 }

@@ -108,6 +108,22 @@ export async function addAgent(view: AgentView) {
   selectAgent(view.name);
 }
 
+/**
+ * Gives an assistant a display name, or with an empty one shows it by its
+ * name again; every window hears of it (agent:choice). Why the Go side
+ * refused it, or '' when it was kept.
+ */
+export async function setAgentTitle(name: string, title: string): Promise<string> {
+  try {
+    const view = await api.SetAgentTitle(name, title);
+    // The ones it had before too: no new assistant is named so (names.ts).
+    choose(name, { title: view.title, titles: view.titles });
+    return '';
+  } catch (e) {
+    return errorText(e);
+  }
+}
+
 export function patchAgent(name: string, patch: Partial<AgentView>) {
   set({ agents: state.agents.map((a) => (a.name === name ? { ...a, ...patch } : a)) });
 }

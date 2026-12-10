@@ -32,8 +32,8 @@
   const screen = () => (one('.term-host .xterm-rows') || {}).textContent || '';
   // What a member types, as xterm.js passes it on: through the app's binding.
   const typeIn = async (text) => {
-    const pill = one('.pill-name').textContent;
-    const view = await window.go.desktop.App.TerminalOpen(pill, 80, 24);
+    const agent = one('.pill-name').dataset.agent; // its fixed name: the pill shows its display name
+    const view = await window.go.desktop.App.TerminalOpen(agent, 80, 24);
     await window.go.desktop.App.TerminalWrite(view.id, text);
   };
   const ctrlBackquote = () => (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: '`', code: 'Backquote', ctrlKey: true, bubbles: true, cancelable: true }));
