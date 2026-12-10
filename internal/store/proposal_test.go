@@ -105,3 +105,74 @@ func TestTheProposalsFileHoldsAHundred(t *testing.T) {
 		t.Fatalf("%d kept, %d of the last assistant, %d of the first, the oldest %s", len(kept), len(proposalsOf(s, "main6", ProposalWaiting)), len(proposalsOf(s, "main1", "")), kept[0].ID)
 	}
 }
+
+// The proposals that wait in a conversation that is no longer the main
+// assistant's (it was made the main assistant again with another, or its one
+// was gone and Spark made a new one) are not counted with those of the
+// conversation it has now: the member may not see them, and could not answer
+// them to make room. They are the first to go when the file is full.
+func TestProposalsOfAConversationBeforeAreNotCounted(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(session, card string) error {
+		_, err := s.PutConnectorProposal(ConnectorProposal{ID: session + "-" + card, Agent: "main", Session: session, Connector: "jira", List: "jira", Card: card,
+			CardDo: "add", State: ProposalWaiting, Made: time.Now()})
+		return err
+	}
+	for i := 0; i < MaxWaitingProposals; i++ {
+		if err := put("ses_before", fmt.Sprintf("card%02d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := put("ses_before", "one-more"); !errors.Is(err, ErrProposalsFull) {
+		t.Fatalf("one more in the conversation before: %v", err)
+	}
+	for i := 0; i < MaxWaitingProposals; i++ {
+		if err := put("ses_now", fmt.Sprintf("new%02d", i)); err != nil {
+			t.Fatalf("proposal %d in the conversation the assistant has now: %v", i+1, err)
+		}
+	}
+	if err := put("ses_now", "one-more"); !errors.Is(err, ErrProposalsFull) {
+		t.Fatalf("one more in the conversation the assistant has now: %v", err)
+	}
+	// One for a card that waits in the conversation before takes its place
+	// here, and is one more here: refused while as many wait here as may.
+	if err := put("ses_now", "card05"); !errors.Is(err, ErrProposalsFull) {
+		t.Fatalf("in the place of one in the conversation before: %v", err)
+	}
+	if len(proposalsOf(s, "main", ProposalWaiting)) != 2*MaxWaitingProposals {
+		t.Fatalf("%d wait", len(proposalsOf(s, "main", ProposalWaiting)))
+	}
+
+	// The file full of ones that wait: those of the conversation before are
+	// dropped as another assistant's are, the oldest first.
+	s, err = Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < MaxWaitingProposals; i++ {
+		if err := put("ses_before", fmt.Sprintf("card%02d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for n := 0; n < 4; n++ {
+		for i := 0; i < MaxWaitingProposals; i++ {
+			if _, err := s.PutConnectorProposal(ConnectorProposal{ID: fmt.Sprintf("other%d-%02d", n, i), Agent: fmt.Sprintf("other%d", n), Session: "ses",
+				Connector: "jira", List: "jira", Card: fmt.Sprintf("card%02d", i), State: ProposalWaiting}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for i := 0; i < 3; i++ {
+		if err := put("ses_now", fmt.Sprintf("new%02d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kept := proposalsOf(s, "", "")
+	if len(kept) != maxProposals || kept[0].ID != "ses_before-card03" || len(proposalsOf(s, "other0", "")) != MaxWaitingProposals ||
+		kept[len(kept)-1].ID != "ses_now-new02" {
+		t.Fatalf("%d kept, the oldest %s, the newest %s, %d of another assistant", len(kept), kept[0].ID, kept[len(kept)-1].ID, len(proposalsOf(s, "other0", "")))
+	}
+}

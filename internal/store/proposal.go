@@ -18,13 +18,13 @@ const (
 const maxProposals = 100
 
 // MaxWaitingProposals is how many proposed changes of one assistant may wait
-// for the member at a time. Each is a card in the conversation that the
-// member answers by itself, and each is told to the assistant again whenever
-// it looks at the connectors.
+// for the member at a time in one conversation. Each is a card in that
+// conversation that the member answers by itself, and each is told to the
+// assistant again whenever it looks at the connectors.
 const MaxWaitingProposals = 20
 
 // ErrProposalsFull says that as many proposed changes of the assistant wait
-// for the member as may.
+// for the member in the conversation as may.
 var ErrProposalsFull = errors.New("as many proposed changes wait for the member as may wait")
 
 // ProposedField is one field of a connector's form in a proposed change.
@@ -105,12 +105,15 @@ func (s *Store) ConnectorProposal(id string) (ConnectorProposal, bool) {
 
 // PutConnectorProposal adds a proposed change. One that still waits for the
 // same assistant, connector and card is taken away, and returned: the new one
-// is in its place. One that takes no other's place is refused with
-// ErrProposalsFull, and nothing is written, when MaxWaitingProposals of the
-// assistant wait already: one that waits is never dropped for another of the
-// same assistant, so nothing else bounds them. Past maxProposals the oldest
-// answered ones are dropped, and should that not do, the oldest that wait
-// for another assistant: one that was the main assistant before.
+// is in its place. The new one is refused with ErrProposalsFull, and nothing
+// is written, when MaxWaitingProposals of the assistant wait in its
+// conversation besides the one it takes the place of: one that waits is
+// never dropped for another of the same conversation, so nothing else bounds
+// them. Those of a conversation that is no longer the main assistant's are
+// not counted: the member may not see them any more. Past maxProposals the
+// oldest answered ones are dropped, and should that not do, the oldest that
+// wait in another conversation: one of an assistant that was the main
+// assistant before, or the main assistant's conversation before this one.
 func (s *Store) PutConnectorProposal(p ConnectorProposal) (replaced []ConnectorProposal, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -121,21 +124,20 @@ func (s *Store) PutConnectorProposal(p ConnectorProposal) (replaced []ConnectorP
 		}
 		return same
 	})
-	if len(replaced) == 0 {
-		waiting := 0
-		for _, o := range list {
-			if o.State == ProposalWaiting && o.Agent == p.Agent {
-				waiting++
-			}
+	here := func(o ConnectorProposal) bool { return o.Agent == p.Agent && o.Session == p.Session }
+	waiting := 0
+	for _, o := range list {
+		if o.State == ProposalWaiting && here(o) {
+			waiting++
 		}
-		if waiting >= MaxWaitingProposals {
-			return nil, ErrProposalsFull
-		}
+	}
+	if waiting >= MaxWaitingProposals {
+		return nil, ErrProposalsFull
 	}
 	list = append(list, p)
 	for _, drop := range []func(o ConnectorProposal) bool{
 		func(o ConnectorProposal) bool { return o.State != ProposalWaiting },
-		func(o ConnectorProposal) bool { return o.Agent != p.Agent },
+		func(o ConnectorProposal) bool { return !here(o) },
 	} {
 		for i := 0; len(list) > maxProposals && i < len(list); {
 			if drop(list[i]) {

@@ -117,6 +117,15 @@ func TestNoMoreProposalsWaitThanMay(t *testing.T) {
 	if _, errs, code := add(99); code != 0 || len(waiting(a)) != store.MaxWaitingProposals {
 		t.Fatalf("after the member answered one: %q, %d wait", errs, len(waiting(a)))
 	}
+	// The assistant is made the main one again with another conversation:
+	// the cards of the one before are not there for the member to answer, and
+	// they do not hold back the proposals of the one it has now.
+	if ok, err := a.data().SetMain("demo", "ses_new"); err != nil || !ok {
+		t.Fatalf("the main assistant again: %v %v", ok, err)
+	}
+	if out, errs, code := add(100); code != 0 || !strings.HasPrefix(out, "Proposed (") {
+		t.Fatalf("in the conversation the main assistant has now: %q %q", out, errs)
+	}
 }
 
 // An address can carry a password (https://user:password@host), and the
