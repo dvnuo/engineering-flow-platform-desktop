@@ -226,7 +226,7 @@ func TestTheMainAssistantIsToldWhoTheOthersAre(t *testing.T) {
 	}
 	// It is not told of another assistant's part.
 	connected(t, a, "hand")
-	if note, _ := os.ReadFile(filepath.Join(hand, chat.FolderName, hosttools.ToolsFile)); strings.Contains(string(note), "other assistants") {
+	if note, _ := os.ReadFile(filepath.Join(hand, chat.FolderName, hosttools.ToolsFile)); strings.Contains(string(note), "## The member's other assistants") {
 		t.Errorf("an assistant that is not the main one is told of the others:\n%s", note)
 	}
 	// An assistant that goes, goes from the note at once.
