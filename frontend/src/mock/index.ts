@@ -33,6 +33,7 @@ import { demoSchedules, proposeInDemo, scheduledCall } from './schedules';
 import { emit, handlers, id, lorAt, none, query, sleep, type Handler } from './core';
 import { mockForms } from './forms';
 import { splitPastes } from '../pastedText';
+import { splitQuotes } from '../quotes';
 import { assistantTypes, checkKit, kitStatus, kitView, mockList, mockSources } from './kit';
 import { samplePage, trialPage } from './pages';
 
@@ -571,7 +572,7 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
   c.permissions = [];
   c.questions = [];
   if (first && /^New session - /.test(c.session.title)) {
-    c.session = { ...c.session, title: (splitPastes(text).text || text).slice(0, 36), updated: Date.now() };
+    c.session = { ...c.session, title: (splitQuotes(splitPastes(text).text).text || text).slice(0, 36), updated: Date.now() };
     emit('chat:session', { agent, session: c.session, removed: false });
   }
   emit('chat:snapshot', transcript(agent, c));

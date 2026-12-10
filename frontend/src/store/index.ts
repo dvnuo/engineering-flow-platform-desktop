@@ -14,7 +14,7 @@ export { boot, saveSettings } from './boot';
 export { openApp, openConnector, setView, togglePane } from './views';
 export { closePanel, loadBrowserProfiles, openPanel, patchTrial, putBrowser, putBrowserProfiles, setTrial, showPreview, togglePanel } from './panel';
 export {
-  addToComposer, againOf, asTyped, attachDropped, attachPasted, clearDraft, dropPreview, fillComposer, focusComposer, setDraft, setDragging, splitAttachments,
+  addToComposer, againOf, asSent, asTyped, asWritten, attachDropped, attachPasted, clearDraft, dropPreview, fillComposer, focusComposer, setDraft, setDragging, splitAttachments,
   undoDraft, withAttachments,
 } from './composer';
 export { dropQueued, editQueued, queueMessage, sendQueued } from './queue';

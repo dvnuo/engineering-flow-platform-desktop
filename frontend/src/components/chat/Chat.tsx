@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent } from 'react';
 import { api, type AgentView, type Attachment, type Command, type Message, type Part, type Permission, type QuestionRequest, type Session } from '../../api';
 import {
-  abort, againOf, agentOf, asTyped, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, openDialog, openWindow, redoChat, rejectQuestion,
+  abort, againOf, agentOf, asSent, asTyped, asWritten, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, openDialog, openWindow, redoChat, rejectQuestion,
   replyPermission, replyQuestion, resend, resendFrom, sessionTitle, shownMessages, splitAttachments, togglePanel, useStore, useT, type Chat,
   type Pending,
 } from '../../store';
@@ -14,9 +14,9 @@ import { isMac } from '../../platform';
 import { useChatLook } from '../../chatlook';
 import { copyText, Spinner } from '../Common';
 import { Composer } from './Composer';
-import { QuoteSelection } from './Quote';
+import { Quoted, QuoteSelection } from './Quote';
 import { PasteChip } from './PastedText';
-import { serializePastes, splitPastes, withoutFrames } from '../../pastedText';
+import { withoutFrames } from '../../pastedText';
 import { FindBar, type FindStart } from './Find';
 import { Attached, FileChip } from './Images';
 import { SidePanel } from '../panel/Panel';
@@ -638,7 +638,8 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
   const skill = message.parts.find((p) => p.type === 'skill');
   // again is what to copy, change and send again: the command as typed, when it can be told.
   const { ran, typed, again } = skill ? { ran: undefined, typed: body, again: body } : asTyped(body, commands);
-  const pasted = splitPastes(typed);
+  // What was quoted and pasted beside the words shows beside them, not among them.
+  const pasted = asWritten(typed);
   if (editing) {
     return (
       <EditBox
@@ -649,6 +650,7 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
   return (
     <div className="msg user" data-msg={message.id}>
       <div className="bubble">
+        {pasted.quotes.map((q, i) => <Quoted key={i} text={q} />)}
         {pasted.text}
         {pasted.pastes.length > 0 && <div className="bubble-files">{pasted.pastes.map((p) => <PasteChip key={p.id} artifact={p} />)}</div>}
         {(files.length > 0 || own.length > 0) && (
@@ -690,7 +692,7 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
         {editable && (
           <button
             type="button" className="icon-btn sm" title={t('forkMessage')} data-action="message-fork"
-            onClick={() => { const parsed = splitPastes(again); void forkChat(message.id, { text: parsed.text, files, pastes: parsed.pastes }); }}
+            onClick={() => { const parsed = asWritten(again); void forkChat(message.id, { text: parsed.text, files, quotes: parsed.quotes, pastes: parsed.pastes }); }}
           >
             <IconFork size={15} />
           </button>
@@ -703,9 +705,11 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
 /** A message of the user, open to be changed and sent again. */
 function EditBox(props: { agent: string; initial: string; files: Attachment[]; onClose: () => void; onSend: (text: string) => Promise<boolean> }) {
   const t = useT();
-  const [original] = useState(() => splitPastes(props.initial));
+  const [original] = useState(() => asWritten(props.initial));
   const [text, setText] = useState(original.text);
-  const [pastes, setPastes] = useState(original.pastes); // a pasted text can be taken off before the message is sent again
+  // A quote or a pasted text can be taken off before the message is sent again.
+  const [quotes, setQuotes] = useState(original.quotes);
+  const [pastes, setPastes] = useState(original.pastes);
   const [sending, setSending] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const { zoom, width } = useChatLook();
@@ -736,17 +740,22 @@ function EditBox(props: { agent: string; initial: string; files: Attachment[]; o
     return () => watch.disconnect();
   }, []);
 
-  const canSend = (text.trim().length > 0 || props.files.length > 0 || pastes.length > 0) && !sending;
+  const canSend = (text.trim().length > 0 || props.files.length > 0 || pastes.length > 0 || quotes.length > 0) && !sending;
   const submit = async () => {
     if (!canSend) return;
     setSending(true);
-    const sent = await props.onSend(serializePastes(text, pastes));
+    const sent = await props.onSend(asSent(text, quotes, pastes));
     setSending(false);
     if (sent) props.onClose();
   };
   return (
     <div className="msg user editing">
       <div className="edit-box">
+        {quotes.length > 0 && (
+          <div className="quotes" role="group" aria-label={t('quoted')}>
+            {quotes.map((q, i) => <Quoted key={`${i} ${q}`} text={q} onRemove={sending ? undefined : () => setQuotes((list) => list.filter((_, at) => at !== i))} />)}
+          </div>
+        )}
         {pastes.length > 0 && (
           <div className="attachments">
             {pastes.map((p) => <PasteChip key={p.id} artifact={p} onRemove={sending ? undefined : () => setPastes((list) => list.filter((x) => x.id !== p.id))} />)}
@@ -885,10 +894,11 @@ function PendingView({ pending }: { pending: Pending }) {
   const t = useT();
   const agent = useStore((s) => s.agent);
   const { body, files } = splitAttachments(pending.text);
-  const pasted = splitPastes(body);
+  const pasted = asWritten(body);
   return (
     <div className="msg user pending">
       <div className={`bubble${pending.error ? ' failed' : ' sending'}`}>
+        {pasted.quotes.map((q, i) => <Quoted key={i} text={q} />)}
         {pasted.text}
         {pasted.pastes.length > 0 && <div className="bubble-files">{pasted.pastes.map((p) => <PasteChip key={p.id} artifact={p} />)}</div>}
         {files.length > 0 && (

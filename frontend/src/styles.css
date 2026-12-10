@@ -440,6 +440,20 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .jump:hover { color: var(--text); }
 .quote-selection { position: fixed; z-index: 20; max-width: calc(100vw - 16px); padding: 5px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); font: 13px/1.5 var(--font); box-shadow: var(--shadow); --wails-draggable: no-drag; }
 .quote-selection:hover { background: var(--hover); }
+/* Words quoted from a reply, beside a message: above its box while it is written, in its bubble once sent. */
+.quotes { display: flex; flex-direction: column; gap: 4px; padding: 0 0 6px; }
+.quoted { display: flex; align-items: flex-start; gap: 7px; min-width: 0; white-space: normal; cursor: auto; }
+.quoted > svg { flex: 0 0 auto; margin-top: 3px; color: var(--faint); }
+.quoted-text { flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.5; color: var(--muted); border-radius: 4px; user-select: text; }
+.quoted-text[role="button"] { cursor: pointer; }
+.quoted-text[role="button"]:hover { color: var(--text); }
+.quoted.open .quoted-text { display: block; white-space: pre-wrap; }
+.quotes .quoted { padding: 6px 7px 6px 9px; border: 1px solid var(--border); border-radius: 9px; background: var(--sunken); }
+.quotes .quoted.open .quoted-text { max-height: 30vh; overflow-y: auto; }
+.quotes .quoted .chip-x { margin-top: 3px; }
+.bubble .quoted { margin: 2px 0 6px; padding-left: 9px; border-left: 2px solid var(--faint); }
+.bubble .quoted:last-child { margin-bottom: 2px; }
+.bubble .quoted > svg { display: none; }
 .paste-open { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 2px 0; font: inherit; text-align: left; min-width: 0; }
 .paste-open > span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .paste-open .muted { white-space: nowrap; }
