@@ -292,8 +292,14 @@ var (
 		regexp.MustCompile(`(?:用|拿)\s*["'“「]?([!-~]{4,}?)["'”」]?\s*(?:作为|作為|当作|當作|当|當|做)[^，。,.；;\s]{0,12}?(密码|密碼|口令|密钥|密鑰|令牌)(?:[，。,.；;！!]|$)`),
 		regexp.MustCompile(`([!-~]{4,}?)\s*(?:是|为|為|係)\s*(?:我的|我们的|我們的|你的)?[^，。,.；;\s]{0,12}?(密码|密碼|口令|密钥|密鑰|令牌)(?:[，。,.；;！!]|$)`),
 	}
-	// "login: jx / hunter2": a name and the password after it.
-	secretLogin = regexp.MustCompile(`(?i)\b(?:login|log-in|sign-in|credentials?|账号|賬號|帳號|账户|帳戶)\b[^/\n]{0,20}?[:：=]?\s*[\w.@+-]{2,}\s*/\s*([^\s/]{4,})`)
+	// "login: jx / hunter2", "the login for Jira is jx / hunter2", "账号和密码：
+	// jx / hunter2": a name and the password after it, the name straight
+	// after the word, so that "Login help is in docs/login-2026.md" is a
+	// note. \b is for English words alone: it needs a letter of the Latin
+	// alphabet, a digit or _ on one side.
+	secretLogin = regexp.MustCompile(`(?i)(?:\b(?:login|log-in|sign-in|credentials?)\b|账号|賬號|帳號|账户|帳戶|登录|登錄)` +
+		`(?:\s*\([^)\n]{1,20}\))?(?:\s+(?:for|of|to|on)\s+[\w.@-]+(?:\s+[\w.@-]+){0,2}?)?(?:\s*(?:和|与|與|及)?(?:密码|密碼))?(?:\s+(?:is|are|was))?` +
+		`\s*[:：=]?\s*[\w.@+-]{2,}\s*/\s*([^\s/]{4,})`)
 	// A long run of letters and digits mixed is a key more often than a word.
 	secretRun = regexp.MustCompile(`[A-Za-z0-9+/_=-]{32,}`)
 	// A commit or a checksum named so: "the commit is 9f86d08...", "SHA256: e3b0...".
