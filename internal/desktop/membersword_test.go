@@ -19,7 +19,8 @@ import (
 // At whose word a note is kept or forgotten and a change to a connector
 // proposed (memberAsked): in a turn of the main assistant's conversation that
 // the member's own message began, that nothing Spark sent went into, and that
-// this Spark saw begin. Everything else is refused, whatever was said since.
+// this Spark saw begin, with no other conversation of the assistant's in a
+// turn. Everything else is refused, whatever was said since.
 
 // membersTurn has the member write to their main assistant, and leaves that
 // turn waiting for their answer until the test ends: what efp memory and efp
@@ -425,5 +426,52 @@ func TestTheRefusalIsTrueOfATurnTheMemberBegan(t *testing.T) {
 			!strings.Contains(errs, "when their next message asks for it") {
 			t.Errorf("%s does not say why, or what to do: %q", what, errs)
 		}
+	}
+}
+
+// The command does not say which of the main assistant's conversations it was
+// run from. A scheduled run that began before its assistant was made the main
+// one goes on in a conversation of its own, at the run's word: while it is in
+// a turn, a note and a change are refused in the member's turn too, since the
+// command may be the run's. Once that turn is over, the member's turn is
+// theirs again.
+func TestATurnInAnotherConversationIsNotTakenForTheMembers(t *testing.T) {
+	a, _, _ := mainApp(t)
+	withPortal(t, a)
+	a.away.tell = func(string, string, string) {}
+	h := connected(t, a, "lead")
+	saved, err := a.SaveSchedule(schedule.Schedule{
+		Agent: "lead", Name: "Release notes", Prompt: "Write the release notes, and ask me which environment first.",
+		Rule: schedule.Rule{Kind: schedule.Daily, At: "09:00"}, On: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.RunScheduleNow(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	run := waitRun(t, a, saved.ID, func(r schedule.Run) bool { return r.Session != "" })
+	question := asks(t, h, run.Session)
+
+	// The member makes the assistant the main one, and asks it something.
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	_, one := membersTurn(t, a)
+	if one == run.Session {
+		t.Fatal("the run's conversation became the main one, so this shows nothing")
+	}
+	if stand := h.Standing(one); !stand.Busy || !stand.At("") {
+		t.Fatalf("the member's turn stands at %+v", stand)
+	}
+	refusedThere(t, a, "lead", "while a run's turn goes on in another conversation", "")
+
+	// The run's turn ends: the member's turn is theirs alone again.
+	if err := a.ReplyQuestion("lead", question, [][]string{{"Staging"}}); err != nil {
+		t.Fatal(err)
+	}
+	still(t, h, run.Session)
+	if errs, code := proposeAs(a, "lead"); code != 0 {
+		t.Errorf("with the run's turn over, a change is not proposed at the member's word: %d %q", code, errs)
 	}
 }

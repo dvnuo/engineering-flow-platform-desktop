@@ -67,6 +67,24 @@ func (a *App) mainStanding() (chat.Standing, bool) {
 	return h.Standing(agent.MainSession), true
 }
 
+// mainTurns counts the main assistant's conversations that are in a turn now:
+// its one conversation, and any other its sandbox holds, where a run that
+// began before it was made the main one, or a window opened before, may have
+// a turn going on.
+func (a *App) mainTurns() int {
+	agent, ok := a.data().Main()
+	if !ok {
+		return 0
+	}
+	a.mu.Lock()
+	h := a.hubs[agent.Name]
+	a.mu.Unlock()
+	if h == nil {
+		return 0
+	}
+	return h.Working()
+}
+
 // runOfTurn names the scheduled run the main assistant's turn belongs to:
 // one that began with the run's prompt or with the outcome of an errand of
 // the run, and that no message at another word went into. "" for every
