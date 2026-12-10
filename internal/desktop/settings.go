@@ -11,6 +11,7 @@ import (
 
 	"engineering-flow-platform-spark/internal/autostart"
 	"engineering-flow-platform-spark/internal/lorica"
+	"engineering-flow-platform-spark/internal/platform"
 	"engineering-flow-platform-spark/internal/portalapi"
 	"engineering-flow-platform-spark/internal/store"
 )
@@ -71,12 +72,27 @@ func (a *App) lor() *lorica.Client {
 	return &lorica.Client{Path: lorPath(s)}
 }
 
+// workspaceRoot is where project folders go: the one folder Lorica shares
+// folders from with a sandbox, C:\workspace on Windows and the workspace
+// folder in the member's home on a Mac. The demo mode has its own.
 func (a *App) workspaceRoot() string {
-	s := a.main.Settings()
-	if s.Demo {
+	if a.main.Settings().Demo {
 		return filepath.Join(a.demoDir(), "workspace")
 	}
-	return s.WorkspaceRoot
+	return projectsRoot(platform.Name())
+}
+
+// projectsRoot is the folder Lorica shares project folders from on a system;
+// empty when a Mac's home folder is not known, and then any folder goes.
+func projectsRoot(system string) string {
+	if platform.IsWindows(system) {
+		return `C:\workspace`
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, "workspace")
 }
 
 // Environment reports the settings and whether lor works.
@@ -104,7 +120,6 @@ func (a *App) Environment() Environment {
 // drops every connection, since they belong to the old lor.
 func (a *App) SaveSettings(s store.Settings) (Environment, error) {
 	s.LorPath = strings.TrimSpace(s.LorPath)
-	s.WorkspaceRoot = strings.TrimSpace(s.WorkspaceRoot)
 	if s.OnClose != store.CloseBackground && s.OnClose != store.CloseQuit {
 		s.OnClose = store.CloseAsk
 	}

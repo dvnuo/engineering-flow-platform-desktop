@@ -27,6 +27,7 @@ import type {
 } from '../api';
 import { demoFolder, demoPicture, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './files';
 import { demoTerminals } from './terminal';
+import { isMac } from '../platform';
 import { demoBrowser } from './browser';
 import { demoMobile } from './mobile';
 import { demoSchedules, proposeInDemo, scheduledCall } from './schedules';
@@ -39,7 +40,7 @@ import { samplePage, trialPage } from './pages';
 
 export let settings: Settings = {
   lorPath: query.get('lor') === 'missing' ? '' : lorAt,
-  workspaceRoot: 'C:\\workspace', demo: false, language: query.get('lang') ?? '', theme: query.get('theme') ?? '',
+  demo: false, language: query.get('lang') ?? '', theme: query.get('theme') ?? '',
   portalUrl: '', noBrowser: false, noPhones: false, startAtSignIn: false, onClose: '',
 };
 
@@ -48,7 +49,8 @@ let appVersion = '0.31.1';
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
   lorVersion: settings.lorPath || settings.demo ? 'lor 0.28.0 (mock)' : '', lorError: settings.lorPath || settings.demo ? '' : 'lor was not found',
-  workspaceRoot: settings.demo ? 'C:\\Users\\me\\AppData\\Roaming\\Spark\\demo\\workspace' : settings.workspaceRoot,
+  workspaceRoot: settings.demo ? (isMac ? '/Users/me/Library/Application Support/Spark/demo/workspace' : 'C:\\Users\\me\\AppData\\Roaming\\Spark\\demo\\workspace')
+    : isMac ? '/Users/me/workspace' : 'C:\\workspace',
   browser: query.get('browser') !== 'none', signIn: true,
 });
 
@@ -1089,7 +1091,12 @@ const mock: Api = {
     return environment();
   },
   async PickLor() { return lorAt; },
-  async PickFolder(_title, start) { return `${start || 'C:\\workspace'}\\picked-project`; },
+  async PickFolder(_title, start) {
+    // ?pick=outside picks a folder outside the projects folder.
+    if (query.get('pick') === 'outside') return isMac ? '/Users/me/Documents/elsewhere' : 'D:\\elsewhere';
+    const sep = start.includes('/') ? '/' : '\\';
+    return `${start || 'C:\\workspace'}${sep}picked-project`;
+  },
   async ListAgents() { return { agents, error: '' }; },
   async CreateCommand(name, workspace) { return `lor run opencode -w ${workspace} --name ${name}`; },
   async CreateAgent(name, workspace, kit) {
