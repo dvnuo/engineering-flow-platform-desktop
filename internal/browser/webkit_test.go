@@ -165,10 +165,10 @@ func TestTheMacsErrorsReadAsOnWindows(t *testing.T) {
 func TestTheMacNeverTypesASecret(t *testing.T) {
 	f := &fakeWebkit{answers: []string{`{"error":"spark:secret"}`}}
 	d := &devtools{wk: f}
-	if _, err := d.call(context.Background(), "Input.insertText", map[string]any{"text": "hunter2"}); !errors.Is(err, errSecret) {
+	if _, err := d.call(context.Background(), "Input.insertText", map[string]any{"text": "some words"}); !errors.Is(err, errSecret) {
 		t.Fatalf("typing into a secret field gave %v", err)
 	}
-	if expressionOf(f.scripts[0]) != `__sparkKeys.insert("hunter2")` {
+	if expressionOf(f.scripts[0]) != `__sparkKeys.insert("some words")` {
 		t.Fatalf("the text went in as %q", expressionOf(f.scripts[0]))
 	}
 	press, _ := parseKey("Backspace")

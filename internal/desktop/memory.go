@@ -265,6 +265,7 @@ var (
 		{"an access key", regexp.MustCompile(`\b(AKIA|ASIA)[0-9A-Z]{16}\b`)},
 		{"a token", regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,}`)},
 		{"a webhook address", regexp.MustCompile(`(?i)hooks\.slack\.com/(services|workflows|triggers)/\S{20,}|discord(app)?\.com/api/webhooks/\d+/[\w-]{20,}`)},
+		{"a password inside an address", addressPassword},
 	}
 	// sk_, pk_, rk_ and a key: one with no digit and no capital is a name
 	// (pk_columns_for_invoice_tables).

@@ -62,12 +62,35 @@ func MarkSent(parts []map[string]any, by string) {
 	}
 }
 
+// ErrandMeta is the key of the metadata that marks the message Spark sends
+// into the main assistant's conversation when an errand ends: the
+// conversation draws that message as an event of its own, not as words of the
+// member's. The model reads the message's text, not its metadata.
+const ErrandMeta = "sparkErrand"
+
+// ErrandMark is what the conversation is told of the errand whose end a
+// message tells.
+type ErrandMark struct {
+	ID    string `json:"id"`
+	Agent string `json:"agent"` // the assistant it was handed to
+	Title string `json:"title"`
+	State string `json:"state"` // done, failed or stopped
+	Error string `json:"error,omitempty"`
+}
+
 // NoteParts is a message Spark sends that carries somebody's words: shown is
 // the message as the conversation shows it, and body goes with it in a
 // synthetic part, which the model reads and the conversation shows folded
 // under the message, under title. Without a body it is the message alone.
-func NoteParts(title, shown, body string) []map[string]any {
-	parts := []map[string]any{{"type": "text", "text": shown}}
+// mark, when there is one, goes with shown and says which errand's end the
+// message tells.
+func NoteParts(title, shown, body string, mark *ErrandMark) []map[string]any {
+	first := map[string]any{"type": "text", "text": shown}
+	if mark != nil {
+		first["metadata"] = map[string]any{ErrandMeta: map[string]any{
+			"id": mark.ID, "agent": mark.Agent, "title": mark.Title, "state": mark.State, "error": mark.Error}}
+	}
+	parts := []map[string]any{first}
 	if strings.TrimSpace(body) != "" {
 		parts = append(parts, map[string]any{"type": "text", "text": body, "synthetic": true,
 			"metadata": map[string]any{NoteMeta: title}})

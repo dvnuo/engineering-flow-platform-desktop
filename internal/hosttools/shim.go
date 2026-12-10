@@ -46,11 +46,30 @@ const (
 const guestFolder = "/workspace/.spark"
 
 // InstructionsPath is the file, as the sandbox sees it, that tells the agent
-// which tools it can run.
+// which tools it can run, and that the app's folder is not the project's.
 const InstructionsPath = guestFolder + "/" + ToolsFile
 
 // GuestBin is the folder, as the sandbox sees it, that goes on the agent's PATH.
 const GuestBin = guestFolder + "/" + BinDir
+
+// toolsHeading opens the note when it lists a tool: the entry command tells
+// by the note's first line whether any is switched on.
+const toolsHeading = "# Tools that run on the member's PC"
+
+// folderNote is what every agent is told of the app's folder, whatever tools
+// it has. An agent asked to tidy a project otherwise takes the folder for the
+// project's own clutter, and one that deletes its commands in the middle of a
+// turn has no tools for the rest of it. The folder ignores itself in git (its
+// .gitignore, which package chat writes), and that keeps it out of a commit
+// but not out of a command that takes ignored files as well. -e .spark keeps
+// it out of git clean -x and not out of -X, which takes it as one more ignored
+// file; the pathspec keeps it out of both.
+const folderNote = "# Spark's own folder\n\n" +
+	"The .spark folder in the project, " + guestFolder + " here, is Spark's own: its tools and its settings for this assistant, and what its commands save. " +
+	"It is not part of the member's project. Leave it out of what you list, search, clean up or commit, and do not change or delete anything in it. " +
+	"Read what is there when you are pointed to it, as a skill is pointed to its own files. " +
+	"Git ignores the folder already, but not in a command that takes ignored files too: give `git clean -x` or `-X` the pathspec `-- . ':!.spark'`, " +
+	"and set work aside with `git stash -u`, never `git stash --all`.\n"
 
 // entryScript is the `efp` command. It is plain POSIX sh: the sandbox image
 // decides which shell there is.
@@ -63,7 +82,7 @@ self=$(basename "$0")
 if [ "$self" != ` + Entry + ` ]; then
   set -- "$self" "$@"
 elif [ $# -eq 0 ] || [ "$1" = list ] || [ "$1" = help ] || [ "$1" = --help ] || [ "$1" = -h ]; then
-  if [ -s "$home/` + ToolsFile + `" ]; then cat "$home/` + ToolsFile + `"; else echo "No tools are switched on in Spark."; fi
+  if [ "$(head -n 1 "$home/` + ToolsFile + `" 2>/dev/null)" = "` + toolsHeading + `" ]; then cat "$home/` + ToolsFile + `"; else echo "No tools are switched on in Spark."; fi
   exit 0
 fi
 
@@ -216,15 +235,16 @@ func writeScript(path, text string) error {
 }
 
 // instructions is what the agent reads: which tools there are and how they
-// differ from a command of the sandbox.
+// differ from a command of the sandbox, and whose the app's folder is. The
+// second it is told always, so the note is never empty.
 func instructions(commands []Command) string {
 	if len(commands) == 0 {
-		return ""
+		return folderNote
 	}
 	list := append([]Command(nil), commands...)
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 	var b strings.Builder
-	b.WriteString("# Tools that run on the member's PC\n\n")
+	b.WriteString(toolsHeading + "\n\n")
 	b.WriteString("These commands are carried out by Spark on the member's own computer and network, not in this sandbox. ")
 	b.WriteString("They are already signed in: never ask for, print or pass credentials. Run them with the shell tool like any other command.\n\n")
 	for _, c := range list {
@@ -247,10 +267,12 @@ func instructions(commands []Command) string {
 		if c.Name == mobileAutoTool {
 			b.WriteString("\nmobile-auto keeps what it collects in " + guestFolder + "/" + filepath.ToSlash(mobileAutoArtifacts) + ". ")
 			b.WriteString("The paths it prints are the member's PC's, and its observations stay there: to look at the screen, ")
-			b.WriteString("take `mobile-auto screenshot --run-id <run> --out shots/now.png` and open the file in /workspace. ")
+			b.WriteString("take `mobile-auto screenshot --run-id <run> --out shots/now.png` and open the file in /workspace ")
+			b.WriteString("(a GitHub Copilot model sees no pictures: on one, run inspect-image on the file instead). ")
 			b.WriteString("A device it starts stays held for the run until `mobile-auto run finish`.\n")
 		}
 	}
+	b.WriteString("\n" + folderNote)
 	return b.String()
 }
 

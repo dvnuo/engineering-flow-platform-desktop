@@ -200,3 +200,61 @@ func TestServerFromAnEarlierVersionIsReplaced(t *testing.T) {
 		t.Fatalf("the new server does not work: %v", err)
 	}
 }
+
+// Every agent is told that the app's folder in its project is Spark's own and
+// no part of the project, in the file its server is started with as
+// instructions and reads again on every turn. Without it an agent that tidies
+// a project offers the folder's files as clutter, or deletes its own commands.
+// The file lists the tools too, so the test is of an agent that has none and
+// no kit, and of one that has both.
+func TestEveryAgentIsToldTheFolderIsSparks(t *testing.T) {
+	f := setup(t)
+	told := func(who string) string {
+		t.Helper()
+		if c := f.config(t); len(c.Instructions) == 0 || c.Instructions[0] != hosttools.InstructionsPath {
+			t.Fatalf("%s: its server's instructions do not name the note: %v", who, c.Instructions)
+		}
+		data, err := os.ReadFile(f.own(hosttools.ToolsFile))
+		if err != nil {
+			t.Fatalf("%s has no note: %v", who, err)
+		}
+		note := string(data)
+		for _, want := range []string{"/workspace/.spark here, is Spark's own", "not part of the member's project",
+			"Leave it out of what you list, search, clean up or commit", "do not change or delete anything in it"} {
+			if !strings.Contains(note, want) {
+				t.Errorf("%s is not told %q:\n%s", who, want, note)
+			}
+		}
+		return note
+	}
+
+	// No tool is switched on and there is no kit: the note says this alone.
+	if note := told("an agent with no tool and no kit"); strings.Contains(note, "Tools that run") {
+		t.Errorf("the note lists tools with none switched on:\n%s", note)
+	}
+	if exists(f.own("kit")) || exists(f.own(desktopNote)) {
+		t.Fatal("the agent has a kit")
+	}
+
+	// A connector switched on and a kit with instructions: it says so still,
+	// beside the tool, and is the first of the files the server is told of.
+	tools := &stubTools{on: true}
+	src := &source{}
+	src.set(reviewerKit(t), nil)
+	f.hub.Kit = src.get
+	f.reconnect(t, tools)
+	if note := told("an agent with a tool and a kit"); !strings.Contains(note, "`jira`") {
+		t.Errorf("the note does not list jira:\n%s", note)
+	}
+	if c := f.config(t); len(c.Instructions) != 4 || !exists(f.own("kit/AGENTS.md")) || !exists(f.own(desktopNote)) {
+		t.Fatalf("the agent has no kit: %v", c.Instructions)
+	}
+
+	// The connector switched off while connected: the tool goes from the note
+	// at once, and what it says of the folder stays.
+	tools.set(false)
+	f.hub.RefreshTools()
+	if note := told("an agent whose tool was switched off"); strings.Contains(note, "`jira`") {
+		t.Errorf("the note still lists jira:\n%s", note)
+	}
+}

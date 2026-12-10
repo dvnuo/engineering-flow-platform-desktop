@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"engineering-flow-platform-spark/internal/demo/fakemodel"
+	"engineering-flow-platform-spark/internal/opencode"
 	"engineering-flow-platform-spark/internal/schedule"
 )
 
@@ -48,12 +49,14 @@ func TestRecallTellsSparksMessagesFromTheMembers(t *testing.T) {
 	still(t, h, one.ID)
 
 	// A watch's check, as a run sends it, and an errand's outcome with no
-	// reply, as Spark sends one.
+	// reply, as Spark sends one: with the errand's mark, which the word goes
+	// beside.
 	if err := h.SendFor(byRun(run.ID), true, one.ID, schedule.WatchAgain, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	still(t, h, one.ID)
-	if err := h.SendNote(byErrand, one.ID, "billing's reply", "Errand 9f3c “Old invoices” failed: its conversation was deleted.", "", "", ""); err != nil {
+	mark := &opencode.ErrandMark{ID: "9f3c", Agent: "billing", Title: "Old invoices", State: "failed", Error: "its conversation was deleted"}
+	if err := h.SendNote(byErrand, one.ID, mark, "billing's reply", "Errand 9f3c “Old invoices” failed: its conversation was deleted.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	still(t, h, one.ID)
@@ -96,6 +99,26 @@ func TestRecallTellsSparksMessagesFromTheMembers(t *testing.T) {
 	out = hits("old", "invoices")
 	if got := who(out, "Errand 9f3c"); !strings.HasSuffix(got, "  Spark, of an errand") {
 		t.Errorf("an errand's outcome with no reply is said to be from %q:\n%s", got, out)
+	}
+	// The word does not take the place of the errand's mark: the conversation
+	// still draws the message as what came of the errand.
+	tr, err := a.GetTranscript("lead", one.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, m := range tr.Messages {
+		for _, p := range m.Parts {
+			if p.Type == "text" && strings.HasPrefix(p.Text, "Errand 9f3c") {
+				found = true
+				if p.By != byErrand || p.Errand == nil || p.Errand.ID != "9f3c" {
+					t.Errorf("the errand's outcome came back with the word %q and the mark %+v", p.By, p.Errand)
+				}
+			}
+		}
+	}
+	if !found {
+		t.Error("the errand's outcome is not in the conversation")
 	}
 	still(t, h, one.ID)
 }

@@ -60,6 +60,38 @@ func TestALeadTellsACommandsMessageFromTheUsersOwn(t *testing.T) {
 	}
 }
 
+// The message Spark sends when an errand ends says which errand on its text,
+// in metadata, which comes back with the message; a note of another kind has
+// no such mark, and the member's own words never do.
+func TestTheMessageOfAnErrandsEndIsMarked(t *testing.T) {
+	mark := &ErrandMark{ID: "e7", Agent: "billing", Title: "Invoice numbers", State: "failed", Error: "the turn failed"}
+	parts := NoteParts("What billing replied", "Errand e7 failed.", "It broke.", mark)
+	if len(parts) != 2 || parts[1]["synthetic"] != true || parts[1]["metadata"].(map[string]any)[NoteMeta] != "What billing replied" {
+		t.Fatalf("parts: %+v", parts)
+	}
+	if _, marked := parts[1]["metadata"].(map[string]any)[ErrandMeta]; marked {
+		t.Fatalf("the folded part is marked too: %+v", parts[1])
+	}
+	if alone := NoteParts("", "Errand e8 failed.", "", mark); len(alone) != 1 || alone[0]["metadata"] == nil {
+		t.Fatalf("a message with nothing folded under it: %+v", alone)
+	}
+	if plain := NoteParts("A reply", "It is back.", "All went well.", nil); plain[0]["metadata"] != nil {
+		t.Fatalf("a note of another kind is marked: %+v", plain[0])
+	}
+	// As OpenCode gives the message back.
+	msg := ParseMessage(obj{
+		"info": obj{"id": "msg_1", "role": "user"},
+		"parts": []any{
+			obj{"id": "prt_1", "type": "text", "text": parts[0]["text"], "metadata": parts[0]["metadata"]},
+			obj{"id": "prt_2", "type": "text", "text": parts[1]["text"], "synthetic": true, "metadata": parts[1]["metadata"]},
+			obj{"id": "prt_3", "type": "text", "text": "the member's own words", "metadata": obj{"other": "x"}},
+		},
+	})
+	if len(msg.Parts) != 3 || msg.Parts[0].Errand == nil || *msg.Parts[0].Errand != *mark || msg.Parts[1].Type != "note" || msg.Parts[1].Errand != nil || msg.Parts[2].Errand != nil {
+		t.Fatalf("parsed: %+v", msg.Parts)
+	}
+}
+
 func TestASkillsMessageShowsWhatWasTypedAndFoldsTheSkill(t *testing.T) {
 	parts := SkillParts("pptx", "# PowerPoint\n\nMake decks.", "做一份季度汇报", "/pptx 做一份季度汇报")
 	if len(parts) != 2 || parts[0]["synthetic"] != true || parts[1]["text"] != "/pptx 做一份季度汇报" {

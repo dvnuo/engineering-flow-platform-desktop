@@ -95,6 +95,12 @@ type Part struct {
 	// By is, for the text of a message Spark sent, at whose word it sent it
 	// (SentMeta); empty for what the member wrote.
 	By string `json:"by,omitempty"`
+	// Errand is the errand whose end the message tells, on the text of a
+	// message Spark sent for it (NoteParts).
+	Errand *ErrandMark `json:"errand,omitempty"`
+	// Pictures counts the pictures the part carries: a tool's result's, or
+	// the part itself as a picture file (pictures.go).
+	Pictures int `json:"-"`
 }
 
 // Todo is one item of the agent's to-do list.
@@ -353,6 +359,7 @@ func ApplyInfo(msg *Message, info obj) {
 // the UI does not show (step markers, snapshots, synthetic text).
 func ParsePart(p obj) (part Part, ok bool) {
 	part.ID = str(p, "id")
+	part.Pictures = picturesIn(p)
 	kind := str(p, "type")
 	switch kind {
 	case "text", "reasoning":
@@ -378,6 +385,9 @@ func ParsePart(p obj) (part Part, ok bool) {
 		part.Text = str(p, "text")
 		if kind == "text" {
 			part.By = str(asObj(p["metadata"]), SentMeta)
+			if m := asObj(asObj(p["metadata"])[ErrandMeta]); str(m, "id") != "" {
+				part.Errand = &ErrandMark{ID: str(m, "id"), Agent: str(m, "agent"), Title: str(m, "title"), State: str(m, "state"), Error: str(m, "error")}
+			}
 		}
 		return part, true
 	case "tool":
