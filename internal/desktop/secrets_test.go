@@ -51,6 +51,12 @@ func TestWhatLooksLikeACredential(t *testing.T) {
 		"my password is $ecret123",
 		"password: $uperman99",
 		"The safe password is 7-eleven",
+		// Named for an address or a login.
+		"the password for admin@example.com is Hunter2!",
+		"The password for jx@corp is Tr0ub4dor&3",
+		"Password for https://jira.example.com: Hunter2!",
+		"The token for https://ci.example.com/api is abc123def456",
+		"Password for jx: hunter2!",
 		// Written before its name.
 		"Use hunter2 as the deploy password",
 		"Use hunter2 as the password for staging.",
@@ -166,6 +172,9 @@ func TestWhatLooksLikeACredential(t *testing.T) {
 		"1Password is my password manager",
 		"Port 8443 is the one our token service uses",
 		"password reset link: https://example.com/reset?id=42",
+		"The token for https://ci.example.com is stored in the vault",
+		"Password for jx@example.com: see 1Password",
+		"The password for https://jira.example.com is in the team vault under jira-2026.",
 		"token=${CI_TOKEN}",
 		"password: $DB_PASSWORD",
 		"password=%DB_PASS%",

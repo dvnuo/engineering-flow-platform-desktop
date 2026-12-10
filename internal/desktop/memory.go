@@ -272,11 +272,12 @@ var (
 	// What goes after Bearer or Basic in an Authorization header.
 	secretScheme = regexp.MustCompile(`(?i)\b(?:bearer|basic)\s+([A-Za-z0-9._~+/-]{12,}=*)`)
 	// "my password is hunter2", "password is: hunter2", "API key: abc123...",
-	// "pw - hunter2", "密码是 ...". The value ends where Chinese, Japanese or
-	// Korean text begins: those have no spaces, and "密码是每90天更换一次"
-	// is a sentence about the password.
+	// "pw - hunter2", "the password for admin@example.com is ...", "Password
+	// for https://jira.example.com: ...", "密码是 ...". The value ends where
+	// Chinese, Japanese or Korean text begins: those have no spaces, and
+	// "密码是每90天更换一次" is a sentence about the password.
 	secretNamed = regexp.MustCompile(`(?i)(pass(word|code|phrase)?|passwd|pwd|\bpw\b|\bpin\b(码|碼)?|access[ _-]?code|secret|api[ _-]?key|access[ _-]?key|token|credential|密码|密碼|口令|密钥|密鑰|令牌)s?` +
-		`\s*(for\s+[\w .-]{1,30}?\s*)?((is|are|was)\b\s*[:：=]?|[=:：(]|[-–—](\s|$)|是|为|為|係)\s*["'“「『]?` +
+		`\s*(for\s+(?:[a-z]+://)?[\w .@:/-]{1,40}?\s*)?((is|are|was)\b\s*[:：=]?|[=:：(]|[-–—](\s|$)|是|为|為|係)\s*["'“「『]?` +
 		`([^\s"'”」』\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]{4,})`)
 	// "VPN 密码 Tr0ub4dor3": in Chinese the value often follows the name
 	// with a space alone.
