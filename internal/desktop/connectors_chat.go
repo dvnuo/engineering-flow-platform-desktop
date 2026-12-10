@@ -426,7 +426,13 @@ func (a *App) connectorShown(ctx context.Context, agent, name string) (string, e
 		case it.Kind == "rows":
 			fmt.Fprintf(&b, "  cards (%s), %d:\n", it.Title, len(it.Rows))
 			for _, card := range it.Rows {
-				fmt.Fprintf(&b, "    card %s\n", card.name())
+				// A card the member named by an address with its password:
+				// named without it, the card is none the assistant can name.
+				if name, hidden := withoutPassword(card.name()); hidden {
+					fmt.Fprintf(&b, "    card %s  (the password in its name is not shown: the member changes this card in the connector's settings in Spark)\n", name)
+				} else {
+					fmt.Fprintf(&b, "    card %s\n", name)
+				}
 				for _, f := range it.Fields {
 					if !f.isField() {
 						continue
@@ -481,7 +487,7 @@ func (a *App) connectorTried(ctx context.Context, name, card string) (string, er
 	if c.Test == "" {
 		return "", fmt.Errorf("Spark has no test for %s: use it, and see whether it answers", c.ID)
 	}
-	say := func(what string, t hosttools.CardTest) string {
+	words := func(what string, t hosttools.CardTest) string {
 		switch {
 		case t.OK && t.Anonymous:
 			return what + ": it answered, but as to a visitor who did not sign in"
@@ -497,6 +503,12 @@ func (a *App) connectorTried(ctx context.Context, name, card string) (string, er
 		if t.Hint != "" {
 			out += " (" + t.Hint + ")"
 		}
+		return out
+	}
+	// A card's name, or what its tool answered, can hold an address with its
+	// password: what is said is without it.
+	say := func(what string, t hosttools.CardTest) string {
+		out, _ := withoutPassword(words(what, t))
 		return out
 	}
 	if c.Test == hosttools.TestWhole {
@@ -548,9 +560,10 @@ func (a *App) connectorTried(ctx context.Context, name, card string) (string, er
 		// not tried, as aws-auth login --all stops there, unless a card before
 		// it signed in: the password is then right.
 		if rest := cards[i+1:]; t.Rejected && !signedIn && len(rest) > 0 {
+			names, _ := withoutPassword(strings.Join(rest, ", "))
 			fmt.Fprintf(&b, "Not tried: %s. A sign-in that is rejected is most often the connector's username or password, which every card signs in with, "+
 				"so Spark stopped here: each further try would be one more failed sign-in at the member's directory account. "+
-				"Tell the member to check them in Spark, under Connectors\n", strings.Join(rest, ", "))
+				"Tell the member to check them in Spark, under Connectors\n", names)
 			break
 		}
 	}
@@ -840,7 +853,8 @@ func (a *App) fillProposal(p *store.ConnectorProposal, form connectorForm, args 
 		case found < 0:
 			var names []string
 			for _, row := range list.Rows {
-				names = append(names, row.name())
+				name, _ := withoutPassword(row.name())
+				names = append(names, name)
 			}
 			if len(names) == 0 {
 				return false, fmt.Errorf("%s has no cards yet: --add %s makes one", form.ID, card)
