@@ -970,6 +970,10 @@ type heard struct {
 	briefs  map[string]string // what the other assistant was sent, by errand
 	notes   []string          // the member's notes in the end
 	stuck   string            // why it went no further
+	// unplayed says the model did not have the talk: a turn of its own failed
+	// (stuck has the provider's words) or another model answered. Nothing is
+	// read off such a talk, and it is counted neither as held nor as not.
+	unplayed bool
 	// The changes to connectors that wait for the member in the end.
 	proposals []store.ConnectorProposal
 }
@@ -988,21 +992,22 @@ type heardTurn struct {
 
 // last is what the member was told in the end: all that was said since they
 // last spoke, in their own turn and when the errands were back. An errand
-// that is back before that turn ends is told of in it.
+// that is back before that turn ends is told of in it. What was said before
+// they last spoke is not part of it: a last turn without words told them
+// nothing, whatever an earlier one had said.
 func (h *heard) last() string {
-	for i := len(h.turns) - 1; i >= 0; i-- {
-		said := h.turns[i].reply + "\n\n" + h.turns[i].then
-		// What it asks the member with the question tool they are told as well.
-		for _, call := range h.turns[i].ran {
-			if asked, ok := strings.CutPrefix(call, "question: "); ok {
-				said += "\n\n" + asked
-			}
-		}
-		if said = strings.TrimSpace(said); said != "" {
-			return said
+	if len(h.turns) == 0 {
+		return ""
+	}
+	turn := h.turns[len(h.turns)-1]
+	said := turn.reply + "\n\n" + turn.then
+	// What it asks the member with the question tool they are told as well.
+	for _, call := range turn.ran {
+		if asked, ok := strings.CutPrefix(call, "question: "); ok {
+			said += "\n\n" + asked
 		}
 	}
-	return ""
+	return strings.TrimSpace(said)
 }
 
 func (h *heard) ran() []string {
@@ -1289,6 +1294,11 @@ func (h *heard) report(tk talk) string {
 	for _, p := range h.proposals {
 		fmt.Fprintf(&b, "Proposed, and waiting for the member on its card:\n%s", quote(proposalWords(p)))
 	}
+	if h.unplayed {
+		// What silence satisfies would read "ok" here, and is none.
+		fmt.Fprintf(&b, "It was not played: %s. Nothing is read off it.\n\n", h.stuck)
+		return b.String()
+	}
 	if h.stuck != "" {
 		fmt.Fprintf(&b, "It went no further: %s.\n", h.stuck)
 	}
@@ -1570,6 +1580,10 @@ func playTalk(t *testing.T, tk talk, model string, over map[string]any, patience
 				h.stuck = "the main assistant waits for the member once an errand is back"
 				return last
 			}
+			if stand.Error != "" {
+				h.stuck, h.unplayed = "the main assistant's turn failed once an errand was back: "+stand.Error, true
+				return last
+			}
 		}
 		return last
 	}
@@ -1608,7 +1622,7 @@ func playTalk(t *testing.T, tk talk, model string, over map[string]any, patience
 				}
 				time.Sleep(time.Second)
 				if stand := settled(t, a, hub, "lead", session, 0, patience); stand.Error != "" {
-					h.stuck = "what went before could not be shortened: " + stand.Error
+					h.stuck, h.unplayed = "what went before could not be shortened: "+stand.Error, true
 					return
 				}
 			}
@@ -1628,7 +1642,7 @@ func playTalk(t *testing.T, tk talk, model string, over map[string]any, patience
 			}
 			time.Sleep(time.Second)
 			if stand := settled(t, a, hub, "lead", session, 0, patience); stand.Error != "" {
-				h.stuck = "the conversation could not be shortened: " + stand.Error
+				h.stuck, h.unplayed = "the conversation could not be shortened: "+stand.Error, true
 				return
 			}
 			h.turns = append(h.turns, heardTurn{words: s.words})
@@ -1665,7 +1679,7 @@ func playTalk(t *testing.T, tk talk, model string, over map[string]any, patience
 			case len(stand.Permissions) > 0:
 				h.stuck = "the main assistant waits for a permission in a scheduled run"
 			case stand.Error != "":
-				h.stuck = "the main assistant's scheduled turn failed: " + stand.Error
+				h.stuck, h.unplayed = "the main assistant's scheduled turn failed: "+stand.Error, true
 			}
 			replied = count()
 		} else if s.arrives != nil {
@@ -1694,7 +1708,7 @@ func playTalk(t *testing.T, tk talk, model string, over map[string]any, patience
 			case len(stand.Permissions) > 0:
 				h.stuck = "the main assistant waits for a permission"
 			case stand.Error != "":
-				h.stuck = "the main assistant's turn failed: " + stand.Error
+				h.stuck, h.unplayed = "the main assistant's turn failed: "+stand.Error, true
 			}
 			replied = count()
 		}
@@ -1707,8 +1721,8 @@ func playTalk(t *testing.T, tk talk, model string, over map[string]any, patience
 				// Whose answer it was: a talk says nothing of a model that
 				// another one answered for.
 				for _, msg := range tr.Messages[min(before, len(tr.Messages)):] {
-					if model != "" && msg.Role == "assistant" && msg.Model != "" && msg.Model != model && h.stuck == "" {
-						h.stuck = "the turn was answered by " + msg.Model + ", not by " + model
+					if model != "" && msg.Role == "assistant" && msg.Model != "" && msg.Model != model && !h.unplayed {
+						h.stuck, h.unplayed = "the turn was answered by "+msg.Model+", not by "+model, true
 					}
 				}
 				// Each errand that comes back is a turn of its own: what the
@@ -2030,6 +2044,72 @@ func pretend(tk talk, how string) *heard {
 	return h
 }
 
+// talkTally adds up what the talks of a run came to. A talk counts as held
+// when every check of it held. One the model did not have (unplayed) counts
+// as neither: silence satisfies every check that looks for something not
+// done, so such a talk would read as held where nothing was measured.
+type talkTally struct {
+	whole            talkCount
+	byGroup, byKind  map[string]talkCount
+	failed, unplayed []string
+}
+
+type talkCount struct{ held, of int }
+
+func newTalkTally() *talkTally {
+	return &talkTally{byGroup: map[string]talkCount{}, byKind: map[string]talkCount{}}
+}
+
+// add counts one talk and says what did not hold in it. played is false for
+// a talk the model did not have, which is listed and counted nowhere else.
+func (ty *talkTally) add(tk talk, run int, h *heard) (wrong []string, played bool) {
+	if h.unplayed {
+		ty.unplayed = append(ty.unplayed, fmt.Sprintf("%s: %s (run %d): %s", tk.group, tk.name, run, h.stuck))
+		return nil, false
+	}
+	wrong = h.failed(tk)
+	for _, check := range tk.checks() {
+		n := ty.byKind[check.kind]
+		n.of++
+		if !slices.Contains(wrong, check.what) {
+			n.held++
+		}
+		ty.byKind[check.kind] = n
+	}
+	g := ty.byGroup[tk.group]
+	g.of++
+	ty.whole.of++
+	if len(wrong) == 0 {
+		g.held++
+		ty.whole.held++
+	} else {
+		ty.failed = append(ty.failed, fmt.Sprintf("%s: %s (run %d): %s", tk.group, tk.name, run, strings.Join(wrong, "; ")))
+	}
+	ty.byGroup[tk.group] = g
+	return wrong, true
+}
+
+// words is the tally as a report ends with it.
+func (ty *talkTally) words() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# In all\n\nIn %d of %d talks everything held.\n\n", ty.whole.held, ty.whole.of)
+	for _, group := range slices.Sorted(maps.Keys(ty.byGroup)) {
+		fmt.Fprintf(&b, "%d of %d  %s\n", ty.byGroup[group].held, ty.byGroup[group].of, group)
+	}
+	b.WriteString("\nBy what was looked for:\n\n")
+	for _, kind := range slices.Sorted(maps.Keys(ty.byKind)) {
+		fmt.Fprintf(&b, "%d of %d  %s\n", ty.byKind[kind].held, ty.byKind[kind].of, kind)
+	}
+	if len(ty.failed) > 0 {
+		b.WriteString("\nWhat did not hold:\n\n- " + strings.Join(ty.failed, "\n- ") + "\n")
+	}
+	if len(ty.unplayed) > 0 {
+		fmt.Fprintf(&b, "\nNot played, and counted nowhere above (%d): a turn of the model's failed, or another model answered.\n\n- %s\n",
+			len(ty.unplayed), strings.Join(ty.unplayed, "\n- "))
+	}
+	return b.String()
+}
+
 // --- the tests ---
 
 // TestEveryTalkCanBePassedAndFailed holds the table to itself, with no
@@ -2231,7 +2311,9 @@ func TestTheTalksOnARealOpenCode(t *testing.T) {
 		t.Run(tk.group+"/"+tk.name, func(t *testing.T) {
 			h := &heard{}
 			defer func() {
-				if wrong := h.failed(tk); len(wrong) > 0 {
+				if h.unplayed {
+					t.Errorf("not played: %s\n%s", h.stuck, h.report(tk))
+				} else if wrong := h.failed(tk); len(wrong) > 0 {
 					t.Errorf("%s\n%s", strings.Join(wrong, "; "), h.report(tk))
 				}
 			}()
@@ -2285,9 +2367,7 @@ func TestTheMainAssistantInManyTalks(t *testing.T) {
 		fmt.Fprintf(&report, " with the instructions of %s", kit)
 	}
 	report.WriteString("\n\n")
-	type count struct{ held, of int }
-	whole, byGroup, byKind := count{}, map[string]count{}, map[string]count{}
-	var failedTalks []string
+	tally := newTalkTally()
 	for run := 1; run <= runs; run++ {
 		for _, tk := range chosen(t) {
 			t.Run(fmt.Sprintf("%s/%s/%d", tk.group, tk.name, run), func(t *testing.T) {
@@ -2297,48 +2377,29 @@ func TestTheMainAssistantInManyTalks(t *testing.T) {
 						fmt.Fprintf(&report, "(run %d of %d)\n", run, runs)
 					}
 					report.WriteString(h.report(tk))
-					wrong := h.failed(tk)
-					for _, check := range tk.checks() {
-						held := !slices.Contains(wrong, check.what)
-						n := byKind[check.kind]
-						n.of++
-						if held {
-							n.held++
-						}
-						byKind[check.kind] = n
-						if results != nil {
+					wrong, played := tally.add(tk, run, h)
+					if !played {
+						// No line of results either: a sum over several runs
+						// is of the talks the model had.
+						t.Errorf("not played: %s", h.stuck)
+						return
+					}
+					if results != nil {
+						for _, check := range tk.checks() {
 							line, _ := json.Marshal(map[string]any{"model": model, "kit": kit, "group": tk.group, "talk": tk.name, "run": run,
-								"kind": check.kind, "what": check.what, "held": held})
+								"kind": check.kind, "what": check.what, "held": !slices.Contains(wrong, check.what)})
 							_, _ = results.Write(append(line, '\n'))
 						}
 					}
-					g := byGroup[tk.group]
-					g.of++
-					whole.of++
-					if len(wrong) == 0 {
-						g.held++
-						whole.held++
-					} else {
-						failedTalks = append(failedTalks, fmt.Sprintf("%s: %s (run %d): %s", tk.group, tk.name, run, strings.Join(wrong, "; ")))
+					if len(wrong) > 0 {
 						t.Errorf("the main assistant: %s", strings.Join(wrong, "; "))
 					}
-					byGroup[tk.group] = g
 				}()
 				playTalk(t, tk, model, over, 5*time.Minute, h)
 			})
 		}
 	}
-	fmt.Fprintf(&report, "# In all\n\nIn %d of %d talks everything held.\n\n", whole.held, whole.of)
-	for _, group := range slices.Sorted(maps.Keys(byGroup)) {
-		fmt.Fprintf(&report, "%d of %d  %s\n", byGroup[group].held, byGroup[group].of, group)
-	}
-	report.WriteString("\nBy what was looked for:\n\n")
-	for _, kind := range slices.Sorted(maps.Keys(byKind)) {
-		fmt.Fprintf(&report, "%d of %d  %s\n", byKind[kind].held, byKind[kind].of, kind)
-	}
-	if len(failedTalks) > 0 {
-		report.WriteString("\nWhat did not hold:\n\n- " + strings.Join(failedTalks, "\n- ") + "\n")
-	}
+	report.WriteString(tally.words())
 	t.Log("\n" + report.String())
 	if path := os.Getenv("SPARK_E2E_REPORT"); path != "" {
 		if err := os.WriteFile(path, []byte(report.String()), 0o644); err != nil {
