@@ -294,6 +294,7 @@ type session struct {
 	by       string    // whose word the last message sent here was (Standing.By)
 	shared   bool      // the turn is not at one word alone (Standing.Shared)
 	fetching bool
+	fetched  chan struct{} // closed when the fetch under way ends
 	dirty    bool
 	loaded   bool // memory holds the whole conversation, not only what arrived as events
 }
@@ -1547,19 +1548,41 @@ func (h *Hub) dropWaiting(root string) {
 }
 
 // refresh replaces a conversation in memory with the server's copy and sends
-// it to the UI whole.
+// it to the UI whole. A caller that finds it being fetched already returns
+// at once with nothing fetched: memory then holds what arrived as events.
 func (h *Hub) refresh(ctx context.Context, sessionID string) error {
+	return h.fetch(ctx, sessionID, false)
+}
+
+// fetch is refresh. whole has a caller that finds the conversation being
+// fetched wait for that, where memory holds only what arrived as events
+// (nothing has read it on this connection yet), and fetch it again if that
+// failed.
+func (h *Hub) fetch(ctx context.Context, sessionID string, whole bool) error {
 	if h.Usage != nil {
 		// Whether it is a subagent's decides the turns its requests belong to.
 		h.place(ctx, sessionID)
 	}
 	h.mu.Lock()
 	s := h.sess(sessionID)
+	for whole && s.fetching && !s.loaded {
+		under := s.fetched
+		h.mu.Unlock()
+		select {
+		case <-under:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		h.mu.Lock()
+		s = h.sess(sessionID)
+	}
 	if s.fetching {
 		h.mu.Unlock()
 		return nil
 	}
-	s.fetching = true
+	done := make(chan struct{})
+	defer close(done)
+	s.fetching, s.fetched = true, done
 	h.mu.Unlock()
 
 	fetch, cancel := context.WithTimeout(ctx, 60*time.Second)
@@ -2013,6 +2036,26 @@ func (h *Hub) Transcript(sessionID string) (Transcript, error) {
 		Permissions: []opencode.Permission{}, Questions: []opencode.QuestionRequest{}}
 	h.store.LoadCache(h.name, sessionID, &t.Messages)
 	return t, nil
+}
+
+// Whole returns a whole conversation for a caller that must not take a part
+// of it for all of it (efp recall, where nothing found is told as nothing
+// said). Unlike Transcript it waits for a fetch under way when memory holds
+// only what arrived as events, and a conversation that could not be fetched
+// is an error, not the copy on disk.
+func (h *Hub) Whole(sessionID string) (Transcript, error) {
+	h.mu.Lock()
+	ready, ctx := h.state == StateReady, h.ctx
+	h.mu.Unlock()
+	if !ready {
+		return Transcript{}, errors.New("the assistant is not connected")
+	}
+	if err := h.fetch(ctx, sessionID, true); err != nil {
+		return Transcript{}, err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.transcript(sessionID, h.sess(sessionID)), nil
 }
 
 // Send posts the user's message, with the model and thinking level to answer

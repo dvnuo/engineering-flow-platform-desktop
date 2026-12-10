@@ -104,9 +104,11 @@ func (a *App) recallCommand(agent string, args []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	t, err := h.Transcript(info.MainSession)
+	// The whole conversation or none of it: a part read for the whole would
+	// have what it lacks told to the member as never said.
+	t, err := h.Whole(info.MainSession)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("the conversation could not be read just now (%v): try again in a moment", err)
 	}
 	return recall(recallable(t.Messages), args)
 }
