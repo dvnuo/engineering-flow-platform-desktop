@@ -324,11 +324,14 @@ func TestSettingsMadeTheMembersOwnArePutBackWhenTheFormIsRefused(t *testing.T) {
 
 	// The Portal takes the first and then neither the form nor the way back:
 	// the member is told whose settings Confluence uses now.
-	portal.set(refusing(func(r *http.Request) bool {
-		return r.Method == http.MethodPut || portalSaid(portal, `{"mode":"system"}`)
-	}, http.StatusBadGateway, ""), nil)
+	portal.set(func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method == http.MethodPut {
+			return refusing(func(*http.Request) bool { return true }, http.StatusBadRequest, "")(w, r)
+		}
+		return refusing(func(*http.Request) bool { return portalSaid(portal, `{"mode":"system"}`) }, http.StatusConflict, "")(w, r)
+	}, nil)
 	_, err := a.SaveConnectorProposal(p.ID, nil)
-	if err == nil || !strings.Contains(err.Error(), "the change was not saved (the EFP Portal answered 502 Bad Gateway), but Confluence uses your own settings now and not your group's defaults: putting that back failed.") {
+	if err == nil || !strings.Contains(err.Error(), "the change was not saved (the EFP Portal answered 400 Bad Request), but Confluence uses your own settings now and not your group's defaults: putting that back failed.") {
 		t.Fatalf("the save with no way back: %v", err)
 	}
 	if mode() != "custom" || len(waiting(a)) != 1 {

@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/url"
 	"regexp"
 	"slices"
@@ -1036,8 +1037,10 @@ func (a *App) DeclineConnectorProposal(id string) error {
 // A change is what the Portal stores (whose settings the connector uses, and
 // its form), then the switch on this computer. Each takes hold as it is done,
 // so a proposal is not left saying that all of it waits when part of it is
-// done: the Portal's part is stored whole or not at all (saveOnPortal), and
-// when the switch then fails the proposal that waits is the switch alone.
+// done: the Portal's part is stored whole or not at all, or, when the answer
+// to the form did not come, the proposal that waits is the form alone
+// (saveOnPortal); and when the switch then fails the proposal that waits is
+// the switch alone.
 func (a *App) SaveConnectorProposal(id string, typed map[string]string) (ConnectorProposalView, error) {
 	p, ok := a.data().ConnectorProposal(id)
 	if !ok || p.State != store.ProposalWaiting {
@@ -1103,6 +1106,14 @@ func changesForm(p store.ConnectorProposal) bool {
 // (it is out of date, the Portal turns it down, the Portal is not reached),
 // whose settings the connector uses is put back.
 //
+// A call whose answer did not come may have been done all the same
+// (unanswered). When that is the call of whose settings, they are put back
+// as well, which the Portal answers as nothing changed when it was not done.
+// When it is the call of the form, they are not: the change may be stored,
+// and putting the settings back would set it aside with the member's own of
+// before, where a second Save finds it. The proposal is then the form alone,
+// and a second Save sends it again.
+//
 // A proposal that makes the settings the member's own and changes them was
 // read against the group's, which were all the Portal showed. The Portal
 // makes them the member's own from the group's values, or, when the member
@@ -1114,25 +1125,25 @@ func (a *App) saveOnPortal(ctx context.Context, p store.ConnectorProposal, typed
 	if !changesForm(p) {
 		return m.SetConnectorMode(ctx, p.Connector, p.Mode)
 	}
-	// saveForm lays the change over the form as it is now; same, when given,
+	// bodyNow lays the change over the form as it is now; same, when given,
 	// is what the form's settings have to be for that.
-	saveForm := func(same *connectorForm) (portalapi.ConnectorSaved, error) {
+	bodyNow := func(same *connectorForm) (map[string]any, error) {
 		form, err := a.readForm(ctx, p.Connector)
 		if err != nil {
-			return portalapi.ConnectorSaved{}, err
+			return nil, err
 		}
 		if same != nil && settingsOf(form) != settingsOf(*same) {
-			return portalapi.ConnectorSaved{}, fmt.Errorf("%s has your own settings from before, and they are not the group's that this card shows. "+
+			return nil, fmt.Errorf("%s has your own settings from before, and they are not the group's that this card shows. "+
 				"Nothing was changed. Open its settings to make it yours there", p.Title)
 		}
-		body, err := proposalBody(form, p, typed)
+		return proposalBody(form, p, typed)
+	}
+	if p.Mode == "" {
+		body, err := bodyNow(nil)
 		if err != nil {
 			return portalapi.ConnectorSaved{}, err
 		}
 		return m.SaveConnector(ctx, p.Connector, body)
-	}
-	if p.Mode == "" {
-		return saveForm(nil)
 	}
 	before, err := a.readForm(ctx, p.Connector)
 	if err != nil {
@@ -1148,25 +1159,65 @@ func (a *App) saveOnPortal(ctx context.Context, p store.ConnectorProposal, typed
 		}
 		same = &before
 	}
+	now := "your own settings now and not your group's defaults"
+	if p.Mode == "system" {
+		now = "your group's default settings now and not your own"
+	}
 	switched, err := m.SetConnectorMode(ctx, p.Connector, p.Mode)
-	if err != nil {
+	if err != nil && !unanswered(err) {
 		return portalapi.ConnectorSaved{}, err
 	}
-	saved, err := saveForm(same)
-	if err == nil {
-		return worseAnswer(switched, saved), nil
+	modeKnown := err == nil
+	if modeKnown {
+		var body map[string]any
+		if body, err = bodyNow(same); err == nil {
+			saved, sent := m.SaveConnector(ctx, p.Connector, body)
+			if sent == nil {
+				return worseAnswer(switched, saved), nil
+			}
+			if unanswered(sent) {
+				_, _, _ = a.data().UpdateConnectorProposal(p.ID, func(x *store.ConnectorProposal) bool {
+					if x.State != store.ProposalWaiting {
+						return false
+					}
+					x.Mode = ""
+					return true
+				})
+				a.emit(evConnectorProposals, a.ListConnectorProposals())
+				return portalapi.ConnectorSaved{}, fmt.Errorf("%s uses %s, and whether the change was saved is not known (%w). Save again to send it", p.Title, now, sent)
+			}
+			err = sent
+		}
 	}
 	// In time of its own: the time of the save may be what ran out.
 	back, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	if _, undo := m.SetConnectorMode(back, p.Connector, before.Mode); undo != nil {
-		now := "your own settings now and not your group's defaults"
-		if p.Mode == "system" {
-			now = "your group's default settings now and not your own"
+		// What is known of whose settings the connector uses now.
+		uses := "uses"
+		if !modeKnown || unanswered(undo) {
+			uses = "may use"
 		}
-		return portalapi.ConnectorSaved{}, fmt.Errorf("the change was not saved (%w), but %s uses %s: putting that back failed. Open its settings to see them", err, p.Title, now)
+		return portalapi.ConnectorSaved{}, fmt.Errorf("the change was not saved (%w), but %s %s %s: putting that back failed. Open its settings to see them", err, p.Title, uses, now)
 	}
 	return portalapi.ConnectorSaved{}, err
+}
+
+// unanswered says whether a change sent to the Portal may have been done
+// there although the call failed: no answer came in time, the connection
+// broke, or the answer was a server's error, which a proxy between gives as
+// well. A change the Portal turned down, or that never reached it, was not.
+func unanswered(err error) bool {
+	var refused *portalapi.Refusal
+	if errors.As(err, &refused) {
+		return refused.Code >= 500
+	}
+	var op *net.OpError
+	if errors.As(err, &op) && op.Op == "dial" {
+		return false
+	}
+	var lost net.Error
+	return errors.As(err, &lost) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 // settingsOf is what a form holds, without how it is laid out: each field's
