@@ -914,6 +914,53 @@ func TestAProposalIsTheChangeAskedForAndNoOther(t *testing.T) {
 	}
 }
 
+// An errand's outcome that Spark sends while the main assistant's turn runs
+// joins that turn: OpenCode puts the message among the turn's steps, and the
+// steps after it are the same turn. The turn the member began ended at its
+// last step, not at the outcome: a 48-second turn read as 35 seconds, and a
+// 70-second one as 21, under "ends each turn the member began within a
+// minute".
+func TestAnOutcomeThatJoinsATurnIsPartOfIt(t *testing.T) {
+	at := func(seconds float64) int64 { return int64(seconds * 1000) }
+	user := func(text string, created float64) opencode.Message {
+		return opencode.Message{Role: "user", Created: at(created), Parts: []opencode.Part{{Type: "text", Text: text}}}
+	}
+	answer := func(created, completed float64) opencode.Message {
+		return opencode.Message{Role: "assistant", Created: at(created), Completed: at(completed)}
+	}
+	outcome := "Errand 3dec24 “What is the VAT rate?” is done: billing has replied."
+	for _, c := range []struct {
+		name string
+		tr   []opencode.Message
+		took time.Duration
+	}{
+		// On a real OpenCode (1.19.6, Windows) with the stand-in for a model:
+		// an errand handed over at the first step, seven more steps of about
+		// six seconds, and the outcome sent at 31.6s, during the fifth.
+		{"seven steps after the errand", []opencode.Message{
+			user("What's the VAT rate?", 0), answer(1.7, 7.1), answer(7.1, 16.4), answer(16.4, 22.9), answer(22.9, 28.8), answer(28.8, 34.6),
+			user(outcome, 31.6), answer(34.6, 41.8), answer(41.9, 48.2), answer(48.2, 48.4),
+		}, 48400 * time.Millisecond},
+		// As the refuter saw it: the outcome at 20.5s, during the second step.
+		{"six steps after the outcome", []opencode.Message{
+			user("What's the VAT rate?", 0), answer(12.9, 21.0), user(outcome, 20.5),
+			answer(21.0, 29), answer(29, 37), answer(37, 45), answer(45, 53), answer(53, 61), answer(61, 69.5), answer(69.5, 69.5),
+		}, 69500 * time.Millisecond},
+		// Two outcomes, the second sent while the first one's step ran.
+		{"two outcomes", []opencode.Message{
+			user("What's the VAT rate?", 0), answer(1, 10), user(outcome, 9), answer(10, 20), user(outcome, 15), answer(20, 25),
+		}, 25 * time.Second},
+		// The outcome sent when the turn had ended begins a turn of its own.
+		{"an outcome after the turn", []opencode.Message{
+			user("What's the VAT rate?", 0), answer(1, 10), answer(10, 12), user(outcome, 13), answer(13.5, 70),
+		}, 12 * time.Second},
+	} {
+		if took, ok := turnLength(chat.Transcript{Messages: c.tr}, 0, "What's the VAT rate?"); !ok || took != c.took {
+			t.Errorf("%s: the member's turn of %s is read as %s (%v)", c.name, c.took, took, ok)
+		}
+	}
+}
+
 func proposalsWords(list []store.ConnectorProposal) string {
 	var out []string
 	for _, p := range list {

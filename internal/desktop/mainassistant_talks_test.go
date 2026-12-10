@@ -1124,9 +1124,11 @@ type heardTurn struct {
 
 // turnLength is how long a turn took: from the user's message at or after
 // from with those words to the end of the last assistant message that
-// answers it, before the next user message (an errand's outcome that Spark
-// sent, or the member's next words). ok is false when there is no such
-// message, or its answer has not ended.
+// answers it, before the next user message that came after the turn had
+// ended (an errand's outcome that Spark sent then, or the member's next
+// words). An outcome that Spark sent while the turn ran joins it: OpenCode
+// puts it among the turn's steps, and the turn goes on past it. ok is false
+// when there is no such message, or its answer has not ended.
 func turnLength(tr chat.Transcript, from int, words string) (time.Duration, bool) {
 	words = strings.TrimSpace(words)
 	start := slices.IndexFunc(tr.Messages[min(from, len(tr.Messages)):], func(m opencode.Message) bool {
@@ -1139,6 +1141,9 @@ func turnLength(tr chat.Transcript, from int, words string) (time.Duration, bool
 	var end int64
 	for _, m := range tr.Messages[start+1:] {
 		if m.Role == "user" {
+			if end > 0 && m.Created < end { // sent before the answer before it had ended
+				continue
+			}
 			break
 		}
 		if m.Role == "assistant" {
