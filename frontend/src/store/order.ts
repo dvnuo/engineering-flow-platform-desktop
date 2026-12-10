@@ -1,11 +1,13 @@
-// The order the member gave each assistant's conversations, and the ones they
-// pinned to the top of its list, kept on this computer.
+// The order the member gave each assistant's conversations, the ones they
+// pinned to the top of its list, and the parts of the list they folded, kept
+// on this computer.
 
 import { type Session } from '../api';
 import { set, state } from './core';
 
 const orderKey = 'efp.order';
 const pinnedKey = 'efp.pinned';
+const foldedKey = 'efp.folded';
 
 /** The orders the member gave the lists, as kept on this computer. */
 export function readOrder(): Record<string, string[]> {
@@ -15,6 +17,11 @@ export function readOrder(): Record<string, string[]> {
 /** The conversations the member pinned, by agent, the latest pinned first, as kept on this computer. */
 export function readPinned(): Record<string, string[]> {
   return readKept(pinnedKey);
+}
+
+/** The parts of each agent's list the member folded, as kept on this computer. */
+export function readFolded(): Record<string, string[]> {
+  return readKept(foldedKey);
 }
 
 function readKept(key: string): Record<string, string[]> {
@@ -40,6 +47,18 @@ function putOrder(order: Record<string, string[]>) {
 function putPinned(pinned: Record<string, string[]>) {
   set({ pinned });
   if (!state.single) localStorage.setItem(pinnedKey, JSON.stringify(pinned));
+}
+
+/**
+ * Folds a part of an agent's list, or unfolds it: 'list' for all of it, or
+ * one of its headings (pinnedChats, today, yesterday, last7, earlier).
+ */
+export function toggleFold(agent: string, part: string) {
+  const parts = state.folded[agent] ?? [];
+  const folded = { ...state.folded, [agent]: parts.includes(part) ? parts.filter((x) => x !== part) : [...parts, part] };
+  if (folded[agent].length === 0) delete folded[agent];
+  set({ folded });
+  if (!state.single) localStorage.setItem(foldedKey, JSON.stringify(folded));
 }
 
 /** Pins a conversation to the top of its agent's list, over the ones pinned before. */
