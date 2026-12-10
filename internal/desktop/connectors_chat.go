@@ -1133,8 +1133,7 @@ func (a *App) saveOnPortal(ctx context.Context, p store.ConnectorProposal, typed
 			return nil, err
 		}
 		if same != nil && settingsOf(form) != settingsOf(*same) {
-			return nil, fmt.Errorf("%s has your own settings from before, and they are not the group's that this card shows. "+
-				"Nothing was changed. Open its settings to make it yours there", p.Title)
+			return nil, errOwnFromBefore
 		}
 		return proposalBody(form, p, typed)
 	}
@@ -1198,10 +1197,23 @@ func (a *App) saveOnPortal(ctx context.Context, p store.ConnectorProposal, typed
 		if !modeKnown || unanswered(undo) {
 			uses = "may use"
 		}
+		if errors.Is(err, errOwnFromBefore) {
+			return portalapi.ConnectorSaved{}, fmt.Errorf("%s has your own settings from before, which are not the group's that this card shows, so the change was not saved; "+
+				"but %s %s those settings of yours now: putting the group's back failed. Open its settings to see them", p.Title, p.Title, uses)
+		}
 		return portalapi.ConnectorSaved{}, fmt.Errorf("the change was not saved (%w), but %s %s %s: putting that back failed. Open its settings to see them", err, p.Title, uses, now)
+	}
+	if errors.Is(err, errOwnFromBefore) {
+		return portalapi.ConnectorSaved{}, fmt.Errorf("%s has your own settings from before, and they are not the group's that this card shows. "+
+			"Nothing was changed. Open its settings to make it yours there", p.Title)
 	}
 	return portalapi.ConnectorSaved{}, err
 }
+
+// errOwnFromBefore is a save that made the settings the member's own and got
+// back settings of theirs from before, not the group's its card was read
+// against.
+var errOwnFromBefore = errors.New("the member's own settings from before came back")
 
 // unanswered says whether a change sent to the Portal may have been done
 // there although the call failed: no answer came in time, the connection
