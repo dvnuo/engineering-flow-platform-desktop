@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"math/rand"
 	"strings"
 	"testing"
 )
@@ -253,6 +254,39 @@ func TestWhatLooksLikeACredential(t *testing.T) {
 	for _, text := range credentials {
 		if what := secretIn(text); what != "" && !strings.HasPrefix(what, "a") {
 			t.Errorf("%q is called %q", text, what)
+		}
+	}
+}
+
+// A key as AWS and Azure make them, base64 with a slash in it, is taken for
+// one also when a piece between two slashes is a small word or nothing
+// ("…AKk/c//2"): out of thousands made at random, hardly any is missed.
+func TestABase64KeyWithASlashIsTakenForOne(t *testing.T) {
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	r := rand.New(rand.NewSource(1))
+	for _, n := range []int{40, 88} {
+		keys, missed := 0, 0
+		example := ""
+		for keys < 4000 {
+			b := make([]byte, n)
+			for i := range b {
+				b[i] = alphabet[r.Intn(len(alphabet))]
+			}
+			key := string(b)
+			if !strings.Contains(key, "/") || !strings.ContainsAny(key, "0123456789") {
+				continue
+			}
+			keys++
+			if secretIn("Sign uploads with "+key) == "" {
+				missed++
+				if example == "" {
+					example = key
+				}
+			}
+		}
+		t.Logf("%d keys of %d characters with a slash and a digit, %d missed", keys, n, missed)
+		if missed*200 > keys {
+			t.Errorf("of %d keys of %d characters with a slash and a digit, %d were missed (more than one in 200), e.g. %s", keys, n, missed, example)
 		}
 	}
 }

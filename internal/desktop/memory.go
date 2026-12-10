@@ -393,7 +393,8 @@ func secretValue(v, name string) bool {
 // "billing-exports-2026-eu-west-1") is not: a key mixes letters and digits
 // in a long piece, or in most of its pieces. A path is not either, but a key
 // may hold a slash (base64): one that mixes capitals and small letters
-// throughout, with no piece a plain word, is a key.
+// throughout is a key when a long piece mixes letters and digits and is not
+// a name of words, or when no piece is a plain word.
 func keyRun(run string) bool {
 	if !strings.ContainsAny(run, "0123456789") || !strings.ContainsAny(strings.ToLower(run), "abcdefghijklmnopqrstuvwxyz") {
 		return false
@@ -402,7 +403,13 @@ func keyRun(run string) bool {
 		if strings.ContainsAny(run, "_-") || !mixedCase(run) {
 			return false
 		}
-		for _, piece := range strings.Split(strings.TrimRight(run, "="), "/") {
+		pieces := strings.Split(strings.TrimRight(run, "="), "/")
+		for _, piece := range pieces {
+			if len(piece) >= 12 && strings.ContainsAny(piece, "0123456789") && strings.ContainsAny(strings.ToLower(piece), "abcdefghijklmnopqrstuvwxyz") && !wordsName(piece) {
+				return true
+			}
+		}
+		for _, piece := range pieces {
 			if piece == "" || plainWord.MatchString(piece) {
 				return false
 			}
