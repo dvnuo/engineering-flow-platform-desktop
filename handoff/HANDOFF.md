@@ -2,6 +2,13 @@
 
 写于 2026-12-10。云端会话停在这里；本地会话从这份说明接着做。
 
+> **更新（2026-12-10 12:45 UTC）：PR #80 已经 squash 合进 master（01149c1）。** 合并前分支上还有一个 f2567e6，master 也合进了 #90（图片测试的偶发失败已修）。所以下面凡是说"合进 PR #80 分支"的地方，都改为：
+>
+> - 从最新的 master 新建一条 `claude/…` 分支（例如 `claude/main-assistant-review-fixes`），之后开一个新的草稿 PR。
+> - **不要 merge `claude/review-fix-*`**：它们带着 PR #80 压缩前的历史（基于 e40c961），merge 会把整个旧历史再放一遍。改为每组 `git cherry-pick e40c961..origin/claude/review-fix-<组>`，冲突按组解决。`claude/preset-spark-kit` 同理，`git cherry-pick 61de47c..origin/claude/preset-spark-kit`。
+> - 版本号按 master 当时的下一个版本走（master 现在是 0.57.0）。
+> - "重写 PR #80 的正文"改为：新 PR 的正文写清这一轮的修复；PR #80 已合并，它的正文是否还要补，问用户。
+
 ## 0. 先取下来（在本地仓库里）
 
 所有分支都已推到 GitHub：
