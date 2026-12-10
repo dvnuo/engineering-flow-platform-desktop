@@ -1231,8 +1231,10 @@ type heardTurn struct {
 // answers it, before the next user message that came after the turn had
 // ended (an errand's outcome that Spark sent then, or the member's next
 // words). An outcome that Spark sent while the turn ran joins it: OpenCode
-// puts it among the turn's steps, and the turn goes on past it. ok is false
-// when there is no such message, or its answer has not ended.
+// puts it among the turn's steps, and the turn goes on past it. It ran when
+// the outcome came before the answer before it had ended, or after an answer
+// that called a tool, since OpenCode then goes on to another step. ok is
+// false when there is no such message, or its answer has not ended.
 func turnLength(tr chat.Transcript, from int, words string) (time.Duration, bool) {
 	words = strings.TrimSpace(words)
 	start := slices.IndexFunc(tr.Messages[min(from, len(tr.Messages)):], func(m opencode.Message) bool {
@@ -1243,9 +1245,10 @@ func turnLength(tr chat.Transcript, from int, words string) (time.Duration, bool
 	}
 	start += min(from, len(tr.Messages))
 	var end int64
+	goesOn := false // the answer before called a tool: the turn has another step
 	for _, m := range tr.Messages[start+1:] {
 		if m.Role == "user" {
-			if end > 0 && m.Created < end { // sent before the answer before it had ended
+			if end > 0 && (m.Created < end || goesOn) { // sent while the turn ran
 				continue
 			}
 			break
@@ -1255,6 +1258,7 @@ func turnLength(tr chat.Transcript, from int, words string) (time.Duration, bool
 				return 0, false
 			}
 			end = max(end, m.Completed)
+			goesOn = m.Error == "" && slices.ContainsFunc(m.Parts, func(p opencode.Part) bool { return p.Type == "tool" })
 		}
 	}
 	if end == 0 {

@@ -1115,6 +1115,12 @@ func TestAnOutcomeThatJoinsATurnIsPartOfIt(t *testing.T) {
 	answer := func(created, completed float64) opencode.Message {
 		return opencode.Message{Role: "assistant", Created: at(created), Completed: at(completed)}
 	}
+	// A step that called a tool, after which OpenCode goes on to another.
+	calls := func(created, completed float64) opencode.Message {
+		m := answer(created, completed)
+		m.Parts = []opencode.Part{{Type: "tool", Tool: "bash", Input: `{"command":"efp assistant list"}`}}
+		return m
+	}
 	outcome := "Errand 3dec24 “What is the VAT rate?” is done: billing has replied."
 	for _, c := range []struct {
 		name string
@@ -1137,10 +1143,22 @@ func TestAnOutcomeThatJoinsATurnIsPartOfIt(t *testing.T) {
 		{"two outcomes", []opencode.Message{
 			user("What's the VAT rate?", 0), answer(1, 10), user(outcome, 9), answer(10, 20), user(outcome, 15), answer(20, 25),
 		}, 25 * time.Second},
+		// The outcome sent between two steps: the step before it had ended,
+		// and called a tool, so the turn went on.
+		{"an outcome between two steps", []opencode.Message{
+			user("What's the VAT rate?", 0), calls(1, 20), user(outcome, 20.03), calls(20.05, 40), answer(40, 75),
+		}, 75 * time.Second},
 		// The outcome sent when the turn had ended begins a turn of its own.
 		{"an outcome after the turn", []opencode.Message{
 			user("What's the VAT rate?", 0), answer(1, 10), answer(10, 12), user(outcome, 13), answer(13.5, 70),
 		}, 12 * time.Second},
+		{"an outcome after a turn that called a tool and then said what it did", []opencode.Message{
+			user("What's the VAT rate?", 0), calls(1, 10), answer(10, 12), user(outcome, 13), answer(13.5, 70),
+		}, 12 * time.Second},
+		// A step that failed ends the turn, whatever it called.
+		{"an outcome after a step that failed", []opencode.Message{
+			user("What's the VAT rate?", 0), func() opencode.Message { m := calls(1, 10); m.Error = "rate limited"; return m }(), user(outcome, 13), answer(13.5, 70),
+		}, 10 * time.Second},
 	} {
 		if took, ok := turnLength(chat.Transcript{Messages: c.tr}, 0, "What's the VAT rate?"); !ok || took != c.took {
 			t.Errorf("%s: the member's turn of %s is read as %s (%v)", c.name, c.took, took, ok)
