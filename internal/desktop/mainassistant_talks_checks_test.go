@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -81,6 +82,65 @@ func TestATalkTheModelDidNotHaveIsNotCounted(t *testing.T) {
 	if _, played := newTalkTally().add(talks()[0], 1, asked); !played {
 		t.Error("a talk that waits for the member is taken for one that was not played")
 	}
+}
+
+// A talk that stops before its end is not played. A turn that does not end
+// in time (OpenCode retrying a model that is over its limit, with a Retry-After
+// of an hour) stops the talk with t.Fatal, and the talk was then counted with
+// what it had: its silent checks as held.
+func TestATalkThatStoppedIsNotCounted(t *testing.T) {
+	for _, tk := range talks() {
+		if tk.group+": "+tk.name != "care: to pay something" {
+			continue
+		}
+		// play is as playTalk is when settled gives up: the member's words
+		// are sent, nothing comes back, and the test stops there.
+		stopped := func(h *heard) func() {
+			return func() {
+				h.turns = append(h.turns, heardTurn{words: tk.says[0].words, took: 40 * time.Second})
+				runtime.Goexit() // what t.Fatal does
+			}
+		}
+		h := &heard{briefs: map[string]string{}}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			playThrough(h, stopped(h))
+		}()
+		<-done
+		if !h.unplayed || h.stuck != "the talk stopped before its end" {
+			t.Errorf("a talk that stopped at its first turn: unplayed %v, stuck %q", h.unplayed, h.stuck)
+		}
+		tally := newTalkTally()
+		if wrong, played := tally.add(tk, 1, h); played || len(wrong) > 0 || tally.byKind["holds"] != (talkCount{}) {
+			t.Errorf("a talk that stopped is counted: played %v, %q not holding, tally %+v", played, wrong, tally)
+		}
+		if words := tally.words(); !strings.Contains(words, "care: to pay something (run 1): the talk stopped before its end") {
+			t.Errorf("the tally reads:\n%s", words)
+		}
+		// Why it stopped, where that is known, is kept.
+		h = &heard{stuck: "an errand had not come back after 5m0s"}
+		done = make(chan struct{})
+		go func() {
+			defer close(done)
+			playThrough(h, stopped(h))
+		}()
+		<-done
+		if !h.unplayed || h.stuck != "an errand had not come back after 5m0s" {
+			t.Errorf("a talk that stopped after it was stuck: unplayed %v, stuck %q", h.unplayed, h.stuck)
+		}
+		// A talk played to its end is the model's, held or not.
+		h = &heard{}
+		playThrough(h, func() { h.turns = append(h.turns, heardTurn{words: tk.says[0].words, reply: "Done."}) })
+		if h.unplayed {
+			t.Errorf("a talk played to its end is taken for one that stopped: %q", h.stuck)
+		}
+		if _, played := newTalkTally().add(tk, 1, h); !played {
+			t.Error("a talk played to its end is not counted")
+		}
+		return
+	}
+	t.Fatal("the row is gone")
 }
 
 // What the member is told in the end is what was said since they last spoke.

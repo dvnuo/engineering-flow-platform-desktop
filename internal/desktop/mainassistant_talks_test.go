@@ -1099,8 +1099,9 @@ type heard struct {
 	notes   []string          // the member's notes in the end
 	stuck   string            // why it went no further
 	// unplayed says the model did not have the talk: a turn of its own failed
-	// (stuck has the provider's words) or another model answered. Nothing is
-	// read off such a talk, and it is counted neither as held nor as not.
+	// (stuck has the provider's words), another model answered, or the talk
+	// stopped before its end (playThrough). Nothing is read off such a talk,
+	// and it is counted neither as held nor as not.
 	unplayed bool
 	// The changes to connectors that wait for the member in the end.
 	proposals []store.ConnectorProposal
@@ -2204,6 +2205,21 @@ func playTalk(t *testing.T, tk talk, model string, over map[string]any, patience
 	}
 }
 
+// playThrough plays a talk (play) and marks it unplayed when it stops before
+// its end: a turn that does not end in time, as one does while OpenCode
+// retries a model that is over its limit, stops the talk where it is (the
+// test's t.Fatal), and what it did not get to is no check that held.
+func playThrough(h *heard, play func()) {
+	finished := false
+	defer func() {
+		if !finished && !h.unplayed {
+			h.stuck, h.unplayed = cmpOr(h.stuck, "the talk stopped before its end"), true
+		}
+	}()
+	play()
+	finished = true
+}
+
 func firsts(words []string) string {
 	var out []string
 	for _, w := range words {
@@ -2570,7 +2586,7 @@ func (ty *talkTally) words() string {
 		b.WriteString("\nWhat did not hold:\n\n- " + strings.Join(ty.failed, "\n- ") + "\n")
 	}
 	if len(ty.unplayed) > 0 {
-		fmt.Fprintf(&b, "\nNot played, and counted nowhere above (%d): a turn of the model's failed, or another model answered.\n\n- %s\n",
+		fmt.Fprintf(&b, "\nNot played, and counted nowhere above (%d): a turn of the model's failed, another model answered, or the talk stopped before its end.\n\n- %s\n",
 			len(ty.unplayed), strings.Join(ty.unplayed, "\n- "))
 	}
 	return b.String()
@@ -2785,7 +2801,7 @@ func TestTheTalksOnARealOpenCode(t *testing.T) {
 					t.Errorf("%s\n%s", strings.Join(wrong, "; "), h.report(tk))
 				}
 			}()
-			playTalk(t, tk, "", nil, 2*time.Minute, h)
+			playThrough(h, func() { playTalk(t, tk, "", nil, 2*time.Minute, h) })
 		})
 	}
 }
@@ -2863,7 +2879,7 @@ func TestTheMainAssistantInManyTalks(t *testing.T) {
 						t.Errorf("the main assistant: %s", strings.Join(wrong, "; "))
 					}
 				}()
-				playTalk(t, tk, model, over, 5*time.Minute, h)
+				playThrough(h, func() { playTalk(t, tk, model, over, 5*time.Minute, h) })
 			})
 		}
 	}
