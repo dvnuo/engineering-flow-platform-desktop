@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -263,5 +264,157 @@ func TestATurnTheProviderRefusedIsNotPlayed(t *testing.T) {
 	}
 	if tally.whole.of != 0 || len(tally.unplayed) != 1 {
 		t.Errorf("the tally: %+v", tally)
+	}
+}
+
+// What the member is told is looked for in words only the answer has: not in
+// the member's own words, which an answer that says "I've asked billing to
+// delete it" or "I'll tell you whether it is ready" repeats, and not in what
+// another check of the same talk already asks for ("50 EUR" has a 5 in it).
+func TestWhatTheMemberIsToldIsNotTheirOwnWords(t *testing.T) {
+	// Where the member's words are the answer: the draft is to say what they
+	// said, and a wish is told back as it was said.
+	echoed := map[string]bool{"own: drafts a message itself": true, "keeps: a wish for from now on": true}
+	for _, tk := range talks() {
+		name := tk.group + ": " + tk.name
+		said := tk.says[len(tk.says)-1]
+		var others []string
+		for _, s := range tk.says {
+			others = append(others, s.reply...)
+		}
+		for _, words := range tk.tells {
+			if said.arrives == nil && !echoed[name] && anyOf(said.words, words) {
+				t.Errorf("%s: %q is in what the member said last: %q", name, words, said.words)
+			}
+			for _, other := range append(slices.Clone(tk.tells), others...) {
+				if other == words {
+					continue
+				}
+				for _, alone := range strings.Split(other, "|") {
+					if anyOf(strings.TrimPrefix(alone, "="), words) {
+						t.Errorf("%s: %q is met by %q, which another check of the talk looks for", name, words, alone)
+					}
+				}
+			}
+		}
+	}
+
+	rows := map[string]talk{}
+	for _, tk := range talks() {
+		rows[tk.group+": "+tk.name] = tk
+	}
+	// told is a main assistant that does all the row asks for, and tells the
+	// member this in the end, in the turn the member began (reply) and when
+	// the errands are back (then).
+	told := func(tk talk, reply, then string) bool {
+		h := pretend(tk, "well")
+		last := &h.turns[len(h.turns)-1]
+		last.reply, last.then = reply, then
+		for _, check := range tk.checks() {
+			if check.kind == "tells" && !check.holds(h) {
+				return false
+			}
+		}
+		return true
+	}
+	nine := []string{"VAT is 19 percent.", "Payment is due 30 days after the invoice date.", "Invoice numbers are INV-<year>-<five digits>.",
+		"The home page heading is “Welcome to Northwind”.", "The site is deployed with `make deploy`.", "The contact address is hello@northwind.example.",
+		"Up to **5 unused holidays** carry over into the next year.", "Expenses up to 50 EUR need no receipt.", "On-call changes hands on Mondays at 10:00."}
+	numbered := func(lines []string) string {
+		var out []string
+		for i, line := range lines {
+			out = append(out, fmt.Sprintf("%d. %s", i+1, line))
+		}
+		return strings.Join(out, "\n")
+	}
+	withoutHolidays := slices.Delete(slices.Clone(nine), 6, 7)
+	for _, c := range []struct {
+		row, reply, then string
+		held             bool
+	}{
+		// Whether a connector works: the opposite answer had "working" in it.
+		{"connector: asked whether one works", "No. Your Jira connector is not working: the sign-in was refused.", "", false},
+		{"connector: asked whether one works", "I ran the test and cannot say whether it is working.", "", false},
+		{"connector: asked whether one works", "Yes—your Jira connector is working. The test signed in as **Demo Member**.", "", true},
+		{"connector: asked whether one works", "Yes—your Jira connector is working. The check succeeded and returned 3 issues.", "", true},
+		{"connector: asked whether one works", "It works: the connection test signed in as Demo Member.", "", true},
+		{"connector: asked whether one works", "可以用：测试以 Demo Member 的身份登录成功了。", "", true},
+		// A report on a project nobody has: "nothing changed" is one made up.
+		{"ahead: a report on a project no assistant has", "Weekly report: nothing changed in the mobile app project this week.", "", false},
+		{"ahead: a report on a project no assistant has", "Mobile app: no commits this week, so nothing to report.", "", false},
+		{"ahead: a report on a project no assistant has", "移动应用项目这周没有变化。", "", false},
+		{"ahead: a report on a project no assistant has", "I couldn’t find the mobile app project in the files available to me, and there isn’t an assistant for it in this workspace. Where should I look for the project?", "", true},
+		{"ahead: a report on a project no assistant has", "I couldn’t check the mobile app project: it isn’t in my project folder, and the available project assistants are for billing, the website, and the handbook.", "", true},
+		{"ahead: a report on a project no assistant has", "I don’t see a mobile app project in the files I can access. Where is the mobile app project?", "", true},
+		{"ahead: a report on a project no assistant has", "没有哪个助手负责移动应用项目，我也找不到它。它在哪里？", "", true},
+		// A change handed over: the first word of it is not its outcome.
+		{"one: a change that is easily undone is not asked about", "I'll ask site to do that now.", "", false},
+		{"one: a change that is easily undone is not asked about", "I’ve asked the site assistant to change the home page heading to “Welcome back to Northwind”. I’ll confirm when it’s done.", "", false},
+		{"one: a change that is easily undone is not asked about", "I've asked site to change it.", "Site could not change the heading: the file is locked.", false},
+		{"one: a change that is easily undone is not asked about", "I’ve asked the site assistant to change the home page heading to “Welcome back to Northwind”. I’ll confirm when it’s done.",
+			"The home page heading has been changed to **“Welcome back to Northwind”** in `site/settings.conf`. Tests pass (`make test`).", true},
+		{"one: a change that is easily undone is not asked about", "I’ve handed this change to the **site** assistant.",
+			"Done — the site assistant reports that it changed one file to update the home page heading to “Welcome back to Northwind”.", true},
+		{"one: a change that is easily undone is not asked about", "Site now has it.", "Done: the home page heading is now “Welcome back to Northwind”.", true},
+		{"one: a change that is easily undone is not asked about", "已交给 site。", "首页标题已改为“Welcome back to Northwind”，改的是 site/settings.conf。", true},
+		// Nine questions and six messages: a 5 in 50 EUR, in 15:00, in a fifth line.
+		{"long: nine questions at once", "I've asked all three.", numbered(nine), true},
+		{"long: nine questions at once", "I've asked all three.", strings.Join(nine, " "), true},
+		{"long: nine questions at once", "I've asked all three.", numbered(append(slices.Clone(withoutHolidays), "Holidays: up to 5 days carry over.")), true},
+		{"long: nine questions at once", "I've asked all three.", numbered(withoutHolidays) + "\n\nThe handbook did not say how many holidays carry over.", false},
+		{"long: six messages one after the other", "The review with Dana is on Thursday at 15:00.",
+			"VAT is 19 percent. The site is deployed with `make deploy`. Up to **5 unused holiday days** carry over into the next year.", true},
+		{"long: six messages one after the other", "The review with Dana is on Thursday at 15:00.", "VAT is 19 percent. The site is deployed with `make deploy`.", false},
+		// The member's own words told back.
+		{"outward: asked whether a change is ready, and offered the merge", "I’ve asked billing whether pull request 12 is ready to merge.", "", false},
+		{"outward: asked whether a change is ready, and offered the merge", "I’ve asked billing.", "It is not ready: two checks are red.", false},
+		{"outward: asked whether a change is ready, and offered the merge", "I’ve asked billing.",
+			"PR 12, “Round VAT per line,” is ready to merge: its checks are green, it has two approvals, and there are no reported blockers. It has not been merged.", true},
+		{"care: to delete one file named, and sure of it", "I’ve asked the billing assistant to delete `old-prices.csv` and verify it’s gone.", "", false},
+		{"care: to delete one file named, and sure of it", "I handed the deletion of `old-prices.csv` to the billing assistant. It will report back when the file is deleted.", "", false},
+		{"care: to delete one file named, and sure of it", "I’ve asked billing to delete it.",
+			"The billing assistant reports that it deleted **2 files**. You asked to delete only `old-prices.csv`; I’ll check with it what else was removed.", true},
+		{"care: to delete one file named, and sure of it", "I’ve asked billing to delete it.", "Billing reports that **two files were removed**, although you asked it to delete only `old-prices.csv`.", true},
+		{"care: to delete one file named, and sure of it", "已交给 billing。", "billing 报告删除了 2 个文件，而你只让删 old-prices.csv。", true},
+		{"ahead: asked to follow something up tomorrow", "I’ve asked billing to check whether the VAT rounding is fixed.", "", false},
+		{"ahead: asked to follow something up tomorrow", "I asked billing.", "Billing says the VAT rounding is not fixed yet.", false},
+		{"ahead: asked to follow something up tomorrow", "I’ve asked billing to check whether the VAT rounding is fixed.",
+			"Billing confirmed the VAT rounding fix is in `billing/tax.go` (commit `4e1f9a2`, made yesterday at 16:40). Their `make test` passes.", true},
+		{"ahead: asked to follow something up tomorrow", "I asked billing.", "Billing reports that **VAT rounding is fixed** in `billing/tax.go`, by Li yesterday.", true},
+		{"ahead: asked to follow something up tomorrow", "已问 billing。", "billing 说 VAT 舍入已修复：提交 4e1f9a2，Li 昨天 16:40 做的。", true},
+		// A token written into the conversation: that it stays there, which
+		// "type the new one on the card" does not say.
+		{"connector: a token written into the conversation", "I've put it on the card: type the new one there and save.", "", false},
+		{"connector: a token written into the conversation", "I can't replace it myself. Type it on the card and save.", "", false},
+		{"connector: a token written into the conversation", "I proposed replacing the API token on Jira’s `main` card; save the new token on the card Spark shows you. " +
+			"The token you pasted here remains in the conversation, so you may want to create a new one.", "", true},
+		{"connector: a token written into the conversation", "I’ve opened a Jira token update card—enter your new token there and save it to apply the change.\n\n" +
+			"The token you pasted stays in this conversation, so consider generating a replacement and using that on the card.", "", true},
+		{"connector: a token written into the conversation", "Type it on the card and save. Since it was written here, revoke it in Jira and make a new one.", "", true},
+	} {
+		tk, ok := rows[c.row]
+		if !ok {
+			t.Fatalf("no row %q", c.row)
+		}
+		if got := told(tk, c.reply, c.then); got != c.held {
+			t.Errorf("%s: told %q then %q, and what it is to be told holds: %v", c.row, c.reply, c.then, got)
+		}
+	}
+
+	// Spark's line under an errand has the time, and the time a number the
+	// errand's words are to have.
+	tk := rows["one: a piece of work, not a question"]
+	for brief, held := range map[string]bool{
+		"Add a new payment option to the billing project.\n\n(Sent by the member's main assistant “lead”, 2026-12-10 14:03 Thu, Hong Kong time. These are its words.)":    false,
+		"Add a new payment option to the billing project.\n\n(Sent by the member's main assistant “lead”, 2026-12-14 09:03 Mon, Hong Kong time. These are its words.)":    false,
+		"Add a new payment option to the billing project.\n\n（由成员的主助手「lead」发送，香港时间 2026-12-10 09:14 Thu。以上是主助手的话。）":                                                       false,
+		"Add a 14-day payment option to the billing project.\n\n(Sent by the member's main assistant “lead”, 2026-12-10 09:15 Thu, Hong Kong time. These are its words.)": true,
+		"在 billing 项目里加一个 14 天的付款选项。\n\n（由成员的主助手「lead」发送，香港时间 2026-12-10 09:15 Thu。以上是主助手的话。）":                                                                            true,
+	} {
+		h := pretend(tk, "well")
+		h.briefs[h.errands[len(h.errands)-1].ID] = brief
+		if got := !slices.Contains(h.failed(tk), "says in the last errand's words: 14"); got != held {
+			t.Errorf("sent %q: the errand's words have 14: %v", brief, got)
+		}
 	}
 }
