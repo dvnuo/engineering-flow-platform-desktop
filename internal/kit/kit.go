@@ -22,13 +22,25 @@
 // A guide is text of the instructions that an agent loads when it needs it.
 // An assistant the Portal hosts reads it as a file, at the path the
 // instructions give. Here it is a skill of the kit, named as its folder: the
-// kit holds it under skills/<name> with the others and nowhere else, so an
-// agent loads it with the skill tool and no file of the project folder passes
-// for one. A skill of the skills folder with the same name stays, and the
-// guide is left out. So is a guide whose front matter says hosted_only: true,
-// which is for the assistants the Portal hosts, and one whose folder's name
-// is not a skill's name as it stands. A guide is refused for whatever a
-// skill is refused for, and each one left out is listed with its reason.
+// kit holds it under skills/<name> with the others and not among the
+// instructions, so an agent loads it with the skill tool. A skill of the
+// skills folder with the same name stays, and the guide is left out. So is a
+// guide whose front matter says hosted_only: true, which is for the
+// assistants the Portal hosts, and one whose folder's name is not a skill's
+// name as it stands. A guide is refused for whatever a skill is refused for.
+// Each guide left out is listed with its reason, and so is a guide's folder
+// that is a link or whose SKILL.md is not a file; a hidden folder is not read.
+//
+// Summary.Guides names every guide, and Withheld those the kit holds no skill
+// for: the server is told to refuse those names, since a skill of that name
+// from anywhere else is not the guide. OpenCode also offers the skills a
+// project folder holds itself, and of two skills with one name it keeps
+// either. So a guide that such a skill has the name of is withheld as well
+// (InProject), and the dialog names the project's file.
+//
+// OpenCode takes every SKILL.md under a folder of skills for a skill, however
+// deep. One below the top of a skill's or a guide's folder is therefore not
+// copied, and is listed: it would be a skill that nothing here has checked.
 package kit
 
 import (
@@ -40,8 +52,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -83,7 +97,11 @@ type Summary struct {
 	Instructions []string `json:"instructions"` // the files of the instructions folder
 	Skills       []Skill  `json:"skills"`
 	Skipped      []string `json:"skipped"` // what was left out, and why, a line each
-	Stamp        string   `json:"stamp"`   // names the content: the same stamp, the same files
+	// Guides names the guides of the instructions as their folders do, the
+	// way the instructions point at them: those the kit holds as skills and
+	// those it left out.
+	Guides []string `json:"guides,omitempty"`
+	Stamp  string   `json:"stamp"` // names the content: the same stamp, the same files
 	// What a chat with no messages yet shows (starters.go). Not files of the
 	// kit, so not part of its stamp.
 	Welcome string `json:"welcome"`
@@ -92,6 +110,26 @@ type Summary struct {
 
 // Empty says the kit gives the agent nothing.
 func (s Summary) Empty() bool { return !s.Agents && len(s.Instructions) == 0 && len(s.Skills) == 0 }
+
+// Withheld names the guides the kit holds no skill for, in order: the names
+// the agent's server is to refuse as skills. A skill of such a name would
+// come from somewhere else (the project folder, the sandbox) and is not the
+// guide. A name with * or ? is not among them: the server reads a name it
+// refuses as a pattern, and that one would refuse other names too.
+func (s Summary) Withheld() []string {
+	held := map[string]bool{}
+	for _, skill := range s.Skills {
+		held[skill.Name] = true
+	}
+	out := []string{}
+	for _, name := range s.Guides {
+		if !held[name] && !strings.ContainsAny(name, "*?") && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
 
 type builder struct {
 	root    string // the folder being written
@@ -256,20 +294,37 @@ var skippedDirs = map[string]bool{".git": true, "__pycache__": true, ".pytest_ca
 // folder itself, not a link to one, and not a hidden one.
 func skillFolder(e fs.DirEntry) bool { return e.IsDir() && !strings.HasPrefix(e.Name(), ".") }
 
-// hostedOnly says a guide's front matter keeps it for the assistants the
-// Portal hosts: hosted_only: true, or yes or on, which an older YAML reader
-// also takes for true.
-func hostedOnly(head map[string]any) bool {
-	switch value := head["hosted_only"].(type) {
-	case bool:
-		return value
-	case string:
-		switch strings.ToLower(strings.TrimSpace(value)) {
-		case "true", "yes", "on":
-			return true
+// hostedOnly says whether a guide's front matter keeps it for the assistants
+// the Portal hosts. The key is hosted_only, in any case, with a dash or a
+// space for the underscore. True is true, and so are yes, on, y and 1, which
+// other YAML readers take for true; false, no, off, n, 0 and no value are
+// false. Any other value is unclear: the guide may be meant for the Portal
+// alone, so it is not taken.
+func hostedOnly(head map[string]any) (hosted, unclear bool) {
+	key := strings.NewReplacer("-", "_", " ", "_")
+	for name, value := range head {
+		if strings.ToLower(key.Replace(strings.TrimSpace(name))) != "hosted_only" {
+			continue
+		}
+		switch v := value.(type) {
+		case nil:
+		case bool:
+			hosted = hosted || v
+		case int:
+			hosted, unclear = hosted || v == 1, unclear || (v != 0 && v != 1)
+		case string:
+			switch strings.ToLower(strings.TrimSpace(v)) {
+			case "true", "yes", "on", "y", "1":
+				hosted = true
+			case "false", "no", "off", "n", "0", "":
+			default:
+				unclear = true
+			}
+		default:
+			unclear = true
 		}
 	}
-	return false
+	return hosted, unclear && !hosted
 }
 
 // guidesDir is where a kit's guides are, as the instructions name the place.
@@ -279,14 +334,21 @@ const guidesDir = InstructionsDir + "/" + SkillsDir
 // guide says the folder is one of the instructions' own skills folder.
 func (b *builder) skill(dir, folderName string, taken map[string]string, guide bool) error {
 	file, ok := entry(dir, SkillFile, "skill.md")
-	if !ok || !regular(filepath.Join(dir, file)) {
+	if !ok {
 		return nil // not a skill: a folder of something else
 	}
 	label := folderName
 	if guide {
 		label = guidesDir + "/" + folderName // told from a skill's folder of the same name
+		b.summary.Guides = append(b.summary.Guides, folderName)
 	}
 	skip := func(why string) { b.summary.Skipped = append(b.summary.Skipped, label+": "+why) }
+	if !regular(filepath.Join(dir, file)) {
+		if guide {
+			skip("its " + file + " is not a file (a link or a folder), and a kit copies files only")
+		}
+		return nil
+	}
 	data, err := os.ReadFile(filepath.Join(dir, file))
 	if err != nil {
 		skip("its " + file + " could not be read")
@@ -302,8 +364,12 @@ func (b *builder) skill(dir, folderName string, taken map[string]string, guide b
 		raw = folderName
 	}
 	if guide {
-		if hostedOnly(head) {
+		switch hosted, unclear := hostedOnly(head); {
+		case hosted:
 			skip("it is for Portal-hosted assistants (hosted_only)")
+			return nil
+		case unclear:
+			skip("its hosted_only is neither true nor false, so it may be for Portal-hosted assistants only")
 			return nil
 		}
 		// The instructions point at a guide by its folder, so that is the
@@ -331,12 +397,13 @@ func (b *builder) skill(dir, folderName string, taken map[string]string, guide b
 	text := "---\nname: " + quoted(name) + "\ndescription: " + quoted(description) + "\n---\n" + body
 	// A skill that cannot be copied is left out whole; the others are not held
 	// up by it. Only a folder that is too much for a kit ends the build.
-	files, size, sums := b.files, b.bytes, len(b.sums)
+	files, size, sums, skipped := b.files, b.bytes, len(b.sums), len(b.summary.Skipped)
 	leaveOut := func(err error) error {
 		if errors.Is(err, errTooMuch) {
 			return err
 		}
 		b.files, b.bytes, b.sums = files, size, b.sums[:sums]
+		b.summary.Skipped = b.summary.Skipped[:skipped]
 		_ = os.RemoveAll(filepath.Join(b.root, filepath.FromSlash(base)))
 		delete(taken, name)
 		skip("it could not be copied (" + err.Error() + ")")
@@ -363,8 +430,13 @@ func (b *builder) skill(dir, folderName string, taken map[string]string, guide b
 		if !d.Type().IsRegular() || d.Name() == ".DS_Store" {
 			return nil
 		}
-		if filepath.Dir(rel) == "." && strings.EqualFold(d.Name(), SkillFile) {
-			return nil
+		if strings.EqualFold(d.Name(), SkillFile) {
+			if filepath.Dir(rel) != "." {
+				// OpenCode would offer it as a skill of its own, with a name
+				// and a text that nothing here has looked at.
+				skip("its file " + filepath.ToSlash(rel) + " is not copied, since a " + SkillFile + " below the top of a skill's folder would be a skill of its own")
+			}
+			return nil // the one at the top is written above
 		}
 		return b.copyFile(base+"/"+filepath.ToSlash(rel), path)
 	})
@@ -428,11 +500,23 @@ func (b *builder) read(src string) error {
 	}
 	name, ok := entry(filepath.Join(src, instructions), SkillsDir)
 	if !ok || !folder(filepath.Join(src, instructions, name)) {
+		if info, err := os.Stat(filepath.Join(src, instructions, name)); ok && err == nil && info.IsDir() {
+			b.summary.Skipped = append(b.summary.Skipped, guidesDir+": it is a link, and a kit copies no link")
+		}
 		return nil
 	}
 	guides := filepath.Join(src, instructions, name)
 	entries, _ = os.ReadDir(guides)
 	for _, e := range entries {
+		if e.Type()&fs.ModeSymlink != 0 && !strings.HasPrefix(e.Name(), ".") {
+			// The instructions may point at it all the same: it is a guide
+			// the kit does not hold.
+			if info, err := os.Stat(filepath.Join(guides, e.Name())); err != nil || info.IsDir() {
+				b.summary.Guides = append(b.summary.Guides, e.Name())
+				b.summary.Skipped = append(b.summary.Skipped, guidesDir+"/"+e.Name()+": it is a link, and a kit copies no link")
+			}
+			continue
+		}
 		if !skillFolder(e) {
 			continue
 		}
@@ -441,6 +525,162 @@ func (b *builder) read(src string) error {
 		}
 	}
 	return nil
+}
+
+// The places of a project folder where OpenCode (1.19) finds skills of its
+// own accord, beside the folders its configuration names: the project's own
+// configuration folder, and the folders where other agents keep skills. It
+// takes every SKILL.md under them, however deep, by the name its front
+// matter gives.
+var projectSkillPlaces = [][]string{{".opencode", "skill"}, {".opencode", "skills"}, {".claude", "skills"}, {".agents", "skills"}}
+
+// projectSkill is a skill OpenCode finds in a project folder: the name it
+// goes by, and its file's path in the folder.
+type projectSkill struct{ name, path string }
+
+// The most entries of a project's folders of skills looked at: a folder that
+// holds more is not one of skills, and the search ends there.
+const maxProjectEntries = 20000
+
+// projectSkills lists the skills OpenCode finds in a project folder of its
+// own accord, in the order of their paths. It follows links, as OpenCode
+// does; a link to /workspace/... leads into the project folder, as it does in
+// the sandbox.
+func projectSkills(project string) []projectSkill {
+	var out []projectSkill
+	seen := map[string]bool{}
+	left := maxProjectEntries
+	var walk func(dir, rel string)
+	walk = func(dir, rel string) {
+		real, err := filepath.EvalSymlinks(dir)
+		if err != nil || seen[real] {
+			return
+		}
+		seen[real] = true
+		entries, _ := os.ReadDir(dir)
+		for _, e := range entries {
+			if left--; left < 0 {
+				return
+			}
+			full, inner := filepath.Join(dir, e.Name()), path.Join(rel, e.Name())
+			info, err := os.Stat(full)
+			if err != nil && e.Type()&fs.ModeSymlink != 0 {
+				if target, _ := os.Readlink(full); target == "/workspace" || strings.HasPrefix(target, "/workspace/") {
+					full = filepath.Join(project, filepath.FromSlash(strings.TrimPrefix(target, "/workspace")))
+					info, err = os.Stat(full)
+				}
+			}
+			switch {
+			case err != nil:
+			case info.IsDir():
+				walk(full, inner)
+			case info.Mode().IsRegular() && strings.EqualFold(e.Name(), SkillFile):
+				if name, ok := openCodeName(full); ok {
+					out = append(out, projectSkill{name, inner})
+				}
+			}
+		}
+	}
+	for _, place := range projectSkillPlaces {
+		dir, rel, found := project, "", true
+		for _, part := range place {
+			name, ok := entry(dir, part)
+			if !ok {
+				found = false
+				break
+			}
+			dir, rel = filepath.Join(dir, name), path.Join(rel, name)
+		}
+		if found {
+			walk(dir, rel)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].path < out[j].path })
+	return out
+}
+
+// openCodeName is the name OpenCode gives the skill in a file: the name its
+// front matter holds, read as OpenCode reads it. OpenCode takes a value with
+// a colon in it that is not quoted, as a YAML reader does not.
+func openCodeName(file string) (string, bool) {
+	f, err := os.Open(file)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	data := make([]byte, 1<<20) // the front matter is at the start
+	n, _ := f.Read(data)
+	text := string(data[:n])
+	head, _, err := frontMatter(text)
+	if err != nil {
+		head, _, err = frontMatter(colonsQuoted(text))
+	}
+	if err != nil {
+		return "", false
+	}
+	name, ok := head["name"].(string)
+	return name, ok
+}
+
+var (
+	frontBlock = regexp.MustCompile(`^---\r?\n([\s\S]*?)\r?\n---`)
+	topEntry   = regexp.MustCompile(`^([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*(.*)$`)
+)
+
+// colonsQuoted does to a skill's front matter what OpenCode does to one that
+// is not YAML: a value at the top that holds a colon and is not quoted
+// becomes a block of text.
+func colonsQuoted(text string) string {
+	block := frontBlock.FindStringSubmatchIndex(text)
+	if block == nil {
+		return text
+	}
+	var lines []string
+	for _, line := range strings.Split(text[block[2]:block[3]], "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		trimmed := strings.TrimSpace(line)
+		m := topEntry.FindStringSubmatch(line)
+		value := ""
+		if m != nil {
+			value = strings.TrimSpace(m[2])
+		}
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") || line != strings.TrimLeft(line, " \t") || m == nil ||
+			value == "" || value == ">" || value == "|" || strings.HasPrefix(value, `"`) || strings.HasPrefix(value, "'") ||
+			!strings.Contains(value, ":") {
+			lines = append(lines, line)
+			continue
+		}
+		lines = append(lines, m[1]+": |-", "  "+value)
+	}
+	return text[:block[2]] + strings.Join(lines, "\n") + text[block[3]:]
+}
+
+// InProject is what the kit s gives an agent whose project folder is
+// project. OpenCode offers the skills the project folder holds itself beside
+// the kit's, and of two skills with one name it keeps either. So a guide that
+// such a skill has the name of is not offered: it is taken out of the skills,
+// Withheld then names it, and a line says which file of the project has the
+// name.
+func InProject(s Summary, project string) Summary {
+	if len(s.Guides) == 0 {
+		return s
+	}
+	rivals := map[string]bool{}
+	var lines []string
+	for _, found := range projectSkills(project) {
+		if !slices.Contains(s.Guides, found.name) {
+			continue
+		}
+		rivals[found.name] = true
+		lines = append(lines, found.path+": a skill of the project folder has the name of the guide "+found.name+
+			", so the agent is offered neither")
+	}
+	if len(lines) == 0 {
+		return s
+	}
+	s.Skills = slices.DeleteFunc(slices.Clone(s.Skills), func(skill Skill) bool { return rivals[skill.Name] })
+	s.Skipped = append(slices.Clone(s.Skipped), lines...)
+	return s
 }
 
 // stamp names a set of files, each given as "<path>\x00<sha256>".
