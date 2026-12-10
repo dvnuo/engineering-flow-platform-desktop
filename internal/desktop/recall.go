@@ -106,8 +106,13 @@ func (a *App) recallCommand(agent string, args []string) (string, error) {
 	}
 	// The whole conversation or none of it: a part read for the whole would
 	// have what it lacks told to the member as never said.
+	// A conversation the server does not have will not be there on a second
+	// try either.
 	t, err := h.Whole(info.MainSession)
-	if err != nil {
+	switch {
+	case opencode.IsStatus(err, 404):
+		return "", errors.New("the conversation could not be read (the server does not have it): what was said earlier cannot be looked up now")
+	case err != nil:
 		return "", fmt.Errorf("the conversation could not be read just now (%v): try again in a moment", err)
 	}
 	return recall(recallable(t.Messages), args)
