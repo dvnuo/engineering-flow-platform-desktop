@@ -34,6 +34,34 @@ func SkillParts(name, template, arguments, typed string) []map[string]any {
 // handed to it; its value is what the conversation calls the part.
 const NoteMeta = "sparkNote"
 
+// SentMeta is the key of the metadata that marks the text of a message Spark
+// sent at a word other than the member's own (chat.Standing.By: a scheduled
+// run's, an errand's outcome); its value is that word. OpenCode keeps it with
+// the message, so it still says, months later, that the member did not write
+// the message.
+const SentMeta = "sparkSent"
+
+// MarkSent marks a message's parts as sent at the word by (SentMeta), on its
+// first text that is not synthetic: the text the conversation shows. An empty
+// by, the member's own, marks nothing.
+func MarkSent(parts []map[string]any, by string) {
+	if by == "" {
+		return
+	}
+	for _, p := range parts {
+		if synthetic, _ := p["synthetic"].(bool); p["type"] != "text" || synthetic {
+			continue
+		}
+		meta, _ := p["metadata"].(map[string]any)
+		if meta == nil {
+			meta = map[string]any{}
+		}
+		meta[SentMeta] = by
+		p["metadata"] = meta
+		return
+	}
+}
+
 // NoteParts is a message Spark sends that carries somebody's words: shown is
 // the message as the conversation shows it, and body goes with it in a
 // synthetic part, which the model reads and the conversation shows folded

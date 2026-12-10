@@ -2110,12 +2110,15 @@ func (h *Hub) SendNote(by, sessionID, title, shown, body, model, variant string)
 
 // prompt sends a message's parts. A message sent while a turn runs joins it:
 // OpenCode keeps it at once and the agent reads it when it has finished the
-// step it is on.
+// step it is on. One sent at a word other than the member's carries the word
+// (opencode.MarkSent), so that what reads the conversation later does not
+// take it for the member's.
 func (h *Hub) prompt(ctx context.Context, sessionID, by string, alone bool, parts []map[string]any, model, variant string) error {
 	turn, running, err := h.begin(sessionID, by, alone)
 	if err != nil {
 		return err
 	}
+	opencode.MarkSent(parts, by)
 	if err := h.oc.PromptParts(ctx, sessionID, parts, model, variant); err != nil {
 		if !running {
 			h.settle(sessionID, turn)

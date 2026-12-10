@@ -196,16 +196,35 @@ func recallable(messages []opencode.Message) []recalled {
 		}
 		who := "you"
 		if m.Role == "user" {
-			who = "the member"
-			for _, p := range m.Parts {
-				if p.Type == "note" {
-					who = "Spark, with another assistant's reply"
-				}
-			}
+			who = sentBy(m)
 		}
 		list = append(list, recalled{n: len(list) + 1, when: m.Created, who: who, text: text, lower: recallLower(text)})
 	}
 	return list
+}
+
+// sentBy says who a message of the user's side is from. Spark's own carry
+// the word they were sent at (opencode.SentMeta); a message sent before Spark
+// marked them is the member's, unless it carries another assistant's reply.
+func sentBy(m opencode.Message) string {
+	by := ""
+	for _, p := range m.Parts {
+		if p.Type == "note" {
+			return "Spark, with another assistant's reply"
+		}
+		if p.By != "" {
+			by = p.By
+		}
+	}
+	switch {
+	case by == "":
+		return "the member"
+	case strings.HasPrefix(by, "run:"):
+		return "Spark, for a schedule"
+	case by == byErrand:
+		return "Spark, of an errand"
+	}
+	return "Spark"
 }
 
 // recallWords are the words looked for: in lower case, each once, without

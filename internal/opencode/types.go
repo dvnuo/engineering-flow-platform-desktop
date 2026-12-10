@@ -92,6 +92,9 @@ type Part struct {
 	Todos []Todo `json:"todos,omitempty"`
 	// Steps is what a subagent the task tool started has done so far.
 	Steps []Step `json:"steps,omitempty"`
+	// By is, for the text of a message Spark sent, at whose word it sent it
+	// (SentMeta); empty for what the member wrote.
+	By string `json:"by,omitempty"`
 }
 
 // Todo is one item of the agent's to-do list.
@@ -373,6 +376,9 @@ func ParsePart(p obj) (part Part, ok bool) {
 		}
 		part.Type = kind
 		part.Text = str(p, "text")
+		if kind == "text" {
+			part.By = str(asObj(p["metadata"]), SentMeta)
+		}
 		return part, true
 	case "tool":
 		part.Type = "tool"
