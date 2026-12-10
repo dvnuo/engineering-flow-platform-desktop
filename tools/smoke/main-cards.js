@@ -46,6 +46,25 @@
     await until('the turn of "' + text.slice(0, 30) + '" to end', idle);
   };
   const lastReply = () => all('.thread .msg.assistant').pop();
+  /** Counts the calls the page makes of a method of the Go side (here the stand-in's); the calls' arguments, as they were. */
+  const tap = (method) => {
+    const app = window.go.desktop.App;
+    const real = app[method].bind(app);
+    const calls = [];
+    app[method] = (...args) => {
+      calls.push(args);
+      return real(...args);
+    };
+    return calls;
+  };
+  /** Types into a field as the member does: React hears it. */
+  const fill = (el, text) => {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, text);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const { translate } = await import('/src/i18n/index.ts');
+  const words = (key) => translate(getState().lang, key);
 
   const checks = {
     // A message Spark sent (an errand's outcome, with the other assistant's
@@ -67,6 +86,33 @@
       expect(!reply?.querySelector('[data-action="regenerate"]'), 'regenerate: not offered under the reply to a message Spark sent',
         [...(reply?.querySelectorAll('.msg-foot [data-action]') ?? [])].map((b) => b.getAttribute('data-action')).join(','));
       expect(!turnOf?.querySelector('[data-action="message-edit"]'), 'regenerate: Spark\'s message cannot be edited either');
+    },
+
+    // The member's own note under "Kept for you": on a Mac, WebKit sends the
+    // Enter that takes an input method's candidate after the composition has
+    // ended, with isComposing false and keyCode 229. That Enter keeps nothing
+    // and leaves the field open, as does the Escape that closes a candidate list.
+    async notekeys() {
+      await until('the list column of the main assistant', () => all('.pane .side-label button').find((b) => b.getAttribute('aria-label') === words('notesAdd')));
+      const adds = tap('AddNote');
+      all('.pane .side-label button').find((b) => b.getAttribute('aria-label') === words('notesAdd')).click();
+      const field = await until('the note field', () => one('.note-write textarea'));
+      fill(field, '以后发票都寄到');
+      await sleep(100);
+      const key = (k, code) => one('.note-write textarea')?.dispatchEvent(new KeyboardEvent('keydown', { key: k, keyCode: code, bubbles: true, cancelable: true }));
+      key('Enter', 229);
+      await sleep(400);
+      expect(adds.length === 0 && one('.note-write textarea')?.value === '以后发票都寄到', 'notekeys: the Enter that takes a candidate keeps no note and leaves the field as it was',
+        JSON.stringify({ calls: adds.map((a) => a[0]), field: one('.note-write textarea')?.value ?? 'closed' }));
+      key('Escape', 229);
+      await sleep(200);
+      expect(!!one('.note-write textarea'), 'notekeys: the Escape that closes a candidate list leaves the field open');
+      fill(one('.note-write textarea'), '以后发票都寄到财务部');
+      await sleep(100);
+      key('Enter', 13);
+      await until('the note to be kept', () => adds.length === 1 && !one('.note-write textarea'), 10000).catch(() => false);
+      expect(adds.length === 1 && adds[0][0] === '以后发票都寄到财务部' && !one('.note-write textarea'), 'notekeys: an Enter of its own keeps the note and closes the field',
+        JSON.stringify({ calls: adds.map((a) => a[0]) }));
     },
   };
 
