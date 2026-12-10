@@ -104,7 +104,7 @@ func TestWhatMayNotBecomeANote(t *testing.T) {
 		"My API key is " + standInAPIKey,
 		"The deploy password is " + standInPassword,
 		"github token: " + standInToken,
-		"密码是 " + standInPassword,
+		"密码是 " + standInSigned,
 		"Use " + standInAccessKey + " for uploads",
 		"session = " + standInRun,
 	} {
