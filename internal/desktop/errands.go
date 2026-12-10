@@ -178,8 +178,8 @@ func (a *App) assistantBuiltin(agent string) hosttools.Builtin {
 
 func (a *App) assistantCommand(agent string, c hosttools.BuiltinCall) (string, error) {
 	sub, rest := c.Args[0], c.Args[1:]
-	if !a.isMain(agent) {
-		return "", errors.New("only the member's main assistant hands work to the others")
+	if err := a.mainOnly(agent, "only the member's main assistant hands work to the others"); err != nil {
+		return "", err
 	}
 	switch sub {
 	case "list":
