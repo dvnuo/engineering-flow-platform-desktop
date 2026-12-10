@@ -230,3 +230,46 @@ func TestAPasswordInsideAnAddressIsACredential(t *testing.T) {
 		t.Fatalf("the address on the Portal after another field was saved: %s %v", raw, err)
 	}
 }
+
+// The name of a new card is a value the main assistant gives, as a field's
+// is: one with the shape of a credential is not kept as a card's name, in
+// the file, on the page and then on the Portal, and the refusal does not say
+// it back. The same word given for a card that is not there is not said back
+// either.
+func TestACardIsNotNamedByACredential(t *testing.T) {
+	a := connectorApp(t)
+	const token = "ghp_abcdefghijklmnopqrstuvwxyz0123"
+	for _, args := range [][]string{
+		{"--add", token, "url=https://ops.demo.example"},
+		{"--add", "jira/" + token, "url=https://ops.demo.example"},
+		{"--add", token, "name=" + token, "url=https://ops.demo.example"},
+		{"--add", "https://bob:Winter2024!@ops.demo.example"},
+		{"--card", token, "url=https://ops.demo.example"},
+		{"--remove", token},
+	} {
+		out, errs, code := runConnector(t, a, append([]string{"propose", "jira"}, args...)...)
+		if code == 0 || !strings.Contains(errs, "what was given as the card's name looks like a") || !strings.Contains(errs, "a credential is never part of a command") ||
+			!strings.Contains(errs, "Nothing was proposed") || strings.Contains(out+errs, "ghp_") || strings.Contains(out+errs, "Winter2024") {
+			t.Errorf("%v: %q %q %d", args, out, errs, code)
+		}
+	}
+	if list := a.ListConnectorProposals(); len(list) != 0 {
+		t.Fatalf("something was proposed: %+v", list)
+	}
+	// A name that is a name, and a card that is not there by a plain name.
+	if p := proposed(t, a, "jira", "--add", "ops", "url=https://ops.demo.example"); p.Card != "ops" || p.CardDo != "add" {
+		t.Fatalf("a new card: %+v", p)
+	}
+	if _, errs, code := runConnector(t, a, "propose", "jira", "--card", "nowhere", "url=https://x.example"); code == 0 || !strings.Contains(errs, "jira has no card nowhere; its cards are: main") {
+		t.Errorf("a card that is not there: %q", errs)
+	}
+	// A card the member named so on the Portal is a card like any other.
+	if _, err := a.SaveConnector("jira", map[string]any{"rows": map[string]any{"jira": []any{map[string]any{
+		"key": map[string]any{}, "values": map[string]any{"enabled": true, "name": "AKIAIOSFODNN7EXAMPLE", "url": "https://odd.demo.example", "username": ""},
+	}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if p := proposed(t, a, "jira", "--card", "AKIAIOSFODNN7EXAMPLE", "url=https://odd2.demo.example"); p.Card != "AKIAIOSFODNN7EXAMPLE" || len(p.Fields) != 1 {
+		t.Fatalf("a card of the Portal's by its name: %+v", p)
+	}
+}

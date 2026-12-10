@@ -811,6 +811,13 @@ func (a *App) fillProposal(p *store.ConnectorProposal, form connectorForm, args 
 		}
 		p.List, p.Card, fields = list.Name, card, list.Fields
 		values, stored = map[string]any{}, map[string]bool{}
+		// A name the form has no card of is the assistant's own word, as a
+		// field's value is: with the shape of a credential it is not kept as
+		// a new card's name, and not said back.
+		if what := secretIn(card); found < 0 && what != "" {
+			return fmt.Errorf("what was given as the card's name looks like %s, and a credential is never part of a command: "+
+				"the member types it on the card. Nothing was proposed", what)
+		}
 		switch {
 		case args.has("add"):
 			if found >= 0 {
