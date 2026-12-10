@@ -181,6 +181,8 @@ func TestTheMainAssistantIsToldWhatTheMemberCallsEach(t *testing.T) {
 	for _, want := range []string{
 		"- `hand` (the member calls it “账单助手”), for the project folder",
 		"The member may call an assistant by either name: in commands write the first, as in `efp assistant send hand`.",
+		"A name they use that is neither, write as they said it",
+		"tell the member that no assistant has that name and ask which one they mean",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("after the rename the note does not say %q:\n%s", want, got)
@@ -291,8 +293,11 @@ func TestEfpAssistantTakesADisplayName(t *testing.T) {
 		t.Fatal(err)
 	}
 	errs = refusal("send", "nobody", "Do it")
-	if !strings.Contains(errs, `the member has no assistant named "nobody"; they have hand (the member calls it “Invoices”).`) {
-		t.Errorf("the refusal of an unknown one: %s", errs)
+	for _, want := range []string{`the member has no assistant named "nobody"; they have hand (the member calls it “Invoices”).`,
+		"tell them that no assistant has that name and ask which one they mean, rather than choose one yourself"} {
+		if !strings.Contains(errs, want) {
+			t.Errorf("the refusal of an unknown one does not say %q: %s", want, errs)
+		}
 	}
 	// The main assistant by what the member calls it is the main assistant.
 	if _, err := a.SetAgentTitle("lead", "Chief"); err != nil {

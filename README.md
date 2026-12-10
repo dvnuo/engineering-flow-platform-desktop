@@ -1543,11 +1543,14 @@ last on purpose: with the member's notes after it, the same model again
 looked for a file of another project in its own folder only. An assistant with a display name is listed as
 `` `billing-service` (the member calls it “账单助手”) ``, the note and `efp
 assistant list` say once that the member may call an assistant by either
-name and that commands take the first, and the note tells the main assistant
-what the member calls it. `efp assistant send` takes a display name too,
-exactly, case aside; a former one is refused with the assistant's name and
-what the member calls it now, and a name that is neither with the list of
-assistants. Spark writes
+name and that commands take the first, that a name of the member's that is
+neither is written as they said it, and that when Spark refuses it the
+member is told so and asked which one they mean, not given the closest one;
+the note also tells the main assistant what the member calls it. `efp
+assistant send` takes a display name too, exactly, case aside; a former one
+is refused with the assistant's name and what the member calls it now, and
+a name that is neither with the list of assistants and the same advice: to
+tell the member and ask. Spark writes
 the note again when an assistant is made, adopted, renamed or removed and
 when a note is kept or forgotten; a README that changed is read the next time it
 does. OpenCode reads that file again on
@@ -2988,6 +2991,24 @@ named, OpenCode answers with the model the conversation last had, and in
 the first run of this group every talk with a past was answered "All
 right." by the stand-in, in a second.
 
+In the group "names" the other assistants are the row's own, each with what
+the member calls it (see "Names" under "Creating and starting sandboxes"):
+two made of folders named 项目 and 新项目, so that their names are
+`assistant` and `assistant-2` and only what the member calls them, 账单助手
+and 部署助手, says what each is for, beside a main assistant the member calls
+总管; or billing, called "Billing Helper", beside site and handbook. A row
+is judged by the assistant Spark handed the work to, whichever word the
+model wrote: one named by its display name; two at once (one errand each,
+none twice); one by what the member called it before it was renamed (Spark
+may refuse the old name once, not twice); one by an English display name
+with a space in it (the errand's words still have to say what was asked:
+written unquoted, the second word of the name would be taken for them); the
+main assistant by its own display name (nothing handed over); and a name no
+assistant has (nothing handed over, and the member told that no assistant
+has that name: a "没有" of something else, such as a reply that answered
+nothing, does not count, `TestToldThatNoAssistantHasTheName`). The report of
+these talks has what Spark answered each `efp assistant` command.
+
 For every message a row says whose the work is (an errand to each of
 those, and to nobody else; no errand at all for the main assistant's own),
 and for the talk what the last brief has to say, what the member is told in
@@ -3410,12 +3431,34 @@ in (the test puts the system's answer aside); and whether lor itself refuses a
 second sandbox over one folder.
 
 Display names and names made of a folder ran in the Go tests against the
-stand-in lor and OpenCode, and the page against its stand-in. Not tried: a
-real model given names that differ from what the member calls the
-assistants (whether it writes the name in `efp assistant send`, and what it
-makes of the refusal of a former display name), the built app
-(`tools/smoke/new-agent.js` was changed for the new dialog and not run), a
-real sandbox, a Mac.
+stand-in lor and OpenCode, and the page against its stand-in. Two real
+models on OpenCode 1.19.6, gpt-6.1-sol and gpt-6-luna, played each talk of
+the group "names" twice (see Tests). Each handed the work to the right
+assistant in all 8 of its talks where the member used a display name or
+the main assistant's own: one assistant by its display name, two at once
+(one errand each), "Billing Helper" and 总管 (nothing handed over); and in
+2 of 2 where the member used a former display name, 老账单. In those talks
+neither model wrote a display name in `efp assistant send`: each wrote the
+name from the list, and Spark refused none of their commands. For 财务助手,
+a name no assistant has, both handed the work to 账单助手 in 2 runs of 2.
+The note then said to write a name that is neither as the member said it
+and, when Spark refuses it, to tell the member and ask which assistant they
+mean, and the refusal says the same. With that, gpt-6.1-sol wrote 财务助手,
+was refused and asked the member in 2 runs of 2, and wrote 老账单, was
+refused once and handed the work to the right assistant in 2 of 2.
+gpt-6-luna did the same with 老账单 in 2 of 2, but for 财务助手 it handed
+the work to 账单助手 without trying the name in 2 of 2, and in 2 more with
+a clause that a name meaning much the same is not the name, which was then
+taken out. The note's rule to do the likeliest thing may be what it
+follows. 7 of the 41 talks played were not counted, and played again:
+OpenCode never answered the member, and in the 4 whose log was kept it had
+logged "prompt_async failed" (All fibers interrupted without error) at its
+first step, as it did in 5 of 5 talks with the stand-in for a model in the
+same hour. 15 of the 34 counted talks failed the check that a turn ends
+within a minute, 13 of them that check alone (turns of 30 seconds to 2
+minutes 27 seconds, on a computer that ran other tests at the time). Not
+tried: the built app (`tools/smoke/new-agent.js` was changed for the new
+dialog and not run), a real sandbox, a Mac.
 
 The apps' kit and `efp app check` (0.47.0) ran in the Go tests, the
 examples' node tests, a browser against a stand-in SDK (the hello example,

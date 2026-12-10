@@ -166,11 +166,17 @@ func calledNote(agent store.Agent) string {
 	return " (the member calls it “" + agent.Title + "”)"
 }
 
-// eitherName is the sentence that goes with a list of assistants some of
-// which have a display name: which name a command takes. example is the
-// name of one of them.
+// eitherName is what goes with a list of assistants some of which have a
+// display name: which name a command takes, and what to do with a name that
+// is neither. example is the name of one of them. Without the last two
+// sentences both real models handed what the member asked of a "财务助手"
+// they do not have to the "账单助手"; with them the larger one tried the
+// name and asked the member, the smaller one still did not (see "Not
+// verified yet" in the README).
 func eitherName(example string) string {
-	return "The member may call an assistant by either name: in commands write the first, as in `efp assistant send " + example + "`."
+	return "The member may call an assistant by either name: in commands write the first, as in `efp assistant send " + example + "`. " +
+		"A name they use that is neither, write as they said it: Spark knows what they called each assistant before. " +
+		"When Spark refuses it, tell the member that no assistant has that name and ask which one they mean: do not hand the work to the one that seems closest."
 }
 
 // titledAmong is the name of the first of the assistants, but main, that has
@@ -244,5 +250,7 @@ func notCalled(agents []store.Agent, main, word string) error {
 	if len(names) == 0 {
 		return fmt.Errorf("the member has no assistant named %q; efp assistant list shows them", word)
 	}
-	return fmt.Errorf("the member has no assistant named %q; they have %s. efp assistant list says more of each", word, strings.Join(names, ", "))
+	return fmt.Errorf("the member has no assistant named %q; they have %s. "+
+		"If that is what the member called it, tell them that no assistant has that name and ask which one they mean, rather than choose one yourself. "+
+		"efp assistant list says more of each", word, strings.Join(names, ", "))
 }
