@@ -3,7 +3,7 @@ import { api, type AgentView, type Attachment, type Command, type Errand, type M
 import {
   abort, againOf, agentOf, asSent, asTyped, asWritten, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, loadTranscript, mainShown,
   openDialog, openErrand, openWindow, redoChat, rejectQuestion,
-  replyPermission, replyQuestion, resend, resendFrom, sessionTitle, shownMessages, splitAttachments, togglePanel, useStore, useT, type Chat,
+  replyPermission, replyQuestion, resend, resendFrom, sessionTitle, shownMessages, shownOf, splitAttachments, togglePanel, useStore, useT, type Chat,
   type Pending,
 } from '../../store';
 import {
@@ -26,6 +26,7 @@ import { useMobileOn } from '../panel/Mobile';
 import { Starters, useStarters, Welcome } from './Starters';
 import { previewClick } from '../panel/Preview';
 import { stateLabel } from '../agents/Sidebar';
+import { shownName, whoIs } from '../../names';
 import { DiffView, Markdown, Reasoning, TodoCard, ToolRow, useToolLabel, WorkGroup } from './Tools';
 import { ProposalCard, ScheduleNote, useProposals } from '../schedules/Proposal';
 import { ConnectorNote, ConnectorProposalCard, useConnectorProposals } from '../connectors/Proposal';
@@ -67,7 +68,7 @@ export function ChatView() {
                 <h1>{t('greeting')}</h1>
                 {starters.welcome && <Welcome agent={agent.name} text={starters.welcome} />}
                 {agent.main && <p className="home-sub">{t('mainGreeting')}</p>}
-                <p className="home-sub">{t('greetingSub', { agent: agent.name, folder: agent.workspace })}</p>
+                <p className="home-sub">{t('greetingSub', { agent: shownName(agent), folder: agent.workspace })}</p>
                 <Composer key={`${agentName}\n`} agent={agent} chat={chat} session="" />
                 <Starters key={agentName} agent={agent} cards={starters.cards} />
               </div>
@@ -104,9 +105,9 @@ export function Header({ title, agent, session }: { title: string; agent?: Agent
       <span className="grow" />
       {agent && (
         <>
-          <div className={`pill ${agent.state}`} title={agent.state === 'error' ? agent.detail : agent.workspace}>
+          <div className={`pill ${agent.state}`} title={agent.state === 'error' ? agent.detail : `${whoIs(agent)}\n${agent.workspace}`}>
             <span className={`dot ${agent.state}`} />
-            <span className="pill-name">{agent.name}</span>
+            <span className="pill-name" data-agent={agent.name}>{shownName(agent)}</span>
             <span className="pill-state">{t(stateLabel(agent))}</span>
           </div>
           {(agent.state === 'stopped' || agent.state === 'error') && agent.sandbox !== 'missing' && (
@@ -1107,6 +1108,7 @@ function cardKeys(e: KeyEvent<HTMLElement>, escape: () => void) {
 function ErrandWaits({ errand }: { errand: Errand }) {
   const t = useT();
   const chat = useStore((s) => chatOf(s, errand.agent, errand.session));
+  const who = useStore((s) => shownOf(s, errand.agent));
   const [sent, setSent] = useState('');
   // What it asks is in its conversation: read, when this window has not yet.
   useEffect(() => {
@@ -1117,10 +1119,10 @@ function ErrandWaits({ errand }: { errand: Errand }) {
     void replyPermission(id, response, errand).finally(() => setSent(''));
   };
   return (
-    <div className="permission errand-waits" role="group" aria-label={t('errandWaits', { name: errand.agent })} data-errand={errand.id}>
+    <div className="permission errand-waits" role="group" aria-label={t('errandWaits', { name: who })} data-errand={errand.id}>
       <div className="permission-head">
         <IconSparkles size={16} />
-        <b>{t('errandWaits', { name: errand.agent })}</b>
+        <b>{t('errandWaits', { name: who })}</b>
       </div>
       <div className="permission-text">{t('errandWaitsFor', { title: errand.title })}</div>
       {chat.permissions.map((p) => (

@@ -10,6 +10,7 @@ import {
   type Session, type ToolsStatus, type UpdateState, type WindowTarget,
 } from '../api';
 import { systemLang, translate, type Key, type Lang } from '../i18n';
+import { nameAmong } from '../names';
 
 /** A message the user sent that the server has not echoed back yet. */
 export interface Pending {
@@ -71,6 +72,7 @@ export type Dialog =
   | { kind: 'new-agent' }
   | { kind: 'adopt'; name: string; fields: Record<string, string> }
   | { kind: 'remove-agent'; name: string; sandbox: string }
+  | { kind: 'rename-agent'; name: string }
   | { kind: 'main-assistant'; name: string; leave?: true }
   | { kind: 'kit'; name: string }
   | { kind: 'delete-session'; agent: string; session: Session }
@@ -365,6 +367,12 @@ export function updateChat(agent: string, session: string, change: (c: Chat) => 
 export function agentOf(s: State, name: string): AgentView | undefined {
   return s.agents.find((a) => a.name === name);
 }
+
+/** What the page calls the assistant named name: its display name, else the name (names.ts). */
+export const shownOf = (s: State, name: string) => nameAmong(s.agents, name);
+
+/** That, now: for what is said once, such as a note. */
+export const shown = (name: string) => shownOf(state, name);
 
 let toastId = 0;
 

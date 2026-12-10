@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent, type ReactNode } from 'react';
-import { dismissToast, useStore, useT } from '../store';
+import { agentOf, dismissToast, useStore, useT } from '../store';
+import { fixedName, shownName } from '../names';
 import { IconAlert, IconChevron, IconX } from '../icons';
 
 export interface MenuItem {
@@ -417,3 +418,13 @@ export function useShown(picked: boolean) {
 }
 
 export { copyText } from '../clipboard';
+
+/**
+ * An assistant as the member calls it, with its fixed name beside it in muted
+ * text when that differs: for where which assistant it is matters.
+ */
+export function AgentShown({ name }: { name: string }) {
+  const agent = useStore((s) => agentOf(s, name));
+  if (!agent || !fixedName(agent)) return <>{agent ? shownName(agent) : name}</>;
+  return <>{shownName(agent)} <span className="muted">{agent.name}</span></>;
+}
