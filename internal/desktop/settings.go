@@ -105,6 +105,9 @@ func (a *App) Environment() Environment {
 func (a *App) SaveSettings(s store.Settings) (Environment, error) {
 	s.LorPath = strings.TrimSpace(s.LorPath)
 	s.WorkspaceRoot = strings.TrimSpace(s.WorkspaceRoot)
+	if s.OnClose != store.CloseBackground && s.OnClose != store.CloseQuit {
+		s.OnClose = store.CloseAsk
+	}
 	portal, err := portalapi.Normalize(s.PortalURL)
 	if err != nil {
 		return a.Environment(), err

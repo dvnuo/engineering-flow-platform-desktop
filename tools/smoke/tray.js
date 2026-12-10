@@ -1,9 +1,11 @@
-// Closing the window in the built app (run.ps1 -Script tray.js): with no
-// schedule on, Spark goes to the notification area instead of ending; a reply
-// being written goes on there and its end comes as a notification titled with
-// the conversation; so does an assistant asking for a permission; a click on
-// the icon opens the window again and takes the icon away; closed again, the
-// icon is back.
+// Closing the window in the built app (run.ps1 -Script tray.js): Spark asks
+// whether to go on in the notification area or quit, and says a reply is being
+// written; Escape keeps the window. Kept running, a reply being written goes
+// on there and its end comes as a notification titled with the conversation;
+// so does an assistant asking for a permission; a click on the icon opens the
+// window again and takes the icon away; closed again and asked again, the
+// answer is kept ("Don't ask again"), and the next close asks nothing. Last,
+// with asking chosen again in Settings, Quit ends Spark.
 (async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   while (!(window.go && window.go.desktop && window.go.desktop.Smoke)) await sleep(100);
@@ -47,11 +49,26 @@
     await report('schedules on: ' + on.length + ', ' + (await shown()));
     expect(on.length === 0, 'no schedule on');
 
-    // A turn under way when the window is closed.
+    // Closed: Spark asks. Escape keeps the window, longer than Spark waits
+    // for the page to show the question.
+    one('.window-controls button.close').click();
+    await until('the question', () => one('.close-ask'), 10000);
+    expect(!one('[data-close-running]'), 'no reply named while none is written');
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await until('the question to go', () => !one('.close-ask'), 5000);
+    await sleep(4000);
+    expect(/window=true tray=false/.test(await shown()), 'the window stays after Escape');
+
+    // A turn under way when the window is closed: asked again, and the reply named.
     type('hello from the tray smoke');
     enter();
     await until('the turn to start', () => !idle(), 20000);
     one('.window-controls button.close').click();
+    const asked = await until('the question again', () => one('.close-ask'), 10000);
+    await report('asked: ' + asked.innerText.replace(/\n+/g, ' / '));
+    expect(one('[data-close-running]') && one('[data-close-running]').dataset.closeRunning === '1', 'the reply being written is named');
+    await shot('t0-asked');
+    one('[data-action=close-background]').click(); // this time only
     await until('the icon', async () => /window=false tray=true/.test(await shown()), 20000);
     await report('closed while busy: ' + (await shown()));
     await until('the turn to end out of sight', () => all('.msg.assistant .md').length > 0 && idle(), 120000);
@@ -89,13 +106,43 @@
     await report('notifications while shown: ' + ((await told()) - before));
     expect((await told()) === before, 'nothing told while the window was shown');
 
+    // Asked again, as the last answer was for that time only; now it is kept.
     one('.window-controls button.close').click();
+    await until('the question once more', () => one('.close-ask'), 10000);
+    one('[data-field=close-remember] input').click();
+    one('[data-action=close-background]').click();
     await until('the icon again', async () => /window=false tray=true/.test(await shown()), 20000);
-    await report('closed again: ' + (await shown()));
+    await report('closed again: ' + (await shown()) + ', kept: ' + (await app.Environment()).settings.onClose);
+    expect((await app.Environment()).settings.onClose === 'background', 'the answer kept');
     expect(await smoke.ClickTray(), 'the icon again');
     await until('the window again', async () => /window=true tray=false/.test(await shown()), 20000);
+
+    // Kept: the next close asks nothing.
+    one('.window-controls button.close').click();
+    await until('the icon a third time', async () => /window=false tray=true/.test(await shown()), 20000);
+    expect(!one('.close-ask'), 'nothing asked once the answer was kept');
+    expect(await smoke.ClickTray(), 'the icon a third time');
+    await until('the window a third time', async () => /window=true tray=false/.test(await shown()), 20000);
+
+    // Settings shows the answer, and asking again is chosen there.
+    one('[data-nav=settings]').click();
+    await until('the setting', () => one('[data-setting=on-close] [role=radio][aria-checked=true]'), 10000);
+    const picked = one('[data-setting=on-close] [role=radio][aria-checked=true]').dataset.value;
+    await report('Settings says: ' + picked);
+    expect(picked === 'background', 'Settings shows the kept answer');
+    one('[data-setting=on-close] [role=radio][data-value=""]').click();
+    await until('asking again', async () => (await app.Environment()).settings.onClose === '', 10000);
+    one('[data-action=settings-done]').click();
+    await sleep(500);
+
+    // Quit ends Spark. The runner then finds no icon to quit from, and no
+    // Spark left: "quit from the icon's menu: False", "still running ...: 0".
+    one('.window-controls button.close').click();
+    await until('the question to quit from', () => one('[data-action=close-quit]'), 10000);
     await report('PASSED');
+    await report('quitting from the question');
     await report('DONE');
+    one('[data-action=close-quit]').click();
   } catch (e) {
     await report('FAILED ' + (e && e.message ? e.message : e));
     await shot('failed');

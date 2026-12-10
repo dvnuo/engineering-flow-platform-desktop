@@ -19,6 +19,7 @@ import { ChatView, Header } from './components/chat/Chat';
 import { DialogHost, Welcome } from './components/frame/Dialogs';
 import { Toasts } from './components/Common';
 import { WindowControls } from './components/frame/Window';
+import { CloseAsk } from './components/frame/CloseAsk';
 
 /** What each view of the rail shows: its list column, and the page the list opens. */
 const panes: Record<View, ComponentType> = {
@@ -167,6 +168,7 @@ export default function App() {
         <DropHint />
       </main>
       <DialogHost />
+      <CloseAsk />
       <Toasts />
       <WindowControls />
     </div>

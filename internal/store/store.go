@@ -26,7 +26,16 @@ type Settings struct {
 	NoBrowser     bool   `json:"noBrowser"`     // assistants may not use the browser beside their conversation
 	NoPhones      bool   `json:"noPhones"`      // assistants may not reach the phones plugged into this computer (efp phone)
 	StartAtSignIn bool   `json:"startAtSignIn"` // Spark starts in the background when the member signs in to the computer
+	OnClose       string `json:"onClose"`       // what closing the window does on Windows: CloseAsk, CloseBackground or CloseQuit
 }
+
+// What closing Spark's window does on Windows (Settings.OnClose). A Mac keeps
+// its own way: the red button hides Spark, and Quit ends it.
+const (
+	CloseAsk        = ""           // the member is asked each time
+	CloseBackground = "background" // Spark goes on in the notification area
+	CloseQuit       = "quit"       // Spark ends
+)
 
 // Where an agent's instructions and skills come from.
 const (

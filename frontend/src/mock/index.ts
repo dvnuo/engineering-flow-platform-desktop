@@ -40,7 +40,7 @@ import { samplePage, trialPage } from './pages';
 export let settings: Settings = {
   lorPath: query.get('lor') === 'missing' ? '' : lorAt,
   workspaceRoot: 'C:\\workspace', demo: false, language: query.get('lang') ?? '', theme: query.get('theme') ?? '',
-  portalUrl: '', noBrowser: false, noPhones: false, startAtSignIn: false,
+  portalUrl: '', noBrowser: false, noPhones: false, startAtSignIn: false, onClose: '',
 };
 
 let appVersion = '0.31.1';
@@ -1068,7 +1068,14 @@ const mock: Api = {
   },
   async SaveSettings(s) {
     if (s.lorPath && !/(\.exe|\/lor)$/i.test(s.lorPath)) throw `${s.lorPath} is not a file`;
-    settings = { ...s };
+    settings = { ...s, onClose: s.onClose === 'background' || s.onClose === 'quit' ? s.onClose : '' };
+    return environment();
+  },
+  async CloseAsked() {},
+  async CloseChoice(choice, remember) {
+    if ((choice === 'background' || choice === 'quit') && remember) settings = { ...settings, onClose: choice };
+    // A browser has no window to hide or end: the console says what the app would do.
+    if (choice) console.info(`[mock] closing the window: ${choice}`);
     return environment();
   },
   async PickLor() { return lorAt; },
@@ -1691,6 +1698,11 @@ export function installMock() {
   Object.assign(window, {
     go: { desktop: { App: mock, ...(single ? { Window: { Opened: opened, Shows: async () => undefined, Call: call } } : {}) } },
     runtime: {
+      // The close button: asked, as in the app, unless the member chose once for all.
+      Quit() {
+        if (settings.onClose) console.info(`[mock] closing the window: ${settings.onClose}`);
+        else emit('window:close-ask', null);
+      },
       EventsOn(event: string, handler: Handler) {
         let set = handlers.get(event);
         if (!set) handlers.set(event, (set = new Set()));

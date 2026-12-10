@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"engineering-flow-platform-spark/internal/chat"
@@ -35,8 +36,18 @@ type Smoke struct{}
 // reporting keeps the lines of the report whole, from the page and from Go.
 var reporting sync.Mutex
 
+// scriptDone is set when the script reported DONE: the runner (run.ps1) then
+// closes the window and quits Spark from its icon, and closing asks nothing.
+var scriptDone atomic.Bool
+
+// smokeClosing says that closing the window is the runner's, after the script.
+func smokeClosing() bool { return scriptDone.Load() }
+
 // Report appends one line to the report file.
 func (s *Smoke) Report(line string) {
+	if line == "DONE" {
+		scriptDone.Store(true)
+	}
 	reporting.Lock()
 	defer reporting.Unlock()
 	f, err := os.OpenFile(os.Getenv("EFP_DESKTOP_SMOKE_REPORT"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)

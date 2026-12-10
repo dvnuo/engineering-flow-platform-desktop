@@ -151,6 +151,8 @@
 
     // The window closed: the app's task still runs in its hidden frame, and the cron comes due.
     one('.window-controls button.close').click();
+    await until('the question on closing', () => one('[data-action=close-background]'), 10000);
+    one('[data-action=close-background]').click();
     await sleep(3000);
     await report('after close: page visibility=' + document.visibilityState);
     const hello = await listed('Write hello.txt');
