@@ -3488,7 +3488,7 @@ both for one (all of these rest on `os.SameFile`); a drive that is not plugged
 in (the test puts the system's answer aside); and whether lor itself refuses a
 second sandbox over one folder.
 
-Display names and names made of a folder ran in the Go tests against the
+Display names and names made of a folder (0.58.0) ran in the Go tests against the
 stand-in lor and OpenCode, and the page against its stand-in. Two real
 models on OpenCode 1.19.6, gpt-6.1-sol and gpt-6-luna, played each talk of
 the group "names" twice (see Tests). Each handed the work to the right
