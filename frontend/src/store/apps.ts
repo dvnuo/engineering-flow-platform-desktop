@@ -106,9 +106,11 @@ export async function loadMaking() {
  */
 function handTo(agent: string, text: string) {
   const a = agentOf(state, agent);
-  const session = a?.managed && a.main ? a.mainSession : '';
+  const main = !!a?.managed && a.main;
+  const session = main ? a.mainSession : '';
   const key = chatKey(agent, session);
-  const draft = session ? state.drafts[key] : undefined;
+  // Before it has a conversation, the main assistant's one place to write is its new one.
+  const draft = main ? state.drafts[key] : undefined;
   setDraft(key, draft ? { ...draft, text: draft.text.trim() ? `${draft.text.trimEnd()}\n\n${text}` : text } : { text, files: [] });
   selectAgent(agent, session);
   set({ seed: { nonce: state.seed.nonce + 1 } });

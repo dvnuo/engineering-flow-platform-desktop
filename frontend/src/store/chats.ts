@@ -57,38 +57,51 @@ export async function loadTranscript(agent: string, session: string) {
 
 export function applyTranscript(tr: Transcript) {
   const was = state.chats[chatKey(tr.agent, tr.sessionId)]?.busy ?? false;
-  updateChat(tr.agent, tr.sessionId, (c) => ({
-    ...c,
-    messages: tr.messages,
-    pending: settle(c.pending, tr.messages),
-    permissions: tr.live ? tr.permissions : [],
-    questions: tr.live ? tr.questions ?? [] : [],
-    busy: tr.live ? tr.busy || c.pending.some((p) => !p.error && !echoed(p, tr.messages)) : false,
-    loaded: true,
-    live: tr.live,
-  }));
+  updateChat(tr.agent, tr.sessionId, (c) => {
+    const pending = settle(c.pending, tr.messages);
+    return {
+      ...c,
+      messages: tr.messages,
+      pending,
+      permissions: tr.live ? tr.permissions : [],
+      questions: tr.live ? tr.questions ?? [] : [],
+      busy: tr.live ? tr.busy || pending.some((p) => !p.error) : false,
+      loaded: true,
+      live: tr.live,
+    };
+  });
   // The whole conversation can say a turn has ended before its status does.
   if (was && tr.live && !state.chats[chatKey(tr.agent, tr.sessionId)]?.busy) ended(tr.agent, tr.sessionId);
   // A conversation that is no longer followed has no turn's end to wait for.
   if (!tr.live) queueBack(tr.agent, tr.sessionId);
 }
 
-/**
- * Whether a message on its way has come back as the member's own. Until it
- * is handed to the assistant nothing that comes is that message; nor is a
- * message of Spark's own that carries somebody's words (an errand's outcome
- * in the main assistant's conversation).
- */
-const echoed = (p: Pending, messages: Message[]) =>
-  !!p.sent && messages.some((m) => m.role === 'user' && m.id > p.afterId && !m.parts.some((part) => part.type === 'note'));
-
 const written = (d?: Draft): d is Draft => !!d && (d.text.trim() !== '' || d.files.length > 0 || !!d.pastes?.length || !!d.quotes?.length);
 
-/** Drops the placeholders the server has echoed back as real messages. */
+/**
+ * Drops the placeholders the server has echoed back as real messages. A
+ * message of the member's that came after one was handed to the assistant
+ * stands for it, and for that one alone: of two on their way, the first
+ * that comes leaves the other waiting for its own. Until a message is
+ * handed over nothing that comes is that message; nor is a message of
+ * Spark's own that carries somebody's words (an errand's outcome in the
+ * main assistant's conversation).
+ */
 function settle(pending: Pending[], messages: Message[]): Pending[] {
-  if (pending.length === 0) return pending;
-  const left = pending.filter((p) => p.error || !echoed(p, messages));
-  return left.length === pending.length ? pending : left;
+  if (!pending.some((p) => p.sent && !p.error)) return pending;
+  const taken = new Set<string>();
+  let last = '';
+  const left = pending.filter((p) => {
+    if (p.error || !p.sent) return true;
+    const echo = messages.find((m) => m.role === 'user' && m.id > p.afterId && !taken.has(m.id) && !m.parts.some((part) => part.type === 'note'));
+    if (!echo) return true;
+    taken.add(echo.id);
+    if (echo.id > last) last = echo.id;
+    return false;
+  });
+  if (left.length === pending.length) return pending;
+  // What is still on its way comes after what has come.
+  return left.map((p) => (p.sent && !p.error && p.afterId < last ? { ...p, afterId: last } : p));
 }
 
 export function onMessage(u: MessageUpdate) {
@@ -235,6 +248,9 @@ export async function sendTo(agent: string, session: string, text: string, attac
       }
       session = await made;
     }
+    // The message goes where its bubble is: it may have been moved meanwhile
+    // to the one conversation of an assistant that became the main one.
+    session = holding(agent, pending.id, session) || session;
     // From here on a message of the member's that comes is this one: not what
     // was said, by Spark too, while the assistant started or the conversation was made.
     updateChat(agent, session, (c) => ({
@@ -253,8 +269,18 @@ export async function sendTo(agent: string, session: string, text: string, attac
       busy: (running || moved) && c.busy,
       pending: c.pending.map((p) => (p.id === pending.id ? { ...p, error: errorText(e) } : p)),
     }));
-    // A conversation the message was moved to can have a turn of its own running: the assistant says whether one does.
-    if (moved) await api.GetTranscript(agent, at).then(applyTranscript, () => updateChat(agent, at, (c) => ({ ...c, busy: false })));
+    // A conversation the message was moved to can have a turn of its own
+    // running (Spark's): the assistant says whether one does. This is no
+    // turn's end: nothing that waited is sent for it.
+    if (moved) {
+      let turn = false;
+      try {
+        turn = (await api.GetTranscript(agent, at)).busy;
+      } catch {
+        // nothing the page can wait for
+      }
+      updateChat(agent, at, (c) => ({ ...c, busy: turn || c.pending.some((p) => !p.error) }));
+    }
     // With no turn running, what waited behind this message has nothing to wait for.
     if (!chatOf(state, agent, at).busy) queueBack(agent, at);
   }
