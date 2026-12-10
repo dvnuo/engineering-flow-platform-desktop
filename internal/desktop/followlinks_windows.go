@@ -4,6 +4,7 @@ package desktop
 
 import (
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -31,6 +32,16 @@ func followLinks(path string) (string, error) {
 	h, err := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
 		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
 	if err != nil {
+		// What does not open, as a file nobody may read (the open asks to read
+		// its attributes), is where its folder is when it is a file or a
+		// folder and no link or junction itself.
+		if info, lerr := os.Lstat(path); lerr == nil && (info.Mode().IsRegular() || info.Mode().IsDir()) {
+			if parent := filepath.Dir(path); parent != path {
+				if real, perr := followLinks(parent); perr == nil {
+					return filepath.Join(real, filepath.Base(path)), nil
+				}
+			}
+		}
 		return "", &fs.PathError{Op: "open", Path: path, Err: err}
 	}
 	defer windows.CloseHandle(h)

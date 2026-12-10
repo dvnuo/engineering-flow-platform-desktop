@@ -32,6 +32,26 @@ var (
 	ErrNotFolder = errors.New("is a link or not a folder, and Spark does not follow it")
 )
 
+// NotOpened is what is there and could not be opened, for the reason Err
+// gives: nobody may read it, or another program holds it.
+type NotOpened struct{ Err error }
+
+func (e *NotOpened) Error() string { return "could not be opened: " + e.Err.Error() }
+func (e *NotOpened) Unwrap() error { return e.Err }
+
+// notOpened says why what is at rel in a project folder did not open: it is
+// not there or the way to it leads out of the folder (ErrNotThere), or it is
+// there and the system did not open it (NotOpened, with the system's reason
+// and no path of this computer).
+func notOpened(rel string, err error) error {
+	var pathErr *fs.PathError
+	// The words a root gives a path that leaves it; Go has no name for them.
+	if errors.Is(err, fs.ErrNotExist) || !errors.As(err, &pathErr) || pathErr.Err.Error() == "path escapes from parent" {
+		return fmt.Errorf("%s %w", rel, ErrNotThere)
+	}
+	return fmt.Errorf("%s %w", rel, &NotOpened{Err: pathErr.Err})
+}
+
 // Open opens the file or folder at rel in a project folder for reading, and
 // says what it is. A link is followed while it stays in the project folder
 // and is an error when it leads out of it. A pipe is not waited for: the
@@ -79,7 +99,7 @@ func Across(from, rel, to, dir string) (name string, folder bool, err error) {
 		if info, err := src.Stat(rel); err == nil && !info.IsDir() && !info.Mode().IsRegular() {
 			return "", false, fmt.Errorf("%s %w", rel, ErrNotFile)
 		}
-		return "", false, fmt.Errorf("%s %w", rel, ErrNotThere)
+		return "", false, notOpened(rel, err)
 	}
 	defer in.Close()
 	base := filepath.Base(rel)

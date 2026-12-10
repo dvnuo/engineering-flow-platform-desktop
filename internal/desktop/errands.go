@@ -627,6 +627,7 @@ func (a *App) errandFiles(root string, paths []string, to store.Agent) ([]Attach
 			continue
 		}
 		name, folder, err := attach.Across(root, rel, to.Workspace, "uploads")
+		var notOpened *attach.NotOpened
 		switch {
 		case errors.Is(err, attach.ErrNotFolder):
 			return out, errors.New("its uploads folder is a link or not a folder, and Spark does not follow it")
@@ -634,6 +635,8 @@ func (a *App) errandFiles(root string, paths []string, to store.Agent) ([]Attach
 			return out, fmt.Errorf("%s is neither a file nor a folder", guest)
 		case errors.Is(err, attach.ErrNotThere):
 			return out, fmt.Errorf("%s is not there, or leads out of /workspace", guest)
+		case errors.As(err, &notOpened):
+			return out, fmt.Errorf("%s %v", guest, notOpened)
 		case err != nil:
 			return out, err
 		}
@@ -805,6 +808,7 @@ func (a *App) fetchFromErrand(main string, e store.Errand, paths []string) (stri
 			return b.String(), fmt.Errorf("%s is not in %s's /workspace, or leads out of it", guest, e.Agent)
 		}
 		name, folder, err := attach.Across(root, rel, own.Workspace, "uploads")
+		var notOpened *attach.NotOpened
 		switch {
 		case errors.Is(err, attach.ErrNotFolder):
 			return b.String(), errors.New("/workspace/uploads is a link or not a folder, and Spark does not follow it")
@@ -812,6 +816,8 @@ func (a *App) fetchFromErrand(main string, e store.Errand, paths []string) (stri
 			return b.String(), fmt.Errorf("%s is neither a file nor a folder", guest)
 		case errors.Is(err, attach.ErrNotThere):
 			return b.String(), fmt.Errorf("%s is not in %s's /workspace, or leads out of it", guest, e.Agent)
+		case errors.As(err, &notOpened):
+			return b.String(), fmt.Errorf("%s %v", guest, notOpened)
 		case err != nil:
 			return b.String(), err
 		}
