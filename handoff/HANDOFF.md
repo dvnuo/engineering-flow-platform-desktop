@@ -6,6 +6,10 @@
 >
 > - 从最新的 master 新建一条 `claude/…` 分支（例如 `claude/main-assistant-review-fixes`），之后开一个新的草稿 PR。
 > - **不要 merge `claude/review-fix-*`**：它们带着 PR #80 压缩前的历史（基于 e40c961），merge 会把整个旧历史再放一遍。改为每组 `git cherry-pick e40c961..origin/claude/review-fix-<组>`，冲突按组解决。`claude/preset-spark-kit` 同理，`git cherry-pick 61de47c..origin/claude/preset-spark-kit`。
+> - connectors 一组已经由本地会话做完，并随 #80 进了 master（aea28a5），不用再取。
+> - 在 master 01149c1 上模拟（`git merge-tree --merge-base=<基点> origin/master <分支>`）的结果：
+>   - 能干净放上去：errand-files、errand-life、schedules、whose-turn、preset-spark-kit。
+>   - 会冲突：frontend（`frontend/src/store/index.ts`、`internal/desktop/connectors_chat.go`，后者就是与 connectors 重复的"一次只保存一个"，以 master 上的为准）；memory-recall（`internal/desktop/memory.go`、`internal/opencode/types.go`）；talks（`internal/desktop/mainassistant_talks_test.go`）。
 > - 版本号按 master 当时的下一个版本走（master 现在是 0.57.0）。
 > - "重写 PR #80 的正文"改为：新 PR 的正文写清这一轮的修复；PR #80 已合并，它的正文是否还要补，问用户。
 
