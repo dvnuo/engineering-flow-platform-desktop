@@ -441,18 +441,27 @@ func (a *App) sendErrand(main string, c hosttools.BuiltinCall, p scheduleArgs) (
 		return "", errors.New("that is you: do the work yourself, or hand it to another assistant")
 	}
 
-	brief := ""
-	switch {
-	case len(words) > 1:
-		return "", errors.New(`give what to do on standard input (efp assistant send <name> <<'WORDS'), or as one argument in quotes`)
-	case len(words) == 1 && words[0] != "-":
-		brief = words[0]
-	case c.Stdin != nil:
+	// Standard input is read whenever there is one: words there and an
+	// argument besides are two answers to what to do, and taking either
+	// would drop the other unsaid. One with nothing on it is none: efp
+	// passes on whatever was piped in.
+	piped := ""
+	if c.Stdin != nil {
 		data, err := io.ReadAll(io.LimitReader(c.Stdin, maxErrandBrief+1))
 		if err != nil {
 			return "", err
 		}
-		brief = string(data)
+		piped = string(data)
+	}
+	brief := piped
+	switch {
+	case len(words) > 1:
+		return "", errors.New(`give what to do on standard input (efp assistant send <name> <<'WORDS'), or as one argument in quotes`)
+	case len(words) == 1 && words[0] != "-" && strings.TrimSpace(piped) != "":
+		return "", errors.New(`what to do was given twice, as an argument and on standard input, and nothing was sent: ` +
+			`give it on standard input alone (a title goes in --title; with --to, no assistant is named)`)
+	case len(words) == 1 && words[0] != "-":
+		brief = words[0]
 	}
 	brief = strings.TrimSpace(brief)
 	switch {
