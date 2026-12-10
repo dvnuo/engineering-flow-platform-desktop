@@ -79,6 +79,8 @@ export interface Permission {
   /** The change to a file the agent asks to make, when it says. */
   diff?: string;
   callId?: string;
+  /** An answer holds for this request alone: "always" is not offered (an errand's conversation). */
+  once?: boolean;
 }
 
 export interface QuestionOption {

@@ -1227,6 +1227,30 @@ caught, and an assistant that removes a temporary file of its own in an
 errand waits as well. An OpenCode that does not take rules for a
 conversation runs the errand without them.
 
+**What is allowed there is allowed once.** A request for the member's
+approval is answered **Allow once**, **Always allow** or **Reject**.
+OpenCode (1.19.6) keeps an "always" with the assistant and not with the
+conversation that asked: every conversation of that assistant runs that
+kind of command unasked from then on, until the assistant is started again.
+Given under an errand's request to delete one file, it would let every
+later errand of that assistant delete unasked, which is what the rules are
+there to stop, and it did: on a real OpenCode, after one "always" a second
+conversation with an errand's rules ran `rm` without a request. So a
+request in an errand's conversation has no **Always allow**, as the card in
+the main assistant's conversation has none, and an "always" that reaches
+Spark for it all the same is passed on as "once" (`Hub.Once` in
+`internal/chat/hub.go`, `errandsConversation` in
+`internal/desktop/errands.go`). That holds for the conversation and not
+for the errand's time: also when the errand is over and the member opens
+its conversation and talks there. In every other conversation the button
+was named "Allow for this chat", which is not what OpenCode does with it;
+it is named **Always allow** now and its hint says how far that reaches.
+What this leaves: an "always" the member gives in a conversation of their
+own with that assistant holds for its errands too, where the assistant's
+own settings ask about a command an errand's rules name; and an errand
+Spark no longer lists (the oldest that are over go once there are more
+than 200) is a conversation like any other.
+
 **What it is told.** Spark adds a note to the main assistant's
 `.spark/TOOLS.md` (`mainNoteText` in `internal/desktop/mainassistant.go`):
 that it is the one the member talks to, to keep its own turns short and
@@ -2355,7 +2379,14 @@ and goes on when sent again. Each was run with its fix undone and failed:
 the run's messages joining a turn, a watch's check sent without waiting, a
 run that gives up when a turn began first, a run counting every errand of
 the main assistant, a run that owns every turn it follows, and every turn
-taken for the member's. `fakeopencode` answers
+taken for the member's. What an errand is allowed
+(`internal/desktop/once_test.go`, against a stand-in that keeps an "always"
+as OpenCode does): an errand's request is marked as one that "always"
+cannot answer, when the errand starts and when it goes on; an "always" sent
+for it all the same lets that push through and no later one, of another
+errand or of the same; and in a conversation the member started, "always"
+is offered and the next push runs unasked. Run with the answer passed on as
+it was, and with the mark left off, it failed each time. `fakeopencode` answers
 as Spark believes OpenCode does; `node tools/e2e/opencode.mjs <path to
 opencode>` asks a real one, with a stand-in for the model that records what
 it is sent (no model, no key): that a file of the instructions changed
@@ -2384,11 +2415,16 @@ Spark's message. `TestAnOutcomeThatArrivesDuringATurnIsReadAtItsNextStep`
 sends an errand's outcome while the main assistant's turn runs a command:
 the model is given it when that command has ended, as the latest thing said
 to it, and not only when the turn is over.
-Six hold what Spark has OpenCode do for it, which a stand-in can only
+Seven hold what Spark has OpenCode do for it, which a stand-in can only
 repeat. `TestAnErrandAsksBeforeItDeletes`: an errand's assistant that runs
 `rm` waits with the file still there, the errand is listed as waiting, and
 it goes on and ends once the member allows it; the same command in a
 conversation the member has with that assistant runs at once.
+`TestAnErrandsAlwaysIsOnce`: the member answers an errand's request to
+delete with "always", and the next errand of that assistant that deletes
+waits again with its file still there, as does the first errand when it
+goes on (with Spark passing the answer on as it was, the second errand
+deleted unasked: the test was run so, and failed).
 `TestWhatAnErrandAsksAbout` has 28 commands run in an errand, each alone:
 the 20 that delete or throw work away wait (also behind `&&` and behind a
 pipe into `xargs`), the 8 that take nothing away do not (`echo rm x`, `git

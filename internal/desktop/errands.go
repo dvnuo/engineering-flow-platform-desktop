@@ -524,6 +524,26 @@ func (a *App) sendErrand(main string, c hosttools.BuiltinCall, p scheduleArgs) (
 // startErrand starts the other assistant, opens the errand's conversation and
 // sends the words. What goes wrong ends the errand, and the main assistant is
 // told as of any other end.
+// errandsConversation says a conversation is an errand's, whether the errand
+// is under way or long over: it was made with an errand's rules and keeps
+// them. In such a conversation "always" is not an answer. OpenCode keeps what
+// was allowed "always" for the whole assistant until it is started again, so
+// one "always" under a request to delete a file would let every later errand
+// of that assistant delete unasked, which is what the rules are there to
+// stop. An errand dropped from the list (store.maxErrands) is not known here
+// any more.
+func errandsConversation(st *store.Store, agent, session string) bool {
+	if session == "" {
+		return false
+	}
+	for _, e := range st.Errands() {
+		if e.Agent == agent && e.Session == session {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) startErrand(st *store.Store, e store.Errand, info store.Agent, prompt string, gen int64) {
 	defer func() {
 		a.errandMu.Lock()

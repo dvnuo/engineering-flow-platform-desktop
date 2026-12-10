@@ -51,6 +51,7 @@ type Server struct {
 	sessions map[string]*fsession
 	subs     map[chan []byte]bool
 	waiting  map[string]*ask   // permission id -> the turn waiting on it
+	always   []string          // what was allowed "always": for every conversation, until the server ends
 	asking   map[string]*quest // question id -> the turn waiting on it
 	mcpOff   map[string]bool   // MCP servers that were disconnected
 	seq      int
@@ -617,6 +618,13 @@ func (s *Server) replyPermission(w http.ResponseWriter, r *http.Request) {
 	a := s.waiting[r.PathValue("pid")]
 	delete(s.waiting, r.PathValue("pid"))
 	if a != nil {
+		// As OpenCode 1.19.6 keeps it: with the server and not with the
+		// conversation, so the next command of that kind runs unasked in any
+		// of them.
+		if response == "always" {
+			patterns, _ := a.info["always"].([]string)
+			s.always = append(s.always, patterns...)
+		}
 		s.publish("permission.replied", obj{"sessionID": r.PathValue("id"), "requestID": r.PathValue("pid"), "reply": response})
 	}
 	s.mu.Unlock()

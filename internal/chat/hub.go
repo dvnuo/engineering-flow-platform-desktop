@@ -324,6 +324,15 @@ type Hub struct {
 	// It is asked whenever that file is written (RefreshTools).
 	Note func() string
 
+	// Once, when set before Connect, says of a conversation that what the
+	// member allows in it is allowed that one time: a request shown there is
+	// marked so (opencode.Permission.Once) and "always" is answered as "once".
+	// OpenCode (1.19.6) keeps what was allowed "always" for the whole
+	// assistant until it is started again, not for the conversation that
+	// asked, so one "always" in a conversation with rules of its own would
+	// answer for every other one. It is called without the hub's lock.
+	Once func(sessionID string) bool
+
 	// Usage, when set before Connect, hears what each model request used
 	// once it has ended: from the events, and from every conversation the hub
 	// loads, so the same request comes more than once. It is called without
@@ -1383,6 +1392,10 @@ func (h *Hub) putPermission(ctx context.Context, p opencode.Permission, was map[
 
 	h.mu.Lock()
 	root := h.root(p.SessionID)
+	h.mu.Unlock()
+	p.Once = h.once(root)
+
+	h.mu.Lock()
 	if _, known := h.permissions[p.ID]; known || h.settled[p.ID] || h.over(root, was) {
 		h.mu.Unlock()
 		return
@@ -1393,6 +1406,11 @@ func (h *Hub) putPermission(ctx context.Context, p opencode.Permission, was map[
 	}
 	h.mu.Unlock()
 	h.emit(EvPermission, PermissionRequest{Agent: h.name, SessionID: root, Permission: p})
+}
+
+// once says whether what is allowed in a conversation holds one time only.
+func (h *Hub) once(root string) bool {
+	return h.Once != nil && h.Once(root)
 }
 
 // place finds out which conversation a session belongs to, when this
@@ -2320,7 +2338,9 @@ func (h *Hub) Abort(sessionID string) error {
 	return nil
 }
 
-// ReplyPermission answers a waiting request: once, always or reject.
+// ReplyPermission answers a waiting request: once, always or reject. In a
+// conversation where an answer holds one time only (Once), "always" allows
+// this request and no later one.
 func (h *Hub) ReplyPermission(permissionID, response string) error {
 	switch response {
 	case "once", "always", "reject":
@@ -2337,6 +2357,11 @@ func (h *Hub) ReplyPermission(permissionID, response string) error {
 	h.mu.Unlock()
 	if !ok {
 		return errors.New("this request is no longer waiting")
+	}
+	// Asked again here: the conversation may have become one of those since
+	// the request was shown.
+	if response == "always" && (p.Once || h.once(p.root)) {
+		response = "once"
 	}
 	if err := h.oc.ReplyPermission(ctx, p.SessionID, p.ID, response); err != nil {
 		return err

@@ -171,9 +171,17 @@ func (s *Server) idLocked(prefix string) string {
 	return s.id(prefix)
 }
 
-// permission asks the user and waits; true means allowed.
+// permission asks the user and waits; true means allowed. What was allowed
+// "always" is not asked about again.
 func (r *run) permission(tool, command, callID string) bool {
 	r.s.mu.Lock()
+	for _, pattern := range r.s.always {
+		kind, wild := strings.CutSuffix(pattern, " *")
+		if command == pattern || wild && (command == kind || strings.HasPrefix(command, kind+" ")) {
+			r.s.mu.Unlock()
+			return true
+		}
+	}
 	id := r.s.id("per")
 	info := obj{"id": id, "sessionID": r.sessionID, "permission": tool, "patterns": []string{command},
 		"metadata": obj{"command": command}, "always": []string{strings.SplitN(command, " ", 3)[0] + " *"},

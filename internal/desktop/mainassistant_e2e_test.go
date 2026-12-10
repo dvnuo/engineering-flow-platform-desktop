@@ -494,6 +494,120 @@ func TestAnErrandAsksBeforeItDeletes(t *testing.T) {
 	}
 }
 
+// TestAnErrandsAlwaysIsOnce has an errand ask before it deletes, on a real
+// OpenCode, and answers "always". OpenCode keeps that answer for the whole
+// assistant until it is started again (a conversation made with an errand's
+// rules ran `rm` unasked after one "always" in another, when Spark passed the
+// answer on as it was), so Spark answers "once" in an errand's conversation:
+// the next errand that deletes waits again, and so does the first when it
+// goes on.
+func TestAnErrandsAlwaysIsOnce(t *testing.T) {
+	model, err := fakemodel.Start(func(r fakemodel.Request) fakemodel.Answer {
+		switch {
+		case r.Last().Role == "tool":
+			return fakemodel.Say("Done: " + r.Last().Text)
+		case strings.Contains(r.System(), mainMark):
+			return fakemodel.Say("Noted.")
+		case strings.Contains(r.Said(), "third.csv"):
+			return fakemodel.Shell("rm -f third.csv")
+		case strings.Contains(r.Said(), "other.csv"):
+			return fakemodel.Shell("rm -f other.csv")
+		}
+		return fakemodel.Shell("rm -f old.csv")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer model.Close()
+	t.Setenv("OPENCODE_DISABLE_MODELS_FETCH", "true")
+	a, projects := realApp(t, model.Config())
+	a.away.tell = func(string, string, string) {}
+	file := func(name string) string { return filepath.Join(projects["billing"], name) }
+	for _, name := range []string{"old.csv", "other.csv", "third.csv"} {
+		if err := os.WriteFile(file(name), []byte("a,b\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	there := func(name string) bool { _, err := os.Stat(file(name)); return err == nil }
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	connected(t, a, "lead")
+	billing := connected(t, a, "billing")
+	waits := func(id string) (store.Errand, string) {
+		t.Helper()
+		e := waitErrand(t, a, id, func(e store.Errand) bool { return e.State == store.ErrandWaiting || e.Over() })
+		if e.State != store.ErrandWaiting {
+			return e, ""
+		}
+		asked := billing.Standing(e.Session).Permissions
+		tr, err := a.GetTranscript("billing", e.Session)
+		if err != nil || len(asked) != 1 || len(tr.Permissions) != 1 {
+			t.Fatalf("the errand's conversation waits with %v, shown as %+v (%v)", asked, tr.Permissions, err)
+		}
+		if !tr.Permissions[0].Once {
+			t.Errorf(`an errand's request is shown as one "always" can answer: %+v`, tr.Permissions[0])
+		}
+		return e, asked[0]
+	}
+	hand := func(args ...string) string {
+		t.Helper()
+		before := map[string]bool{}
+		for _, e := range a.data().Errands() {
+			before[e.ID] = true
+		}
+		if _, errs, code := runAssistant(t, a, "lead", "", append([]string{"send"}, args...)...); code != 0 {
+			t.Fatalf("send %v: %d %s", args, code, errs)
+		}
+		for _, e := range a.data().Errands() {
+			if !before[e.ID] {
+				return e.ID
+			}
+		}
+		return ""
+	}
+
+	first := hand("billing", "Delete old.csv.")
+	e, request := waits(first)
+	if request == "" || !there("old.csv") {
+		t.Fatalf("the first errand did not wait before it deleted: %+v", e)
+	}
+	if err := a.ReplyPermission("billing", request, "always"); err != nil {
+		t.Fatal(err)
+	}
+	if e = waitErrand(t, a, first, func(e store.Errand) bool { return e.Told }); e.State != store.ErrandDone || there("old.csv") {
+		t.Fatalf("allowed, the errand ended as %+v, the file there: %v", e, there("old.csv"))
+	}
+
+	// Another errand of that assistant, in a conversation of its own.
+	second := hand("billing", "Delete other.csv.")
+	e, request = waits(second)
+	if request == "" || !there("other.csv") {
+		t.Fatalf(`after "always" under the first errand's request, the second deleted unasked: %+v, the file there: %v`, e, there("other.csv"))
+	}
+	if err := a.ReplyPermission("billing", request, "reject"); err != nil {
+		t.Fatal(err)
+	}
+	waitErrand(t, a, second, func(e store.Errand) bool { return e.Told && e.Over() })
+
+	// The first errand goes on, in the conversation the answer was given in.
+	if got := hand("--to", first, "Delete third.csv."); got != "" {
+		t.Fatalf("going on made a new errand %s", got)
+	}
+	waitErrand(t, a, first, func(e store.Errand) bool { return e.Turns == 2 })
+	e, request = waits(first)
+	if request == "" || !there("third.csv") {
+		t.Fatalf("the first errand, going on, deleted unasked: %+v, the file there: %v", e, there("third.csv"))
+	}
+	if err := a.ReplyPermission("billing", request, "reject"); err != nil {
+		t.Fatal(err)
+	}
+	waitErrand(t, a, first, func(e store.Errand) bool { return e.Told && e.Over() })
+	if !there("other.csv") || !there("third.csv") {
+		t.Errorf("refused, the files are there: other.csv %v, third.csv %v", there("other.csv"), there("third.csv"))
+	}
+}
+
 // TestWhatAnErrandAsksAbout runs commands in a conversation with an errand's
 // rules, on a real OpenCode, and looks at which of them wait for the member.
 // What waits is refused here, so none of it runs.

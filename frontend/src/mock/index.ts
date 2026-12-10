@@ -316,6 +316,9 @@ function transcript(agent: string, c: Conversation): Transcript {
 // --- the main assistant: one conversation, and what it hands to the others ---
 
 let errands: Errand[] = [];
+
+/** An errand's conversation: what is allowed there is allowed once, as Spark marks it. */
+const ofErrand = (agent: string, session: string) => errands.some((e) => e.agent === agent && e.session === session) || undefined;
 let notes: Note[] = [];
 
 /** What looks like a credential is no note, as in Spark itself. */
@@ -603,6 +606,7 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
       new Promise<boolean>((resolve) => {
         const permission: Permission = {
           id: id('per'), sessionId, tool: 'bash', title: 'bash', patterns: ['git push origin HEAD'], detail: 'git push origin HEAD',
+          once: ofErrand(agent, sessionId),
         };
         c.permissions.push(permission);
         c.waiting.set(permission.id, (answer) => resolve(answer !== 'reject'));
@@ -616,7 +620,7 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
       new Promise<boolean>((resolve) => {
         const permission: Permission = {
           id: id('per'), sessionId, tool: 'edit', title: 'Edit src/config.go', patterns: ['src/config.go'],
-          detail: '/workspace/src/config.go', diff,
+          detail: '/workspace/src/config.go', diff, once: ofErrand(agent, sessionId),
         };
         c.permissions.push(permission);
         c.waiting.set(permission.id, (answer) => resolve(answer !== 'reject'));

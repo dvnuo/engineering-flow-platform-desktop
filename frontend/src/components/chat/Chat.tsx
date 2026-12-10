@@ -1165,7 +1165,9 @@ function PermissionCard({ permission }: { permission: Permission }) {
         <button ref={allow} type="button" className="btn primary" disabled={!!sent} onClick={() => answer('once')}>
           {t('permOnce')}<kbd className="key-hint enter">Enter</kbd>
         </button>
-        <button type="button" className="btn" disabled={!!sent} onClick={() => answer('always')}>{t('permAlways')}</button>
+        {!permission.once && (
+          <button type="button" className="btn" disabled={!!sent} title={t('permAlwaysHint')} onClick={() => answer('always')}>{t('permAlways')}</button>
+        )}
         <span className="grow" />
         <button type="button" className="btn ghost" disabled={!!sent} onClick={() => answer('reject')}>
           {t('permReject')}<kbd className="key-hint esc">Esc</kbd>

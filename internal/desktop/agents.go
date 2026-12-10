@@ -71,6 +71,9 @@ func (a *App) hub(name string) (*chat.Hub, error) {
 	}
 	h.Kit = a.kitSource(agent.Name)
 	h.Usage = a.recordCall
+	// An errand's conversation has rules of its own, and what the member
+	// allows there is allowed that once (errandsConversation).
+	h.Once = func(session string) bool { return errandsConversation(st, agent.Name, session) }
 	a.hubs[name] = h
 	return h, nil
 }

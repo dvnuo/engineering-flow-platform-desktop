@@ -116,6 +116,10 @@ type Permission struct {
 	// Diff is the change to a file the agent asks to make, when it says.
 	Diff   string `json:"diff,omitempty"`
 	CallID string `json:"callId,omitempty"`
+	// Once says an answer to this request holds for the request alone, so
+	// "always" is not offered. OpenCode does not say this; Spark does, for the
+	// conversations it names (chat.Hub.Once).
+	Once bool `json:"once,omitempty"`
 }
 
 // Question is one thing the agent asks the user through OpenCode's question
