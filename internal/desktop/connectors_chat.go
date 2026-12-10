@@ -11,6 +11,7 @@ package desktop
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -1270,8 +1271,16 @@ func unanswered(err error) bool {
 	if errors.As(err, &refused) {
 		return refused.Code >= 500
 	}
-	var op *net.OpError
-	if errors.As(err, &op) && op.Op == "dial" {
+	// Not reached: a dial of the Portal or of a proxy on the way to it, the
+	// latter with the dial inside it, or a certificate this computer does not
+	// trust.
+	for e := err; e != nil; e = errors.Unwrap(e) {
+		if op, ok := e.(*net.OpError); ok && (op.Op == "dial" || op.Op == "proxyconnect") {
+			return false
+		}
+	}
+	var untrusted *tls.CertificateVerificationError
+	if errors.As(err, &untrusted) {
 		return false
 	}
 	var lost net.Error
