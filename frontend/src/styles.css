@@ -455,6 +455,29 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .presence.working .mark, .presence .mark.reacting { opacity: 1; }
 .jump { position: absolute; bottom: 10px; left: calc(50% - 15px); z-index: 5; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center; color: var(--muted); animation: rise 0.16s ease-out; }
 .jump:hover { color: var(--text); }
+.quote-selection { position: fixed; z-index: 20; max-width: calc(100vw - 16px); padding: 5px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); font: 13px/1.5 var(--font); box-shadow: var(--shadow); --wails-draggable: no-drag; }
+.quote-selection:hover { background: var(--hover); }
+/* Words quoted from a reply, beside a message: above its box while it is written, in its bubble once sent. */
+.quotes { display: flex; flex-direction: column; gap: 4px; padding: 0 0 6px; }
+.quoted { display: flex; align-items: flex-start; gap: 7px; min-width: 0; white-space: normal; cursor: auto; }
+.quoted > svg { flex: 0 0 auto; margin-top: 3px; color: var(--faint); }
+.quoted-text { flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.5; color: var(--muted); border-radius: 4px; user-select: text; }
+.quoted-text[role="button"] { cursor: pointer; }
+.quoted-text[role="button"]:hover { color: var(--text); }
+.quoted.open .quoted-text { display: block; white-space: pre-wrap; }
+.quotes .quoted { padding: 6px 7px 6px 9px; border: 1px solid var(--border); border-radius: 9px; background: var(--sunken); }
+.quotes .quoted.open .quoted-text { max-height: 30vh; overflow-y: auto; }
+.quotes .quoted .chip-x { margin-top: 3px; }
+.bubble .quoted { margin: 2px 0 6px; padding-left: 9px; border-left: 2px solid var(--faint); }
+.bubble .quoted:last-child { margin-bottom: 2px; }
+.bubble .quoted > svg { display: none; }
+.paste-open { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 2px 0; font: inherit; text-align: left; min-width: 0; }
+.paste-open > span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.paste-open .muted { white-space: nowrap; }
+.pasted-chip { white-space: normal; }
+.pasted-editor { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.pasted-editor-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border); }
+.pasted-editor textarea { flex: 1 1 auto; min-height: 160px; width: 100%; resize: none; border: 0; outline: none; padding: 12px; background: var(--bg); color: var(--text); font: 13px/1.6 var(--mono); tab-size: 4; user-select: text; }
 /* Find in the conversation (Ctrl+F): a small bar over its top right corner. */
 .find-bar { position: absolute; top: 8px; right: 18px; z-index: 6; display: flex; align-items: center; gap: 1px; height: 34px; padding: 0 4px 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); animation: rise 0.14s ease-out; }
 .find-bar input { width: 190px; border: none; outline: none; background: none; padding: 0; color: var(--text); user-select: text; }
@@ -670,6 +693,13 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .send { width: 30px; height: 30px; border-radius: 50%; border: none; background: var(--primary); color: var(--on-primary); display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
 .send:disabled { background: var(--border-strong); color: var(--surface); }
 .send:hover:not(:disabled) { background: var(--primary-hover); }
+/* What waits for the turn's end, above the message box. */
+.queue { max-height: 30vh; overflow-y: auto; margin: 0 6px 6px; padding: 6px 6px 4px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); animation: rise 0.14s ease-out; }
+.queue-head { font-size: 12px; color: var(--muted); padding-bottom: 2px; }
+.queue-row { display: flex; align-items: center; gap: 4px; min-height: 28px; }
+.queue-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; user-select: text; }
+.queue-beside { display: inline-flex; align-items: center; gap: 3px; margin-right: 2px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.queue-row .btn.small { padding: 2px 8px; white-space: nowrap; }
 .send.steer { margin-right: 4px; background: none; color: var(--text); border: 1px solid var(--border-strong); }
 .send.steer:hover { background: var(--hover); }
 .plus-btn[aria-expanded="true"], .plus-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }

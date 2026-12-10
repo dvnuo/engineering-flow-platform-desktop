@@ -19,9 +19,19 @@ export interface Pending {
   error: string;
 }
 
+/** A message written while a turn runs, which waits for the turn to end. */
+export interface Queued {
+  id: string;
+  text: string;
+  files: Attachment[];
+  pastes: import('../pastedText').PastedText[];
+  quotes: string[];
+}
+
 export interface Chat {
   messages: Message[];
   pending: Pending[];
+  queue: Queued[]; // kept by this window alone: what it has not sent yet
   permissions: Permission[];
   questions: QuestionRequest[]; // what the agent asks and waits for
   busy: boolean;
@@ -35,6 +45,8 @@ export interface Chat {
 export interface Draft {
   text: string;
   files: Attachment[];
+  pastes?: import('../pastedText').PastedText[];
+  quotes?: string[]; // words quoted from a reply: beside the message, not in it
 }
 
 export interface SessionsOf {
@@ -256,6 +268,7 @@ export type Panel = 'files' | 'preview' | 'terminal' | 'app' | 'browser' | 'mobi
 
 /** What the preview panel is asked to show: a file of a project folder, or a block of a reply. */
 export type PreviewSource =
+  | { kind: 'paste'; artifact: import('../pastedText').PastedText; draftKey?: string }
   | { kind: 'file'; agent: string; path: string }
   | { kind: 'block'; lang: 'html' | 'svg' | 'mermaid'; text: string };
 
@@ -270,7 +283,7 @@ export interface PreviewState {
 }
 
 export const emptyChat: Chat = {
-  messages: [], pending: [], permissions: [], questions: [], busy: false, retry: '', error: '', loaded: false, live: false,
+  messages: [], pending: [], queue: [], permissions: [], questions: [], busy: false, retry: '', error: '', loaded: false, live: false,
 };
 
 export const emptyDraft: Draft = { text: '', files: [] };

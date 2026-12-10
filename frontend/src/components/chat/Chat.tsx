@@ -1,8 +1,8 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent } from 'react';
 import { api, type AgentView, type Attachment, type Command, type Errand, type Message, type Part, type Permission, type QuestionRequest, type Session } from '../../api';
 import {
-  abort, againOf, agentOf, asTyped, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, loadTranscript, mainShown, openDialog, openErrand,
-  openWindow, redoChat, rejectQuestion,
+  abort, againOf, agentOf, asSent, asTyped, asWritten, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, loadTranscript, mainShown,
+  openDialog, openErrand, openWindow, redoChat, rejectQuestion,
   replyPermission, replyQuestion, resend, resendFrom, sessionTitle, shownMessages, splitAttachments, togglePanel, useStore, useT, type Chat,
   type Pending,
 } from '../../store';
@@ -15,6 +15,10 @@ import { isMac } from '../../platform';
 import { useChatLook } from '../../chatlook';
 import { copyText, Spinner } from '../Common';
 import { Composer } from './Composer';
+import { Quoted, QuoteSelection } from './Quote';
+import { PasteChip } from './PastedText';
+import { withoutFrames } from '../../pastedText';
+import { mergeQuotes } from '../../quotes';
 import { FindBar, type FindStart } from './Find';
 import { Attached, FileChip } from './Images';
 import { SidePanel } from '../panel/Panel';
@@ -208,6 +212,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   const [opening] = useState(() => chat.busy && chat.messages.filter((m) => m.role === 'user').length <= 1);
   const follow = useRef(!opening);
   const held = useRef(opening);
+  const paused = useRef(false); // following the reply is set aside while words are selected
   const [away, setAway] = useState(false);
   // What is on screen when the conversation opens is there already; only
   // what comes after it comes in with a motion.
@@ -342,8 +347,21 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
     const el = scroller.current;
     if (!el) return;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 90;
-    if (!held.current) follow.current = atBottom;
+    if (!held.current && !paused.current) follow.current = atBottom;
     setAway(!atBottom);
+  };
+
+  // Words of a reply being selected must not move under the pointer: the view
+  // stops following the reply for as long as they are, and follows it again
+  // after a click that selected nothing.
+  const holdView = (on: boolean) => {
+    if (on) {
+      if (follow.current) paused.current = true;
+      follow.current = false;
+    } else if (paused.current) {
+      paused.current = false;
+      onScroll();
+    }
   };
 
   const toEnd = () => {
@@ -461,6 +479,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
           start={finding} scroller={scroller} column={column} loaded={chat.loaded} onJump={jumped} onClose={() => setFinding(null)}
         />
       )}
+      <QuoteSelection root={scroller} onHold={holdView} />
       {away && (
         <button type="button" className="jump" title={t('jumpToLatest')} onClick={toEnd}>
           <IconArrowDown size={16} />
@@ -640,6 +659,8 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
   const [noteOpen, setNoteOpen] = useState(false);
   // again is what to copy, change and send again: the command as typed, when it can be told.
   const { ran, typed, again } = skill ? { ran: undefined, typed: body, again: body } : asTyped(body, commands);
+  // What was quoted and pasted beside the words shows beside them, not among them.
+  const pasted = asWritten(typed);
   if (editing) {
     return (
       <EditBox
@@ -650,7 +671,9 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
   return (
     <div className="msg user" data-msg={message.id}>
       <div className="bubble">
-        {typed}
+        {pasted.quotes.map((q, i) => <Quoted key={i} text={q} />)}
+        {pasted.text}
+        {pasted.pastes.length > 0 && <div className="bubble-files">{pasted.pastes.map((p) => <PasteChip key={p.id} artifact={p} />)}</div>}
         {(files.length > 0 || own.length > 0) && (
           <div className="bubble-files">
             {files.map((f) => <Attached key={f.path} agent={agent} name={f.name} path={f.path} />)}
@@ -687,7 +710,7 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
       <div className="msg-actions">
         <button
           type="button" className="icon-btn sm" title={t('copy')}
-          onClick={() => void copyText(again).then((ok) => {
+          onClick={() => void copyText(withoutFrames(again)).then((ok) => {
             setCopied(ok);
             setTimeout(() => setCopied(false), 1600);
           })}
@@ -704,7 +727,7 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
         {editable && !main && !note && (
           <button
             type="button" className="icon-btn sm" title={t('forkMessage')} data-action="message-fork"
-            onClick={() => void forkChat(message.id, { text: again, files })}
+            onClick={() => { const parsed = asWritten(again); void forkChat(message.id, { text: parsed.text, files, quotes: mergeQuotes(parsed.quotes), pastes: parsed.pastes }); }}
           >
             <IconFork size={15} />
           </button>
@@ -717,7 +740,11 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
 /** A message of the user, open to be changed and sent again. */
 function EditBox(props: { agent: string; initial: string; files: Attachment[]; onClose: () => void; onSend: (text: string) => Promise<boolean> }) {
   const t = useT();
-  const [text, setText] = useState(props.initial);
+  const [original] = useState(() => asWritten(props.initial));
+  const [text, setText] = useState(original.text);
+  // A quote or a pasted text can be taken off before the message is sent again.
+  const [quotes, setQuotes] = useState(original.quotes);
+  const [pastes, setPastes] = useState(original.pastes);
   const [sending, setSending] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const { zoom, width } = useChatLook();
@@ -748,17 +775,27 @@ function EditBox(props: { agent: string; initial: string; files: Attachment[]; o
     return () => watch.disconnect();
   }, []);
 
-  const canSend = (text.trim().length > 0 || props.files.length > 0) && !sending;
+  const canSend = (text.trim().length > 0 || props.files.length > 0 || pastes.length > 0 || quotes.length > 0) && !sending;
   const submit = async () => {
     if (!canSend) return;
     setSending(true);
-    const sent = await props.onSend(text);
+    const sent = await props.onSend(asSent(text, quotes, pastes));
     setSending(false);
     if (sent) props.onClose();
   };
   return (
     <div className="msg user editing">
       <div className="edit-box">
+        {quotes.length > 0 && (
+          <div className="quotes" role="group" aria-label={t('quoted')}>
+            {quotes.map((q, i) => <Quoted key={`${i} ${q}`} text={q} onRemove={sending ? undefined : () => setQuotes((list) => list.filter((_, at) => at !== i))} />)}
+          </div>
+        )}
+        {pastes.length > 0 && (
+          <div className="attachments">
+            {pastes.map((p) => <PasteChip key={p.id} artifact={p} onRemove={sending ? undefined : () => setPastes((list) => list.filter((x) => x.id !== p.id))} />)}
+          </div>
+        )}
         <textarea
           ref={area} value={text} spellCheck={false} disabled={sending} aria-label={t('editMessage')}
           onChange={(e) => setText(e.target.value)}
@@ -892,10 +929,13 @@ function PendingView({ pending }: { pending: Pending }) {
   const t = useT();
   const agent = useStore((s) => s.agent);
   const { body, files } = splitAttachments(pending.text);
+  const pasted = asWritten(body);
   return (
     <div className="msg user pending">
       <div className={`bubble${pending.error ? ' failed' : ' sending'}`}>
-        {body}
+        {pasted.quotes.map((q, i) => <Quoted key={i} text={q} />)}
+        {pasted.text}
+        {pasted.pastes.length > 0 && <div className="bubble-files">{pasted.pastes.map((p) => <PasteChip key={p.id} artifact={p} />)}</div>}
         {files.length > 0 && (
           <div className="bubble-files">{files.map((f) => <Attached key={f.path} agent={agent} name={f.name} path={f.path} />)}</div>
         )}

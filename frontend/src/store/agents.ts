@@ -5,6 +5,7 @@ import { loadSessions, loadTranscript } from './chats';
 import { loadMcp } from './connectors';
 import { agentOf, chatKey, fail, set, state, t, toast, type View } from './core';
 import { orderByTime } from './order';
+import { queueBack } from './queue';
 import { markRead } from './windows';
 
 // The model or level last picked for each agent, in this window or another,
@@ -143,12 +144,17 @@ export function onAgentStatus(status: AgentStatus) {
     list.forEach((w) => w.reject(new Error(reason)));
     // Nothing is running any more as far as this app can tell.
     const chats = { ...state.chats };
+    const waiting: string[] = [];
     for (const key of Object.keys(chats)) {
-      if (key.startsWith(status.name + '\n') && (chats[key].busy || chats[key].permissions.length || chats[key].questions.length)) {
+      if (!key.startsWith(status.name + '\n')) continue;
+      if (chats[key].queue.length) waiting.push(key.slice(status.name.length + 1));
+      if (chats[key].busy || chats[key].permissions.length || chats[key].questions.length) {
         chats[key] = { ...chats[key], busy: false, retry: '', permissions: [], questions: [], live: false };
       }
     }
     set({ chats });
+    // What waited for a turn's end has none to wait for: it goes back into its message box.
+    waiting.forEach((session) => queueBack(status.name, session));
     void refreshAgents();
   }
 }

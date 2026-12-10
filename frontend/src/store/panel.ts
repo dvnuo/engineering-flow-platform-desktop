@@ -104,7 +104,8 @@ export async function showPreview(source: PreviewSource, reveal = true) {
   });
   try {
     let shown: Preview;
-    if (source.kind === 'file') shown = await api.PreviewFile(source.agent, source.path);
+    if (source.kind === 'paste') shown = { kind: 'text', name: source.artifact.name, size: new TextEncoder().encode(source.artifact.content).length, text: source.artifact.content };
+    else if (source.kind === 'file') shown = await api.PreviewFile(source.agent, source.path);
     else if (source.lang === 'mermaid') shown = { kind: 'diagram', name: 'mermaid', size: source.text.length, text: source.text };
     else shown = await api.PreviewPage(source.lang, source.text);
     if (mine !== previewAsked) {

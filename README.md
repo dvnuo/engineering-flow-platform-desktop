@@ -218,6 +218,23 @@ people know:
   files dropped on the window, and a screenshot pasted into the box, are
   attached too (a pasted picture is saved in the project folder's
   `uploads`). With the box empty, `↑` brings back the last message.
+  `Ctrl+Z` and `Ctrl+Y` (`⌘Z` and `⇧⌘Z` on a Mac) undo and redo what is being
+  written, the files and pasted texts beside it too; what an input method
+  composes is undone as one word, not letter by letter.
+- **A long pasted text.** A text of 10,000 characters or more pasted into
+  the box does not fill it: it is kept beside the message as a chip,
+  *Pasted text #1*, with its number of lines. A click opens it in the
+  Preview tab, where it is read whole, changed (the chip follows), copied,
+  saved as a file, or put back into the box as words. It goes with the
+  message whole, and the message shows the chip again: there it opens to be
+  read, and **Copy to draft** puts it beside the next message. Changing a
+  message, sending it again and `↑` keep its pasted texts; a message being
+  changed can have one taken off. In the message's
+  own text it comes after what was typed, between a line
+  `--- Spark pasted text v1: {"id":…,"name":…,"length":…} ---` and a line
+  `--- End Spark pasted text ---`; the length is how the page finds its end
+  whatever the text contains, and a text that does not come back as long as
+  it was sent is shown as plain words, frame and all.
 - **A folder.** A folder inside the project folder is named where it is. A
   folder from elsewhere is copied into the project folder's
   `uploads\<name>` (`<name>-2` and on when that is taken), because the
@@ -227,9 +244,23 @@ people know:
   project folder, are refused. The message names the folder with a trailing
   `/`, and the copy stays for later turns.
 - **Sending while a turn runs.** A message sent while the assistant works
-  goes in at once and steers the turn, as in Claude Code: OpenCode takes it at
-  the turn's next step, and the reply answers it before the turn ends. Stop
-  ends the turn as before.
+  waits, as in Claude Code: it is listed above the message box and goes when
+  the turn has ended. Several go one by one, each when the turn before it has
+  ended. Each has three buttons: **Edit** puts it back into the box (so does
+  `↑` in an empty box, for the last one), **Send now** sends it at once, and
+  the cross takes it off. Sent at once, a message joins the turn that runs:
+  OpenCode takes it at the turn's next step, and the reply answers it before
+  the turn ends; `Ctrl+Enter` (`⌘Enter` on a Mac) sends what is in the box
+  that way without waiting. A turn that is stopped, or that failed, sends
+  nothing of what waited: it comes back into the box, before what was being
+  written there, with its files and pasted texts. A turn that itself waits
+  for the member (a permission, a question) takes a message at once. What
+  has no turn left to wait for comes back into the box too: after a send
+  that failed, or when the assistant's connection is lost. What waits is
+  kept by the window it was written in: it is lost with a conversation's own
+  window when that is closed, and the main window does not send it into a
+  conversation that was opened in a window of its own meanwhile (it is back
+  in the box there).
 - **Context.** Beside the model button, a ring shows how much of the model's
   context window the conversation uses (the last reply's input, output and
   cache against the model's limit from OpenCode); its menu gives the numbers
@@ -267,6 +298,23 @@ people know:
   the view to the end. Text comes in evenly rather than in the chunks the
   stream delivers, and what appears or opens comes in with a short motion
   (none with animation effects turned off in Windows).
+- **Quoting a reply.** Words selected in a reply get a **Quote in reply**
+  button over them. It puts them beside the message that is being written,
+  as a card above its box, as Claude does: two lines of them, all of them on
+  a click, and a cross that takes them off. The box keeps only what is
+  typed. More can be quoted, each once, and `Ctrl+Z` takes the last back.
+  They go with the message as Markdown quotes (`> ` before each line) before
+  its words, or after them when the message is a command, which has to begin
+  the message to be run; nothing else is sent than before. A sent message
+  shows them as quoted blocks of its own, two lines each until clicked. A
+  message that is taken back (edited, brought back with `↑`, one that waits
+  for the turn's end, forked) has them as cards again: the quotes a message
+  begins with are read as such, also where they were typed by hand, and a
+  quote among the words stays among them. Only the words and code of one
+  reply are quoted: not its steps, its buttons or a diagram, and not a
+  selection that runs into another message. While words are being selected
+  the view stays where it is though the reply is still being written; a
+  click that selects nothing changes nothing.
 - **Pictures.** A picture attached to a message or pasted into it shows as a
   small picture in the message, and so does a picture a reply shows from the
   project folder; a click opens it full size, where two buttons copy the
@@ -2012,6 +2060,7 @@ skills is replaced, when no conversation is busy.
 | `internal/desktop/files.go`, `internal/desktop/terminal.go`, `internal/terminal` | the Files and Terminal tabs: a folder of the project as the tree lists it, and the shell in the sandbox (the helper `terminal.py` and the lines it speaks) |
 | `internal/desktop/preview.go`, `internal/apps/preview.go`, `internal/sheet` | the Preview tab: what it is given of a file, pages and PDFs served to its frame by the apps' loopback server, and Excel workbooks read with the standard library |
 | `internal/desktop/take.go`, `internal/clipboard`, `frontend/src/store/take.ts`, `frontend/src/clipboard.ts`, `frontend/src/pictures.ts` | taking what the panel shows to this computer: a copy saved where the member says, a file and a picture on the clipboard as Windows and macOS keep them, and in the page the ways to copy each kind and an SVG drawn as a PNG |
+| `frontend/src/pastedText.ts`, `frontend/src/quotes.ts`, `frontend/src/components/chat/PastedText.tsx`, `Quote.tsx`, `responseSelection.ts`, `typing.ts` | a long pasted text: how it travels in a message's text, its chip and its editor in the Preview tab; quoting the words selected in a reply: how quotes travel with a message and are read back from one, and their card; the undo steps of what is being written and where the caret goes after one |
 | `internal/lorica` | running `lor`: list, create, start, stop, remove, exec |
 | `internal/opencode` | OpenCode's HTTP API and event stream, over a `lor exec` runner |
 | `internal/chat` | one hub per agent: connect, sessions, messages, permissions, questions, the agent's instructions and skills, recovery |
@@ -2576,6 +2625,47 @@ on the clipboard or Go did. Then the conversation is opened in a window of
 its own, which saves and copies in the same ways. The run replaces what is
 on the clipboard of the computer it runs on.
 
+`-Script tools\smoke\quote-paste.js` quotes a reply and pastes a long text,
+from the page through Go and the stand-in OpenCode and back. Words of a
+reply are selected and the Quote button puts them on a card above the box,
+which stays empty. A text of 400 lines with Windows' line ends is pasted: it must
+become a chip and leave the box as it was, go with `Ctrl+Z` and come back
+with `Ctrl+Y`, open in the Preview tab whole, be changed there, and be saved
+as a file of exactly its bytes. The message is sent, and what comes back
+from the server must show the quotation as a block of its own, with no
+`> ` and no frame in sight, and the chip; the chip must open the text as it
+was sent, to the character, to read only, and from there go beside the next
+message. The up arrow must give the message back with its card, its chip
+and its words. Last, `/review` is sent with a quote beside it, which Go
+must still run as the command, and with a pasted text as its only words:
+each message must show the command and what was beside it.
+
+Four checks of the same run without the app. `tools/smoke/quote.js` and
+`tools/smoke/pasted-text.js` run in the page against its own stand-in: with
+`npm run dev` open in a browser, `await import('/@fs/<the repository>/tools/smoke/quote.js')`
+in the console (the second reads the page's own modules, so it runs nowhere
+else), each on a page loaded anew, for one leaves the page as the other does
+not expect it; each prints a PASS line for every thing it checked and ends
+with DONE, in the console and in the page's title. `node --test
+tools/smoke/pasted-text.test.mjs` (Node 24, which reads TypeScript) checks
+how a pasted text travels in a message's text: nested frames, line ends and
+spaces kept, a broken frame left as plain words. `node --test
+tools/smoke/quotes.test.mjs` checks how quotes travel with a message and are
+read back from one: before the words, after a command's, a quote within a
+quote, what 0.49.0 wrote into the box, and a quote that was typed left among
+the words.
+
+`-Script tools\smoke\queue.js` sends messages while a turn runs. Three are
+sent while the assistant answers: none may go, each must wait above the box.
+One is changed and sent again, one is taken off, the up arrow takes the last
+one back. When the turn ends the first must go by itself and the next only
+after that turn, so that the thread has them in the order they waited, each
+after a reply, and without the one taken off. During another turn *Send now*
+and `Ctrl+Enter` must put a message into the thread while the turn still
+runs; a stop must send nothing and give what waited back to the box, before
+the words being written; and while a question waits for an answer a message
+must go at once.
+
 `-Script tools\smoke\mobile.js` drives the Mobile tab with the demo's
 stand-ins: BrowserStack switched on with the phones of this computer, the
 check in its card, the stand-in Appium started, checked (`driver doctor`) and
@@ -2748,6 +2838,35 @@ answers in its place), a paste into Excel, Word, a mail or a chat program
 looked at by a person, a real sandbox's files, and a Mac, where copying a
 file and a picture goes through `osascript` and was never run, nor was
 WKWebView's clipboard.
+
+Quoting a reply and long pasted texts (0.49.0, from a contributor's patch)
+ran in the page against its stand-in (`quote.js`, `pasted-text.js`, the
+three languages, light and dark; the caret after an undo, an input method's
+composition made of events, the view held while words are selected and
+following again after a click) and in the built app on Windows in demo mode
+(`tools\smoke\quote-paste.js`). Not tried: a real OpenCode, which has to
+give a message's text back exactly as sent for a pasted text to show as a
+chip again (the stand-in does; if a real one changes line ends or spaces the
+text shows as plain words with its frame), a real paste from the clipboard
+and a real input method (the script and the checks make the events), a
+selection made with a real pointer while a reply is written, a Mac.
+
+Quotes as cards (0.51.0) ran in the page against its stand-in (a card, the
+same words twice, a long one opened and folded, undo, the bubble, the edit
+box, the up arrow, the line of waiting messages, a command with a quote)
+and in the built app on Windows in demo mode (`tools\smoke\quote-paste.js`).
+Not tried: a real OpenCode, which must give a message back as sent for its
+quotes to be told again (one that changes the blank line after a quote
+leaves it among the words, as before 0.51.0), the three languages' labels
+beyond their text, a Mac.
+
+Messages that wait for the turn's end (0.50.0) ran in the page against its
+stand-in (the three languages, what waits with a pasted text beside it) and
+in the built app on Windows in demo mode (`tools\smoke\queue.js`, and the
+step of `drive.js` that sends one now). Not tried: a real OpenCode (whether
+its idle status always comes after the turn's last message, which is what
+tells a stopped or failed turn from one that ended well), a conversation in
+a window of its own, a Mac.
 
 Spark apps (0.15.0) ran in the built app on Windows against the stand-in
 Portal. Not tried: a Mac (a sandboxed frame from the loopback address in
@@ -3547,7 +3666,7 @@ check of its arguments, the retest's pictures kept in the case folders). Not
 tried: a real HarmonyOS phone (with the albums of API 21 or without), a real
 iPhone, a real Zephyr or Jira, a real model, a Mac.
 
-The main assistant (0.49.0) ran in the Go tests against the stand-ins, in
+The main assistant (0.52.0) ran in the Go tests against the stand-ins, in
 the browser against the page's own stand-in (the rail's entry, the dialogs,
 an errand from the brief to the reply folded under Spark's message, an
 errand that waits answered from the main conversation, a note kept by the

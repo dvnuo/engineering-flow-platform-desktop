@@ -5,11 +5,12 @@ import {
   type Session, type SessionStatus, type Transcript,
 } from '../api';
 import { ensureReady, openSession } from './agents';
-import { withAttachments } from './composer';
+import { moveDraftHistory, withAttachments } from './composer';
 import { agentOf, chatKey, chatOf, emptyChat, fail, set, state, updateChat, type Pending } from './core';
 import { effortOf } from './models';
 import { dropFromOrder } from './order';
 import { turnEnded } from './windows';
+import { queueAtTurnEnd, queueBack, turnStopping } from './queue';
 
 let findNonce = 0;
 
@@ -65,7 +66,9 @@ export function applyTranscript(tr: Transcript) {
     live: tr.live,
   }));
   // The whole conversation can say a turn has ended before its status does.
-  if (was && tr.live && !state.chats[chatKey(tr.agent, tr.sessionId)]?.busy) turnEnded(tr.agent, tr.sessionId);
+  if (was && tr.live && !state.chats[chatKey(tr.agent, tr.sessionId)]?.busy) ended(tr.agent, tr.sessionId);
+  // A conversation that is no longer followed has no turn's end to wait for.
+  if (!tr.live) queueBack(tr.agent, tr.sessionId);
 }
 
 const echoed = (p: Pending, messages: Message[]) => messages.some((m) => m.role === 'user' && m.id > p.afterId);
@@ -101,7 +104,13 @@ export function onStatus(s: SessionStatus) {
   updateChat(s.agent, s.sessionId, (c) => ({
     ...c, busy: s.busy, retry: s.retry ?? '', ...(s.busy ? {} : { permissions: [], questions: [] }),
   }));
-  if (was && !s.busy) turnEnded(s.agent, s.sessionId);
+  if (was && !s.busy) ended(s.agent, s.sessionId);
+}
+
+/** A turn is over: the member is told, and what waited for it goes. */
+function ended(agent: string, session: string) {
+  turnEnded(agent, session);
+  queueAtTurnEnd(agent, session);
 }
 
 /**
@@ -122,7 +131,15 @@ export function moveDraft(agent: string, id: string) {
     drafts[to] = drafts[at];
     delete drafts[at];
   }
-  set({ chats, drafts, ...(state.agent === agent && state.session === '' ? { session: id } : {}) });
+  moveDraftHistory(at, to);
+  // A pasted text of the draft that is open beside the conversation follows it.
+  const preview = state.preview;
+  const source = preview?.source;
+  set({
+    chats, drafts,
+    ...(preview && source?.kind === 'paste' && source.draftKey === at ? { preview: { ...preview, source: { ...source, draftKey: to } } } : {}),
+    ...(state.agent === agent && state.session === '' ? { session: id } : {}),
+  });
 }
 
 let localId = 0;
@@ -135,7 +152,7 @@ export function send(text: string, attachments: Attachment[] = []) {
   return sendTo(state.agent, state.session, text, attachments);
 }
 
-async function sendTo(agent: string, session: string, text: string, attachments: Attachment[]) {
+export async function sendTo(agent: string, session: string, text: string, attachments: Attachment[]) {
   if (!agent || (!text.trim() && attachments.length === 0)) return;
   const full = withAttachments(text, attachments);
   const draft = session;
@@ -176,6 +193,8 @@ async function sendTo(agent: string, session: string, text: string, attachments:
       busy: running && c.busy,
       pending: c.pending.map((p) => (p.id === pending.id ? { ...p, error: errorText(e) } : p)),
     }));
+    // With no turn running, what waited behind this message has nothing to wait for.
+    if (!chatOf(state, agent, session).busy) queueBack(agent, session);
   }
 }
 
@@ -210,11 +229,14 @@ export async function resendFrom(messageId: string, text: string, files: Attachm
 export async function abort() {
   const { agent, session } = state;
   if (!session) return; // nothing was sent yet: the agent is still starting
+  // What waits for this turn's end is not sent after a stop: it goes back into the message box.
+  if (chatOf(state, agent, session).busy) turnStopping(agent, session);
   try {
     await api.Abort(agent, session);
     // A stopped turn takes what it asked along.
     updateChat(agent, session, (c) => ({ ...c, permissions: [], questions: [] }));
   } catch (e) {
+    turnStopping(agent, session, false);
     fail(e);
   }
 }
