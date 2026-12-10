@@ -101,12 +101,12 @@ func TestWhatMayNotBecomeANote(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, text := range []string{
-		"My API key is sk-live-9f8e7d6c5b4a3f2e1d0c",
-		"The deploy password is hunter2!",
-		"github token: ghp_abcdefghijklmnopqrstuvwxyz0123456789",
-		"密码是 Tr0ub4dor&3",
-		"Use AKIAIOSFODNN7EXAMPLE for uploads",
-		"session = 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+		"My API key is " + standInAPIKey,
+		"The deploy password is " + standInPassword,
+		"github token: " + standInToken,
+		"密码是 " + standInSigned,
+		"Use " + standInAccessKey + " for uploads",
+		"session = " + standInRun,
 	} {
 		if _, errs, code := runMemory(t, a, "lead", "add", text); code == 0 || !strings.Contains(errs, "Nothing was kept") {
 			t.Errorf("%q was kept: %d %q", text, code, errs)

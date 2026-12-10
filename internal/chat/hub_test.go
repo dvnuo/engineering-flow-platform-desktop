@@ -739,7 +739,7 @@ func TestAMessageThatStartsATurnOfItsOwn(t *testing.T) {
 		t.Fatalf("after a message that was refused the turn stands at %+v", st)
 	}
 	// What comes at the same word joins it, and it stays that word's alone.
-	if err := f.hub.SendNote(own, s.ID, "A reply", "It is back.", "All went well.", "", ""); err != nil {
+	if err := f.hub.SendNote(own, s.ID, nil, "A reply", "It is back.", "All went well.", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if st := f.hub.Standing(s.ID); !st.At(own) {

@@ -24,7 +24,7 @@ export { addNote, forgetNote, loadErrands, loadNotes, mainOf, mainShown, openAss
 export { contextUse, effortCommand, effortLabel, effortOf, modelChoices, modelOf, setEffort, setModel } from './models';
 export { abort, clearFind, deleteSession, dropPending, loadSessions, loadTranscript, openFound, rejectQuestion, renameSession, replyPermission, replyQuestion, resend, resendFrom, send } from './chats';
 export { openWindow, windowFocused } from './windows';
-export { inOrder, moveSession, orderByTime, pinSession, splitPinned, unpinSession } from './order';
+export { inOrder, moveSession, orderByTime, pinSession, splitPinned, toggleFold, unpinSession } from './order';
 export { declineProposal, loadMcp, loadProposals, loadTools, portalCancelSignIn, portalSignIn, portalSignOut, refreshTools, savedShown, saveProposal, setMcp, setToolConnector } from './connectors';
 export { loadApps } from './portal';
 export { allowApp, closeApp, endPublish, forgetApp, forgetDraft, keepMaking, loadMaking, makeApp, publishApp, reloadApp, runApp, runAppFolder } from './apps';
