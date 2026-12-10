@@ -38,6 +38,10 @@ type Launch struct {
 	// goes wrong is told on the tool's error output and the tool runs anyway:
 	// it says itself what it could not reach.
 	Prepare func(ctx context.Context, args []string) error
+	// SignIns, when set, is what is known of the sign-ins made with the
+	// connector's settings as they are (aws-auth's): it says which sign-in an
+	// assistant asks for is not run, and is told how each one ended (signin.go).
+	SignIns *signIns
 }
 
 // Record is one line of the log of what was run.
@@ -218,6 +222,17 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 		}
 		return r.runBuiltin(ctx, req, rec, b, args)
 	}
+	// A sign-in to AWS waits for its turn before anything else, so that it
+	// runs with the connector's settings as they are when its turn comes
+	// (signin.go).
+	asked, signsIn := signInAsked(tool, args)
+	if signsIn {
+		if code, why := r.awaitSignIn(ctx, req); why != "" {
+			_, _ = refuse(req, why)
+			return code, why
+		}
+		defer func() { <-signInTurn }()
+	}
 	launch, err := r.Lookup(tool)
 	if err != nil {
 		return refuse(req, err.Error())
@@ -253,6 +268,15 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 			return refuse(req, err.Error())
 		}
 		launch.Env = append(withoutVars(launch.Env, "MOBILE_AUTO_ARTIFACTS_DIR"), artifacts)
+	}
+	if signsIn && launch.SignIns != nil {
+		// It is its turn: a sign-in that was rejected while it waited is known by now.
+		if why := launch.SignIns.refusal(asked, time.Now()); why != "" {
+			return refuse(req, why)
+		}
+		// However it ends, what aws-auth has said of it by then is taken note
+		// of before the turn goes to the next.
+		defer func() { launch.SignIns.learn(readSignIn(asked, printedTo(filepath.Join(req, "out"))), time.Now()) }()
 	}
 
 	out, err := os.Create(filepath.Join(req, "out"))

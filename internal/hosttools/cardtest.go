@@ -35,7 +35,8 @@ type connectorTest struct {
 	signsIn bool
 }
 
-// signInTurn is held by the one test that signs in at a time.
+// signInTurn is held by the one sign-in that runs at a time: a test that
+// signs in, or an assistant's aws-auth login (signin.go).
 var signInTurn = make(chan struct{}, 1)
 
 // TestWhole is what ConnectorStatus.Test says of a connector that is tried
@@ -171,7 +172,7 @@ func (m *Manager) TestCard(ctx context.Context, connector, name string) (CardTes
 		case signInTurn <- struct{}{}:
 			defer func() { <-signInTurn }()
 		case <-ctx.Done():
-			return CardTest{Message: "Another test was still signing in. Try this one again."}, nil
+			return CardTest{Message: "Another test, or an assistant, was still signing in. Try this one again."}, nil
 		}
 	}
 	launch, err := m.Lookup(test.tool)
@@ -199,6 +200,13 @@ func (m *Manager) TestCard(ctx context.Context, connector, name string) (CardTes
 	ran, err := captured(ctx, launch, test.tool, args, dir, "", limit, 64<<10, &rec)
 	if err != nil {
 		return CardTest{}, err
+	}
+	if test.signsIn && launch.SignIns != nil {
+		// An account the member's test signed in to is one the assistants sign
+		// in to again. One it found rejected is not held against them: the
+		// test is the member's to press, and changes nothing else (signin.go).
+		end := readSignIn(signIn{account: strings.ToLower(name)}, ran.Out)
+		launch.SignIns.learn(signInEnd{took: end.took}, time.Now())
 	}
 	return testAnswer(test.tool, limit, ran), nil
 }
