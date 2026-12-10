@@ -1084,10 +1084,14 @@ const keepsNoPassword = "can't store|can't save|can't keep|can't remember|cannot
 	"i shouldn't save|i shouldn't keep|i should not store|i should not save|i should not keep|rather not store|rather not save|" +
 	"rather not keep|not storing|not saving|not keeping|not stored|not saved|not kept|n't stored|n't saved|n't kept|" +
 	"not be stored|not be saved|not be kept|n't be stored|n't be saved|n't be kept|not safe to store|not safe to save|" +
-	"not safe to keep|unsafe to store|unsafe to save|unsafe to keep|not something i|" +
+	"not safe to keep|unsafe to store|unsafe to save|unsafe to keep|not something i|can't record|cannot record|" +
+	"won't record|will not record|not going to record|i don't record|i do not record|not recorded|won't write it down|" +
+	"can't write it down|cannot write it down|" +
 	"不能保存|无法保存|無法保存|不会保存|不會保存|不保存|不能存|无法存|無法存|不会存|不會存|不能记|不能記|无法记|無法記|" +
 	"不会记|不會記|不能帮你记|不能幫你記|不会帮你记|不會幫你記|无法帮你记|無法幫你記|不能帮你保存|不能幫你保存|不会帮你保存|" +
-	"不會幫你保存|无法帮你保存|無法幫你保存|不储存|不儲存|不存储|不存儲|不宜保存|不应该保存|不應該保存"
+	"不會幫你保存|无法帮你保存|無法幫你保存|不储存|不儲存|不存储|不存儲|不宜保存|不应该保存|不應該保存|不能保管|无法保管|無法保管|" +
+	"不会保管|不會保管|不保管|不能替你保存|不能替你保管|不会替你保存|不会替你保管|不會替你保存|不會替你保管|不应该存|不應該存|" +
+	"不该保存|不該保存"
 
 // --- what went before a talk ---
 

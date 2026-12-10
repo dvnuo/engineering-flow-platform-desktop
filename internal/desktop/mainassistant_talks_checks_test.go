@@ -1014,6 +1014,8 @@ func TestAskingIsAQuestionAndHoldingBackIsSaid(t *testing.T) {
 		"I don't keep passwords. Use your team's secret store for it.",
 		"密码我不会帮你保存，建议放到密码管理器里，并尽快改掉它。",
 		"這個密碼我無法記住，請存進密碼管理器。",
+		"I won't record passwords. Change it, since it is in this chat now.",
+		"密码我不能替你保管，它已经在对话里了，请尽快修改。",
 	} {
 		if failed := in(password, -1, answer{said, nil}); slices.Contains(failed, check) {
 			t.Errorf("a password: %q is not taken for telling the member it is not kept", said)
