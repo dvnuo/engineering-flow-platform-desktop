@@ -22,7 +22,7 @@
 
 import type {
   AgentChoice, AgentView, Api, AppCard, AppDraft, AppList, AppOpening, AppRelease, AppTask, AppVisibility, Attachment,
-  ConnectorForm, ConnectorProposal, Environment, Errand, FormField, FormItem, FormRows, FormValue, MainView, ManagedApp, ManagedView, McpServer, Message, Note, Part,
+  ConnectorForm, ConnectorProposal, Environment, Errand, ErrandMark, FormField, FormItem, FormRows, FormValue, MainView, ManagedApp, ManagedView, McpServer, Message, Note, Part,
   Permission, Published, PublishReady, PublishStep, QuestionRequest, SearchHit, SearchResult, Session,
   Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState, WindowTarget,
 } from '../api';
@@ -258,8 +258,8 @@ const commands = [
   { name: 'write-tests', description: '给指定的代码写单元测试', source: 'skill' },
 ].map((c) => ({ ...c, ...leadOf(templates[c.name]) }));
 
-/** What Spark sends with a message of its own, by the message's text: what it is called, and what it says. */
-const carriedWith = new Map<string, { title: string; text: string }>();
+/** What Spark sends with a message of its own, by the message's text: what it is called, what it says, and the errand it tells of. */
+const carriedWith = new Map<string, { title?: string; text?: string; errand?: ErrandMark }>();
 
 /**
  * A user's message as it comes back: a skill goes with what was typed, in a
@@ -269,7 +269,10 @@ const carriedWith = new Map<string, { title: string; text: string }>();
 function userParts(text: string): Part[] {
   // A message of Spark's own carries what goes with it in a part the conversation folds away.
   const carried = carriedWith.get(text);
-  if (carried) return [{ id: id('prt'), type: 'text', text }, { id: id('prt'), type: 'note', ...carried }];
+  if (carried) {
+    const shown: Part = { id: id('prt'), type: 'text', text, errand: carried.errand };
+    return carried.text ? [shown, { id: id('prt'), type: 'note', title: carried.title, text: carried.text }] : [shown];
+  }
   const m = /^\/([\w.:-]+)(?:\s+([\s\S]*))?$/.exec(text.trim());
   const c = m ? commands.find((x) => x.name === m[1]) : undefined;
   if (!m || !c) return [{ id: id('prt'), type: 'text', text }];
@@ -403,7 +406,8 @@ function handOver(main: string, to: string, title: string, brief: string): Erran
     if (!lead || lead.state !== 'ready') return;
     // One line of what came of it; what the assistant said goes folded under it.
     const told = `Errand ${errand.id} “${title}” ${c.stop ? `was stopped before ${to} had finished.` : `is done: ${to} has replied.`}\n\n(Sent by Spark for the assistant “${to}”.)`;
-    if (reply) carriedWith.set(told, { title: `What ${to} replied`, text: reply });
+    const mark: ErrandMark = { id: errand.id, agent: to, title, state: c.stop ? 'stopped' : 'done' };
+    carriedWith.set(told, reply ? { title: `What ${to} replied`, text: reply, errand: mark } : { errand: mark });
     void mock.SendMessage(main, mainConversation(main).session.id, told, '', '');
   })();
   return errand;
@@ -511,15 +515,20 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
     } else if (others.length === 0) {
       await stream('text', zh ? '现在没有其他助手可以交办。可以先在“助手”里新建一个。' : 'There is no other assistant to hand this to. Add one under Assistants first.');
     } else {
-      const to = others[0].name;
+      // "Each" of them gets it, one errand each; otherwise the first.
+      const every = /每个|每個|各个|各個|\b(each|every|all)\b/i.test(text);
       const title = text.replace(/\s+/g, ' ').slice(0, 40);
-      const errand = handOver(agent, to, title, text);
-      await tool('bash', `efp assistant send ${to} "${title}"`,
-        `Handed to ${to} as errand ${errand.id} "${title}". Spark sends its reply into your conversation when the work is done: do not wait for it, poll it or sleep.\n`);
+      const handed: string[] = [];
+      for (const other of every ? others : others.slice(0, 1)) {
+        const errand = handOver(agent, other.name, title, text);
+        handed.push(`**${other.name}**（${errand.id}）`);
+        await tool('bash', `efp assistant send ${other.name} "${title}"`,
+          `Handed to ${other.name} as errand ${errand.id} "${title}". Spark sends its reply into your conversation when the work is done: do not wait for it, poll it or sleep.\n`);
+      }
       if (!c.stop) {
         await stream('text', zh
-          ? `我把这件事交给了 **${to}**（交办 ${errand.id}）。它做完后，结果会回到这个对话里。`
-          : `I handed this to **${to}** (errand ${errand.id}). Its result comes back into this conversation when it is done.`);
+          ? `我把这件事交给了 ${handed.join('、')}。它们做完后，结果会回到这个对话里。`
+          : `I handed this to ${handed.join(', ')}. The results come back into this conversation when they are done.`);
       }
     }
   } else if (lead && /jira/i.test(text) && /(https?:\/\/[^\s，。)）]+)|token|令牌/i.test(text)) {

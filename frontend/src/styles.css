@@ -455,6 +455,26 @@ button.session-group:hover { color: var(--text); }
 .msg-skill.open .msg-skill-head svg { transform: rotate(90deg); }
 .msg-skill-text { align-self: stretch; margin-top: 4px; max-height: 360px; overflow: auto; padding: 8px 14px; border: 1px solid var(--border); border-radius: 12px; font-size: 13.5px; animation: unfold 0.16s ease-out; }
 .msg.user.editing { align-items: stretch; }
+/* What came of an errand, as Spark tells the main assistant: an event in the conversation, not the member's words. */
+.msg.event { margin: 6px 0; line-height: 1.5; }
+.event-run-head + .msg.event, .msg.event + .msg.event { margin-top: 0; }
+.event-head { display: flex; align-items: center; gap: 6px; width: 100%; border: none; background: none; padding: 4px 6px; border-radius: 8px; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
+.event-head:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.event-head:disabled { cursor: default; }
+.event-chevron { display: inline-flex; width: 12px; flex: none; }
+.event-chevron svg { transition: transform 0.12s; }
+.msg.event.open .event-chevron svg { transform: rotate(90deg); }
+.event-icon { display: inline-flex; flex: none; color: var(--ok); }
+.msg.event.event-failed .event-icon { color: var(--bad); }
+.msg.event.event-stopped .event-icon { color: var(--faint); }
+.event-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Why an errand failed is read whole: nothing is folded under it. */
+.msg.event.event-failed .event-text { white-space: normal; overflow-wrap: anywhere; }
+.msg.event.event-failed .event-head { align-items: flex-start; }
+.msg.event.event-failed :is(.event-icon, .event-time) { margin-top: 2px; }
+.event-time { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
+.event-body { margin: 4px 0 8px 24px; max-height: 360px; overflow: auto; padding: 8px 14px; border: 1px solid var(--border); border-radius: 12px; line-height: 1.65; animation: unfold 0.16s ease-out; }
+.event-run-head { margin: 12px 0 2px; padding: 0 6px; color: var(--faint); }
 .edit-box { margin-left: 12%; border: 1px solid var(--focus); border-radius: 16px; background: var(--surface); padding: 8px 10px 7px 14px; box-shadow: 0 0 0 3px var(--accent-soft); }
 .edit-box textarea { display: block; width: 100%; border: none; outline: none; resize: none; background: none; font-size: 15px; line-height: 1.55; padding: 2px 0 4px; user-select: text; }
 .edit-foot { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
@@ -1480,10 +1500,10 @@ body.resizing iframe { pointer-events: none; }
 .chat-col .md h2 { font-size: calc(17px * var(--reading-scale)); }
 .chat-col .md h3 { font-size: calc(15.5px * var(--reading-scale)); }
 .chat-col .md table { font-size: calc(14px * var(--reading-scale)); }
-.chat-col :is(.msg-skill-text, .question-text) { font-size: calc(13.5px * var(--reading-scale)); }
-.chat-col :is(.presence, .reasoning-head, .reasoning-body, .work-head, .todos, .subtask-result, .md pre code, .callout, .drop-hint-box) { font-size: calc(13px * var(--reading-scale)); }
+.chat-col :is(.msg-skill-text, .question-text, .event-body) { font-size: calc(13.5px * var(--reading-scale)); }
+.chat-col :is(.event-head, .presence, .reasoning-head, .reasoning-body, .work-head, .todos, .subtask-result, .md pre code, .callout, .drop-hint-box) { font-size: calc(13px * var(--reading-scale)); }
 .chat-col :is(.tool-head, .reasoning.nested > .reasoning-head, .tool-body .todos, .todo-head, .notice, .model-btn, .chip, .home-sub, .slash-name, .slash-desc, .permission-text, .permission-detail, .question-desc, .btn.small) { font-size: calc(12.5px * var(--reading-scale)); }
-.chat-col :is(.tool-summary, .tool-pre pre, .fields, .fields pre, .diff-head, .diff-body, .command code, .substeps, .work-failed, .todo-count, .msg-skill-head, .send-error, .stopped, .file-chip, .composer-note, .context-btn, .edit-hint, .question-hint) { font-size: calc(12px * var(--reading-scale)); }
+.chat-col :is(.tool-summary, .tool-pre pre, .fields, .fields pre, .diff-head, .diff-body, .command code, .substeps, .work-failed, .todo-count, .msg-skill-head, .send-error, .stopped, .event-time, .event-run-head, .file-chip, .composer-note, .context-btn, .edit-hint, .question-hint) { font-size: calc(12px * var(--reading-scale)); }
 .chat-col :is(.msg-meta, .tool-label, .diff-stat, .md .code-head, .code-copy, .code-preview, .slash-title, .permission-tool, .tag) { font-size: calc(11.5px * var(--reading-scale)); }
 .chat-col .home h1 { font-size: calc(22px * var(--reading-scale)); }
 /* The start of a conversation from the kit grows with it too. */
