@@ -26,8 +26,15 @@ func folderApp(t *testing.T) (a *App, root string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root = t.TempDir()
-	if err := st.SaveSettings(store.Settings{LorPath: self, WorkspaceRoot: root}); err != nil {
+	// Project folders go under the workspace folder in the member's home
+	// (projectsRoot): the test's own home here.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	root = filepath.Join(home, "workspace")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveSettings(store.Settings{LorPath: self}); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(mockEnv, "1") // what this test starts as lor is the stand-in

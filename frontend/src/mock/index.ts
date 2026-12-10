@@ -28,6 +28,7 @@ import type {
 } from '../api';
 import { demoFolder, demoPicture, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './files';
 import { demoTerminals } from './terminal';
+import { isMac } from '../platform';
 import { demoBrowser } from './browser';
 import { demoMobile } from './mobile';
 import { demoSchedules, proposeInDemo, scheduledCall } from './schedules';
@@ -40,7 +41,7 @@ import { samplePage, trialPage } from './pages';
 
 export let settings: Settings = {
   lorPath: query.get('lor') === 'missing' ? '' : lorAt,
-  workspaceRoot: 'C:\\workspace', demo: false, language: query.get('lang') ?? '', theme: query.get('theme') ?? '',
+  demo: false, language: query.get('lang') ?? '', theme: query.get('theme') ?? '',
   portalUrl: '', noBrowser: false, noPhones: false, startAtSignIn: false, onClose: '',
 };
 
@@ -49,7 +50,8 @@ let appVersion = '0.31.1';
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
   lorVersion: settings.lorPath || settings.demo ? 'lor 0.28.0 (mock)' : '', lorError: settings.lorPath || settings.demo ? '' : 'lor was not found',
-  workspaceRoot: settings.demo ? 'C:\\Users\\me\\AppData\\Roaming\\Spark\\demo\\workspace' : settings.workspaceRoot,
+  workspaceRoot: settings.demo ? (isMac ? '/Users/me/Library/Application Support/Spark/demo/workspace' : 'C:\\Users\\me\\AppData\\Roaming\\Spark\\demo\\workspace')
+    : isMac ? '/Users/me/workspace' : 'C:\\workspace',
   browser: query.get('browser') !== 'none', signIn: true,
 });
 
@@ -113,6 +115,11 @@ function seed() {
   make('opencode-lor-work', 'Explain the retry middleware', 26 * 3600 * 1000, 'What does the retry middleware do?',
     'It wraps the handler and retries **idempotent** requests up to three times with exponential backoff.\n\n1. `GET`, `HEAD` and `PUT` are retried\n2. `POST` is passed through once\n\nSee [the RFC](https://www.rfc-editor.org/rfc/rfc9110) for which methods are idempotent.');
   make('opencode-lor-work', '整理上周的构建失败', 5 * day, '上周构建失败了几次？', '一共 **4 次**，其中 3 次是同一个不稳定的测试。');
+  // A month of a nightly check's conversations: a list long enough to fold, and to show only part of.
+  for (let n = 8; n < 38; n++) {
+    const on = new Date(Date.now() - n * day);
+    make('opencode-lor-work', `夜间构建检查 ${on.getMonth() + 1}月${on.getDate()}日`, n * day, '看一下昨晚的构建结果。', n % 6 ? '全部通过。' : '有 **1 个**测试失败：`TestRetryBackoff` 超时。');
+  }
   make('opencode-billing-service', '账单导出漏掉最后一小时', 9 * day, '夜间导出为什么漏掉最后一小时？', '导出任务用的是本地时间，查询条件却按 UTC 截断。');
 
   // Conversations of several turns, with words worth searching for.
@@ -1284,7 +1291,12 @@ const mock: Api = {
     return environment();
   },
   async PickLor() { return lorAt; },
-  async PickFolder(_title, start) { return `${start || 'C:\\workspace'}\\picked-project`; },
+  async PickFolder(_title, start) {
+    // ?pick=outside picks a folder outside the projects folder.
+    if (query.get('pick') === 'outside') return isMac ? '/Users/me/Documents/elsewhere' : 'D:\\elsewhere';
+    const sep = start.includes('/') ? '/' : '\\';
+    return `${start || 'C:\\workspace'}${sep}picked-project`;
+  },
   async ListAgents() { return { agents, error: '' }; },
   async CreateCommand(name, workspace) { return `lor run opencode -w ${workspace} --name ${name}`; },
   async CreateAgent(name, workspace, kit) {

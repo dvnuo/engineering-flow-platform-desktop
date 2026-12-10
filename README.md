@@ -188,6 +188,18 @@ one back where it was. A conversation deleted in Spark takes its pin along;
 one deleted elsewhere just no longer shows. The pins are kept on this computer (`localStorage`), one list for each
 assistant.
 
+A long list folds. The selected assistant's row, clicked again, folds its
+whole list away (its arrow points right, and the row shows the mark of the
+most pressing of its conversations, as an assistant not selected does); a
+heading (*Pinned*, *Today* and so on) folds its rows and shows how many it
+holds, with the same mark. The open conversation stays in sight under a
+folded heading. A part with more than 20 rows shows 20 and a line, *Show N
+more*, that shows the rest until the part is folded; in the member's order
+the whole list is that one part. A search lists what it found in a folded
+list too. What is folded is kept on this computer (`localStorage`, beside the
+order and the pins), and a dragged row dropped between rows with folded ones
+in between lands right under the row above.
+
 **Resizing.** On Windows the window has no frame: the page draws its three
 buttons and resizes the window when the pointer presses within a few pixels
 of an edge (Wails's runtime watches the pointer). A frame of another page
@@ -498,8 +510,8 @@ make the conversation's text larger, smaller and its usual size.
 the size of the conversation's text (80% to 160%, in steps of 10) and its
 width (standard, wide, or the whole window), kept on this computer,
 and under Advanced, open by itself only while `lor` has not been found,
-demo mode, the Portal's address, where `lor` is and the projects folder,
-which are saved together.
+demo mode, the Portal's address and where `lor` is, which are saved
+together.
 
 ## Connectors
 
@@ -2196,7 +2208,14 @@ built without cgo cannot tell.
 from the Dock only the system's folders, so the app adds `/opt/homebrew/bin`,
 `/usr/local/bin`, `~/.local/bin` and `~/bin`; a `lor` anywhere else is named
 in Settings. `lor run` is given a terminal of the app's own (a pseudo
-terminal), as on Windows. The app assumes that `lor` on a Mac takes the
+terminal), as on Windows, 120 columns by 40 rows; the size is given once both
+ends are open, since macOS clears it when the terminal's own end is first
+opened, and lor refuses a terminal of 0x0.
+
+**Project folders.** Lorica shares with a sandbox only folders inside one
+folder: `C:\workspace` on Windows, `workspace` in the member's home folder on
+a Mac (`/Users/<name>/workspace`). Spark puts project folders there and has no
+setting for it. The app assumes that `lor` on a Mac takes the
 commands it takes on Windows.
 
 **Files.** Settings, the agent list and cached history are in
@@ -2277,7 +2296,10 @@ at a terminal and refuses to work through pipes. The app gives it a console of
 its own that has no window (a Windows pseudo console), so nobody has to run
 `lor` in a terminal first:
 
-- **New agent** runs `lor run opencode -w <folder> --name <name> -- --version`
+- **New agent** asks only for the project folder's name under that folder
+  (Browse picks one inside it; one outside is refused where it was picked),
+  makes the folder when missing, and runs
+  `lor run opencode -w <folder> --name <name> -- --version`
   there; the trailing `--version` makes the agent print its version and return
   instead of opening its full screen;
 - connecting to an agent whose sandbox is stopped runs
@@ -3198,6 +3220,25 @@ conversation in its own window (the card shows in the main window only; its
 proposal is confirmed in Scheduled), a real morning's first use after
 sign-in, a Mac.
 
+Project folders under the workspace folder and the Mac's terminal size
+(0.56.0) ran in the Go tests (the folder per system, a folder inside it, not
+it, not outside), `go vet` for Windows and for darwin/arm64, and in the page
+against its stand-in (as on Windows and as on a Mac: a name typed, a nested
+one, `..` refused, Browse inside and outside the folder, an assistant made,
+the Advanced settings without the folder, the folder Add guesses, Simplified
+Chinese and English). Not tried: a Mac, where the terminal's size was the
+fault (lor's exit status 69, "a terminal cannot be 0x0") and the folder
+under the member's home is the change.
+
+Folding the conversation list (0.55.0) ran in the page against its stand-in
+(a month of a nightly check's conversations: 20 shown and the line for the
+rest, a heading folded with the open conversation still in sight, the
+assistant folded with a reply under way, a search in the folded list, a drag
+dropped above a folded heading, the order by time again) and in the built app
+on Windows in demo mode (`tools\smoke\folding.js`: 22 conversations, the
+rest shown, the heading and the list folded, both kept after the page loaded
+again). Not tried: a Mac.
+
 Pictures kept from GitHub Copilot (0.54.0) ran in the Go tests (against
 the demo's OpenCode, which turns a Copilot request with a picture down and
 reads the configuration's text-only models), in the page against its
@@ -3238,7 +3279,7 @@ real AWS sign-in through ADFS (the test is `aws-auth login`, which may take
 its minutes), a real BrowserStack account, a real GitHub Enterprise, a list
 of some hundred cards, a Mac.
 
-The turns of the sign-ins to AWS and the stop after a rejected one (0.55.0)
+The turns of the sign-ins to AWS and the stop after a rejected one (0.57.0)
 ran in the Go tests, against a stand-in for aws-auth. The answers the tests
 read (JSON, YAML and the table's line, for one account and for `--all`) and
 the ways of writing a login were taken from the real aws-auth run with a
@@ -3248,7 +3289,7 @@ and after how long it forgets them, is not known; the half hour and the stop
 at two accounts are judgements. What a model does on reading the refusal has
 not been measured with a model.
 
-What an errand says of a retried model call (0.55.0) ran against the
+What an errand says of a retried model call (0.57.0) ran against the
 stand-in OpenCode, and on a real OpenCode (1.19.6) with a stand-in for the
 model service that answers 429 with a retry-after: of 9 seconds, where status
 says so through each wait and each call made again and the errand then ends
@@ -3258,7 +3299,7 @@ time of the next try and the errand can be stopped
 `TestAnErrandsModelLimitThatLastsDaysOnARealOpenCode`). Not tried: a real
 model service that pushes back, and what it says when it does.
 
-One folder for one assistant (0.55.0) ran in the Go tests on Linux only. Not
+One folder for one assistant (0.57.0) ran in the Go tests on Linux only. Not
 tried on Windows or on a Mac: a junction, a short name, a `\\?\` or UNC path
 to the folder, and a folder written in another case where the system takes
 both for one (all of these rest on `os.SameFile`); a drive that is not plugged
@@ -4130,7 +4171,7 @@ check of its arguments, the retest's pictures kept in the case folders). Not
 tried: a real HarmonyOS phone (with the albums of API 21 or without), a real
 iPhone, a real Zephyr or Jira, a real model, a Mac.
 
-The main assistant (0.55.0) ran in the Go tests against the stand-ins, in
+The main assistant (0.57.0) ran in the Go tests against the stand-ins, in
 the browser against the page's own stand-in (the rail's entry, the dialogs,
 an errand from the brief to the reply folded under Spark's message, an
 errand that waits answered from the main conversation, a note kept by the
