@@ -345,3 +345,109 @@ func portalSaid(h *heldPortal, body string) bool {
 	defer h.mu.Unlock()
 	return len(h.sent) > 0 && strings.HasSuffix(h.sent[len(h.sent)-1], " "+body)
 }
+
+// A connector that follows the group's defaults shows the group's settings,
+// and a proposal that makes it the member's own and changes a card of it is
+// read against those. The Portal makes it the member's own from the group's
+// values, or from settings the member had of their own before: those are
+// not what the card shows, so the change is not laid over them and the
+// group's are put back. Before, the new address went into the member's
+// older card of the same name, whose other values and credential the card
+// had not shown, or the save stopped as "out of date" with Confluence left
+// on the older settings.
+func TestSettingsOfTheMembersOwnFromBeforeAreNotChangedUnseen(t *testing.T) {
+	a, portal := heldConnectorApp(t)
+	mode := func() string { return formOf(t, a, "confluence").Mode }
+	// ownOfBefore gives the member settings of their own for Confluence, one
+	// card, and has it follow the group's again.
+	ownOfBefore := func(card map[string]any) {
+		t.Helper()
+		if _, err := a.SetConnectorMode("confluence", "custom"); err != nil {
+			t.Fatal(err)
+		}
+		body := map[string]any{"rows": map[string]any{"confluence": []any{map[string]any{"key": map[string]any{}, "values": card}}}}
+		if _, err := a.SaveConnector("confluence", body); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.SetConnectorMode("confluence", "system"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const refused = "Confluence has your own settings from before, and they are not the group's that this card shows. " +
+		"Nothing was changed. Open its settings to make it yours there"
+	notChanged := func(what string, p ConnectorProposalView) {
+		t.Helper()
+		portal.changes()
+		if _, err := a.SaveConnectorProposal(p.ID, nil); err == nil || err.Error() != refused {
+			t.Fatalf("%s: the save: %v", what, err)
+		}
+		// Made the member's own and put back, and no form between the two.
+		if sent := portal.changes(); len(sent) != 2 || !strings.HasSuffix(sent[0], `/mode {"mode":"custom"}`) || !strings.HasSuffix(sent[1], `/mode {"mode":"system"}`) {
+			t.Fatalf("%s: the Portal was sent %q", what, sent)
+		}
+		if left := waiting(a); mode() != "system" || len(left) != 1 || left[0].Mode != "custom" {
+			t.Fatalf("%s: Confluence is %q, and what waits is %+v", what, mode(), left)
+		}
+	}
+
+	// The member's own card of before has another name.
+	ownOfBefore(map[string]any{"enabled": true, "name": "docs", "url": "https://docs.old.example", "username": ""})
+	p := proposed(t, a, "confluence", "--mode", "custom", "--card", "wiki", "url=https://wiki.new.example")
+	if p.Fields[0].Was != "https://wiki.demo.example" || !p.KeepsSecret {
+		t.Fatalf("read against the group's settings: %+v", p)
+	}
+	notChanged("another card", p)
+
+	// It has the same name, and an address, a name to sign in with and a
+	// token that are not the group's.
+	ownOfBefore(map[string]any{"enabled": true, "name": "wiki", "url": "https://wiki.old.example", "username": "me@old.example", "token": "my-own-token"})
+	notChanged("a card of the same name", p)
+	if _, err := a.SetConnectorMode("confluence", "custom"); err != nil {
+		t.Fatal(err)
+	}
+	if card := cardOf(t, formOf(t, a, "confluence"), "wiki"); card.Values["url"] != "https://wiki.old.example" || card.Values["username"] != "me@old.example" {
+		t.Fatalf("the member's own card of before was changed: %+v", card)
+	}
+
+	// Confluence is the member's own by now: the proposal says otherwise.
+	portal.changes()
+	if _, err := a.SaveConnectorProposal(p.ID, nil); err == nil || err.Error() != "Confluence uses your own settings already: the proposal is out of date" {
+		t.Fatalf("the save of a connector that is the member's own already: %v", err)
+	}
+	if sent := portal.changes(); len(sent) != 0 || mode() != "custom" {
+		t.Fatalf("the Portal was sent %q, and Confluence is %q", sent, mode())
+	}
+	if err := a.DeclineConnectorProposal(p.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Made the member's own with nothing else changed: theirs of before come
+	// back, as with Customize on the connector's page, and that is saved.
+	if _, err := a.SetConnectorMode("confluence", "system"); err != nil {
+		t.Fatal(err)
+	}
+	p = proposed(t, a, "confluence", "--mode", "custom")
+	if saved, err := a.SaveConnectorProposal(p.ID, nil); err != nil || saved.State != store.ProposalSaved || mode() != "custom" ||
+		cardOf(t, formOf(t, a, "confluence"), "wiki").Values["url"] != "https://wiki.old.example" {
+		t.Fatalf("made the member's own alone: %+v %v", saved, err)
+	}
+}
+
+// With no settings of their own from before, the group's values are what the
+// member's own start from, and the change is laid over them.
+func TestSettingsMadeTheMembersOwnStartFromTheGroups(t *testing.T) {
+	a, portal := heldConnectorApp(t)
+	p := proposed(t, a, "confluence", "--mode", "custom", "--card", "wiki", "url=https://wiki.new.example")
+	portal.changes()
+	saved, err := a.SaveConnectorProposal(p.ID, nil)
+	if err != nil || saved.State != store.ProposalSaved || saved.Mode != "custom" || saved.Card != "wiki" {
+		t.Fatalf("saved: %+v %v", saved, err)
+	}
+	if sent := portal.changes(); len(sent) != 2 || !strings.HasSuffix(sent[0], `/mode {"mode":"custom"}`) || !strings.HasPrefix(sent[1], "PUT ") {
+		t.Fatalf("the Portal was sent %q", sent)
+	}
+	form := formOf(t, a, "confluence")
+	if card := cardOf(t, form, "wiki"); form.Mode != "custom" || card.Values["url"] != "https://wiki.new.example" || !card.Set["token"] {
+		t.Fatalf("Confluence, the member's own: %q %+v", form.Mode, card)
+	}
+}

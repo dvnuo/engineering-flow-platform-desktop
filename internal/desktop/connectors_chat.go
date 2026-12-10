@@ -177,6 +177,13 @@ func (it formItem) isField() bool {
 	return false
 }
 
+// hasValue says whether an item of a form holds a value that a save sends
+// back: every item with a name that is not text to show or cards, of a kind
+// this build knows or not. The connector's page reads a form the same way.
+func (it formItem) hasValue() bool {
+	return it.Name != "" && it.Kind != "rows" && it.Kind != "note" && it.Kind != "heading"
+}
+
 func (c formCard) name() string { return strings.TrimSpace(valueText(c.Values["name"])) }
 
 // lists are the kinds of card the form has.
@@ -1054,15 +1061,28 @@ func changesForm(p store.ConnectorProposal) bool {
 // Portal is left with both or with neither: when the form does not follow
 // (it is out of date, the Portal turns it down, the Portal is not reached),
 // whose settings the connector uses is put back.
+//
+// A proposal that makes the settings the member's own and changes them was
+// read against the group's, which were all the Portal showed. The Portal
+// makes them the member's own from the group's values, or, when the member
+// had settings of their own before, from those: then the change would be
+// laid over settings its card did not show, so it is not, and the group's
+// are put back.
 func (a *App) saveOnPortal(ctx context.Context, p store.ConnectorProposal, typed map[string]string) (portalapi.ConnectorSaved, error) {
 	m := a.toolbox()
 	if !changesForm(p) {
 		return m.SetConnectorMode(ctx, p.Connector, p.Mode)
 	}
-	saveForm := func() (portalapi.ConnectorSaved, error) {
+	// saveForm lays the change over the form as it is now; same, when given,
+	// is what the form's settings have to be for that.
+	saveForm := func(same *connectorForm) (portalapi.ConnectorSaved, error) {
 		form, err := a.readForm(ctx, p.Connector)
 		if err != nil {
 			return portalapi.ConnectorSaved{}, err
+		}
+		if same != nil && settingsOf(form) != settingsOf(*same) {
+			return portalapi.ConnectorSaved{}, fmt.Errorf("%s has your own settings from before, and they are not the group's that this card shows. "+
+				"Nothing was changed. Open its settings to make it yours there", p.Title)
 		}
 		body, err := proposalBody(form, p, typed)
 		if err != nil {
@@ -1071,17 +1091,27 @@ func (a *App) saveOnPortal(ctx context.Context, p store.ConnectorProposal, typed
 		return m.SaveConnector(ctx, p.Connector, body)
 	}
 	if p.Mode == "" {
-		return saveForm()
+		return saveForm(nil)
 	}
 	before, err := a.readForm(ctx, p.Connector)
 	if err != nil {
 		return portalapi.ConnectorSaved{}, err
 	}
+	var same *connectorForm
+	if p.Mode == "custom" {
+		if before.Mode == "custom" {
+			// Made the member's own since it was proposed, or left so by a
+			// save that could not be put back: which settings these are is
+			// not known here.
+			return portalapi.ConnectorSaved{}, fmt.Errorf("%s uses your own settings already: the proposal is out of date", p.Title)
+		}
+		same = &before
+	}
 	switched, err := m.SetConnectorMode(ctx, p.Connector, p.Mode)
 	if err != nil {
 		return portalapi.ConnectorSaved{}, err
 	}
-	saved, err := saveForm()
+	saved, err := saveForm(same)
 	if err == nil {
 		return worseAnswer(switched, saved), nil
 	}
@@ -1096,6 +1126,30 @@ func (a *App) saveOnPortal(ctx context.Context, p store.ConnectorProposal, typed
 		return portalapi.ConnectorSaved{}, fmt.Errorf("the change was not saved (%w), but %s uses %s: putting that back failed. Open its settings to see them", err, p.Title, now)
 	}
 	return portalapi.ConnectorSaved{}, err
+}
+
+// settingsOf is what a form holds, without how it is laid out: each field's
+// value and whether its credential is stored, and the cards of each kind.
+// Two forms of one connector hold the same settings when these are equal.
+func settingsOf(form connectorForm) string {
+	type field struct {
+		Value any   `json:"value"`
+		Set   *bool `json:"set"`
+	}
+	held := struct {
+		Fields map[string]field      `json:"fields"`
+		Cards  map[string][]formCard `json:"cards"`
+	}{map[string]field{}, map[string][]formCard{}}
+	for _, it := range form.Items {
+		switch {
+		case it.Kind == "rows":
+			held.Cards[it.Name] = it.Rows
+		case it.hasValue():
+			held.Fields[it.Name] = field{it.Value, it.Set}
+		}
+	}
+	data, _ := json.Marshal(held)
+	return string(data)
 }
 
 // worseAnswer is the one of the Portal's two answers to a save that the
