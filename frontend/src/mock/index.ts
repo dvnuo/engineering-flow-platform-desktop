@@ -1246,7 +1246,7 @@ const mock: Api = {
     for (const x of p.asks ?? []) if ((typed[x.name] ?? '').trim()) card.values[x.name] = typed[x.name];
     card.key = { name: String(card.values.name ?? ''), url: String(card.values.url ?? '') };
     mockConnectorChanged(p.connector);
-    const saved: ConnectorProposal = { ...p, state: 'saved', message: 'Saved.', ended: new Date().toISOString() };
+    const saved: ConnectorProposal = { ...p, state: 'saved', message: 'Saved.', level: 'success', ended: new Date().toISOString() };
     proposals = proposals.map((o) => (o.id === proposal ? saved : o));
     emit('connectors:proposals', proposals);
     return saved;

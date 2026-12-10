@@ -117,6 +117,12 @@ export interface ConnectorProposal {
   state: 'proposed' | 'saved' | 'declined';
   /** What the Portal said of the save. */
   message?: string;
+  /**
+   * How the Portal said the save went. Each is a change it stored: a warning
+   * or an error is about handing it to the assistants on the Portal, which
+   * message tells. None from a Spark that does not say.
+   */
+  level?: 'success' | 'warning' | 'error';
   ended?: string;
   /** How the connector is tried on this computer: not at all (''), 'whole', or card by card. */
   test: string;

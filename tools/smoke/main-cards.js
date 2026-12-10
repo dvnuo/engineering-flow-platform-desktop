@@ -268,6 +268,35 @@
       line = lines().pop();
       expect(!!line && !line.querySelector('[data-action="proposal-test"]'), 'savedtest: a card the change switched off is not offered a Test', line?.textContent);
     },
+
+    // Save on the card tells what the Portal said as the connector's own page
+    // does: a change it stored is saved whatever its level, and a warning or
+    // an error (handing it to the assistants on the Portal) is said with the
+    // Portal's words. The levels are put on what the stand-in answers.
+    async savelevel() {
+      await until('the main assistant to connect', ready);
+      const app = window.go.desktop.App;
+      const real = app.SaveConnectorProposal.bind(app);
+      const said = {
+        success: 'Saved. Restarting 1 idle assistant to apply it.',
+        warning: 'Saved. Restart failed for 2 assistants; restart them yourself.',
+        error: 'Saved, but handing the change to your assistants failed. Save again to retry.',
+      };
+      let n = 0;
+      for (const level of ['warning', 'error', 'success']) {
+        app.SaveConnectorProposal = async (...args) => ({ ...(await real(...args)), level, message: said[level] });
+        const before = all('.toast').length;
+        await proposeAndSave(`Change my Jira address to https://jira${++n}.new.example`);
+        const toast = await until('the word of the save', () => all('.toast').slice(before).pop() ?? all('.toast').pop(), 5000);
+        const text = toast.textContent;
+        const right = level === 'success'
+          ? text === words('connSaved') && !toast.classList.contains('error')
+          : text.includes(said[level]) && text !== words('connSaved') && toast.classList.contains('error');
+        expect(right, `savelevel: a save the Portal answered "${level}" says so`, `${toast.className}: ${text}`);
+        await say('Hello');
+      }
+      app.SaveConnectorProposal = real;
+    },
   };
 
   const picked = window.mainChecks ?? Object.keys(checks);

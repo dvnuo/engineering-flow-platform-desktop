@@ -139,7 +139,9 @@ export async function saveProposal(id: string, typed: Record<string, string>): P
     const saved = await api.SaveConnectorProposal(id, typed);
     seenSaved(saved);
     set({ proposals: state.proposals.map((p) => (p.id === id ? saved : p)) });
-    toast(t('connSaved'));
+    // As the connector's own page says it.
+    if (!saved.level || saved.level === 'success') toast(t('connSaved'));
+    else toast(t('connSavedWarn', { message: saved.message ?? '' }), 'error');
     return true;
   } catch (e) {
     fail(e);
