@@ -197,6 +197,15 @@ const ABOVE = 12;
 /** The room the find bar takes above the conversation: .thread.finding's padding over .thread's. */
 const FIND_ROOM = 46;
 
+/**
+ * The cards of proposed changes to a connector that were shown between two
+ * turns. A card comes once the turn that proposed it is over; from then on a
+ * turn that begins (the member's next message, an errand's outcome, a
+ * schedule's run) leaves it where it is, with what was typed in it and a save
+ * on its way.
+ */
+const cardsShown = new Set<string>();
+
 function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert: string | undefined }) {
   const t = useT();
   const scroller = useRef<HTMLDivElement>(null);
@@ -281,6 +290,9 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   // going: the message held at the top, while one is.
   const proposals = useProposals(agent.name, useStore((s) => s.session));
   const changes = useConnectorProposals(agent.name, useStore((s) => s.session));
+  useEffect(() => {
+    if (!chat.busy) for (const c of changes) if (c.state === 'proposed') cardsShown.add(c.id);
+  });
   // In the main assistant's conversation, the errands of its that wait for the member are asked about here too.
   const main = useStore(mainShown) === agent.name;
   const errands = useStore((s) => s.errands);
@@ -466,8 +478,10 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
           {errandsWaiting.map((e) => <ErrandWaits key={e.id} errand={e} />)}
           {/* A schedule the assistant proposed here waits for the member too, once the turn is over. */}
           {!chat.busy && proposals.map((s) => (s.proposed ? <ProposalCard key={s.id} schedule={s} /> : <ScheduleNote key={s.id} schedule={s} />))}
-          {/* And a change to a connector that it proposed here. */}
-          {!chat.busy && changes.map((c) => (c.state === 'proposed' ? <ConnectorProposalCard key={c.id} proposal={c} /> : <ConnectorNote key={c.id} proposal={c} />))}
+          {/* And a change to a connector that it proposed here; its card, once shown, stays while a turn runs. */}
+          {changes.map((c) => (c.state === 'proposed'
+            ? (!chat.busy || cardsShown.has(c.id)) && <ConnectorProposalCard key={c.id} proposal={c} />
+            : !chat.busy && <ConnectorNote key={c.id} proposal={c} />))}
           {(chat.busy || shown.length > 0) && (
             <Presence chat={chat} lastPart={lastPart} agent={agent} quiet={writing} wentWrong={wentWrong} stopped={stopped} />
           )}

@@ -134,6 +134,58 @@
       await until('the card to go', () => !one('.thread .errand-waits'), 20000);
       expect(answers.length === 1 && answers[0][2] === 'once', 'errandask: Allow once answers the errand\'s request once', JSON.stringify(answers));
     },
+
+    // A connector's card that asks for a token: a turn that begins while the
+    // member types it (here their own next message; an errand's outcome or a
+    // schedule's run is the same to the page) leaves the card and what was
+    // typed. A save that is on its way when a turn begins keeps Save off.
+    async cardturn() {
+      await until('the main assistant to connect', ready);
+      // A card proposed in the turn that runs comes when that turn is over.
+      let early = 0;
+      const watch = setInterval(() => {
+        if (chat()?.busy && getState().proposals.some((p) => p.state === 'proposed') && one('.thread [data-connector-proposal]')) early++;
+      }, 20);
+      await say('Please put a new Jira token in');
+      clearInterval(watch);
+      expect(early === 0, 'cardturn: the card of a change proposed in a turn is not shown before that turn is over', `${early} times`);
+      const card = await until('the card that asks for the token', () => one('.thread [data-connector-proposal] input[data-ask="token"]') && one('.thread [data-connector-proposal]'));
+      fill(card.querySelector('input[data-ask="token"]'), 'tok-typed-by-member');
+      await sleep(100);
+      void store.send('Hello');
+      await until('the turn to begin', () => chat().busy && chat().pending.length === 0);
+      const during = one('.thread [data-connector-proposal]');
+      expect(during === card && during.querySelector('input[data-ask="token"]').value === 'tok-typed-by-member', 'cardturn: while a turn runs the card stays, with what was typed',
+        JSON.stringify({ card: !!during, same: during === card, typed: during?.querySelector('input')?.value }));
+      await until('the turn to end', idle);
+      const after = one('.thread [data-connector-proposal]');
+      expect(after === card && after.querySelector('input[data-ask="token"]').value === 'tok-typed-by-member', 'cardturn: after the turn the card is the one it was, with what was typed',
+        JSON.stringify({ card: !!after, same: after === card, typed: after?.querySelector('input')?.value }));
+
+      // Save, held on its way as a slow Portal would; a turn begins meanwhile.
+      const app = window.go.desktop.App;
+      const real = app.SaveConnectorProposal.bind(app);
+      const saves = [];
+      let release;
+      const held = new Promise((r) => { release = r; });
+      app.SaveConnectorProposal = async (...args) => { saves.push(args); await held; return real(...args); };
+      after.querySelector('[data-action="conn-proposal-save"]').click();
+      await until('the save to be on its way', () => saves.length === 1);
+      void store.send('Hello again');
+      await until('the turn to begin', () => chat().busy && chat().pending.length === 0);
+      await sleep(300);
+      const save = () => one('.thread [data-connector-proposal] [data-action="conn-proposal-save"]');
+      expect(!!save() && save().disabled, 'cardturn: while a turn runs, Save is off for the save on its way', JSON.stringify({ save: !!save(), disabled: save()?.disabled }));
+      await until('the turn to end', idle);
+      await sleep(300);
+      expect(!!save() && save().disabled, 'cardturn: after the turn, Save is still off for the save on its way', JSON.stringify({ save: !!save(), disabled: save()?.disabled }));
+      save()?.click();
+      release();
+      await until('the card to be saved', () => !one('.thread [data-connector-proposal]'), 20000);
+      app.SaveConnectorProposal = real;
+      expect(saves.length === 1 && saves[0][1].token === 'tok-typed-by-member', 'cardturn: one save, with the token typed before the turns',
+        JSON.stringify(saves.map((a) => a[1])));
+    },
   };
 
   const picked = window.mainChecks ?? Object.keys(checks);
