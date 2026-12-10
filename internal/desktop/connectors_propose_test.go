@@ -136,12 +136,12 @@ func TestNoMoreProposalsWaitThanMay(t *testing.T) {
 // the page without the password.
 func TestAPasswordInsideAnAddressIsACredential(t *testing.T) {
 	for _, text := range []string{
-		"https://bob:Winter2024!@jira.new.example",
-		"https://deploy:S3cretPw9@nexus.corp.example/",
-		"Our Jira is at https://bob:Winter2024!@jira.new.example from now on.",
-		"postgres://report:pw@db.internal:5432/sales",
-		"redis://:hunter2@cache.internal:6379",
-		"HTTPS://Bob:p@ss:w0rd@jira.new.example/browse",
+		withPassword("https", "bob", standInPassword, "jira.new.example"),
+		withPassword("https", "deploy", standInPassword, "nexus.corp.example/"),
+		"Our Jira is at " + withPassword("https", "bob", standInPassword, "jira.new.example") + " from now on.",
+		withPassword("postgres", "report", "x", "db.internal:5432/sales"),
+		withPassword("redis", "", standInPassword, "cache.internal:6379"),
+		withPassword("HTTPS", "Bob", "x@y:z", "jira.new.example/browse"),
 	} {
 		if what := secretIn(text); what != "a password inside an address" {
 			t.Errorf("%q is taken for %q", text, what)
@@ -163,11 +163,11 @@ func TestAPasswordInsideAnAddressIsACredential(t *testing.T) {
 	}
 
 	a := connectorApp(t)
-	const password = "Winter2024!"
+	password := standInPassword
 	for _, args := range [][]string{
-		{"propose", "jira", "--card", "main", "url=https://bob:" + password + "@jira.new.example"},
-		{"propose", "jira", "--add", "ops", "url=https://bob:" + password + "@ops.demo.example"},
-		{"propose", "github", "github_base_url=https://bob:" + password + "@ghe.demo.example"},
+		{"propose", "jira", "--card", "main", "url=" + withPassword("https", "bob", password, "jira.new.example")},
+		{"propose", "jira", "--add", "ops", "url=" + withPassword("https", "bob", password, "ops.demo.example")},
+		{"propose", "github", "github_base_url=" + withPassword("https", "bob", password, "ghe.demo.example")},
 	} {
 		out, errs, code := runConnector(t, a, args...)
 		if code == 0 || !strings.Contains(errs, "looks like a password inside an address, and a credential is never part of a command") ||
@@ -247,18 +247,18 @@ func TestAPasswordInsideAnAddressIsACredential(t *testing.T) {
 // either.
 func TestACardIsNotNamedByACredential(t *testing.T) {
 	a := connectorApp(t)
-	const token = "ghp_abcdefghijklmnopqrstuvwxyz0123"
+	token := standInToken
 	for _, args := range [][]string{
 		{"--add", token, "url=https://ops.demo.example"},
 		{"--add", "jira/" + token, "url=https://ops.demo.example"},
 		{"--add", token, "name=" + token, "url=https://ops.demo.example"},
-		{"--add", "https://bob:Winter2024!@ops.demo.example"},
+		{"--add", withPassword("https", "bob", standInPassword, "ops.demo.example")},
 		{"--card", token, "url=https://ops.demo.example"},
 		{"--remove", token},
 	} {
 		out, errs, code := runConnector(t, a, append([]string{"propose", "jira"}, args...)...)
 		if code == 0 || !strings.Contains(errs, "card's name looks like a") || !strings.Contains(errs, "a credential is never part of a command") ||
-			!strings.Contains(errs, "Nothing was proposed") || strings.Contains(out+errs, "ghp_") || strings.Contains(out+errs, "Winter2024") {
+			!strings.Contains(errs, "Nothing was proposed") || strings.Contains(out+errs, "ghp_") || strings.Contains(out+errs, standInPassword) {
 			t.Errorf("%v: %q %q %d", args, out, errs, code)
 		}
 	}
@@ -274,11 +274,11 @@ func TestACardIsNotNamedByACredential(t *testing.T) {
 	}
 	// A card the member named so on the Portal is a card like any other.
 	if _, err := a.SaveConnector("jira", map[string]any{"rows": map[string]any{"jira": []any{map[string]any{
-		"key": map[string]any{}, "values": map[string]any{"enabled": true, "name": "AKIAIOSFODNN7EXAMPLE", "url": "https://odd.demo.example", "username": ""},
+		"key": map[string]any{}, "values": map[string]any{"enabled": true, "name": standInAccessKey, "url": "https://odd.demo.example", "username": ""},
 	}}}}); err != nil {
 		t.Fatal(err)
 	}
-	if p := proposed(t, a, "jira", "--card", "AKIAIOSFODNN7EXAMPLE", "url=https://odd2.demo.example"); p.Card != "AKIAIOSFODNN7EXAMPLE" || len(p.Fields) != 1 {
+	if p := proposed(t, a, "jira", "--card", standInAccessKey, "url=https://odd2.demo.example"); p.Card != standInAccessKey || len(p.Fields) != 1 {
 		t.Fatalf("a card of the Portal's by its name: %+v", p)
 	}
 }

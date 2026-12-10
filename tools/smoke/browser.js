@@ -95,7 +95,7 @@
     const text = await efp('page');
     expect(/textbox "Message"/.test(text) && /button "Send"/.test(text), 'the page shows the form');
     expect(/secret/.test(text), 'the password field is marked secret');
-    const refused = await efp('type', '#pw', 'hunter2');
+    const refused = await efp('type', '#pw', 'some words');
     expect(/^exit 1/.test(refused) && /password/i.test(refused), 'a password is never typed');
     await efp('type', 'textarea', 'Hello from the smoke run');
 

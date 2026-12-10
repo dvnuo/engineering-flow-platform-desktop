@@ -13,8 +13,8 @@ import (
 
 func TestACardNamedByAnAddressIsSaidWithoutItsPassword(t *testing.T) {
 	a := connectorApp(t)
-	password := "Winter" + "2024!"
-	named := "https://bob:" + password + "@jira.old.example"
+	password := standInPassword
+	named := withPassword("https", "bob", password, "jira.old.example")
 	const masked = "https://bob:***@jira.old.example"
 	if _, err := a.SaveConnector("jira", map[string]any{"rows": map[string]any{"jira": []any{
 		map[string]any{"key": map[string]any{"name": "main", "url": "https://jira.demo.example"},
@@ -53,7 +53,7 @@ func TestACardNamedByAnAddressIsSaidWithoutItsPassword(t *testing.T) {
 	}
 
 	// The cards not tried after a sign-in that was rejected.
-	account := "https://ops:" + password + "@aws.old.example"
+	account := withPassword("https", "ops", password, "aws.old.example")
 	if _, err := a.SaveConnector("aws", map[string]any{"rows": map[string]any{"aws_accounts": []any{
 		map[string]any{"key": map[string]any{"name": "dev"}, "values": map[string]any{"enabled": true, "name": "dev", "account_id": "111111111111", "role": "ADFS-ReadOnly", "regions": []string{"ap-east-1"}}},
 		map[string]any{"key": map[string]any{}, "values": map[string]any{"enabled": true, "name": account, "account_id": "444444444444", "role": "ADFS-ReadOnly", "regions": []string{"ap-east-1"}}},

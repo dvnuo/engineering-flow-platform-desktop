@@ -205,7 +205,7 @@ func TestTheMacsWayDrivesARealPage(t *testing.T) {
 	tab := h.m.active("a")
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	if _, err := tab.current().cdp(ctx, "Input.insertText", map[string]any{"text": "hunter2"}); !errors.Is(err, errSecret) {
+	if _, err := tab.current().cdp(ctx, "Input.insertText", map[string]any{"text": "some words"}); !errors.Is(err, errSecret) {
 		t.Fatalf("text into the password field: %v", err)
 	}
 	letter, _ := parseKey("a")
