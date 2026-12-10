@@ -1109,11 +1109,16 @@ func (a *App) SaveConnectorProposal(id string, typed map[string]string) (Connect
 			// The Portal has its part, and a second save of a card added or
 			// taken away would find it done and call the proposal out of
 			// date: what waits from here on is the switch. The card it was
-			// about stays named, for the line it ends as and its Test,
-			// unless it was taken away.
+			// about stays named, by the name it has now, for the line it ends
+			// as and its Test, unless it was taken away.
 			_, _, _ = a.data().UpdateConnectorProposal(id, func(x *store.ConnectorProposal) bool {
 				if x.CardDo == "remove" {
 					x.List, x.Card = "", ""
+				}
+				for _, f := range x.Fields {
+					if f.Name == "name" && x.Card != "" && x.CardDo == "" {
+						x.Card = valueText(f.Value)
+					}
 				}
 				x.Mode, x.CardDo, x.Fields, x.Asks, x.KeepsSecret = "", "", nil, nil, false
 				x.Message, x.Level = said.Message, said.Level
