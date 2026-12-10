@@ -213,7 +213,12 @@ function AgentItem({ agent, selected, found, cursor }: { agent: AgentView; selec
     <div className={`agent${selected ? ' selected' : ''}`}>
       <div
         className="agent-row" aria-expanded={selected ? !folded : undefined}
-        onClick={() => (selected ? toggleFold(agent.name, 'list') : selectAgent(agent.name))}
+        onClick={() => {
+          if (!selected) return selectAgent(agent.name);
+          toggleFold(agent.name, 'list');
+          // As selecting it did: a stopped one whose sandbox runs connects.
+          if (agent.state === 'stopped' && agent.sandbox === 'running') void connect(agent.name);
+        }}
         title={`${agent.name}\n${agent.workspace}\n${t(stateLabel(agent))}`}
       >
         <span className={`dot ${agent.state}${agent.state === 'stopped' && agent.sandbox === 'missing' ? ' error' : ''}`} />
@@ -389,8 +394,9 @@ function SessionList({ agent, sessions }: { agent: string; sessions: SessionsOf 
     // One row more than shownAtFirst is shown rather than a line for it.
     const all = !folded && (part.rows.length <= shownAtFirst + 1 || whole.includes(part.key));
     const rows = all ? part.rows : part.rows.filter((r, n) => (!folded && n < shownAtFirst) || r.s.id === open || r.s.id === dragged);
+    const shown = new Set(rows);
     for (const r of rows) if (r.i !== null) visible.add(r.i);
-    return { part, folded, rows, hidden: part.rows.filter((r) => !rows.includes(r)) };
+    return { part, folded, rows, hidden: part.rows.filter((r) => !shown.has(r)) };
   });
   const fold = (key: Key) => {
     toggleFold(agent, key);
