@@ -215,6 +215,12 @@ func TestTheMainAssistantIsToldWhoTheOthersAre(t *testing.T) {
 		return others
 	}
 	others := told()
+	// The part on the other assistants is the last: the paragraph on Spark's
+	// folder comes before the main assistant's part.
+	if note, _ := os.ReadFile(tools); strings.Contains(others, "# Spark's own folder") ||
+		strings.Index(string(note), "# Spark's own folder") > strings.Index(string(note), "# You are the member's main assistant") {
+		t.Errorf("the paragraph on Spark's folder is not before the main assistant's part:\n%s", note)
+	}
 	// The other assistant by its name, its folder and what its README says, in that project's own words and no code of them.
 	for _, want := range []string{"- `hand`, for the project folder " + hand, "(its README begins “Billing 'service': Invoices.”)", "is one of theirs"} {
 		if !strings.Contains(others, want) {
