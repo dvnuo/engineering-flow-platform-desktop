@@ -272,20 +272,21 @@ var (
 	secretPrefixed = regexp.MustCompile(`\b(sk|pk|rk)[-_][A-Za-z0-9_-]{16,}`)
 	// What goes after Bearer or Basic in an Authorization header.
 	secretScheme = regexp.MustCompile(`(?i)\b(?:bearer|basic)\s+([A-Za-z0-9._~+/-]{12,}=*)`)
-	// "my password is hunter2", "password is: hunter2", "API key: abc123...",
-	// "pw - hunter2", "the password for admin@example.com is ...", "Password
-	// for https://jira.example.com: ...", "密码是 ...". The value ends where
-	// Chinese, Japanese or Korean text begins: those have no spaces, and
-	// "密码是每90天更换一次" is a sentence about the password.
+	// "my password is …", "password is: …", "API key: …", "pw - …", "the
+	// password for admin@example.com is …", "Password for
+	// https://jira.example.com: …", "密码是 …": a word for a credential and
+	// its value. The value ends where Chinese, Japanese or Korean text
+	// begins: those have no spaces, and "密码是每90天更换一次" is a sentence
+	// about the password.
 	secretNamed = regexp.MustCompile(`(?i)(pass(word|code|phrase)?|passwd|pwd|\bpw\b|\bpin\b(码|碼)?|access[ _-]?code|secret|api[ _-]?key|access[ _-]?key|token|credential|密码|密碼|口令|密钥|密鑰|令牌)s?` +
 		`\s*(for\s+(?:[a-z]+://)?[\w .@:/-]{1,40}?\s*)?((is|are|was)\b\s*[:：=]?|[=:：(]|[-–—](\s|$)|是|为|為|係)\s*["'“「『]?` +
 		`([^\s"'”」』\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]{4,})`)
-	// "VPN 密码 Tr0ub4dor3": in Chinese the value often follows the name
-	// with a space alone.
+	// "VPN 密码 …": in Chinese the value often follows the name with a space
+	// alone.
 	secretNamedSpaced = regexp.MustCompile(`(密码|密碼|口令|密钥|密鑰|令牌)\s+([!-~]{4,})`)
-	// Written before its name: "use hunter2 as the deploy password",
-	// "hunter2 is my Jira password", "用 hunter2 作为部署密码". The name ends
-	// the clause, so "use 1Password as the password manager" is a note.
+	// Written before its name: "use … as the deploy password", "… is my
+	// Jira password", "用 … 作为部署密码". The name ends the clause, so "use
+	// 1Password as the password manager" is a note.
 	secretBefore = []*regexp.Regexp{
 		regexp.MustCompile(`(?i)\b(?:use|try)\s+["'“]?([!-~]{4,}?)["'”]?\s+as\s+(?:(?:the|my|our|your|a)\s+)?(?:[\w-]+\s+){0,3}?` +
 			`(password|passcode|passphrase|pin|token|api[ _-]?key|secret)\b\s*(?:[.,;:!)]|$|(?:for|in|on|to|of)\b)`),
@@ -294,11 +295,11 @@ var (
 		regexp.MustCompile(`(?:用|拿)\s*["'“「]?([!-~]{4,}?)["'”」]?\s*(?:作为|作為|当作|當作|当|當|做)[^，。,.；;\s]{0,12}?(密码|密碼|口令|密钥|密鑰|令牌)(?:[，。,.；;！!]|$)`),
 		regexp.MustCompile(`([!-~]{4,}?)\s*(?:是|为|為|係)\s*(?:我的|我们的|我們的|你的)?[^，。,.；;\s]{0,12}?(密码|密碼|口令|密钥|密鑰|令牌)(?:[，。,.；;！!]|$)`),
 	}
-	// "login: jx / hunter2", "the login for Jira is jx / hunter2", "账号和密码：
-	// jx / hunter2": a name and the password after it, the name straight
-	// after the word, so that "Login help is in docs/login-2026.md" is a
-	// note. \b is for English words alone: it needs a letter of the Latin
-	// alphabet, a digit or _ on one side.
+	// "login: jx / …", "the login for Jira is jx / …", "账号和密码：jx / …":
+	// a name and the password after it, the name straight after the word,
+	// so that "Login help is in docs/login-2026.md" is a note. \b is for
+	// English words alone: it needs a letter of the Latin alphabet, a digit
+	// or _ on one side.
 	secretLogin = regexp.MustCompile(`(?i)(?:\b(?:login|log-in|sign-in|credentials?)\b|账号|賬號|帳號|账户|帳戶|登录|登錄)` +
 		`(?:\s*\([^)\n]{1,20}\))?(?:\s+(?:for|of|to|on)\s+[\w.@-]+(?:\s+[\w.@-]+){0,2}?)?(?:\s*(?:和|与|與|及)?(?:密码|密碼))?(?:\s+(?:is|are|was))?` +
 		`\s*[:：=]?\s*[\w.@+-]{2,}\s*/\s*([^\s/]{4,})`)
@@ -374,8 +375,8 @@ func secretIn(text string) string {
 }
 
 // secretValue says whether what follows a credential's name is a value and
-// not a word: it has a digit or a mark ("hunter2", "P@ssw0rd"), and is not
-// a length, a date, a version or where the value is kept (notAValue). Four
+// not a word: it has a digit or a mark, and is not a length, a date, a
+// version or where the value is kept (notAValue). Four
 // digits or five are a PIN after a password's name, and a year after a
 // token's, or after any name when a word, 年 or 月 follows (after is what
 // follows the value): "Password: 2026 rotation plan", "PIN: 2026 rollout".
@@ -405,10 +406,9 @@ func secretValue(v, name, after string) bool {
 }
 
 // spacedValue says whether what follows a Chinese name with a space alone is
-// a value rather than the name of a document: digits alone ("支付密码
-// 482193"), a mark, or a piece of four characters or more that mixes letters
-// and digits ("VPN 密码 Tr0ub4dor3"). "重置密码 SOP_v2 在 wiki 上" and "密码
-// checklist-2026 在共享盘" are notes.
+// a value rather than the name of a document: digits alone, a mark, or a
+// piece of four characters or more that mixes letters and digits. "重置密码
+// SOP_v2 在 wiki 上" and "密码 checklist-2026 在共享盘" are notes.
 func spacedValue(v string) bool {
 	if strings.Trim(v, "0123456789") == "" || strings.ContainsAny(v, "!@#$%^&*+=~") {
 		return true
