@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"engineering-flow-platform-spark/internal/demo/mocktool"
 	"engineering-flow-platform-spark/internal/hosttools"
 	"engineering-flow-platform-spark/internal/store"
 )
@@ -279,6 +282,52 @@ func TestACredentialIsNeverPartOfACommand(t *testing.T) {
 	form := formOf(t, a, "jira")
 	if rows := form.lists()[0].Rows; len(rows) != 1 || rows[0].name() != "main" || !rows[0].Set["token"] {
 		t.Fatalf("after the card was taken away: %+v", rows)
+	}
+}
+
+// The main assistant's test of the AWS connector signs in to each account
+// with the one password. A sign-in the directory rejects ends the test of the
+// cards after it, and the test asked for again is not run: each would be one
+// more failed sign-in at the member's directory account. The Test the member
+// presses is run all the same, and once it passes so is the assistant's.
+func TestTheMainAssistantsTestOfAWSStopsAtARejectedSignIn(t *testing.T) {
+	a := connectorApp(t)
+	switchedOn(t, a, "aws")
+	// ran is how many sign-ins were run, by the record of what ran: one that
+	// was not run is there with exit code 126.
+	ran := func() int {
+		log, _ := os.ReadFile(filepath.Join(a.demoDir(), "logs", "tools.log"))
+		return strings.Count(string(log), `"tool":"aws-auth","args":["login",`) - strings.Count(string(log), `"exit":126,`)
+	}
+
+	t.Setenv(mocktool.AWSPasswordEnv, "rejected")
+	out, errs, code := runConnector(t, a, "test", "aws")
+	if code != 0 || !strings.HasPrefix(out, "AWS dev: failed: Error: Invalid username or password\nNot tried: stage, prod. ") ||
+		!strings.Contains(out, "one more failed sign-in at the member's directory account. Tell the member to check them in Spark, under Connectors") || ran() != 1 {
+		t.Fatalf("the test of every account while the directory rejects the password ran %d sign-ins: %q %q %d", ran(), out, errs, code)
+	}
+	// Asked for again, the account or all of them, nothing is run.
+	out, errs, code = runConnector(t, a, "test", "aws", "dev")
+	if code != 0 || !strings.HasPrefix(out, `AWS dev: failed: Spark did not run the test, which signs in to the account: the sign-in to AWS account "dev" was rejected at `) ||
+		!strings.Contains(out, "Nothing was changed. Do not try again: tell the member") || ran() != 1 {
+		t.Fatalf("the test of the rejected account, asked for again, ran %d sign-ins: %q %q %d", ran(), out, errs, code)
+	}
+	out, errs, code = runConnector(t, a, "test", "aws")
+	if code != 0 || !strings.HasPrefix(out, "AWS dev: failed: Spark did not run the test") || !strings.Contains(out, "\nNot tried: stage, prod. ") || ran() != 1 {
+		t.Fatalf("the test of every account, asked for again, ran %d sign-ins: %q %q %d", ran(), out, errs, code)
+	}
+
+	// The Test the member presses is run, and one that passes ends it.
+	if got, err := a.TestConnectorCard("aws", "dev"); err != nil || got.OK || got.Message != "Error: Invalid username or password" || ran() != 2 {
+		t.Fatalf("the member's test while the directory rejects the password: %+v %v, %d sign-ins", got, err, ran())
+	}
+	t.Setenv(mocktool.AWSPasswordEnv, "")
+	if got, err := a.TestConnectorCard("aws", "dev"); err != nil || !got.OK {
+		t.Fatalf("the member's test once the directory takes the password: %+v %v", got, err)
+	}
+	out, errs, code = runConnector(t, a, "test", "aws")
+	if code != 0 || strings.Count(out, ": signed in as arn:aws:sts::") != 3 || strings.Contains(out, "Not tried") || ran() != 6 {
+		t.Fatalf("the test of every account after the member's passed ran %d sign-ins: %q %q %d", ran(), out, errs, code)
 	}
 }
 

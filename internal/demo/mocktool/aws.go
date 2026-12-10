@@ -14,6 +14,12 @@ import (
 // for it; the console page, unsigned), and the AWS command line's answers for an Auto Scaling group whose
 // instance refresh is halfway (examples/apps/asg-refresh-check).
 
+// AWSPasswordEnv names the variable that says what the demo's directory does
+// with the AWS connector's password: with "rejected" in it, every sign-in to
+// an account is answered as aws-auth answers one the directory rejected. The
+// tests of what Spark does then set it; the demo never does.
+const AWSPasswordEnv = "SPARK_DEMO_AWS_PASSWORD"
+
 var demoAccounts = []obj{
 	{"name": "dev", "account_id": "111111111111", "profile": "efp-dev", "regions": []string{"ap-east-1"}, "enabled": true},
 	{"name": "stage", "account_id": "222222222222", "profile": "efp-stage", "regions": []string{"ap-east-1"}, "enabled": true},
@@ -36,10 +42,15 @@ func awsAuth(args []string, has func(...string) bool, say func(any) int, fail fu
 		}
 		return say(obj{"provider": "adfs", "profiles": list, "present_count": len(list), "expired_count": 0}), true
 	case has("login"):
-		// As aws-auth login says it: signed in, and who AWS says that is.
+		// As aws-auth login says it: signed in, and who AWS says that is; or,
+		// where a test made the demo's directory reject the password, what
+		// aws-auth says of a sign-in that was rejected.
 		want := flag(args, "account")
 		for _, a := range demoAccounts {
 			if want == a["name"] || want == a["account_id"] {
+				if os.Getenv(AWSPasswordEnv) == "rejected" {
+					return fail("auth_failed", "Error: Invalid username or password"), true
+				}
 				id := a["account_id"].(string)
 				return say(obj{"account": a["name"], "account_id": id, "profile": a["profile"], "role": "ADFS-ReadOnly", "signed_in": true,
 					"authenticated": true, "verified": true,

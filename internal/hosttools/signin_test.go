@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -19,9 +20,11 @@ const signInEnv = "HOSTTOOLS_TEST_SIGNIN"
 // awsLoginHelper answers aws-auth login as the tool does: an envelope in the
 // form asked for, which says how the sign-in went, and exit code 0 whichever
 // way that was. It knows the accounts dev, stage and prod, and two that AWS
-// does not confirm. A sign-in leaves a line in the credentials file when it
-// begins and another when it ends, which is how a test sees what ran and in
-// what order.
+// does not confirm; where the settings it is handed list accounts, it finds
+// the one that is meant as aws-auth does, by its name, its number or its
+// profile, and the default one when none is named. A sign-in leaves a line in
+// the credentials file when it begins and another when it ends, which is how
+// a test sees what ran and in what order.
 func awsLoginHelper(args []string) int {
 	account, all, inJSON, dry := "", false, false, false
 	for i := 0; i < len(args); i++ {
@@ -37,6 +40,27 @@ func awsLoginHelper(args []string) int {
 			account = args[i]
 		case strings.HasPrefix(a, "--account="):
 			account = strings.TrimPrefix(a, "--account=")
+		}
+	}
+	var settings struct {
+		AWS struct {
+			DefaultAccount string `json:"default_account"`
+			Accounts       []struct {
+				Name      string `json:"name"`
+				AccountID string `json:"account_id"`
+				Profile   string `json:"profile"`
+			} `json:"accounts"`
+		} `json:"aws"`
+	}
+	if data, err := os.ReadFile(os.Getenv("EFP_CONFIG")); err == nil && json.Unmarshal(data, &settings) == nil {
+		if account == "" {
+			account = settings.AWS.DefaultAccount
+		}
+		for _, a := range settings.AWS.Accounts {
+			if strings.EqualFold(a.Name, account) || a.AccountID == account || (a.Profile != "" && strings.EqualFold(a.Profile, account)) {
+				account = strings.ToLower(a.Name)
+				break
+			}
 		}
 	}
 	rejects, does, takes := map[string]bool{}, map[string]bool{}, time.Duration(0)
@@ -155,6 +179,28 @@ func TestOnlyAwsAuthLoginSignsIn(t *testing.T) {
 		{"login", signIn{}}, // the settings' default account
 		{"login --dry-run=false --account dev", signIn{account: "dev"}},
 		{"LOGIN --account dev", signIn{account: "dev"}},
+		// The real aws-auth signed in for each of these, with a program in
+		// adfs-assume's place that counted its calls. The last of an option
+		// said twice is the one that counts, and nothing after "--" is an option.
+		{"login --account dev --dry-run --dry-run=false", signIn{account: "dev"}},
+		{"login --account dev --json --help --help=false", signIn{account: "dev"}},
+		{"login --account dev -h -h=false", signIn{account: "dev"}},
+		{"login --account dev -- --dry-run", signIn{account: "dev"}},
+		{"login -- --account dev", signIn{}},
+		{"login --account stage --account dev", signIn{account: "dev"}},
+		// Before the command, the argument after an option that is not
+		// aws-auth's own is taken for that option's value, not for a command.
+		{"--verify status login --account dev", signIn{account: "dev"}},
+		{"--all status login", signIn{all: true}},
+		// A form aws-auth does not know is found only after it has signed in.
+		{"login --account dev --format text", signIn{account: "dev", format: "text"}},
+		{"login --all --format=xml", signIn{all: true, format: "xml"}},
+		{"login --account dev --format yaml --format text", signIn{account: "dev", format: "text"}},
+		{"login --account dev --format text --json=false", signIn{account: "dev", format: "text"}},
+		{"login --account dev --format JSON", signIn{account: "dev"}},
+		{"login --account dev --format text --format yaml", signIn{account: "dev"}},
+		{"login --account dev --format text --json", signIn{account: "dev"}},
+		{"login --account dev --format=", signIn{account: "dev"}},
 	} {
 		got, ok := signInAsked(awsAuthTool, strings.Split(c.args, " "))
 		if !ok || got != c.want {
@@ -166,6 +212,10 @@ func TestOnlyAwsAuthLoginSignsIn(t *testing.T) {
 		"auth login --domain D --username u --password-stdin", "auth status", "help login", "schema login", "version", "",
 		// Nothing is signed in to by a dry run, nor by asking what login takes.
 		"login --account dev --dry-run", "--dry-run login --all", "login --help", "login -h",
+		"login --account dev --dry-run=false --dry-run", "login --account dev --help=false -h",
+		// Nor by these, which the real aws-auth answered without signing in:
+		// "--" before the command, and a command that is an option's value.
+		"-- login --account dev", "-- status login --account dev", "--all login", "--help status login --account dev", "status login --account dev",
 	} {
 		if got, ok := signInAsked(awsAuthTool, strings.Split(args, " ")); ok {
 			t.Errorf("aws-auth %s is taken for a sign-in: %+v", args, got)
@@ -412,11 +462,17 @@ func TestRejectedSignInsAreTriedAgainAfterHalfAnHour(t *testing.T) {
 	s.learn(rejected("dev"), start)
 	want := `aws-auth login was not run: the sign-in to AWS account "dev" was rejected at 14:02, 12 minutes ago (aws-auth said: Error: Invalid username or password). ` +
 		"Spark has stopped signing in to that account, so that more failed sign-ins do not lock the member's directory account. Nothing was changed. " +
-		"Do not try again: tell the member to check the AWS connector in Spark, under Connectors (its username and password, and the account's card, which has a Test). " +
+		"Do not try again: tell the member to check the AWS connector in Spark, under Connectors (its username and password; each account's card has a Test, which is the member's to press). " +
 		"Spark signs in again once the member has changed the connector's settings or the account's Test has passed, and otherwise not before 14:32. " +
 		"`efp aws-auth status` says which accounts are still signed in"
 	if got := s.refusal(dev, after(12)); got != want {
 		t.Errorf("twelve minutes later the model is told:\n%s\nwant:\n%s", got, want)
+	}
+	// The main assistant's test of the account's card is that sign-in too,
+	// and is told the same in words for what it asked.
+	asTest := strings.Replace(want, "aws-auth login was not run: ", "Spark did not run the test, which signs in to the account: ", 1)
+	if got := s.refusal(signIn{account: "dev", test: true}, after(12)); got != asTest {
+		t.Errorf("a test of the account's card is told:\n%s\nwant:\n%s", got, asTest)
 	}
 	if got := s.refusal(stage, after(12)); got != "" {
 		t.Errorf("another account is refused too: %s", got)
@@ -444,6 +500,21 @@ func TestRejectedSignInsAreTriedAgainAfterHalfAnHour(t *testing.T) {
 		t.Errorf("half an hour after the last rejection: %s", got)
 	}
 
+	// A rejection that comes when the wait of an earlier one is over stands
+	// alone: the earlier one is forgotten, and the two do not count as two in
+	// a row.
+	s = &signIns{}
+	s.learn(rejected("dev"), start)
+	s.learn(rejected("stage"), after(31))
+	if got := s.refusal(stage, after(32)); !strings.Contains(got, "stopped signing in to that account") || !strings.Contains(got, "not before 15:03") {
+		t.Errorf("the later rejection: %s", got)
+	}
+	for _, asked := range []signIn{dev, prod} {
+		if got := s.refusal(asked, after(32)); got != "" {
+			t.Errorf("%+v after a rejection whose wait was over when the next one came: %s", asked, got)
+		}
+	}
+
 	// A sign-in in between says the password is right: the two rejected
 	// accounts wait, each for its own trouble, and the others do not.
 	s = &signIns{}
@@ -466,5 +537,171 @@ func TestRejectedSignInsAreTriedAgainAfterHalfAnHour(t *testing.T) {
 	s.learn(signInEnd{took: []string{"dev"}}, after(4))
 	if got := s.refusal(dev, after(5)); got != "" {
 		t.Errorf("an account that has been signed in to since: %s", got)
+	}
+
+	// A login --all that was rejected with no form asked for names no account.
+	// It is not run again, and the model is told so in words of its own; an
+	// account is still signed in to by its name.
+	every := signIn{all: true}
+	s = &signIns{}
+	s.learn(readSignIn(every, awsAllRejectedLine), start)
+	want = "aws-auth login --all was not run: it signs in to every account, and the sign-in to the first account that login --all tried was rejected at 14:02, 12 minutes ago " +
+		"(aws-auth said: the first account was rejected; stopped so the same directory password is not retried once per account). " +
+		"Spark has stopped running login --all, so that more failed sign-ins do not lock the member's directory account. Nothing was changed. " +
+		"Do not try again: tell the member to check the AWS connector in Spark, under Connectors (its username and password; each account's card has a Test, which is the member's to press). " +
+		"Spark signs in again once the member has changed the connector's settings or a Test of any account has passed, and otherwise not before 14:32. " +
+		"An account is still signed in to by its name (--account), one at a time. " +
+		"`efp aws-auth status` says which accounts are still signed in"
+	if got := s.refusal(every, after(12)); got != want {
+		t.Errorf("after a login --all that named no account the model is told:\n%s\nwant:\n%s", got, want)
+	}
+	for _, asked := range []signIn{dev, stage, {}} {
+		if got := s.refusal(asked, after(12)); got != "" {
+			t.Errorf("%+v after a login --all that named no account: %s", asked, got)
+		}
+	}
+	// A sign-in to any account says the password is right, as the refusal
+	// promises: login --all is run again.
+	s.learn(signInEnd{took: []string{"prod"}}, after(13))
+	if got := s.refusal(every, after(14)); got != "" {
+		t.Errorf("login --all after an account was signed in to: %s", got)
+	}
+	// One more rejection in a row with it is the password.
+	s = &signIns{}
+	s.learn(readSignIn(every, awsAllRejectedLine), start)
+	s.learn(rejected("dev"), after(1))
+	for _, asked := range []signIn{stage, every} {
+		if got := s.refusal(asked, after(2)); !strings.Contains(got, `the sign-ins to the first account that login --all tried and AWS account "dev" were rejected, the last at 14:03`) ||
+			!strings.Contains(got, "stopped signing in to any AWS account") {
+			t.Errorf("%+v after login --all and one more account were rejected: %s", asked, got)
+		}
+	}
+}
+
+// awsSettings are settings of the AWS connector as the Portal hands them
+// over: an account with a profile of its own that is the default one, one
+// without, one that has only a number, and one that is switched off.
+const awsSettings = `{"version": 1, "aws": {"domain": "DEMO", "username": "demo.member", "password": "${EFPD_S1}", "default_account": "Dev",
+	"accounts": [
+		{"name": "Dev", "account_id": "111111111111", "role": "ADFS-ReadOnly", "profile": "development"},
+		{"name": "stage", "account_id": "222222222222", "role": "ADFS-ReadOnly"},
+		{"name": "", "account_id": "555555555555", "role": "ADFS-ReadOnly"},
+		{"name": "asleep", "account_id": "444444444444", "role": "ADFS-ReadOnly", "enabled": false}]}}`
+
+// aws-auth takes an account by its name, its number or its profile, and the
+// default one when none is named; a failed sign-in's answer names none. So
+// what is asked for is brought to one name before it is kept or looked up:
+// an account that was tried under two of its names is one rejected account,
+// which leaves the others free, and the passing test of its card ends what
+// stands against it under any of them.
+func TestAnAccountIsTheSameAccountUnderEachOfItsNames(t *testing.T) {
+	under := func(settings string) *signIns { return signInsUnder(Connector{Config: []byte(settings)}) }
+	for asked, want := range map[string]string{
+		"": "dev", "dev": "dev", "111111111111": "dev", "development": "dev",
+		"stage": "stage", "222222222222": "stage",
+		"555555555555": "555555555555",
+		// What the settings do not have, or have switched off, stays as it was asked for.
+		"asleep": "asleep", "444444444444": "444444444444", "999999999999": "999999999999", "nowhere": "nowhere", everyAccount: everyAccount,
+	} {
+		if got := under(awsSettings).named(asked); got != want {
+			t.Errorf("%q is kept as %q, want %q", asked, got, want)
+		}
+	}
+	// With no default account named, the only account is the one meant; of
+	// several, none is.
+	only := `{"aws": {"accounts": [{"name": "Prod", "account_id": "333333333333"}, {"name": "asleep", "account_id": "444444444444", "enabled": false}]}}`
+	several := `{"aws": {"accounts": [{"name": "dev", "account_id": "111111111111"}, {"name": "prod", "account_id": "333333333333"}]}}`
+	for settings, want := range map[string]string{only: "prod", several: "", "": "", `{"aws": {"default_account": "gone", "accounts": [{"name": "dev"}]}}`: ""} {
+		if got := under(settings).named(""); got != want {
+			t.Errorf("no account named under %s is kept as %q, want %q", settings, got, want)
+		}
+	}
+
+	start := time.Date(2026, 12, 10, 14, 2, 0, 0, time.Local)
+	names := []signIn{{}, {account: "dev"}, {account: "111111111111"}, {account: "development"}}
+	// Rejected as the default account, then again by its name: one account.
+	s := under(awsSettings)
+	s.learn(readSignIn(signIn{}, awsRejected), start)
+	s.learn(readSignIn(signIn{account: "dev"}, awsRejected), start.Add(time.Minute))
+	for _, asked := range names {
+		if got := s.refusal(asked, start.Add(2*time.Minute)); !strings.Contains(got, `the sign-in to AWS account "dev" was rejected at 14:03`) ||
+			!strings.Contains(got, "stopped signing in to that account") {
+			t.Errorf("%+v after the account was rejected under two of its names: %s", asked, got)
+		}
+	}
+	if got := s.refusal(signIn{account: "stage"}, start.Add(2*time.Minute)); got != "" {
+		t.Errorf("another account, after one account was rejected under two of its names: %s", got)
+	}
+	// Rejected under each of its names in turn: the test of its card, which
+	// asks for it by its name, ends it.
+	for _, rejected := range names {
+		s := under(awsSettings)
+		s.learn(readSignIn(rejected, awsRejected), start)
+		s.learn(signInEnd{took: readSignIn(signIn{account: "dev", test: true}, awsSignedIn).took}, start.Add(time.Minute))
+		for _, asked := range names {
+			if got := s.refusal(asked, start.Add(2*time.Minute)); got != "" {
+				t.Errorf("%+v after the account was rejected as %+v and its test passed: %s", asked, rejected, got)
+			}
+		}
+	}
+}
+
+// A sign-in that waits for its turn ends when the command that asked for it
+// is gone, and when the assistant is disconnected from Spark: neither waits
+// for as long as a call may take, and Spark is not kept from closing.
+func TestASignInThatWaitsEndsWhenNobodyWaitsForIt(t *testing.T) {
+	signInTurn <- struct{}{}
+	defer func() { <-signInTurn }()
+	g := newRig(t)
+	g.runner.Silence = 300 * time.Millisecond
+	g.start()
+	requests := filepath.Join(g.folder, RequestsDir)
+	ask := func(id string, alive bool) string {
+		tmp, req := filepath.Join(requests, "."+id), filepath.Join(requests, id)
+		if err := os.MkdirAll(tmp, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.WriteFile(filepath.Join(tmp, "argv"), []byte("aws-auth\x00login\x00--account\x00dev\x00"), 0o644)
+		_ = os.WriteFile(filepath.Join(tmp, "cwd"), []byte("/workspace\n"), 0o644)
+		if alive {
+			_ = os.WriteFile(filepath.Join(tmp, "alive"), []byte("0\n"), 0o644)
+		}
+		if err := os.Rename(tmp, req); err != nil {
+			t.Fatal(err)
+		}
+		return req
+	}
+	ended := func(n int) []Record {
+		deadline := time.Now().Add(5 * time.Second)
+		for len(g.records()) < n && time.Now().Before(deadline) {
+			time.Sleep(20 * time.Millisecond)
+		}
+		return g.records()
+	}
+
+	// A request whose command wrote one sign of life and was then killed.
+	ask("1700000000-7-0a0b0c0d", true)
+	log := ended(1)
+	if len(log) != 1 || log[0].Exit != ExitCancelled || !strings.Contains(log[0].Note, "is gone") {
+		t.Fatalf("a sign-in whose command is gone, while it waited: %+v", log)
+	}
+
+	// One that still waits when the assistant is disconnected.
+	req := ask("1700000001-7-0a0b0c0d", false)
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(req, "ack")); err == nil {
+			break
+		}
+	}
+	time.Sleep(100 * time.Millisecond) // it is waiting for the turn by now
+	g.stop()
+	select {
+	case <-g.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the assistant was disconnected, and a sign-in that waits for its turn keeps Spark waiting")
+	}
+	log = g.records()
+	if len(log) != 2 || log[1].Exit != ExitCancelled || !strings.Contains(log[1].Note, "disconnected from Spark") {
+		t.Fatalf("a sign-in that waited when the assistant was disconnected: %+v", log)
 	}
 }

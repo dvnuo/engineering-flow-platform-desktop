@@ -272,7 +272,8 @@ func TestASignInThatFailedForAnotherReasonIsTriedAgain(t *testing.T) {
 
 // The member's own test of an account is run whatever the assistants were
 // refused, and one that signs in ends the refusal: the member has seen to it.
-// A test that fails changes nothing.
+// A test that fails changes nothing: it leaves a refusal standing, and it
+// makes none.
 func TestAPassingTestOfTheAccountLetsAssistantsSignInAgain(t *testing.T) {
 	d, directory := awsDesk(t)
 	one := d.assistant("one", 0)
@@ -299,14 +300,210 @@ func TestAPassingTestOfTheAccountLetsAssistantsSignInAgain(t *testing.T) {
 	if got := one(ctx, "aws-auth", "login", "--account", "dev", "--json"); got.Exit != 0 || !strings.Contains(got.Out, `"authenticated": true`) {
 		t.Fatalf("after the test passed: %+v", got)
 	}
-	if ran := d.signedIn(); !slices.Equal(ran, []string{"in dev", "out dev", "in dev", "out dev", "in dev", "out dev", "in dev", "out dev"}) {
+
+	// The member's test of an account that the directory rejects is not held
+	// against the assistants: the next sign-in one of them asks for is run.
+	directory.set("rejects:stage")
+	if got, err := d.m.TestCard(ctx, "aws", "stage"); err != nil || got.OK || got.Message != "Error: Invalid username or password" {
+		t.Fatalf("the member's test of an account the directory rejects: %+v %v", got, err)
+	}
+	if got := one(ctx, "aws-auth", "login", "--account", "stage", "--json"); got.Exit != 0 || !strings.Contains(got.Out, `"code": "auth_failed"`) {
+		t.Fatalf("an assistant's sign-in after the member's test of the account failed: %+v", got)
+	}
+	if ran := d.signedIn(); !slices.Equal(ran, []string{"in dev", "out dev", "in dev", "out dev", "in dev", "out dev", "in dev", "out dev",
+		"in stage", "out stage", "in stage", "out stage"}) {
+		t.Errorf("ran: %q", ran)
+	}
+}
+
+// The main assistant's test of an account's card (efp connector test) is a
+// sign-in an assistant asked for, like its aws-auth login. It is not run
+// while Spark has stopped signing in to the account, and says why in words
+// for the one who asked for a test; one that the directory rejects stops the
+// next sign-ins, whichever way they are asked for. The Test the member
+// presses is run all the same.
+func TestAnAssistantsTestOfAnAccountIsASignInLikeItsOthers(t *testing.T) {
+	d, directory := awsDesk(t)
+	one := d.assistant("one", 0)
+	ctx := context.Background()
+	directory.set("rejects:*")
+	if got := one(ctx, "aws-auth", "login", "--account", "dev", "--json"); got.Exit != 0 || !strings.Contains(got.Out, `"code": "auth_failed"`) {
+		t.Fatalf("the first sign-in: %+v", got)
+	}
+	got, err := d.m.TestCardForAssistant(ctx, "aws", "dev")
+	if err != nil || got.OK || !got.Rejected || !strings.Contains(got.Message, "Do not try again: tell the member to check the AWS connector in Spark") ||
+		!strings.HasPrefix(got.Message, `Spark did not run the test, which signs in to the account: the sign-in to AWS account "dev" was rejected at `) {
+		t.Fatalf("an assistant's test of the account that was rejected: %+v %v", got, err)
+	}
+	if ran := d.signedIn(); !slices.Equal(ran, []string{"in dev", "out dev"}) {
+		t.Fatalf("the test of the rejected account was run: %q", ran)
+	}
+
+	// Its test of another account is run, and the rejection counts: with two
+	// accounts rejected in a row no account is signed in to, for a test or
+	// for aws-auth login.
+	got, err = d.m.TestCardForAssistant(ctx, "aws", "stage")
+	if err != nil || got.OK || !got.Rejected || got.Message != "Error: Invalid username or password" {
+		t.Fatalf("an assistant's test of another account: %+v %v", got, err)
+	}
+	for range 3 {
+		for _, account := range []string{"dev", "stage", "prod"} {
+			got, err := d.m.TestCardForAssistant(ctx, "aws", account)
+			if err != nil || got.OK || !got.Rejected || !strings.Contains(got.Message, "Spark has stopped signing in to any AWS account") {
+				t.Errorf("an assistant's test of %s after two accounts were rejected in a row: %+v %v", account, got, err)
+			}
+		}
+	}
+	if got := one(ctx, "aws-auth", "login", "--account", "prod", "--json"); !notRun(got, "Spark has stopped signing in to any AWS account") {
+		t.Errorf("a sign-in after an assistant's test was rejected: %+v", got)
+	}
+	if ran := d.signedIn(); !slices.Equal(ran, []string{"in dev", "out dev", "in stage", "out stage"}) {
+		t.Fatalf("ran: %q", ran)
+	}
+	// Each test that was not run is in the record of what ran, with the reason.
+	time.Sleep(100 * time.Millisecond)
+	log, err := os.ReadFile(filepath.Join(d.data, "logs", "tools.log"))
+	if not := `"agent":"spark:test","tool":"aws-auth","args":["login","--account=prod","--json"]`; err != nil || strings.Count(string(log), not) != 3 ||
+		strings.Count(string(log), `"exit":126,`) != 11 || strings.Count(string(log), `"note":"Spark did not run the test, which signs in to the account: `) != 10 {
+		t.Errorf("log (%v):\n%s", err, log)
+	}
+
+	// The member's own Test is run whatever the assistants were refused.
+	if got, err := d.m.TestCard(ctx, "aws", "prod"); err != nil || got.OK || got.Message != "Error: Invalid username or password" {
+		t.Fatalf("the member's test: %+v %v", got, err)
+	}
+	if ran := d.signedIn(); len(ran) != 6 {
+		t.Fatalf("the member's test was not run: %q", ran)
+	}
+	// Once one of them passes the password is known to be right, and a test
+	// an assistant asks for is run again, for an account that was not rejected.
+	directory.set("")
+	if got, err := d.m.TestCard(ctx, "aws", "dev"); err != nil || !got.OK {
+		t.Fatalf("the member's test once the directory takes the password: %+v %v", got, err)
+	}
+	if got, err := d.m.TestCardForAssistant(ctx, "aws", "prod"); err != nil || !got.OK || got.Rejected {
+		t.Errorf("an assistant's test of an account that was not rejected: %+v %v", got, err)
+	}
+	if got, err := d.m.TestCardForAssistant(ctx, "aws", "stage"); err != nil || got.OK || !strings.Contains(got.Message, "Spark has stopped signing in to that account") {
+		t.Errorf("an assistant's test of the account that was rejected, after another's test passed: %+v %v", got, err)
+	}
+}
+
+// aws-auth finds the account a call means from the connector's settings: by
+// its name, its number or its profile, and the default account when none is
+// named. Spark finds it the same way, so an account that is asked for in
+// another way is still that account, to the refusal and to the test of its
+// card that ends it.
+func TestAnAccountAskedForInAnotherWayIsStillThatAccount(t *testing.T) {
+	d, directory := awsDesk(t)
+	one, other := d.assistant("one", 0), d.assistant("other", 0)
+	ctx := context.Background()
+	d.portal.Reconfigure("aws", map[string]any{"version": 1, "aws": map[string]any{
+		"domain": "DEMO", "username": "demo.member", "password": "${EFPD_S1}", "default_account": "Dev",
+		"accounts": []map[string]any{
+			{"name": "Dev", "account_id": "111111111111", "role": "ADFS-ReadOnly", "profile": "development"},
+			{"name": "stage", "account_id": "222222222222", "role": "ADFS-ReadOnly"},
+		}}}, map[string]any{"EFPD_S1": "made-up-password"})
+	if err := d.m.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	directory.set("rejects:dev")
+	if got := one(ctx, "aws-auth", "login", "--account", "111111111111", "--json"); got.Exit != 0 || !strings.Contains(got.Out, `"code": "auth_failed"`) {
+		t.Fatalf("the first sign-in, by the account's number: %+v", got)
+	}
+	for _, again := range [][]string{{"login", "--json"}, {"login", "--account", "Development"}, {"login", "--account=dev", "--json"}, {"login", "--account", "111111111111"}} {
+		if got := other(ctx, append([]string{"aws-auth"}, again...)...); !notRun(got, `the sign-in to AWS account "dev" was rejected at `, "Spark has stopped signing in to that account") {
+			t.Errorf("%v after the account was rejected by its number: %+v", again, got)
+		}
+	}
+	// One account under each of its names is one account: another is signed in to.
+	if got := other(ctx, "aws-auth", "login", "--account", "222222222222", "--json"); got.Exit != 0 || !strings.Contains(got.Out, `"authenticated": true`) {
+		t.Errorf("another account: %+v", got)
+	}
+	if ran := d.signedIn(); !slices.Equal(ran, []string{"in dev", "out dev", "in stage", "out stage"}) {
+		t.Fatalf("ran: %q", ran)
+	}
+
+	// The test of its card, which names it as the settings do, ends the
+	// refusal however the account is asked for.
+	directory.set("")
+	if got, err := d.m.TestCard(ctx, "aws", "Dev"); err != nil || !got.OK {
+		t.Fatalf("the member's test of the card: %+v %v", got, err)
+	}
+	for _, again := range [][]string{{"login", "--json"}, {"login", "--account", "111111111111", "--json"}} {
+		if got := other(ctx, append([]string{"aws-auth"}, again...)...); got.Exit != 0 || !strings.Contains(got.Out, `"authenticated": true`) {
+			t.Errorf("%v after the test of the account's card passed: %+v", again, got)
+		}
+	}
+}
+
+// aws-auth signs in before it finds that it does not know the form its
+// answer was asked in, and then says nothing of the sign-in. Such a call is
+// not run: however often it was tried, Spark could not learn from it that
+// the directory rejects the password.
+func TestASignInAskedForInAFormAwsAuthDoesNotKnowIsNotRun(t *testing.T) {
+	d, directory := awsDesk(t)
+	one := d.assistant("one", 0)
+	ctx := context.Background()
+	directory.set("rejects:*")
+	for _, written := range [][]string{{"login", "--account", "dev", "--format", "text"}, {"login", "--all", "--format=xml"}} {
+		got := one(ctx, append([]string{"aws-auth"}, written...)...)
+		if !notRun(got, "aws-auth does not know --format ", "(it knows table, json and yaml)", "Nothing was changed", "Run it again with --json") {
+			t.Errorf("%v: %+v", written, got)
+		}
+	}
+	if ran := d.signedIn(); len(ran) != 0 {
+		t.Fatalf("a sign-in whose answer could not have been read was run: %q", ran)
+	}
+	// In a form it knows the sign-in is run, and what it says is taken note of.
+	if got := one(ctx, "aws-auth", "login", "--account", "dev", "--format", "table"); got.Exit != 0 || !strings.HasPrefix(got.Out, "ok=false code=auth_failed") {
+		t.Fatalf("a sign-in in a form aws-auth knows: %+v", got)
+	}
+	if got := one(ctx, "aws-auth", "login", "--account", "dev", "--format", "YAML"); !notRun(got, `the sign-in to AWS account "dev" was rejected at `) {
+		t.Errorf("the next sign-in to that account: %+v", got)
+	}
+}
+
+// A sign-in waits for its turn before Spark looks at the connector's
+// settings, so it runs with the settings as they are when its turn comes.
+// One that waited while the member changed the password signs in with the
+// new one, and is not refused for what the old one did.
+func TestASignInRunsWithTheSettingsOfWhenItsTurnCame(t *testing.T) {
+	d, directory := awsDesk(t)
+	one, other := d.assistant("one", 0), d.assistant("other", 0)
+	ctx := context.Background()
+	settings := map[string]any{"version": 1, "aws": map[string]any{"domain": "DEMO", "username": "demo.member", "password": "${EFPD_S1}"}}
+	d.portal.Reconfigure("aws", settings, map[string]any{"EFPD_S1": "made-up-expired-password"})
+	if err := d.m.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	directory.set("rejects:*")
+	if got := one(ctx, "aws-auth", "login", "--account", "dev", "--json"); got.Exit != 0 || !strings.Contains(got.Out, `"code": "auth_failed"`) {
+		t.Fatalf("the first sign-in: %+v", got)
+	}
+
+	release := sync.OnceFunc(hosttools.HoldSignIn())
+	defer release()
+	waited := make(chan hosttools.Answer, 1)
+	go func() { waited <- other(ctx, "aws-auth", "login", "--account", "dev", "--json") }()
+	time.Sleep(300 * time.Millisecond) // it waits for its turn by now
+	d.portal.Reconfigure("aws", settings, map[string]any{"EFPD_S1": "made-up-new-password"})
+	if err := d.m.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	directory.set("")
+	release()
+	if got := <-waited; got.Exit != 0 || !strings.Contains(got.Out, `"authenticated": true`) {
+		t.Fatalf("a sign-in that waited while the password was changed: %+v", got)
+	}
+	if ran := d.signedIn(); !slices.Equal(ran, []string{"in dev", "out dev", "in dev", "out dev"}) {
 		t.Errorf("ran: %q", ran)
 	}
 }
 
 // A rejection belongs to the settings it was made with. When the member has
-// changed the AWS connector, were it the password alone, the next sign-in is
-// run; the same settings read again change nothing.
+// changed the AWS connector, were it the password alone or the username
+// alone, the next sign-in is run; the same settings read again change nothing.
 func TestChangedSettingsLetAssistantsSignInAgain(t *testing.T) {
 	d, directory := awsDesk(t)
 	one := d.assistant("one", 0)
@@ -337,6 +534,27 @@ func TestChangedSettingsLetAssistantsSignInAgain(t *testing.T) {
 		t.Fatalf("after the password was changed: %+v", got)
 	}
 	if ran := d.signedIn(); !slices.Equal(ran, []string{"in dev", "out dev", "in dev", "out dev"}) {
+		t.Errorf("ran: %q", ran)
+	}
+
+	// The username alone: the password, and so every credential, stays as it is.
+	directory.set("rejects:*")
+	if got := one(ctx, "aws-auth", "login", "--account", "dev", "--json"); got.Exit != 0 || !strings.Contains(got.Out, `"code": "auth_failed"`) {
+		t.Fatalf("a sign-in the directory rejects again: %+v", got)
+	}
+	if got := one(ctx, "aws-auth", "login", "--account", "dev", "--json"); !notRun(got) {
+		t.Fatalf("after that rejection: %+v", got)
+	}
+	renamed := map[string]any{"version": 1, "aws": map[string]any{"domain": "DEMO", "username": "demo.member.2", "password": "${EFPD_S1}"}}
+	d.portal.Reconfigure("aws", renamed, map[string]any{"EFPD_S1": "made-up-new-password"})
+	if err := d.m.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	directory.set("")
+	if got := one(ctx, "aws-auth", "login", "--account", "dev", "--json"); got.Exit != 0 || !strings.Contains(got.Out, `"authenticated": true`) {
+		t.Fatalf("after the username was changed: %+v", got)
+	}
+	if ran := d.signedIn(); len(ran) != 8 {
 		t.Errorf("ran: %q", ran)
 	}
 }

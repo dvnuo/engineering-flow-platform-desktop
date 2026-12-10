@@ -119,8 +119,9 @@ func (m *Manager) tested(id string) bool {
 	return false
 }
 
-// TestAgent is who ran a test, in the log: the member, from the connector's
-// settings, not an assistant.
+// TestAgent is who ran a test, in the log: Spark itself, for the member's
+// Test or the main assistant's efp connector test, not an assistant's own
+// call of the tool.
 const TestAgent = "spark:test"
 
 // cardTestTime is how long a test may take: one request, or one query, and
@@ -137,6 +138,11 @@ type CardTest struct {
 	// Message and Hint say why it failed, as the tool puts it.
 	Message string `json:"message,omitempty"`
 	Hint    string `json:"hint,omitempty"`
+	// Rejected: the tool said the sign-in itself was rejected (aws-auth's
+	// auth_failed), or Spark did not run the test for an assistant because
+	// one was rejected before (signin.go). The password is the same for every
+	// card, so whoever tries several stops at this one.
+	Rejected bool `json:"-"`
 }
 
 // envelope is what the tools print with --json.
@@ -150,11 +156,24 @@ type envelope struct {
 	} `json:"error"`
 }
 
-// TestCard tries a connector: the card of that name, or the connector as a
-// whole when it is one sign-in and name is "". An error says why the test
-// could not run at all; a test that ran and failed is a CardTest that is not
-// OK.
+// TestCard tries a connector for the member, who pressed its Test: the card
+// of that name, or the connector as a whole when it is one sign-in and name
+// is "". An error says why the test could not run at all; a test that ran and
+// failed is a CardTest that is not OK.
 func (m *Manager) TestCard(ctx context.Context, connector, name string) (CardTest, error) {
+	return m.testCard(ctx, connector, name, false)
+}
+
+// TestCardForAssistant tries a connector as TestCard does, for an assistant
+// that asked (efp connector test). A test that signs in is then a sign-in an
+// assistant asked for, like its own aws-auth login (signin.go): it is not run
+// while Spark has stopped signing in to the account, which the CardTest then
+// says, and one that is rejected stops the next ones.
+func (m *Manager) TestCardForAssistant(ctx context.Context, connector, name string) (CardTest, error) {
+	return m.testCard(ctx, connector, name, true)
+}
+
+func (m *Manager) testCard(ctx context.Context, connector, name string, forAssistant bool) (CardTest, error) {
 	name = strings.TrimSpace(name)
 	test, known := connectorTests[connector]
 	if !known || !m.connectorOffers(connector, test.tool) || !m.tested(connector) {
@@ -197,18 +216,32 @@ func (m *Manager) TestCard(ctx context.Context, connector, name string) (CardTes
 		rec.Millis = time.Since(started).Milliseconds()
 		m.Log(rec)
 	}()
+	asked := signIn{account: strings.ToLower(name), test: true}
+	if forAssistant && test.signsIn && launch.SignIns != nil {
+		// It is its turn: a sign-in that was rejected while it waited is known by now.
+		if why := launch.SignIns.refusal(asked, time.Now()); why != "" {
+			rec.Exit, rec.Note = ExitRefused, why
+			return CardTest{Message: why, Rejected: true}, nil
+		}
+	}
 	ran, err := captured(ctx, launch, test.tool, args, dir, "", limit, 64<<10, &rec)
 	if err != nil {
 		return CardTest{}, err
 	}
+	answer := testAnswer(test.tool, limit, ran)
 	if test.signsIn && launch.SignIns != nil {
-		// An account the member's test signed in to is one the assistants sign
-		// in to again. One it found rejected is not held against them: the
-		// test is the member's to press, and changes nothing else (signin.go).
-		end := readSignIn(signIn{account: strings.ToLower(name)}, ran.Out)
-		launch.SignIns.learn(signInEnd{took: end.took}, time.Now())
+		end := readSignIn(asked, ran.Out)
+		answer.Rejected = len(end.rejected) > 0
+		if !forAssistant {
+			// The Test the member presses is run whatever the assistants were
+			// refused, and one that is rejected is not held against them. Only
+			// the account it signed in to is taken note of: the assistants
+			// sign in to that one again.
+			end = signInEnd{took: end.took}
+		}
+		launch.SignIns.learn(end, time.Now())
 	}
-	return testAnswer(test.tool, limit, ran), nil
+	return answer, nil
 }
 
 // TestTime is the longest a test of any connector takes.

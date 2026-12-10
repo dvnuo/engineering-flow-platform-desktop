@@ -227,6 +227,9 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 	// (signin.go).
 	asked, signsIn := signInAsked(tool, args)
 	if signsIn {
+		if asked.format != "" {
+			return refuse(req, asked.unknownFormat())
+		}
 		if code, why := r.awaitSignIn(ctx, req); why != "" {
 			_, _ = refuse(req, why)
 			return code, why
