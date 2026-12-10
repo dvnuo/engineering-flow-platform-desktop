@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"engineering-flow-platform-spark/internal/chat"
@@ -37,6 +38,16 @@ const (
 	followEvery   = 2 * time.Second
 	startWait     = 5 * time.Minute // for the assistant to start
 )
+
+// limitUnit is what a schedule's limit counts in: minutes. A test makes it less.
+var limitUnit atomic.Int64
+
+func init() { limitUnit.Store(int64(time.Minute)) }
+
+// limitOf is how long a run of the schedule may work.
+func limitOf(s schedule.Schedule) time.Duration {
+	return time.Duration(s.Limit) * time.Duration(limitUnit.Load())
+}
 
 // ScheduleView is a scheduled conversation as the page shows it.
 type ScheduleView struct {
@@ -500,6 +511,13 @@ func (a *App) runSchedule(st *store.Store, s schedule.Schedule, runID string) {
 		if !ok {
 			return // it ended there, and the member was told
 		}
+		// The main assistant's turn ends with the work handed over: what it
+		// has to say comes when the other assistants are back.
+		if r.a.isMain(s.Agent) {
+			if stand, ok = r.back(h, session, began); !ok {
+				return
+			}
+		}
 		if !watch {
 			r.end(schedule.Done, "", "")
 			if s.Notify {
@@ -702,7 +720,7 @@ func (r *scheduleRun) wait(until time.Time) bool {
 // recorded and the member told.
 func (r *scheduleRun) follow(h *chat.Hub, session string) (chat.Standing, bool) {
 	w := r.a.words()
-	limit := time.Duration(r.s.Limit) * time.Minute
+	limit := limitOf(r.s)
 	var worked time.Duration
 	last := time.Now()
 	waiting, told := false, false
@@ -761,6 +779,86 @@ func (r *scheduleRun) follow(h *chat.Hub, session string) (chat.Standing, bool) 
 			r.tell(fmt.Sprintf(w.runStopped, r.s.Limit), session)
 			return chat.Standing{}, false
 		}
+	}
+}
+
+// back waits, in a run of the main assistant, for the errands the run handed
+// to other assistants: a run is over when they are back and the main
+// assistant has said what came of them, in the turn Spark starts with each
+// reply. Until then a report is only asked for, and "done" would tell the
+// member of nothing to read. The computer stays awake while another
+// assistant works for the run, and may sleep while all that is left waits
+// for the member. The time errands work counts against the schedule's limit
+// as a turn's does: past it they are stopped, and the run with them. It
+// says false when the run ended here, as follow does.
+func (r *scheduleRun) back(h *chat.Hub, session string, began time.Time) (chat.Standing, bool) {
+	w := r.a.words()
+	limit := limitOf(r.s)
+	var worked time.Duration
+	last := time.Now()
+	waiting := false
+	for {
+		var out []store.Errand
+		asking := 0
+		for _, e := range r.st.Errands() {
+			if e.From != r.s.Agent || e.Told || e.Started.Before(began) {
+				continue
+			}
+			out = append(out, e)
+			if e.State == store.ErrandWaiting {
+				asking++
+			}
+		}
+		if waiting && (len(out) == 0 || asking < len(out)) {
+			waiting = false
+			r.wake()
+			r.change(func(run *schedule.Run) { run.Outcome = schedule.Running })
+		}
+		if len(out) == 0 {
+			now := h.Standing(session)
+			if !now.Connected {
+				r.fail(errors.New("the assistant stopped before the reply was done"), session)
+				return chat.Standing{}, false
+			}
+			if !now.Busy && !now.Waiting() {
+				if now.Error != "" {
+					r.fail(errors.New(now.Error), session)
+					return chat.Standing{}, false
+				}
+				return now, true
+			}
+			// The turn a reply started, which may hand over more.
+			if _, ok := r.follow(h, session); !ok {
+				return chat.Standing{}, false
+			}
+			last = time.Now()
+			continue
+		}
+		if r.dropped() {
+			r.end(schedule.Stopped, schedule.WhyClosed, "")
+			return chat.Standing{}, false
+		}
+		now := time.Now()
+		if asking == len(out) {
+			// Each of them told the member that it waits (watchErrands).
+			if !waiting {
+				waiting = true
+				r.rest()
+				r.change(func(run *schedule.Run) { run.Outcome = schedule.Waiting })
+			}
+		} else {
+			worked += now.Sub(last)
+		}
+		last = now
+		if worked > limit {
+			for _, e := range out {
+				_, _ = r.a.stopErrand(e)
+			}
+			r.end(schedule.Stopped, schedule.WhyLimit, "")
+			r.tell(fmt.Sprintf(w.runStopped, r.s.Limit), session)
+			return chat.Standing{}, false
+		}
+		time.Sleep(followEvery)
 	}
 }
 
