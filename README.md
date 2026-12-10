@@ -180,6 +180,18 @@ one back where it was. A conversation deleted in Spark takes its pin along;
 one deleted elsewhere just no longer shows. The pins are kept on this computer (`localStorage`), one list for each
 assistant.
 
+A long list folds. The selected assistant's row, clicked again, folds its
+whole list away (its arrow points right, and the row shows the mark of the
+most pressing of its conversations, as an assistant not selected does); a
+heading (*Pinned*, *Today* and so on) folds its rows and shows how many it
+holds, with the same mark. The open conversation stays in sight under a
+folded heading. A part with more than 20 rows shows 20 and a line, *Show N
+more*, that shows the rest until the part is folded; in the member's order
+the whole list is that one part. A search lists what it found in a folded
+list too. What is folded is kept on this computer (`localStorage`, beside the
+order and the pins), and a dragged row dropped between rows with folded ones
+in between lands right under the row above.
+
 **Resizing.** On Windows the window has no frame: the page draws its three
 buttons and resizes the window when the pointer presses within a few pixels
 of an edge (Wails's runtime watches the pointer). A frame of another page
@@ -2168,6 +2180,15 @@ crontab), real OpenCode's bash tool and the timing of its running state, a
 conversation in its own window (the card shows in the main window only; its
 proposal is confirmed in Scheduled), a real morning's first use after
 sign-in, a Mac.
+
+Folding the conversation list (0.55.0) ran in the page against its stand-in
+(a month of a nightly check's conversations: 20 shown and the line for the
+rest, a heading folded with the open conversation still in sight, the
+assistant folded with a reply under way, a search in the folded list, a drag
+dropped above a folded heading, the order by time again) and in the built app
+on Windows in demo mode (`tools\smoke\folding.js`: 22 conversations, the
+rest shown, the heading and the list folded, both kept after the page loaded
+again). Not tried: a Mac.
 
 Pictures kept from GitHub Copilot (0.54.0) ran in the Go tests (against
 the demo's OpenCode, which turns a Copilot request with a picture down and

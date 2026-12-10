@@ -6,7 +6,7 @@ import { applyAppearance } from './appearance';
 import { putTools } from './connectors';
 import { fail, set, state } from './core';
 import { wire } from './events';
-import { readOrder, readPinned } from './order';
+import { readFolded, readOrder, readPinned } from './order';
 import { loadAppRuns, loadSchedules, tellLanguage } from './schedules';
 import { loadUpdate } from './update';
 
@@ -14,7 +14,7 @@ export async function boot() {
   wire();
   const single = await windowTarget().catch(() => null);
   if (single) set({ single, pane: false });
-  else set({ order: readOrder(), pinned: readPinned() });
+  else set({ order: readOrder(), pinned: readPinned(), folded: readFolded() });
   const env = await api.Environment();
   set({ env });
   applyAppearance(env.settings);

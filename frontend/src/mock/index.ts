@@ -110,6 +110,11 @@ function seed() {
   make('opencode-lor-work', 'Explain the retry middleware', 26 * 3600 * 1000, 'What does the retry middleware do?',
     'It wraps the handler and retries **idempotent** requests up to three times with exponential backoff.\n\n1. `GET`, `HEAD` and `PUT` are retried\n2. `POST` is passed through once\n\nSee [the RFC](https://www.rfc-editor.org/rfc/rfc9110) for which methods are idempotent.');
   make('opencode-lor-work', '整理上周的构建失败', 5 * day, '上周构建失败了几次？', '一共 **4 次**，其中 3 次是同一个不稳定的测试。');
+  // A month of a nightly check's conversations: a list long enough to fold, and to show only part of.
+  for (let n = 8; n < 38; n++) {
+    const on = new Date(Date.now() - n * day);
+    make('opencode-lor-work', `夜间构建检查 ${on.getMonth() + 1}月${on.getDate()}日`, n * day, '看一下昨晚的构建结果。', n % 6 ? '全部通过。' : '有 **1 个**测试失败：`TestRetryBackoff` 超时。');
+  }
   make('opencode-billing-service', '账单导出漏掉最后一小时', 9 * day, '夜间导出为什么漏掉最后一小时？', '导出任务用的是本地时间，查询条件却按 UTC 截断。');
 
   // Conversations of several turns, with words worth searching for.
