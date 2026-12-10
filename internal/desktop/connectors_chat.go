@@ -710,6 +710,7 @@ func (a *App) proposeConnector(ctx context.Context, agent string, args scheduleA
 		return "", errors.New("one proposal is about one card: give one of --card, --add and --remove")
 	}
 	needsForm := len(pairs) > 0 || scoped > 0 || args.has("ask") || args.has("mode")
+	unasked := false // a credential stored with an address that changes is not one of the asks
 	if needsForm {
 		form, err := a.readForm(ctx, c.ID)
 		if err != nil {
@@ -732,7 +733,7 @@ func (a *App) proposeConnector(ctx context.Context, agent string, args scheduleA
 		if p.Mode == "system" && (len(pairs) > 0 || scoped > 0 || args.has("ask")) {
 			return "", errors.New("--mode system takes the group's settings as they are: no fields go with it")
 		}
-		if err := a.fillProposal(&p, form, args, pairs); err != nil {
+		if unasked, err = a.fillProposal(&p, form, args, pairs); err != nil {
 			return "", err
 		}
 	}
@@ -760,7 +761,8 @@ func (a *App) proposeConnector(ctx context.Context, agent string, args scheduleA
 		b.WriteString("They type " + labels(p.Asks) + " on that card. ")
 	}
 	switch {
-	case p.KeepsSecret && slices.ContainsFunc(p.Asks, func(f store.ProposedField) bool { return f.Stored }):
+	case p.KeepsSecret && !unasked:
+		// Every stored credential is asked for: each the member types is new.
 		b.WriteString("Left empty, the stored credential stays and would be used with the new address; the card says so. ")
 	case p.KeepsSecret:
 		b.WriteString("The credential stored with it would be used with the new address; the card says so. ")
@@ -773,7 +775,10 @@ func (a *App) proposeConnector(ctx context.Context, agent string, args scheduleA
 }
 
 // fillProposal reads the card and the fields of a proposal against the form.
-func (a *App) fillProposal(p *store.ConnectorProposal, form connectorForm, args scheduleArgs, pairs []string) error {
+// unasked says that a credential stored with an address that changes is not
+// one the member is asked to type: it goes to the new address whatever they
+// type on the card.
+func (a *App) fillProposal(p *store.ConnectorProposal, form connectorForm, args scheduleArgs, pairs []string) (unasked bool, err error) {
 	fields := form.Items
 	values := map[string]any{}
 	stored := map[string]bool{}
@@ -788,14 +793,14 @@ func (a *App) fillProposal(p *store.ConnectorProposal, form connectorForm, args 
 		if args.has(name) {
 			card = strings.TrimSpace(args.one(name))
 			if card == "" {
-				return fmt.Errorf("--%s takes the card's name", name)
+				return false, fmt.Errorf("--%s takes the card's name", name)
 			}
 		}
 	}
 	if card != "" {
 		lists := form.lists()
 		if len(lists) == 0 {
-			return fmt.Errorf("%s has no cards: its fields are %s", form.ID, fieldNames(form.Items))
+			return false, fmt.Errorf("%s has no cards: its fields are %s", form.ID, fieldNames(form.Items))
 		}
 		// The list is the form's one, or named before the card: <list>/<name>.
 		list := lists[0]
@@ -816,16 +821,16 @@ func (a *App) fillProposal(p *store.ConnectorProposal, form connectorForm, args 
 		// field's value is: with the shape of a credential it is not kept as
 		// a new card's name, and not said back.
 		if what := secretIn(card); found < 0 && what != "" {
-			return fmt.Errorf("what was given as the card's name looks like %s, and a credential is never part of a command: "+
+			return false, fmt.Errorf("what was given as the card's name looks like %s, and a credential is never part of a command: "+
 				"the member types it on the card. Nothing was proposed", what)
 		}
 		switch {
 		case args.has("add"):
 			if found >= 0 {
-				return fmt.Errorf("%s has a card %s already: --card %s changes it", form.ID, card, card)
+				return false, fmt.Errorf("%s has a card %s already: --card %s changes it", form.ID, card, card)
 			}
 			if len(card) > 200 || strings.ContainsAny(card, "\r\n") {
-				return errors.New("a card's name is one short line")
+				return false, errors.New("a card's name is one short line")
 			}
 			p.CardDo = "add"
 		case found < 0:
@@ -834,18 +839,18 @@ func (a *App) fillProposal(p *store.ConnectorProposal, form connectorForm, args 
 				names = append(names, row.name())
 			}
 			if len(names) == 0 {
-				return fmt.Errorf("%s has no cards yet: --add %s makes one", form.ID, card)
+				return false, fmt.Errorf("%s has no cards yet: --add %s makes one", form.ID, card)
 			}
-			return fmt.Errorf("%s has no card %s; its cards are: %s", form.ID, card, strings.Join(names, ", "))
+			return false, fmt.Errorf("%s has no card %s; its cards are: %s", form.ID, card, strings.Join(names, ", "))
 		default:
 			values = list.Rows[found].Values
 			stored = list.Rows[found].Set
 			if args.has("remove") {
 				if len(pairs) > 0 || args.has("ask") {
-					return errors.New("--remove takes the card away: no fields go with it")
+					return false, errors.New("--remove takes the card away: no fields go with it")
 				}
 				p.CardDo = "remove"
-				return nil
+				return false, nil
 			}
 		}
 	}
@@ -855,17 +860,17 @@ func (a *App) fillProposal(p *store.ConnectorProposal, form connectorForm, args 
 		name, text, ok := strings.Cut(pair, "=")
 		name = strings.TrimSpace(name)
 		if !ok || name == "" {
-			return fmt.Errorf("give each field as <field>=<value>: %q is not one. Text with spaces goes in quotes: name=\"two words\"", pair)
+			return false, fmt.Errorf("give each field as <field>=<value>: %q is not one. Text with spaces goes in quotes: name=\"two words\"", pair)
 		}
 		f, known := fieldOf(fields, name)
 		if !known {
 			if card == "" && len(form.lists()) > 0 {
-				return fmt.Errorf("%s has no field %s of its own; its fields are %s. A card's fields go with --card <name>", form.ID, name, fieldNames(fields))
+				return false, fmt.Errorf("%s has no field %s of its own; its fields are %s. A card's fields go with --card <name>", form.ID, name, fieldNames(fields))
 			}
-			return fmt.Errorf("there is no field %s here; the fields are %s", name, fieldNames(fields))
+			return false, fmt.Errorf("there is no field %s here; the fields are %s", name, fieldNames(fields))
 		}
 		if seen[name] {
-			return fmt.Errorf("%s is given twice", name)
+			return false, fmt.Errorf("%s is given twice", name)
 		}
 		seen[name] = true
 		if p.CardDo == "add" && name == "name" {
@@ -873,11 +878,11 @@ func (a *App) fillProposal(p *store.ConnectorProposal, form connectorForm, args 
 			if strings.EqualFold(strings.TrimSpace(text), p.Card) {
 				continue
 			}
-			return errors.New("the new card's name is what --add names")
+			return false, errors.New("the new card's name is what --add names")
 		}
 		value, shown, err := fieldValue(f, text, form)
 		if err != nil {
-			return err
+			return false, err
 		}
 		was := shownValue(f, values[name])
 		if f.Kind == "toggle" {
@@ -898,9 +903,9 @@ func (a *App) fillProposal(p *store.ConnectorProposal, form connectorForm, args 
 		f, known := fieldOf(fields, name)
 		switch {
 		case !known:
-			return fmt.Errorf("there is no field %s here; the fields are %s", name, fieldNames(fields))
+			return false, fmt.Errorf("there is no field %s here; the fields are %s", name, fieldNames(fields))
 		case f.Kind != "secret":
-			return fmt.Errorf("--ask is for a credential, and %s is not one: give it as %s=<value>", name, name)
+			return false, fmt.Errorf("--ask is for a credential, and %s is not one: give it as %s=<value>", name, name)
 		case asked[name]:
 			continue
 		}
@@ -914,7 +919,7 @@ func (a *App) fillProposal(p *store.ConnectorProposal, form connectorForm, args 
 				p.Asks = append(p.Asks, store.ProposedField{Name: f.Name, Label: f.Label, Kind: f.Kind})
 			}
 		}
-		return nil
+		return false, nil
 	}
 	// An address that changes while a credential is stored with it. One that
 	// is asked for stays as well when the member leaves it empty, so whether
@@ -927,10 +932,11 @@ func (a *App) fillProposal(p *store.ConnectorProposal, form connectorForm, args 
 		for _, f := range fields {
 			if f.Kind == "secret" && stored[f.Name] {
 				p.KeepsSecret = true
+				unasked = unasked || !asked[f.Name]
 			}
 		}
 	}
-	return nil
+	return unasked, nil
 }
 
 func labels(fields []store.ProposedField) string {
