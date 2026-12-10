@@ -70,6 +70,7 @@ export const hans = {
   model: '模型',
   defaultModel: '默认模型',
   modelDefault: '默认',
+  modelMainDefault: '主助理的默认模型',
   moreModels: '更多模型',
   modelMenu: '模型和思考强度',
   effortTitle: '思考强度',

@@ -917,7 +917,7 @@ func (a *App) tellMain(st *store.Store, e store.Errand) bool {
 		reply = strings.TrimSpace(w.errandStoppedBy + "\n\n" + reply)
 	}
 	a.mainTold.Store(true) // what the turn does now is at another assistant's word
-	if err := h.SendNote(session.ID, fmt.Sprintf(w.errandReplyTitle, e.Agent), shown.String(), reply, main.Model, main.Effort); err != nil {
+	if err := h.SendNote(session.ID, fmt.Sprintf(w.errandReplyTitle, e.Agent), shown.String(), reply, a.modelFor(main), main.Effort); err != nil {
 		return false
 	}
 	return told()

@@ -153,7 +153,8 @@ export function onAgentStatus(status: AgentStatus) {
   }
 }
 
-async function loadMenus(agent: string) {
+/** The models and commands of a connected assistant, asked again: which model is its default depends on whether it is the main one. */
+export async function loadMenus(agent: string) {
   try {
     const [models, commands] = await Promise.all([api.ListModels(agent), api.ListCommands(agent)]);
     set({ models: { ...state.models, [agent]: models }, commands: { ...state.commands, [agent]: commands } });

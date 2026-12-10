@@ -5,7 +5,7 @@
 // the other assistants are talked to as before.
 
 import { api, type AgentView, type Errand, type MainView, type Note } from '../api';
-import { selectAgent } from './agents';
+import { loadMenus, selectAgent } from './agents';
 import { loadSessions, moveDraft } from './chats';
 import { agentOf, fail, set, state, t, toast, type State } from './core';
 
@@ -50,9 +50,13 @@ export function onMain(view: MainView) {
     }),
   });
   // The main assistant lists its one conversation; one that no longer is lists them all again.
+  // Its default model is its own too.
   if (before !== view.name) {
-    if (before) void loadSessions(before);
-    if (view.name) void loadSessions(view.name);
+    for (const name of [before, view.name]) {
+      if (!name) continue;
+      void loadSessions(name);
+      if (agentOf(state, name)?.state === 'ready') void loadMenus(name);
+    }
   }
   // A window of one conversation keeps the one it was opened on.
   if (state.single || !view.name || state.agent !== view.name || state.session === view.session) return;

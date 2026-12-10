@@ -96,8 +96,11 @@ export interface Model {
 }
 
 export interface Models {
+  /** The model a message goes to when none is picked: the platform's, or the main assistant's own. */
   default: string;
   items: Model[];
+  /** The platform's default, when the default is the main assistant's own and another. */
+  platform?: string;
 }
 
 export interface Command {

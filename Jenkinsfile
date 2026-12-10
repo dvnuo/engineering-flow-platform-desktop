@@ -54,6 +54,10 @@
 //   DESKTOP_PORTAL_URL     the EFP Portal the app talks to, and updates itself from, until a member
 //                          names another in Settings, such as https://portal.example (default: none,
 //                          and the member types it)
+//   DESKTOP_MAIN_MODEL     the model a main assistant works with until the member picks another for
+//                          it, as the model menu names it, such as google-vertex/gemini-3.7-pro; several
+//                          with commas between them, and the first one a sandbox offers is taken
+//                          (default: none, and a main assistant has the platform's default)
 //   DESKTOP_GITHUB_CREDENTIAL
 //                          the id of the Jenkins credential, of the kind "Secret text", that holds a
 //                          GitHub token allowed to write this repository's releases (default: none,
@@ -90,17 +94,26 @@
 // built with them (the Portal's desktop-tools/README.md), so a new build of
 // a tool reaches every PC without a new build of this app.
 
-// The Portal's address is compiled in. Only a plain web address is taken, so
-// that nothing else can ride on the command line.
+// The Portal's address and the main assistant's model are compiled in. Only
+// a plain web address and plain model ids are taken, so that nothing else can
+// ride on the command line.
 def linkFlags() {
+  def flags = []
   def address = (env.DESKTOP_PORTAL_URL ?: '').trim()
-  if (!address) {
-    return ''
+  if (address) {
+    if (!(address ==~ /https?:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/[A-Za-z0-9._~\/-]*)?/)) {
+      error "DESKTOP_PORTAL_URL is not a web address: ${address}"
+    }
+    flags << "-X main.PortalURL=${address}"
   }
-  if (!(address ==~ /https?:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/[A-Za-z0-9._~\/-]*)?/)) {
-    error "DESKTOP_PORTAL_URL is not a web address: ${address}"
+  def model = (env.DESKTOP_MAIN_MODEL ?: '').replaceAll(/\s/, '')
+  if (model) {
+    if (!(model ==~ /[A-Za-z0-9._@:-]+\/[A-Za-z0-9._@:\/-]+(,[A-Za-z0-9._@:-]+\/[A-Za-z0-9._@:\/-]+)*/)) {
+      error "DESKTOP_MAIN_MODEL is not a list of models, each provider/model: ${model}"
+    }
+    flags << "-X main.MainModel=${model}"
   }
-  return " -ldflags \"-X main.PortalURL=${address}\""
+  return flags ? " -ldflags \"${flags.join(' ')}\"" : ''
 }
 
 // Whether this build is published: a build of the release branch, where a

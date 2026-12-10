@@ -1524,7 +1524,12 @@ const mock: Api = {
     }
     throw 'this request is no longer waiting';
   },
-  async ListModels() { return models; },
+  // The main assistant's default is the larger model, as the demo mode names it (demoMainModel).
+  async ListModels(agent) {
+    return agents.find((a) => a.name === agent)?.main
+      ? { ...models, default: 'google-vertex/gemini-3.7-pro', platform: models.default }
+      : models;
+  },
   async ListCommands() { return commands; },
   async McpStatus() {
     await sleep(300);

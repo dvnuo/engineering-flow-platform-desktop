@@ -72,6 +72,7 @@ export const hant: typeof hans = {
   model: '模型',
   defaultModel: '預設模型',
   modelDefault: '預設',
+  modelMainDefault: '主助理的預設模型',
   moreModels: '更多模型',
   modelMenu: '模型和思考強度',
   effortTitle: '思考強度',

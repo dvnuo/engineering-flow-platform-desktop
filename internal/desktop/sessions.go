@@ -158,13 +158,15 @@ func (a *App) RejectQuestion(agent, questionID string) error {
 	return h.RejectQuestion(questionID)
 }
 
-// ListModels returns the models the sandbox offers.
-func (a *App) ListModels(agent string) (opencode.Models, error) {
+// ListModels returns the models the sandbox offers, and which of them a
+// message goes to when none is picked.
+func (a *App) ListModels(agent string) (ModelMenu, error) {
 	h, err := a.hub(agent)
 	if err != nil {
-		return opencode.Models{Items: []opencode.Model{}}, err
+		return ModelMenu{Items: []opencode.Model{}}, err
 	}
-	return h.Models()
+	models, err := h.Models()
+	return a.modelMenu(agent, models), err
 }
 
 // ListCommands returns the slash commands, which is where EFP skills appear.

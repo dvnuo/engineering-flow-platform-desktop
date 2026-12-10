@@ -332,7 +332,8 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
     modelLabel = using?.name ?? t('defaultModel');
     if (using) modelTitle = `${t('modelMenu')}: ${using.name} · ${using.providerName}`;
     menu.push({
-      label: fallback?.name ?? t('defaultModel'), hint: fallback ? `${t('modelDefault')} · ${fallback.providerName}` : undefined, name: 'model-default',
+      label: fallback?.name ?? t('defaultModel'),
+      hint: fallback ? `${t(models.platform ? 'modelMainDefault' : 'modelDefault')} · ${fallback.providerName}` : undefined, name: 'model-default',
       checked: !current || current === fallback, onSelect: () => void setModel(agent.name, ''),
     });
     // Under the provider's name, as two providers may offer models of one name.

@@ -91,6 +91,10 @@ built, and a member can name another in Settings:
 go tool wails build -ldflags "-X main.PortalURL=https://portal.example"
 ```
 
+The model a main assistant works with is named the same way
+(`-X main.MainModel=google-vertex/gemini-3.7-pro`, the pipeline's
+`DESKTOP_MAIN_MODEL`; see The main assistant, Its model).
+
 The frontend comes first because the app embeds `frontend\dist`. Behind a
 company proxy, point `GOPROXY` and npm's `registry` at it; every Go module,
 the build tool's included, is pinned in `go.sum`. `frontend/package.json`
@@ -250,7 +254,10 @@ people know:
   and in every window of one conversation. The level stays when the model
   changes; a model without it gets the nearest lower level that still thinks,
   and its default when it has none, which the menu says. `/effort` shows or
-  changes it, as in Claude Code.
+  changes it, as in Claude Code. For the main assistant the first entry is
+  the model named for main assistants, when the build names one (The main
+  assistant, Its model), and the platform's default is a model like the
+  others in the list.
 - **The messages.** A message of the member can be copied, or changed and
   sent again, which takes back what followed it (OpenCode's revert). The last
   reply can be written again. The new message goes to the top of the window
@@ -1177,6 +1184,38 @@ note is kept or forgotten; a README that changed is read the next time it
 does. OpenCode reads that file again on
 every turn, so the note comes and goes with the mark, without a restart.
 
+**Its model.** A main assistant works with a larger model than the
+platform's default, when the build says which that is: the pipeline's
+`DESKTOP_MAIN_MODEL` (`-X main.MainModel=...`; `MainModel` in
+`internal/desktop/mainmodel.go`) names a model as the model menu has it,
+`provider/model`, or several with commas between them, of which the first
+one the assistant's sandbox offers is taken, so that sandboxes of two
+generations each find theirs. While the member has picked no model for the
+main assistant, that one is its default: the menu's first entry ("Default
+for the main assistant"), what the member's messages go to, and what
+Spark's own messages into the main conversation go to (another assistant's
+reply, a schedule's prompt). A model the member picks for it is theirs as
+for any assistant, the platform's default among them, and an assistant that
+is the main one no longer has the platform's default again. The other
+assistants are not touched: an errand runs with the model of the assistant
+it goes to. With no model named, or none of the named ones on offer, a main
+assistant has the platform's default like any other; the demo mode names
+Gemini 3.7 Pro, the larger of its stand-in's two.
+
+The model is named and not worked out. OpenCode lists a price, a family and
+a date for each model (`GET /provider`, from models.dev), and none of them
+says which one a platform means by its larger model. In the list of
+OpenCode 1.19.6, the dearest of OpenAI's newest models (`gpt-5.5-pro`)
+costs eighteen times what `gpt-6.1-sol` does; at Google Vertex AI the
+newest model of the family `gemini-pro` that is not a preview makes images
+(`gemini-3-pro-image`), the newest of the family `gemini`
+(`gemini-4-hydrogen`) is the cheapest of the three Gemini 4 models, and the
+model OpenCode itself puts first for that provider is the one for images.
+The list is a catalogue's, the same with no account at all, so it does not
+say that the platform's account may use a model. A guess that is wrong
+would have every turn of the main conversation fail, or cost what nobody
+chose.
+
 **No subagents of its own.** OpenCode offers a model subagents (its `task`
 tool), which work in the assistant's own folder and hold up its turn. In
 the main assistant's one conversation it does not: the conversation has a
@@ -1634,8 +1673,9 @@ tools/mac/release.sh --no-publish  # everything but the publishing
 ```
 
 It does what the Jenkins job's Mac stages do and reads the same settings
-from the environment (`DESKTOP_PORTAL_URL`, which must be the Windows
-build's, `DESKTOP_GOPROXY`, `DESKTOP_NPM_REGISTRY` and the rest; `--help`
+from the environment (`DESKTOP_PORTAL_URL` and `DESKTOP_MAIN_MODEL`, which
+must be the Windows build's, `DESKTOP_GOPROXY`, `DESKTOP_NPM_REGISTRY` and
+the rest; `--help`
 lists them). To publish, it asks for the GitHub token before the build starts,
 without showing it, unless `GITHUB_TOKEN` is set, and it publishes only a
 commit on `origin/master` with no uncommitted changes. Then pull the release
@@ -1827,7 +1867,7 @@ skills is replaced, when no conversation is busy.
 
 | Path | What it is |
 | --- | --- |
-| `main.go` | what has to be at the top of the module: the built page (`frontend/dist`) and the Portal the pipeline names (`-X main.PortalURL`); the program itself is `internal/desktop` |
+| `main.go` | what has to be at the top of the module: the built page (`frontend/dist`) and what the pipeline names: the Portal (`-X main.PortalURL`) and the main assistant's model (`-X main.MainModel`); the program itself is `internal/desktop` |
 | `internal/desktop` | the window and the methods the page can call (`window.go.desktop.App`), one file for each part of the interface: `app.go` (the App and its start and end), `run.go` (the window's options, and which program this run is), `settings.go`, `agents.go`, `sessions.go`, `attach.go`, `system.go` (dialogs, the file manager, the taskbar), and the files named below |
 | `internal/desktop/window.go`, `internal/bridge` | a conversation in a window of its own: the second process that draws the window, and the bridge on 127.0.0.1 between it and the main window's process |
 | `internal/nativewin` | what Spark asks of the system about its own window: its handle, the taskbar button's flash, a picture of what it shows, its icon in the notification area (`tray_windows.go`, the dot that marks it in `traydot_windows.go`), and the thread Windows' notifications are set up on (`notify_windows.go`) |

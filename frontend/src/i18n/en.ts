@@ -70,6 +70,7 @@ export const en: typeof hans = {
   model: 'Model',
   defaultModel: 'Default model',
   modelDefault: 'Default',
+  modelMainDefault: 'Default for the main assistant',
   moreModels: 'More models',
   modelMenu: 'Model and thinking effort',
   effortTitle: 'Thinking effort',
