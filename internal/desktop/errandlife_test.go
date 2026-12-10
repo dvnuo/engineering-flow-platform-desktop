@@ -291,10 +291,10 @@ func TestAnErrandLeftUnderWayWhoseAssistantDoesNotStartFails(t *testing.T) {
 	}
 	connected(t, a, "lead")
 	e := waitErrand(t, a, "gone01", func(e store.Errand) bool { return e.Told })
-	if e.State != store.ErrandFailed || !strings.HasPrefix(e.Error, "Spark was closed while hand worked on it, and hand did not start again: ") {
+	if e.State != store.ErrandFailed || !strings.HasPrefix(e.Error, "the assistant did not start again: ") {
 		t.Fatalf("an errand whose assistant did not start again ended as %+v", e)
 	}
-	if ours := said(t, a, "lead", a.MainAssistant().Session); !strings.Contains(ours, "Errand gone01 “Invoice numbers” failed with hand: Spark was closed while hand worked on it") {
+	if ours := said(t, a, "lead", a.MainAssistant().Session); !strings.Contains(ours, "Errand gone01 “Invoice numbers” failed with hand: the assistant did not start again: ") {
 		t.Errorf("the main assistant was told:\n%s", ours)
 	}
 }

@@ -1092,7 +1092,8 @@ func (a *App) followed(id string) {
 
 // wakeErrand starts the assistant of an errand that was under way when
 // Spark ended, as startErrand does, for followErrand to find out how its
-// turn stands. One that does not start ends the errand.
+// turn stands. One that does not start ends the errand; one the member
+// stopped meanwhile does not, and its errand is followed once it runs.
 func (a *App) wakeErrand(st *store.Store, e store.Errand, gen int64) {
 	h, err := a.hub(e.Agent)
 	if err == nil {
@@ -1100,7 +1101,7 @@ func (a *App) wakeErrand(st *store.Store, e store.Errand, gen int64) {
 		err = hubReady(ctx, h)
 		cancel()
 	}
-	if err == nil || a.runGen.Load() != gen {
+	if err == nil || a.runGen.Load() != gen || errors.Is(err, errStopped) || errors.Is(err, context.Canceled) {
 		return
 	}
 	changed := false
@@ -1109,7 +1110,7 @@ func (a *App) wakeErrand(st *store.Store, e store.Errand, gen int64) {
 			return false
 		}
 		x.State, x.Ended = store.ErrandFailed, time.Now()
-		x.Error = fmt.Sprintf("Spark was closed while %s worked on it, and %s did not start again: %v", e.Agent, e.Agent, err)
+		x.Error = fmt.Sprintf("the assistant did not start again: %v", err)
 		changed = true
 		return true
 	})
