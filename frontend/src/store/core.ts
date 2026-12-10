@@ -19,6 +19,8 @@ export interface Pending {
   error: string;
   /** Handed to the assistant: until then no message that comes is this one. */
   sent?: boolean;
+  /** Messages that came and stand for others on their way: never this one. */
+  others?: string[];
 }
 
 /** A message written while a turn runs, which waits for the turn to end. */

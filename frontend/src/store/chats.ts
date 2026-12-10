@@ -78,30 +78,46 @@ export function applyTranscript(tr: Transcript) {
 
 const written = (d?: Draft): d is Draft => !!d && (d.text.trim() !== '' || d.files.length > 0 || !!d.pastes?.length || !!d.quotes?.length);
 
+/** What a message of the member's says, as the conversation shows it. */
+const said = (m: Message) => m.parts.filter((part) => part.type === 'text').map((part) => part.text ?? '').join('').trim();
+
 /**
  * Drops the placeholders the server has echoed back as real messages. A
  * message of the member's that came after one was handed to the assistant
- * stands for it, and for that one alone: of two on their way, the first
- * that comes leaves the other waiting for its own. Until a message is
- * handed over nothing that comes is that message; nor is a message of
- * Spark's own that carries somebody's words (an errand's outcome in the
- * main assistant's conversation).
+ * stands for it, and for that one alone. Of several on their way, each is
+ * the one that says what it said, in whatever order they come: the words go
+ * to OpenCode as they were written. A slash command comes in OpenCode's own
+ * words, so the first message that is no other's stands for it. Until a
+ * message is handed over nothing that comes is that message; nor is a
+ * message of Spark's own that carries somebody's words (an errand's outcome
+ * in the main assistant's conversation), nor one whose words have not come
+ * yet.
  */
 function settle(pending: Pending[], messages: Message[]): Pending[] {
-  if (!pending.some((p) => p.sent && !p.error)) return pending;
+  const open = (p: Pending) => !!p.sent && !p.error;
+  if (!pending.some(open)) return pending;
+  const echoes = messages.filter((m) => m.role === 'user' && !m.parts.some((part) => part.type === 'note'));
   const taken = new Set<string>();
-  let last = '';
-  const left = pending.filter((p) => {
-    if (p.error || !p.sent) return true;
-    const echo = messages.find((m) => m.role === 'user' && m.id > p.afterId && !taken.has(m.id) && !m.parts.some((part) => part.type === 'note'));
-    if (!echo) return true;
+  const echoOf = new Map<string, string>();
+  const free = (p: Pending, m: Message) => m.id > p.afterId && !taken.has(m.id) && !p.others?.includes(m.id);
+  const take = (p: Pending, echo?: Message) => {
+    if (!echo) return;
     taken.add(echo.id);
-    if (echo.id > last) last = echo.id;
-    return false;
-  });
-  if (left.length === pending.length) return pending;
-  // What is still on its way comes after what has come.
-  return left.map((p) => (p.sent && !p.error && p.afterId < last ? { ...p, afterId: last } : p));
+    echoOf.set(p.id, echo.id);
+  };
+  for (const p of pending) {
+    if (open(p)) take(p, echoes.find((m) => free(p, m) && said(m) === p.text.trim()));
+  }
+  for (const p of pending) {
+    if (!open(p) || echoOf.has(p.id) || !p.text.trimStart().startsWith('/')) continue;
+    take(p, echoes.find((m) => free(p, m) && said(m) !== '' &&
+      !pending.some((q) => open(q) && !echoOf.has(q.id) && said(m) === q.text.trim())));
+  }
+  if (echoOf.size === 0) return pending;
+  // What came for one is never another's, in a later look too.
+  return pending
+    .filter((p) => !echoOf.has(p.id))
+    .map((p) => (open(p) ? { ...p, others: [...(p.others ?? []), ...taken] } : p));
 }
 
 export function onMessage(u: MessageUpdate) {
@@ -267,7 +283,7 @@ export async function sendTo(agent: string, session: string, text: string, attac
     updateChat(agent, at, (c) => ({
       ...c,
       busy: (running || moved) && c.busy,
-      pending: c.pending.map((p) => (p.id === pending.id ? { ...p, error: errorText(e) } : p)),
+      pending: failed(c.pending, pending, errorText(e)),
     }));
     // A conversation the message was moved to can have a turn of its own
     // running (Spark's): the assistant says whether one does. This is no
@@ -284,6 +300,19 @@ export async function sendTo(agent: string, session: string, text: string, attac
     // With no turn running, what waited behind this message has nothing to wait for.
     if (!chatOf(state, agent, at).busy) queueBack(agent, at);
   }
+}
+
+/**
+ * Marks a message that could not be sent. One that is no longer on its way
+ * had a message with the same words taken for it, the echo of another that
+ * was sent after it with those words: the earliest of those still on its
+ * way is the one that came, and it is shown as failed in its place.
+ */
+function failed(pending: Pending[], sent: Pending, error: string): Pending[] {
+  const at = pending.some((p) => p.id === sent.id)
+    ? sent.id
+    : pending.find((p) => p.sent && !p.error && p.text === sent.text)?.id;
+  return pending.map((p) => (p.id === at ? { ...p, error } : p));
 }
 
 export function dropPending(id: string) {
