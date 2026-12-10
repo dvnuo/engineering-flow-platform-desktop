@@ -716,7 +716,32 @@ Android ones alone (BrowserStack's iPhones are offered there as anywhere).
 **Network.** The tools use this PC's proxy settings (Windows' own, a proxy
 script included), turned into `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` for
 each tool; when the app itself was started with those variables, they win.
-So does the app when it talks to the Portal.
+So does the app when it talks to the Portal. For AWS the addresses asked
+about are the sign-in page, AWS's sign-in (`sts.amazonaws.com`) and that of
+each region the connector names, and the one of the region this computer
+names (`AWS_DEFAULT_REGION`), where an account with no region of its own
+signs in.
+
+**Certificates.** The AWS CLI and the sign-in helper `aws-auth` starts
+(`adfs-assume`) are Python programs that carry a list of certificate
+authorities of their own and read no system store. On a network that
+re-signs HTTPS with the company's own authority they refuse AWS
+(`CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate`) while a
+browser on the same computer works. So every tool is started with
+`AWS_CA_BUNDLE` naming a file the app makes after each refresh: the Portal's
+list (the public authorities, then the company's own that the deployment
+added), then the authorities this computer trusts that the list does not
+hold (Windows' certificate stores of trusted roots, the member's and the
+machine's, less what Windows was told to distrust; on a Mac the certificates
+of the System keychain that the administrator's trust settings trust). The
+file is under `tools\certs` in the app's folder; a new one leaves the last in
+place until the change after, for a tool still running, and signing out takes
+them away. Without the Portal's
+list there is no file and the tools keep their own lists: the variable
+replaces a program's list, and one without the public authorities would
+refuse every address the network leaves as it is. A member who set
+`AWS_CA_BUNDLE` themself keeps theirs. The Go tools read the system's store
+already and need none of this.
 
 ## Instructions and skills
 
@@ -1582,15 +1607,23 @@ Spark leaves no main assistant.
 
 ## Closing the window
 
-Closing Spark's window does not end Spark (`internal/desktop/background.go`).
-What goes on keeps going: a reply being written, scheduled conversations,
-open apps, terminals and the browser beside a conversation.
+Closing Spark's window on Windows asks what it should do
+(`internal/desktop/background.go`): **Minimize** (keep running in the
+notification area), or **Quit**. The question says how many replies are still being
+written; Escape or its X keeps the window. **Don't ask again** keeps the
+answer, and Settings (**When I close the window**: Ask, Minimize, Quit)
+shows and changes it. Should the page not show the question within three
+seconds, Spark goes on in the background, as it did before it asked. Kept
+running, what goes on keeps going: a reply being written, scheduled
+conversations, open apps, terminals and the browser beside a conversation.
 
-- **Windows.** The page's close button, Alt+F4 or the taskbar's Close hide
-  the window and put Spark's icon in the notification area
-  (`internal/nativewin/tray_windows.go`). A click on the icon opens Spark;
-  its menu opens or quits it. Starting Spark again shows the window too. The
-  first time in each run of Spark, a notification says how to quit.
+- **Windows.** The page's close button, Alt+F4 or the taskbar's Close ask
+  (or do what was chosen); kept running, the window is hidden and Spark's
+  icon put in the notification area (`internal/nativewin/tray_windows.go`).
+  A click on the icon opens Spark; its menu opens or quits it. Starting Spark
+  again shows the window too. The first time in each run of Spark, a
+  notification says how to quit. A window closed while already hidden stays
+  in the background whatever was chosen.
 - **While hidden there**, the member hears through the system's
   notifications of a reply that is ready and of an assistant that asks for an
   answer or a permission, titled with the conversation's name; a click opens
@@ -2161,6 +2194,7 @@ skills is replaced, when no conversation is busy.
 | `internal/store` | settings, the agent list (with each agent's source of instructions and skills) and cached transcripts |
 | `internal/hosttools` | what a sign-in to the Portal brings: the sign-in as this computer keeps it, tools on this PC (downloads, the sandbox's `efp` script, the runner, the call log), and the instructions and skills of assistant types |
 | `internal/portalapi` | the calls to the Portal's desktop side, with what their answers and errors mean: signing in, the member's profile, shared conversations, connector forms, Spark apps and publishing them, assistant types' files and usage; `hosttools` holds the sign-in and hands out a client for it |
+| `internal/sysroots` | the certificate authorities this computer trusts (Windows' certificate stores, a Mac's System keychain), which `internal/hosttools/certs.go` adds to the Portal's list for the tools |
 | `internal/sysproxy` | the proxy the tools and the app's own requests go through: the app's proxy variables, or else the system's setting (WinHTTP on Windows, `scutil --proxy` on a Mac) |
 | `internal/secret` | what is kept of the member's sign-in and connectors, sealed for this account of this computer (DPAPI on Windows, a key in the login keychain on a Mac) |
 | `internal/desktop/tools.go`, `internal/desktop/work.go` | what the page can call for them, and the demo's stand-in Portal |
@@ -2857,15 +2891,21 @@ the notification area, so its icon can be tried: a click opens Spark, the
 window closed again brings the icon back, and Quit in its menu ends Spark.
 
 `-Script tools\smoke\tray.js` closes the window with no schedule on and a
-reply being written: Spark must go to the notification area, the reply must
+reply being written: Spark must ask (naming the reply), Escape must keep the
+window past the three seconds, and answered for that time only, Spark must
+go to the notification area, the reply must
 end there and be told of in a notification named after the conversation, an
 assistant asking for a permission must be told of too, a click on the icon
 (the icon's own message, sent to its window) must bring the window back and
 take the icon away, and a turn that ends while the window is shown must not
-be told of. Each notification Spark sends is put in the report as a
-`NOTICE` line. At the end of every script `run.ps1` closes the window as a
-person does and then picks Quit in the icon's menu (the menu's command,
-sent to the icon's window), and checks that nothing of Spark is left running.
+be told of; asked again, the answer is kept, the next close asks nothing,
+Settings shows it and asks again, and Quit in the question ends Spark (the
+runner then finds no icon and no Spark left). Each notification Spark sends
+is put in the report as a `NOTICE` line. At the end of every script
+`run.ps1` closes the window as a person does and then picks Quit in the
+icon's menu (the menu's command, sent to the icon's window), and checks that
+nothing of Spark is left running; in the smoke build a close after the
+script's `DONE` asks nothing and keeps Spark running for that.
 
 `-Script tools\smoke\background.js -AppArgs --background` starts Spark as a
 sign-in does (`-AppArgs` are the program's own arguments): no window, the
@@ -2920,6 +2960,14 @@ crontab), real OpenCode's bash tool and the timing of its running state, a
 conversation in its own window (the card shows in the main window only; its
 proposal is confirmed in Scheduled), a real morning's first use after
 sign-in, a Mac.
+
+The question on closing (0.53.0) ran in the Go tests, in the page against
+its stand-in (over the Settings dialog, Escape, the answer kept and changed
+in Settings, the three languages' words) and in the built app on Windows in
+demo mode (`tools\smoke\tray.js`: asked with a reply being written, Escape,
+this time only, kept, not asked again, Settings, Quit). Not tried: the
+three-second fallback with a page that cannot answer, a close from the
+taskbar of a minimised window, a real sandbox.
 
 Closing the window to the notification area (0.38.0) ran in the Go tests and
 in the built app on Windows in demo mode (`tools\smoke\tray.js`). Not tried:
@@ -2982,6 +3030,16 @@ chip again (the stand-in does; if a real one changes line ends or spaces the
 text shows as plain words with its frame), a real paste from the clipboard
 and a real input method (the script and the checks make the events), a
 selection made with a real pointer while a reply is written, a Mac.
+
+Certificates for the tools (0.52.0) ran in the Go tests on Windows, against
+this computer's own certificate stores and the stand-in Portal (the file, its
+order, a restart, a new list, a Portal with none, one that does not match,
+the member's own variable), and in the built app on Windows in demo mode
+(`tools\smoke\certs.js`: Jira run as the sandbox runs it was handed the
+stand-in's certificate and this computer's roots). Not tried: a network that re-signs HTTPS with a real AWS account, a real Portal
+with the deployment's own authorities, a Mac (its System keychain is read
+with `security trust-settings-export` and `security find-certificate`, never
+run; the reading of the trust settings is tested on Windows).
 
 Quotes as cards (0.51.0) ran in the page against its stand-in (a card, the
 same words twice, a long one opened and folded, undo, the bubble, the edit
@@ -3798,7 +3856,7 @@ check of its arguments, the retest's pictures kept in the case folders). Not
 tried: a real HarmonyOS phone (with the albums of API 21 or without), a real
 iPhone, a real Zephyr or Jira, a real model, a Mac.
 
-The main assistant (0.52.0) ran in the Go tests against the stand-ins, in
+The main assistant (0.54.0) ran in the Go tests against the stand-ins, in
 the browser against the page's own stand-in (the rail's entry, the dialogs,
 an errand from the brief to the reply folded under Spark's message, an
 errand that waits answered from the main conversation, a note kept by the

@@ -155,6 +155,7 @@ export interface State {
   unread: Record<string, true>; // conversations whose turn ended while the user was not looking, by chatKey
   dragging: boolean; // files are being dragged over the window
   dialog: Dialog | null;
+  closeAsk: boolean; // the window was closed and Spark asks what that should do (closing.ts)
   toasts: Toast[];
   pane: boolean; // the list column is shown
   // A window of one conversation (internal/bridge): the conversation it was opened
@@ -298,7 +299,7 @@ export let state: State = {
   sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, tools: null, toolsBusy: '', update: null,
   kits: {}, apps: noListing, running: null, opening: '', icons: {}, making: [], publish: null, schedules: noListing, appRuns: [],
   view: 'agents', connector: '', app: '', schedule: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,
-  dialog: null, toasts: [], pane: true, single: null, elsewhere: {}, order: {}, pinned: {}, panel: null, preview: null, trial: null,
+  dialog: null, closeAsk: false, toasts: [], pane: true, single: null, elsewhere: {}, order: {}, pinned: {}, panel: null, preview: null, trial: null,
   browsers: {}, browserProfiles: null, find: null, indexed: {}, mobile: {}, mobileLibrary: {},
 };
 

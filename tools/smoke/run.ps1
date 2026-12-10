@@ -89,7 +89,8 @@ function Send-TrayQuit([int]$Id) {
     if ($owner -eq $Id) { return [SparkSmoke.Tray]::PostMessage($h, 0x0111, [IntPtr]2, [IntPtr]::Zero) }
   }
 }
-$proc.CloseMainWindow() | Out-Null
+# A script may have ended Spark itself (tray.js quits from the question on closing).
+if (-not $proc.HasExited) { $proc.CloseMainWindow() | Out-Null }
 $until = (Get-Date).AddSeconds(10)
 $quit = $false
 while (-not $quit -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 300; $quit = Send-TrayQuit $proc.Id }

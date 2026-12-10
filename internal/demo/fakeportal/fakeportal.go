@@ -17,6 +17,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"io/fs"
 	"net/http"
@@ -64,7 +65,8 @@ type Server struct {
 	// Pace is the pause between the pieces of a download, so that a person
 	// can watch it happen.
 	Pace time.Duration
-	// Tamper names a tool whose download differs from the checksum published for it.
+	// Tamper names a tool whose download differs from the checksum published
+	// for it; "certificates" names the list of certificate authorities.
 	Tamper string
 	// Keep makes a sign-in outlive this server: the demo's Portal starts anew
 	// with the app, and the app's sign-in from the last run should still count.
@@ -94,8 +96,9 @@ type Server struct {
 	// Asked is every request for a picker's list (suggestions.go), as it came.
 	Asked []string
 
-	mu         sync.Mutex
-	builds     map[string]*build // the app's own builds, by platform; "" is Windows
+	mu           sync.Mutex
+	certificates []byte // the certificate authorities the tools trust; nil for none
+	builds       map[string]*build // the app's own builds, by platform; "" is Windows
 	codes      map[string]string // code -> challenge
 	tokens     map[string]bool
 	connectors []obj
@@ -103,6 +106,8 @@ type Server struct {
 	order      []string
 	types      []Type
 	Downloads  map[string]int // tool -> times fetched; "kit:<id>" for a type's kit
+	// CertificateDownloads is how often the list of certificate authorities was fetched.
+	CertificateDownloads int
 	shares     map[string]*Share
 	forms      map[string]*connectorForm // the connectors the member may change from the app
 	reports    []UsageReport
@@ -118,6 +123,8 @@ type Server struct {
 // GitHub, Jenkins, HEET and BrowserStack set up, and has not set up the rest.
 func New() *Server {
 	s := &Server{codes: map[string]string{}, tokens: map[string]bool{}, files: map[string]File{}, Downloads: map[string]int{}}
+	// A stand-in for the public authorities: one block, which nothing parses.
+	s.certificates = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("Spark demo stand-in for the public certificate authorities")})
 	for _, f := range []File{
 		{Name: "inspect-image", About: "Image analysis: read one screenshot, photo, diagram or chart in the project folder with AI Platform's vision model", Config: true},
 		{Name: "jira", About: "Jira issues: read, search, comment, move", Config: true},
@@ -214,6 +221,7 @@ func New() *Server {
 	mux.HandleFunc("DELETE /api/desktop/token", s.revoke)
 	mux.HandleFunc("GET /api/desktop/profile", s.profile)
 	mux.HandleFunc("GET /api/desktop/tools/{name}", s.download)
+	mux.HandleFunc("GET /api/desktop/certificates", s.downloadCertificates)
 	mux.HandleFunc("GET /api/desktop/release", s.release)
 	mux.HandleFunc("GET /api/desktop/release/{file}", s.program)
 	mux.HandleFunc("GET /api/desktop/kits/{id}", s.kit)
@@ -718,11 +726,47 @@ func (s *Server) profile(w http.ResponseWriter, r *http.Request) {
 			types = append(types, obj{"id": t.ID, "name": t.Name, "description": t.Description, "icon": t.Icon})
 		}
 		answer["assistant_types"] = types
+		answer["certificates"] = nil
+		if s.certificates != nil {
+			sum := sha256.Sum256(s.certificates)
+			answer["certificates"] = obj{"size": len(s.certificates), "sha256": hex.EncodeToString(sum[:]), "url": platform.WithQuery("/api/desktop/certificates", on)}
+		}
 	}
 	data, _ := json.Marshal(answer)
 	s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(data)
+}
+
+// SetCertificates sets the list of certificate authorities the Portal hands
+// out; nil makes it a Portal with none.
+func (s *Server) SetCertificates(data []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.certificates = data
+}
+
+func (s *Server) downloadCertificates(w http.ResponseWriter, r *http.Request) {
+	if s.tooOld(w, r) {
+		return
+	}
+	if _, ok := s.signedIn(r); !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	s.mu.Lock()
+	data, tamper := s.certificates, s.Tamper == "certificates"
+	s.CertificateDownloads++
+	s.mu.Unlock()
+	if data == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if tamper {
+		data = append([]byte(nil), data...)
+		data[len(data)/2] ^= 0xff
+	}
+	send(w, r, data, 0)
 }
 
 func (s *Server) download(w http.ResponseWriter, r *http.Request) {

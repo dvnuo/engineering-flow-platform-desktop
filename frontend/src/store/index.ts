@@ -11,6 +11,7 @@ export type {
   State, Toast, Trial, TrialMark, View,
 } from './core';
 export { boot, saveSettings } from './boot';
+export { answerClose } from './closing';
 export { openApp, openConnector, setView, togglePane } from './views';
 export { closePanel, loadBrowserProfiles, openPanel, patchTrial, putBrowser, putBrowserProfiles, setTrial, showPreview, togglePanel } from './panel';
 export {

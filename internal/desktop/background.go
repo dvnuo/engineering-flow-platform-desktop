@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -11,14 +12,18 @@ import (
 	"engineering-flow-platform-spark/internal/nativewin"
 	"engineering-flow-platform-spark/internal/opencode"
 	"engineering-flow-platform-spark/internal/platform"
+	"engineering-flow-platform-spark/internal/store"
 )
 
-// Spark in the background: closing the window on Windows hides it and leaves
-// an icon in the notification area, and Spark goes on: replies being written,
-// scheduled conversations, apps, terminals and the browser. The icon opens it
-// again, and its menu quits it; starting Spark again opens it too. On a Mac
-// the red button hides Spark (Wails' HideWindowOnClose, run.go), the Dock
-// icon brings it back and Quit in the Dock icon's menu ends it.
+// Spark in the background: closing the window on Windows asks the member
+// whether Spark should go on in the background or end (a choice they can keep,
+// and change in Settings: store.Settings.OnClose). In the background the
+// window is hidden and an icon waits in the notification area, and Spark goes
+// on: replies being written, scheduled conversations, apps, terminals and the
+// browser. The icon opens it again, and its menu quits it; starting Spark
+// again opens it too. On a Mac the red button hides Spark (Wails'
+// HideWindowOnClose, run.go), the Dock icon brings it back and Quit in the
+// Dock icon's menu ends it.
 //
 // While the window is in the notification area the member hears through the
 // system's notifications of a reply that is ready and of an assistant that
@@ -44,15 +49,139 @@ type awayState struct {
 // conversation a click on it opens; empty for none.
 type notice struct{ title, body, agent, session string }
 
+// evCloseAsk asks the page what closing the window should do; it answers
+// with CloseAsked, then CloseChoice. evCloseDropped takes the question back
+// when the page did not show it in time. Only the main window hears them.
+const (
+	evCloseAsk     = "window:close-ask"
+	evCloseDropped = "window:close-dropped"
+)
+
+// closeQuestion is the question on closing, one at a time: n numbers each
+// time it is put, so that the wait of an earlier one does not act on a later.
+type closeQuestion struct {
+	mu   sync.Mutex
+	n    uint64
+	open bool // put and not answered
+	seen bool // the page said it shows it
+}
+
+// closeAnswer is how long the page has to show that it asks, before Spark
+// goes on in the background as if it had not asked: a page that cannot answer
+// must not leave a window that does not close.
+var closeAnswer = 3 * time.Second
+
 // beforeClose is asked before Spark ends from its window (Windows only): the
-// page's close button, Alt+F4, the taskbar. It hides the window instead,
-// unless Spark is being ended on purpose.
+// page's close button, Alt+F4, the taskbar. Unless Spark is being ended on
+// purpose, it does what the member chose for closing: go on in the
+// background, end, or ask them.
 func (a *App) beforeClose(context.Context) (prevent bool) {
 	if a.quitting.Load() {
 		return false
 	}
-	go a.toBackground() // not on the window's own thread, which is in the middle of this
+	if a.inTray.Load() {
+		go a.closeAs(store.CloseBackground) // closed while hidden: it stays where it is
+		return true
+	}
+	choice := a.main.Settings().OnClose
+	if smokeClosing() {
+		choice = store.CloseBackground // the smoke runner ends the run this way (smoke.go)
+	}
+	if choice == store.CloseQuit {
+		a.quitting.Store(true)
+		return false
+	}
+	go a.closeAs(choice) // not on the window's own thread, which is in the middle of this
 	return true
+}
+
+// closeAs does what closing the window came to: Spark goes on in the
+// background (store.CloseBackground), ends (store.CloseQuit), or asks
+// (store.CloseAsk).
+func (a *App) closeAs(choice string) {
+	if a.closing != nil {
+		a.closing(choice)
+		return
+	}
+	switch choice {
+	case store.CloseQuit:
+		a.quitNow()
+	case store.CloseBackground:
+		a.toBackground()
+	default:
+		a.askClose()
+	}
+}
+
+// askClose has the page ask the member what closing should do. Closed again
+// while it asks, the question is put again: the page may have lost it (a
+// reload), and showing it twice is the same as once.
+func (a *App) askClose() {
+	if a.ctx == nil {
+		a.closeAs(store.CloseBackground)
+		return
+	}
+	q := &a.closeQ
+	q.mu.Lock()
+	q.n++
+	n := q.n
+	q.open, q.seen = true, false
+	q.mu.Unlock()
+	// Closed from the taskbar, the window may be minimised: the question is shown.
+	runtime.WindowUnminimise(a.ctx)
+	runtime.WindowShow(a.ctx)
+	runtime.EventsEmit(a.ctx, evCloseAsk, nil) // not emit: a conversation's own window does not ask
+	time.AfterFunc(closeAnswer, func() {
+		q.mu.Lock()
+		late := q.n == n && q.open && !q.seen
+		if late {
+			q.open = false
+		}
+		q.mu.Unlock()
+		if late {
+			runtime.EventsEmit(a.ctx, evCloseDropped, nil)
+			a.closeAs(store.CloseBackground)
+		}
+	})
+}
+
+// CloseAsked is the page saying it shows the question; false when it was
+// taken back meanwhile, and the page is not to show it.
+func (a *App) CloseAsked() bool {
+	q := &a.closeQ
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !q.open {
+		return false
+	}
+	q.seen = true
+	return true
+}
+
+// CloseChoice is the member's answer: store.CloseBackground or store.CloseQuit,
+// kept for the next time when remember is set; anything else leaves the window
+// open. It returns the settings as they are now.
+func (a *App) CloseChoice(choice string, remember bool) (Environment, error) {
+	q := &a.closeQ
+	q.mu.Lock()
+	q.open = false
+	q.n++ // the wait of the question that was answered does nothing
+	q.mu.Unlock()
+	if choice != store.CloseBackground && choice != store.CloseQuit {
+		return a.Environment(), nil
+	}
+	if remember {
+		// An answer that cannot be kept is not acted on: the window stays,
+		// and the page says why.
+		s := a.main.Settings()
+		s.OnClose = choice
+		if err := a.main.SaveSettings(s); err != nil {
+			return a.Environment(), err
+		}
+	}
+	env := a.Environment()
+	go a.closeAs(choice)
+	return env, nil
 }
 
 // startInBackground goes on from a start at sign-in (Windows): the window was

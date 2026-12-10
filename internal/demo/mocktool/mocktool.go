@@ -6,6 +6,7 @@
 package mocktool
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -22,6 +23,13 @@ var reference = regexp.MustCompile(`"\$\{([A-Za-z_][A-Za-z0-9_]*)\}"`)
 // handed reports what the app passed in, without printing any credential.
 func handed() obj {
 	out := obj{"config": "none"}
+	// The certificate authorities the tool is to trust: how many the file holds.
+	if file := os.Getenv("AWS_CA_BUNDLE"); file != "" {
+		out["ca_bundle"] = -1
+		if data, err := os.ReadFile(file); err == nil {
+			out["ca_bundle"] = bytes.Count(data, []byte("-----BEGIN CERTIFICATE-----"))
+		}
+	}
 	path := os.Getenv("EFP_CONFIG")
 	if path == "" {
 		return out

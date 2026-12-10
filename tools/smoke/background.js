@@ -84,6 +84,8 @@
 
     // Hidden again, nothing waits; two more runs are counted.
     one('.window-controls button.close').click();
+    await until('the question on closing', () => one('[data-action=close-background]'), 10000);
+    one('[data-action=close-background]').click();
     await until('the icon again', async () => /window=false tray=true/.test(await shown()), 20000);
     await sleep(1000);
     expect((await smoke.TrayMark()) === '', 'the icon comes back unmarked');

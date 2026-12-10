@@ -11,6 +11,7 @@ import { onPublishStep } from './apps';
 import { applyTranscript, onIndexed, onMessage, onStatus, putSession } from './chats';
 import { putProposals, putTools } from './connectors';
 import { agentOf, chatOf, set, state, updateChat } from './core';
+import { onCloseAsk, onCloseDropped } from './closing';
 import { onMain, putErrands, putNotes } from './main';
 import { dropFromOrder } from './order';
 import { onBrowserSigned, onBrowserState, putBrowserProfiles, revealBrowser } from './panel';
@@ -91,6 +92,8 @@ export function wire() {
   on<BrowserProfile[]>('browser:profiles', putBrowserProfiles);
   on<{ agent: string; name: string; site: string }>('browser:signed', onBrowserSigned);
   on<ScheduleList>('schedules:changed', putSchedules);
+  on('window:close-ask', onCloseAsk);
+  on('window:close-dropped', onCloseDropped);
   // The member clicked a notification, or opened Spark from its icon while it said something waited.
   on<{ agent: string; session: string }>('schedules:open', ({ agent, session }) => openRun(agent, session));
   on<ScheduledAppView>('schedules:app', addAppRun);

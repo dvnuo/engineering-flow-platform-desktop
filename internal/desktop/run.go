@@ -123,7 +123,8 @@ func Main(b Build) int {
 		Mac: &mac.Options{TitleBar: mac.TitleBarDefault()},
 	}
 	if onWindows {
-		// Closing hides the window to the notification area (background.go).
+		// Closing asks whether Spark goes on in the notification area or
+		// ends, or does what the member chose (background.go).
 		opts.OnBeforeClose = app.beforeClose
 	} else {
 		// The red button hides Spark, as a Mac app does; the Dock icon brings

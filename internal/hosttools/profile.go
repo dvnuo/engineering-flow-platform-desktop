@@ -20,6 +20,10 @@ type Profile struct {
 	SettingsURL string      `json:"settings_url"`
 	Connectors  []Connector `json:"connectors"`
 	Tools       []Tool      `json:"tools"`
+	// Certificates is the list of certificate authorities the tools are to
+	// trust (certs.go); a Portal that has none, or is from before it had one,
+	// sends none.
+	Certificates *Download `json:"certificates"`
 	// AssistantTypes are the presets an agent can be started from; a Portal
 	// from before the app knew of them sends none.
 	AssistantTypes []AssistantType `json:"assistant_types"`

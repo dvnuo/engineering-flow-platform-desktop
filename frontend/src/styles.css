@@ -796,6 +796,9 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .modal-body { padding: 6px 18px 12px; overflow-y: auto; }
 .modal-body h3 { font-size: 12.5px; font-weight: 600; margin: 14px 0 6px; }
 .modal-foot { display: flex; align-items: center; gap: 8px; padding: 8px 18px 14px; }
+.close-ask .check { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 13px; cursor: pointer; user-select: none; }
+.close-ask .check input { margin: 0; }
+.close-ask .check small { color: var(--faint); font-size: 12px; }
 .foot-note { display: inline-flex; align-items: center; gap: 8px; color: var(--faint); font-size: 12px; }
 .lead { color: var(--muted); margin-bottom: 12px; line-height: 1.55; }
 
