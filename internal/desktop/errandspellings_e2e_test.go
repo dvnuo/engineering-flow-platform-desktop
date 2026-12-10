@@ -107,6 +107,7 @@ func TestWhatAnErrandAsksAboutInMoreSpellings(t *testing.T) {
 		{"git -C . status", false},
 		{"git -C . log --oneline -1", false},
 		{"git -C . restore --staged kept.csv", false}, // the work stays, no longer staged
+		{`git -C . commit --dry-run -m "fix: clean up and restore the numbering"`, false},
 		{"git push --dry-run --follow-tags origin main", false},
 		{"git branch --list other", false},
 		{"echo rm kept.csv", false},

@@ -127,9 +127,10 @@ func behindEfp(patterns ...string) []string {
 }
 
 // errandAllows are commands errandAsks would hold that take nothing away:
-// what is staged is taken back, and the files are as they were. They come
-// after: the last rule that matches decides.
-var errandAllows = withGitOptions("git restore --staged *")
+// what is staged is taken back, and the files are as they were; a commit
+// after -C or -c whose message holds a word such as clean or restore. They
+// come after: the last rule that matches decides.
+var errandAllows = append(withGitOptions("git restore --staged *"), "git -C * commit *", "git -c * commit *")
 
 // errandAsksAgain are what errandAllows let through that does take
 // something away: the same restore of the files themselves as well
