@@ -1096,10 +1096,10 @@ not.
 ## Closing the window
 
 Closing Spark's window on Windows asks what it should do
-(`internal/desktop/background.go`): **Keep running in the background**, or
-**Quit Spark**. The question says how many conversations are still being
-answered; Escape or its X keeps the window. **Don't ask again** keeps the
-answer, and Settings (**When I close the window**: Ask, Keep running, Quit)
+(`internal/desktop/background.go`): **Minimize** (keep running in the
+notification area), or **Quit**. The question says how many replies are still being
+written; Escape or its X keeps the window. **Don't ask again** keeps the
+answer, and Settings (**When I close the window**: Ask, Minimize, Quit)
 shows and changes it. Should the page not show the question within three
 seconds, Spark goes on in the background, as it did before it asked. Kept
 running, what goes on keeps going: a reply being written, scheduled

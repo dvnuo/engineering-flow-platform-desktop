@@ -17,8 +17,8 @@ import type { PresenceView, ScheduleApp, ScheduledAppView, ScheduleInput, Schedu
 export interface Api {
   Environment(): Promise<Environment>;
   SaveSettings(s: Settings): Promise<Environment>;
-  /** The page shows the question of what closing the window should do. */
-  CloseAsked(): Promise<void>;
+  /** The page shows the question of what closing the window should do; false when it was taken back meanwhile. */
+  CloseAsked(): Promise<boolean>;
   /** The member's answer to it ('' keeps the window), kept for the next time with remember; the settings as they are then. */
   CloseChoice(choice: string, remember: boolean): Promise<Environment>;
   PickLor(): Promise<string>;

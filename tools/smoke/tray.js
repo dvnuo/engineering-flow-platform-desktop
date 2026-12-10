@@ -56,6 +56,13 @@
     expect(!one('[data-close-running]'), 'no reply named while none is written');
     document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await until('the question to go', () => !one('.close-ask'), 5000);
+    // Closed again at once: the first question's wait must not hide the window under the second.
+    one('.window-controls button.close').click();
+    await until('the question put again', () => one('.close-ask'), 10000);
+    await sleep(4000);
+    expect(/window=true tray=false/.test(await shown()) && one('.close-ask'), 'the second question stays on the window');
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await until('the question to go again', () => !one('.close-ask'), 5000);
     await sleep(4000);
     expect(/window=true tray=false/.test(await shown()), 'the window stays after Escape');
 

@@ -1071,7 +1071,7 @@ const mock: Api = {
     settings = { ...s, onClose: s.onClose === 'background' || s.onClose === 'quit' ? s.onClose : '' };
     return environment();
   },
-  async CloseAsked() {},
+  async CloseAsked() { return true; },
   async CloseChoice(choice, remember) {
     if ((choice === 'background' || choice === 'quit') && remember) settings = { ...settings, onClose: choice };
     // A browser has no window to hide or end: the console says what the app would do.

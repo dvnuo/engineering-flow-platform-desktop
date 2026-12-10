@@ -86,8 +86,7 @@ type App struct {
 	background bool
 
 	quitting       atomic.Bool // Spark is being ended on purpose: closing does not hide it (background.go)
-	closeAsking    atomic.Bool // the page was asked what closing the window should do, and has not answered (background.go)
-	closeSeen      atomic.Bool // the page has shown that question
+	closeQ         closeQuestion // the question of what closing the window should do (background.go)
 	closing        func(choice string) // what closing the window does, in the tests; nil for closeAs's own
 	toldBackground atomic.Bool // the member was told Spark went on in the background
 	inTray         atomic.Bool // the window is hidden, with Spark's icon in the notification area

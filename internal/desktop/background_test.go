@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"slices"
 	"sync"
 	"testing"
@@ -207,39 +208,39 @@ func came(t *testing.T, did chan string) string {
 func TestClosingTheWindowDoesWhatTheMemberChose(t *testing.T) {
 	// Asked by default.
 	a, did := closingApp(t, store.CloseAsk)
-	if !a.beforeClose(nil) || came(t, did) != store.CloseAsk {
+	if !a.beforeClose(context.Background()) || came(t, did) != store.CloseAsk {
 		t.Fatal("not asked")
 	}
 	// Kept running in the background.
 	a, did = closingApp(t, store.CloseBackground)
-	if !a.beforeClose(nil) || came(t, did) != store.CloseBackground {
+	if !a.beforeClose(context.Background()) || came(t, did) != store.CloseBackground {
 		t.Fatal("not to the background")
 	}
 	// Ended: the window closes, and Spark with it.
 	a, did = closingApp(t, store.CloseQuit)
-	if a.beforeClose(nil) || !a.quitting.Load() || len(did) != 0 {
+	if a.beforeClose(context.Background()) || !a.quitting.Load() || len(did) != 0 {
 		t.Fatal("not ended")
 	}
 	// Being ended on purpose, nothing is asked.
 	a, did = closingApp(t, store.CloseAsk)
 	a.quitting.Store(true)
-	if a.beforeClose(nil) || len(did) != 0 {
+	if a.beforeClose(context.Background()) || len(did) != 0 {
 		t.Fatal("asked while being ended")
 	}
 	// Closed while hidden, Spark stays in the background whatever was chosen.
 	a, did = closingApp(t, store.CloseQuit)
 	a.inTray.Store(true)
-	if !a.beforeClose(nil) || came(t, did) != store.CloseBackground || a.quitting.Load() {
+	if !a.beforeClose(context.Background()) || came(t, did) != store.CloseBackground || a.quitting.Load() {
 		t.Fatal("a hidden window was closed for good")
 	}
 }
 
 func TestTheAnswerToCloseIsKeptOnlyWhenAskedTo(t *testing.T) {
 	a, did := closingApp(t, store.CloseAsk)
-	a.closeAsking.Store(true)
+	a.closeQ.open = true
 
-	// Cancelled: the window stays, and nothing is kept.
-	if _, err := a.CloseChoice("", true); err != nil || a.closeAsking.Load() || len(did) != 0 || a.main.Settings().OnClose != store.CloseAsk {
+	// Cancelled: the window stays, and nothing is kept; the page shows no question that was answered.
+	if _, err := a.CloseChoice("", true); err != nil || a.CloseAsked() || len(did) != 0 || a.main.Settings().OnClose != store.CloseAsk {
 		t.Fatalf("cancel: %v, %d done, %q kept", err, len(did), a.main.Settings().OnClose)
 	}
 	// This time only.
@@ -251,7 +252,7 @@ func TestTheAnswerToCloseIsKeptOnlyWhenAskedTo(t *testing.T) {
 	if err != nil || came(t, did) != store.CloseQuit || env.Settings.OnClose != store.CloseQuit || a.main.Settings().OnClose != store.CloseQuit {
 		t.Fatalf("kept: %v, %+v", err, env.Settings)
 	}
-	if a.beforeClose(nil) || !a.quitting.Load() {
+	if a.beforeClose(context.Background()) || !a.quitting.Load() {
 		t.Fatal("asked again after the answer was kept")
 	}
 }
