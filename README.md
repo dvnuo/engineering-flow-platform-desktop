@@ -143,7 +143,8 @@ under Settings). In demo mode the app's own executable stands in for `lor`
 and a scripted OpenCode answers, so every screen can be seen: streaming
 replies, tool cards, a permission request ("please commit and push"), a
 question from the agent ("ask me before you start"), an MCP lookup ("look up
-my Jira tickets"), a failed turn ("simulate error"), commands and skills
+my Jira tickets"), a failed turn ("simulate error"), a turn whose model is
+retried three times and then answers ("simulate retry"), commands and skills
 (`/`), MCP servers with their switches, an errand ("hand this over to
 another assistant", said to the main assistant), and what a sign-in to the Portal
 adds: a stand-in Portal inside the app signs the demo in, a connector's
@@ -1240,10 +1241,10 @@ have, `efp assistant` (`internal/desktop/errands.go`; one of Spark's own, as
 
 | Command | What it does |
 | --- | --- |
-| `efp assistant list` | the member's other assistants: whether each is connected or in a turn, its project folder, and how its README begins |
+| `efp assistant list` | the member's other assistants: whether each is connected or in a turn, its project folder, and how its README begins; under one that has errands of the main assistant's under way, how many, and in how many of them a model call is being retried |
 | `efp assistant send <name> [--title "<a few words>"] [--file <path>]...`, the words on standard input | hands that assistant a piece of work, an **errand**, and returns at once; the files are copied from the main assistant's project into the other's `uploads` folder |
 | `efp assistant send --to <errand>`, the words on standard input | goes on in an errand's conversation, with what was said there before |
-| `efp assistant status`, `efp assistant show <errand>` | the errands and how each stands; one of them with its reply |
+| `efp assistant status`, `efp assistant show <errand>` | the errands and how each stands, with a model call that is being retried and what to do about it; one of them with its reply |
 | `efp assistant fetch <errand> <path>...` | copies files of the other assistant's project into the main assistant's `uploads` folder |
 | `efp assistant stop <errand>` | stops the turn |
 
@@ -1287,9 +1288,46 @@ that read a bare "stopped" took the work up again. A message that arrives
 while the main assistant is in a turn is read in that turn. The outcome waits while the main assistant is not running, and
 Spark does not start it for that. Up to 8 errands run at once.
 
+**An errand whose model is retried.** When the model service pushes back (a
+rate limit, an overload, a usage limit that was reached), OpenCode makes the
+call again by itself and reports why, and when the next try is. Up to 8
+errands, the scheduled runs and the member's own turns share one model
+account, so this is how an errand comes to be late. A main assistant that
+read only "works on it" took a late errand for a stuck one, and stopping it
+or sending it again adds to what the model is asked. `efp assistant status`
+and `show` therefore say of such an errand that its model answers late and
+that the call is being retried by itself, with what OpenCode reported in
+quotes (one line, 200 bytes at most). They say that nothing of the errand is
+lost, and not to stop it or send it again to hurry it; if what is reported
+names a limit that was reached or something the member has to do, the main
+assistant is to tell the member, and otherwise to wait. OpenCode reports a
+limit that lasts hours or days in the same way, and waits for as long as the
+model service says. When the next try is more than 5 minutes away, status
+says instead that the model does not answer, when the next try is, that the
+errand stands still until then and that sending it again does not hurry it,
+and to tell the member: it is for them to say whether to wait, to do what is
+reported, or to have the errand stopped. `efp assistant list` says under an
+assistant in how many of the main assistant's errands with it a call is
+being retried.
+
+The retry is read from the errand's conversation when the command runs
+(`Standing.Retry` and `RetryNext`, `internal/chat/standing.go`) and is no
+state of the errand: it comes and goes within a turn. It holds from the
+first try that failed, through each wait and each call made again, until
+something of a reply arrives or the turn ends, so a look between two tries
+does not read "works on it". Not seen, and told as "works on it": the retry
+of a subagent's model call (the conversation that started the subagent only
+stays busy); a retry that began before Spark connected to the assistant,
+until OpenCode reports the next one; and any retry of an assistant that is
+not connected or whose events do not reach Spark. The conversation's own
+line on the page ("The model service is busy, retrying: …") is as it was: it
+follows OpenCode's reports one by one, and is gone while a call is made
+again.
+
 The list column of the main assistant's conversation shows the errands,
 those under way first: each opens the conversation it is, where the member
-reads what was done. An assistant that needs a permission or an answer asks
+reads what was done. On hover, the row of an errand whose model is being
+retried says so, in the words its conversation shows. An assistant that needs a permission or an answer asks
 the member, as it always does, and the main assistant is told never to
 answer for them. While an errand waits, the main assistant's conversation
 shows it above the place to write: which assistant waits and for which
@@ -2447,7 +2485,10 @@ cd frontend && npm run typecheck
 ```
 
 The chat tests run a whole conversation (streaming, a permission request, a
-skill, stopping, a failed turn, reconnecting, history while offline, undo and
+skill, stopping, a failed turn, a turn whose model is retried (how the
+conversation stands says why and when the next try is, from the first try
+that failed until something of a reply arrives, and no longer once the turn
+is stopped), reconnecting, history while offline, undo and
 redo, compacting, forking, an MCP switch that survives a restart, a tool that
 the agent runs on this PC, a question answered, dismissed and found again
 after the app was away, an agent started with its instructions and skills
@@ -2503,7 +2544,12 @@ assistant's one conversation, the reply folded under Spark's message, and
 files fetched back; what an errand refuses (the main assistant itself, an
 assistant that is not there, a file outside the project by a path or a
 link, more than 8 at once); an errand that waits for the member, and one
-stopped; the errands a Spark that ended left, and those of an assistant
+stopped; an errand whose model is retried (status, show and the list say so
+from the first try that failed until the model answers, between two tries
+too, and "works on it" after; the errand ends as done; an assistant that is
+not connected has no retry; what OpenCode reports is cut to a line; a next
+try two days off is told with its time and is the member's to hear of); the
+errands a Spark that ended left, and those of an assistant
 removed or of a main assistant that no longer is one; and that nothing
 makes a second conversation with the main assistant. The notes
 (`internal/desktop/memory_test.go`): kept, listed, forgotten and changed
@@ -3132,6 +3178,14 @@ a real sign-in through ADFS, so how many failed logons lock an account there,
 and after how long it forgets them, is not known; the half hour and the stop
 at two accounts are judgements. What a model does on reading the refusal has
 not been measured with a model.
+
+What an errand says of a retried model call (0.54.0) ran against the
+stand-in OpenCode only. Not tried: a model service that really pushes back.
+The order of OpenCode's events around a retry (the retry, then busy while
+the call is made again, then nothing until the provider answers) is read
+from OpenCode 1.19.6's source, not seen on a real server. What a real main
+assistant does on reading either form of the status, the wait of seconds and
+the next try that is days off, has not been measured with a model.
 
 One folder for one assistant (0.54.0) ran in the Go tests on Linux only. Not
 tried on Windows or on a Mac: a junction, a short name, a `\\?\` or UNC path
