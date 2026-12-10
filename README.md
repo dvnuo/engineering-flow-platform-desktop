@@ -3419,7 +3419,7 @@ both for one (all of these rest on `os.SameFile`); a drive that is not plugged
 in (the test puts the system's answer aside); and whether lor itself refuses a
 second sandbox over one folder.
 
-A kit's guides as skills (0.57.0) ran in the Go tests and, with the
+A kit's guides as skills (0.58.0) ran in the Go tests and, with the
 stand-in for the model, on a real OpenCode (1.19.6)
 (`TestAKitsGuidesAreSkillsOnARealOpenCode`), on Windows; an earlier form of
 it ran the same way on Linux. A kit built from the agents repository's
