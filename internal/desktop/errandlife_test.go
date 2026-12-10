@@ -120,6 +120,48 @@ func TestAnErrandThatEndedBeforeItsAssistantStoppedIsDone(t *testing.T) {
 	}
 }
 
+// An errand whose assistant stopped between two of the model's requests in
+// its turn is cut off as well: the request before came to its end in a tool
+// call, and the turn would have gone on. One whose tool call the member
+// refused is not: the turn ended there, and the errand is done.
+func TestAnErrandCutOffBetweenTwoRequestsIsNotDone(t *testing.T) {
+	a, _, _ := mainApp(t)
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	connected(t, a, "lead")
+	cut, _ := endedTurn(t, a, "hand", "Look at how the invoices are numbered.")
+	refused, reply := endedTurn(t, a, "hand", "And at how the receipts are numbered.")
+	if err := a.StopAgent("hand"); err != nil {
+		t.Fatal(err)
+	}
+	if err := fakeopencode.CutAfterStep(keptBy("hand"), cut, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := fakeopencode.CutAfterStep(keptBy("hand"), refused, true); err != nil {
+		t.Fatal(err)
+	}
+	st := a.data()
+	now := time.Now()
+	for _, e := range []store.Errand{
+		{ID: "step01", From: "lead", Agent: "hand", Title: "Invoice numbers", Session: cut, State: store.ErrandWorking, Started: now, Sent: now, Turns: 1},
+		{ID: "step02", From: "lead", Agent: "hand", Title: "Receipt numbers", Session: refused, State: store.ErrandWorking, Started: now, Sent: now, Turns: 1},
+	} {
+		if err := st.PutErrand(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	connected(t, a, "hand")
+	if e := waitErrand(t, a, "step01", func(e store.Errand) bool { return e.Told }); e.State != store.ErrandFailed ||
+		e.Error != "the assistant stopped before the reply was done" {
+		t.Errorf("an errand cut off between two requests ended as %+v", e)
+	}
+	if e := waitErrand(t, a, "step02", func(e store.Errand) bool { return e.Told }); e.State != store.ErrandDone ||
+		e.Reply != cutText(strings.TrimSpace(reply), maxErrandReply) {
+		t.Errorf("an errand whose tool call the member refused ended as %+v", e)
+	}
+}
+
 // ended stands for Spark ending and starting again, as shutdown leaves it:
 // no assistant is connected and the run is another.
 func ended(a *App) {

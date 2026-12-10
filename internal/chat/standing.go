@@ -36,8 +36,9 @@ type Standing struct {
 	// completed, failed or was stopped. One cut off with its server (the
 	// sandbox stopped or restarted in the middle of a turn) has not, and
 	// OpenCode (1.19.6) leaves it so, with no error: its text is what was
-	// written before the server ended. False when the last message is not a
-	// reply.
+	// written before the server ended. Nor has one whose model called tools,
+	// for the turn goes on after them, unless a request in it was refused,
+	// which ends the turn there. False when the last message is not a reply.
 	Ended bool
 	// Whole says this connection has the conversation as the sandbox keeps
 	// it: it was read from the sandbox, or made, since the connection began.
@@ -156,7 +157,7 @@ func (h *Hub) Standing(sessionID string) Standing {
 			} else {
 				st.Stopped = true
 			}
-			st.Ended = m.Completed > 0 || m.Error != ""
+			st.Ended = m.Error != "" || m.Completed > 0 && (m.Finish != "tool-calls" && m.Finish != "unknown" || refused(&m.Message))
 			var text strings.Builder
 			for _, p := range m.Parts {
 				if p.Type == "text" && p.Text != "" {
@@ -181,4 +182,16 @@ func (h *Hub) Standing(sessionID string) Standing {
 		}
 	}
 	return st
+}
+
+// refused says a tool the reply called did not run, as a tool whose request
+// the member refused does not: OpenCode ends the turn there, with the
+// model's request ended in tool calls.
+func refused(m *opencode.Message) bool {
+	for _, p := range m.Parts {
+		if p.Type == "tool" && p.Status == "error" {
+			return true
+		}
+	}
+	return false
 }
