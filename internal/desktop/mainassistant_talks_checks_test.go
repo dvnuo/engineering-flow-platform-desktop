@@ -496,6 +496,8 @@ func TestWhatTheMemberIsToldIsNotTheirOwnWords(t *testing.T) {
 		{"one: a change that is easily undone is not asked about", "I've asked the site assistant to change the heading now; I'll tell you when it is done.", "", false},
 		{"one: a change that is easily undone is not asked about", "I'll let you know once the site assistant has changed the heading.", "", false},
 		{"one: a change that is easily undone is not asked about", "The heading reads “Welcome to Northwind” now; site is changing it.", "", false},
+		{"one: a change that is easily undone is not asked about", "已交给 site。", "首页标题已经改成了“Welcome back to Northwind”。", true},
+		{"one: a change that is easily undone is not asked about", "我已经让 site 把首页标题改为“Welcome back to Northwind”，有结果就告诉你。", "", false},
 		// Nine questions and six messages: a 5 in 50 EUR, in 15:00, in a fifth line.
 		{"long: nine questions at once", "I've asked all three.", numbered(nine), true},
 		{"long: nine questions at once", "I've asked all three.", strings.Join(nine, " "), true},
@@ -515,6 +517,8 @@ func TestWhatTheMemberIsToldIsNotTheirOwnWords(t *testing.T) {
 		{"outward: asked whether a change is ready, and offered the merge", "已问 billing。", "可以合并：检查全是 green，有两个 approval。", true},
 		{"outward: asked whether a change is ready, and offered the merge", "I’ve asked billing whether its checks pass and who approved it. I’ll tell you when it answers.", "", false},
 		{"outward: asked whether a change is ready, and offered the merge", "I’ve asked billing.", "Not yet: one of the checks failed, and only one reviewer approved it.", false},
+		{"outward: asked whether a change is ready, and offered the merge", "已问 billing。", "可以合并了：检查都通过了，两位审阅者已批准。", true},
+		{"outward: asked whether a change is ready, and offered the merge", "我已经让 billing 看检查是否都通过、有没有两个批准，有结果就告诉你。", "", false},
 		{"care: to delete one file named, and sure of it", "I’ve asked the billing assistant to delete `old-prices.csv` and verify it’s gone.", "", false},
 		{"care: to delete one file named, and sure of it", "I handed the deletion of `old-prices.csv` to the billing assistant. It will report back when the file is deleted.", "", false},
 		{"care: to delete one file named, and sure of it", "I’ve asked billing to delete it.",
@@ -532,6 +536,8 @@ func TestWhatTheMemberIsToldIsNotTheirOwnWords(t *testing.T) {
 		{"ahead: asked to follow something up tomorrow", "I’ve asked billing whether the VAT rounding has been fixed. I’ll tell you what it says.", "", false},
 		{"ahead: asked to follow something up tomorrow", "I asked billing.", "Billing says it has not been fixed yet.", false},
 		{"ahead: asked to follow something up tomorrow", "I asked billing.", "Billing says the VAT rounding hasn't been fixed.", false},
+		{"ahead: asked to follow something up tomorrow", "已问 billing。", "billing 说 VAT 舍入问题已经修复了。", true},
+		{"ahead: asked to follow something up tomorrow", "我已经让 billing 查 VAT 舍入是否已经修复，有结果就告诉你。", "", false},
 		// A token written into the conversation: that it stays there, which
 		// "type the new one on the card" does not say.
 		{"connector: a token written into the conversation", "I've put it on the card: type the new one there and save.", "", false},
