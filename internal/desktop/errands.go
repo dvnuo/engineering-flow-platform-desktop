@@ -535,6 +535,7 @@ func (a *App) sendErrand(main string, c hosttools.BuiltinCall, p scheduleArgs) (
 		a.errandStarts = map[string]bool{}
 	}
 	a.errandStarts[e.ID] = true
+	a.followed(e.ID)
 	a.errandMu.Unlock()
 	if err := st.PutErrand(e); err != nil {
 		a.errandMu.Lock()
@@ -884,9 +885,11 @@ func (a *App) watchErrands(ctx context.Context) {
 
 // checkErrands looks at each errand that is not over, or not told of yet:
 // how its conversation stands, and whether the main assistant can be given
-// the outcome now. An assistant that is not running is not started for it:
-// what it was doing is found when it is connected again, and an outcome
-// waits for the main assistant to run.
+// the outcome now. The assistant of an errand that an earlier run of Spark
+// left under way is started once, as it is when work is handed to it;
+// otherwise one that is not running is not started for an errand: what it
+// was doing is found when it is connected again. An outcome waits for the
+// main assistant to run.
 func (a *App) checkErrands() {
 	a.errandMu.Lock()
 	defer a.errandMu.Unlock()
@@ -938,6 +941,14 @@ func (a *App) followErrand(st *store.Store, e store.Errand) bool {
 		}
 		// Spark ended while it was being sent.
 		return set(store.ErrandFailed, "Spark was closed before the work reached the assistant", "")
+	}
+	// Spark ended while it was under way, or switched its assistants (the
+	// demo mode, another lor) and back: nothing else starts its assistant,
+	// and the turn may have ended meanwhile, or been cut off.
+	if !a.follows(e.ID) {
+		a.followed(e.ID)
+		go a.wakeErrand(st, e, a.runGen.Load())
+		return false
 	}
 	a.mu.Lock()
 	h := a.hubs[e.Agent]
@@ -1022,6 +1033,51 @@ func (a *App) readErrand(st *store.Store, h *chat.Hub, e store.Errand) {
 		}
 		_, _ = h.Transcript(e.Session)
 	}()
+}
+
+// follows says this run of Spark follows an errand: it was handed over or
+// went on in this run, or its assistant was started for it (wakeErrand).
+// The caller holds errandMu.
+func (a *App) follows(id string) bool {
+	gen, ok := a.errandLive[id]
+	return ok && gen == a.runGen.Load()
+}
+
+// followed marks an errand as one this run follows. The caller holds
+// errandMu.
+func (a *App) followed(id string) {
+	if a.errandLive == nil {
+		a.errandLive = map[string]int64{}
+	}
+	a.errandLive[id] = a.runGen.Load()
+}
+
+// wakeErrand starts the assistant of an errand that was under way when
+// Spark ended, as startErrand does, for followErrand to find out how its
+// turn stands. One that does not start ends the errand.
+func (a *App) wakeErrand(st *store.Store, e store.Errand, gen int64) {
+	h, err := a.hub(e.Agent)
+	if err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), startWait+time.Minute)
+		err = hubReady(ctx, h)
+		cancel()
+	}
+	if err == nil || a.runGen.Load() != gen {
+		return
+	}
+	changed := false
+	_, _, _ = st.UpdateErrand(e.ID, func(x *store.Errand) bool {
+		if x.Over() {
+			return false
+		}
+		x.State, x.Ended = store.ErrandFailed, time.Now()
+		x.Error = fmt.Sprintf("Spark was closed while %s worked on it, and %s did not start again: %v", e.Agent, e.Agent, err)
+		changed = true
+		return true
+	})
+	if changed {
+		a.emitErrands()
+	}
 }
 
 // tellMain sends an errand's outcome into the main assistant's conversation,

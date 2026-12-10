@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"engineering-flow-platform-spark/internal/chat"
 	"engineering-flow-platform-spark/internal/demo/fakeopencode"
 	"engineering-flow-platform-spark/internal/store"
 )
@@ -116,5 +117,113 @@ func TestAnErrandThatEndedBeforeItsAssistantStoppedIsDone(t *testing.T) {
 	e := waitErrand(t, a, "end001", func(e store.Errand) bool { return e.Told })
 	if e.State != store.ErrandDone || e.Error != "" || e.Reply != cutText(strings.TrimSpace(reply), maxErrandReply) {
 		t.Fatalf("an errand whose reply had ended ended as %+v", e)
+	}
+}
+
+// ended stands for Spark ending and starting again, as shutdown leaves it:
+// no assistant is connected and the run is another.
+func ended(a *App) {
+	a.runGen.Add(1)
+	a.mu.Lock()
+	hubs := a.hubs
+	a.hubs = map[string]*chat.Hub{}
+	a.mu.Unlock()
+	for _, h := range hubs {
+		h.Disconnect()
+	}
+}
+
+// An errand under way when Spark ended is followed in the next run: its
+// assistant is started for it once, as it is when work is handed to it, and
+// what came of the turn is sent to the main assistant. Before, it stayed
+// "works on it" until something else started that assistant, and took one of
+// the places of the errands that run at once.
+func TestAnErrandLeftUnderWayIsFollowedInTheNextRun(t *testing.T) {
+	a, _, _ := mainApp(t)
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	done, reply := endedTurn(t, a, "hand", "Look at how the invoices are numbered.")
+	cut, _ := endedTurn(t, a, "hand", "And at how the receipts are numbered.")
+	ended(a)
+	if err := fakeopencode.CutOff(keptBy("hand"), cut, 10); err != nil {
+		t.Fatal(err)
+	}
+	st := a.data()
+	now := time.Now()
+	for _, e := range []store.Errand{
+		// The turn ended while Spark was closed.
+		{ID: "left01", From: "lead", Agent: "hand", Title: "Invoice numbers", Session: done, State: store.ErrandWorking, Started: now, Sent: now, Turns: 1},
+		// The sandbox ended with it, in the middle of the turn.
+		{ID: "left02", From: "lead", Agent: "hand", Title: "Receipt numbers", Session: cut, State: store.ErrandWorking, Started: now, Sent: now, Turns: 1},
+	} {
+		if err := st.PutErrand(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	connected(t, a, "lead")
+	e := waitErrand(t, a, "left01", func(e store.Errand) bool { return e.Told })
+	if e.State != store.ErrandDone || e.Reply != cutText(strings.TrimSpace(reply), maxErrandReply) {
+		t.Fatalf("an errand whose turn ended while Spark was closed ended as %+v", e)
+	}
+	e = waitErrand(t, a, "left02", func(e store.Errand) bool { return e.Told })
+	if e.State != store.ErrandFailed || e.Error != "the assistant stopped before the reply was done" {
+		t.Fatalf("an errand cut off while Spark was closed ended as %+v", e)
+	}
+	ours := said(t, a, "lead", a.MainAssistant().Session)
+	for _, want := range []string{"Errand left01 “Invoice numbers” is done: hand has replied.", "Errand left02 “Receipt numbers” failed with hand"} {
+		if !strings.Contains(ours, want) {
+			t.Errorf("the main assistant was not told %q in:\n%s", want, ours)
+		}
+	}
+
+	// An assistant the member stops in this run is not started again for an
+	// errand: once is once a run.
+	again, _ := endedTurn(t, a, "hand", "Look once more.")
+	if err := a.StopAgent("hand"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PutErrand(store.Errand{ID: "left03", From: "lead", Agent: "hand", Title: "Once more", Session: again,
+		State: store.ErrandWorking, Started: now, Sent: now, Turns: 1}); err != nil {
+		t.Fatal(err)
+	}
+	a.errandMu.Lock()
+	a.followed("left03") // as one handed over in this run is
+	a.errandMu.Unlock()
+	time.Sleep(3 * followEvery)
+	a.mu.Lock()
+	state := a.hubs["hand"].Status().State
+	a.mu.Unlock()
+	if e, _ := st.Errand("left03"); e.State != store.ErrandWorking || state != chat.StateStopped {
+		t.Fatalf("an errand of an assistant the member stopped in this run: %+v, the assistant %s", e, state)
+	}
+}
+
+// An errand left under way whose assistant does not start again fails with
+// the reason, and the main assistant is told.
+func TestAnErrandLeftUnderWayWhoseAssistantDoesNotStartFails(t *testing.T) {
+	a, lead, _ := mainApp(t)
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	// Its sandbox is gone: lor does not know it.
+	state, _ := json.Marshal(map[string]any{"sandboxes": map[string]any{
+		"lead": map[string]any{"workspace": lead, "state": "running"},
+	}})
+	if err := os.WriteFile(filepath.Join(os.Getenv("MOCKLOR_HOME"), "state.json"), state, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := a.data().PutErrand(store.Errand{ID: "gone01", From: "lead", Agent: "hand", Title: "Invoice numbers", Session: "ses_x",
+		State: store.ErrandWorking, Started: now, Sent: now, Turns: 1}); err != nil {
+		t.Fatal(err)
+	}
+	connected(t, a, "lead")
+	e := waitErrand(t, a, "gone01", func(e store.Errand) bool { return e.Told })
+	if e.State != store.ErrandFailed || !strings.HasPrefix(e.Error, "Spark was closed while hand worked on it, and hand did not start again: ") {
+		t.Fatalf("an errand whose assistant did not start again ended as %+v", e)
+	}
+	if ours := said(t, a, "lead", a.MainAssistant().Session); !strings.Contains(ours, "Errand gone01 “Invoice numbers” failed with hand: Spark was closed while hand worked on it") {
+		t.Errorf("the main assistant was told:\n%s", ours)
 	}
 }
