@@ -49,8 +49,17 @@ func TestATurnBegunWhileSparkCouldNotSeeWhichTurnsRunIsNotTheMembers(t *testing.
 			a.runGen.Add(1)
 			h.Disconnect()
 			h = connected(t, a, "lead")
-			if stand := h.Standing(one.ID); stand.Busy {
-				t.Fatalf("the look did not fail, so this shows nothing: %+v", stand)
+			switch stand := h.Standing(one.ID); failing {
+			case "GET /session/status":
+				if stand.Busy {
+					t.Fatalf("the look did not fail, so this shows nothing: %+v", stand)
+				}
+			case "GET /session":
+				// The status answers without the list: the run's turn is
+				// shown at once with its question, as nobody's from here.
+				if !stand.Busy || !stand.Shared || len(stand.Questions) != 1 {
+					t.Errorf("with only the list of conversations failing, the run's turn and its question were not shown at once: %+v", stand)
+				}
 			}
 			if err := a.SendMessage("lead", one.ID, "Any news?", "", ""); err != nil {
 				t.Fatal(err)

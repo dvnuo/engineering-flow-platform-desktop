@@ -1048,7 +1048,13 @@ func (h *Hub) lookAtTurns(ctx context.Context, tell bool) {
 	var found []string
 	h.mu.Lock()
 	for id := range busy {
-		if _, top := h.tops[id]; top {
+		// Without the list, which of them are conversations is not known: each
+		// is taken for one, but a subagent's known as such.
+		_, top := h.tops[id]
+		if _, child := h.parents[id]; listErr != nil && !child {
+			top = true
+		}
+		if top {
 			s := h.sess(id)
 			if !s.busy {
 				s.shared = true // a turn nobody began from here
