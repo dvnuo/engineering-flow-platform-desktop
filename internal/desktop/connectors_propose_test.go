@@ -6,6 +6,7 @@ package desktop
 // may wait.
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -72,5 +73,45 @@ func TestAnAddressThatChangesWarnsOfTheStoredCredentialAskedForOrNot(t *testing.
 	out, _, code = runConnector(t, a, "propose", "jira", "--card", "bare", "url=https://bare2.demo.example", "--ask", "token")
 	if p = waiting(a)[0]; code != 0 || strings.Contains(out, "new address") || p.KeepsSecret || p.Asks[0].Stored || p.State != store.ProposalWaiting {
 		t.Fatalf("a card with no token stored: %q %+v", out, p)
+	}
+}
+
+// Every new card is a proposal of its own, and one that waits is never
+// dropped for another: so no more than store.MaxWaitingProposals of the main
+// assistant's wait. One more is refused in words that say what to do, and
+// the cards the member has to answer stay as many as that.
+func TestNoMoreProposalsWaitThanMay(t *testing.T) {
+	a := connectorApp(t)
+	add := func(n int) (string, string, int) {
+		return runConnector(t, a, "propose", "jira", "--add", fmt.Sprintf("ops%d", n), fmt.Sprintf("url=https://ops%d.demo.example", n))
+	}
+	for n := 1; n <= store.MaxWaitingProposals; n++ {
+		if _, errs, code := add(n); code != 0 {
+			t.Fatalf("proposal %d: %q", n, errs)
+		}
+	}
+	const refused = "efp connector propose: 20 changes already wait for the member on their cards, and no more may wait. Nothing was proposed. " +
+		"Tell the member to save or decline some of them first; efp connector list shows them\n"
+	for n := store.MaxWaitingProposals + 1; n <= store.MaxWaitingProposals+30; n++ {
+		if out, errs, code := add(n); code == 0 || out != "" || errs != refused {
+			t.Fatalf("proposal %d: %q %q %d", n, out, errs, code)
+		}
+	}
+	if list := a.ListConnectorProposals(); len(waiting(a)) != store.MaxWaitingProposals || len(list) != store.MaxWaitingProposals {
+		t.Fatalf("%d wait, %d are kept", len(waiting(a)), len(list))
+	}
+	if out, _, _ := runConnector(t, a, "list"); strings.Count(out, "Waiting for the member to save it on its card") != store.MaxWaitingProposals {
+		t.Errorf("efp connector list:\n%s", out)
+	}
+	// Otherwise for a card that waits already: the new one is in its place.
+	if out, errs, code := runConnector(t, a, "propose", "jira", "--add", "ops3", "url=https://ops3.other.example"); code != 0 || !strings.Contains(out, "It takes the place of ") {
+		t.Fatalf("in the place of one that waits: %q %q", out, errs)
+	}
+	// The member answers one, and one more may wait.
+	if err := a.DeclineConnectorProposal(waiting(a)[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, code := add(99); code != 0 || len(waiting(a)) != store.MaxWaitingProposals {
+		t.Fatalf("after the member answered one: %q, %d wait", errs, len(waiting(a)))
 	}
 }

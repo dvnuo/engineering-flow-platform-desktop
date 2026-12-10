@@ -717,6 +717,10 @@ func (a *App) proposeConnector(ctx context.Context, agent string, args scheduleA
 		return "That is how " + c.Title + " is set already. Nothing was proposed; efp connector show " + c.ID + " has its settings.", nil
 	}
 	replaced, err := a.data().PutConnectorProposal(p)
+	if errors.Is(err, store.ErrProposalsFull) {
+		return "", fmt.Errorf("%d changes already wait for the member on their cards, and no more may wait. Nothing was proposed. "+
+			"Tell the member to save or decline some of them first; efp connector list shows them", store.MaxWaitingProposals)
+	}
 	if err != nil {
 		return "", err
 	}
