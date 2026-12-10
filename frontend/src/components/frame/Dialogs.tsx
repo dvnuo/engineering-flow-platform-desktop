@@ -47,18 +47,23 @@ const close = () => openDialog(null);
 function joinPath(root: string, name: string) {
   if (!root) return name;
   const sep = root.includes('/') && !root.includes('\\') ? '/' : '\\';
-  return root.replace(/[\\/]+$/, '') + sep + name.replace(/[\\/]+/g, sep).replace(/^[\\/]+/, '');
+  const parts = name.split(/[\\/]+/).map((part) => part.trim()).filter(Boolean);
+  return root.replace(/[\\/]+$/, '') + sep + parts.join(sep);
 }
 
-/** Where path is under root, with / between its parts; null when it is not under it. A Windows path is matched in any case. */
+/** Whether a path is a full one: a drive or a share on Windows, / elsewhere. */
+function isFull(path: string) {
+  return /^([A-Za-z]:[\\/]|[\\/])/.test(path.trim());
+}
+
+/** Where path is under root, with / between its parts; null when it is not under it. Case is ignored, as Windows and a Mac do. */
 function under(root: string, path: string): string | null {
   const plain = (p: string) => p.trim().replace(/[\\/]+/g, '/').replace(/\/+$/, '');
   const r = plain(root);
   const p = plain(path);
   if (!r || p.length <= r.length + 1 || p[r.length] !== '/') return null;
   const head = p.slice(0, r.length);
-  const same = /^[A-Za-z]:/.test(r) ? head.toLowerCase() === r.toLowerCase() : head === r;
-  return same ? p.slice(r.length + 1) : null;
+  return head.toLowerCase() === r.toLowerCase() ? p.slice(r.length + 1) : null;
 }
 
 function baseName(path: string) {
@@ -78,7 +83,10 @@ function NewAgent() {
   const root = env.workspaceRoot;
   const [sub, setSub] = useState('');
   const [outside, setOutside] = useState('');
-  const folder = joinPath(root, sub.trim());
+  // A full path typed or pasted counts by its part under the root.
+  // The root itself is no name yet.
+  const typed = root && isFull(sub) ? under(root, sub) ?? (under(root, sub.trim() + '/x') === 'x' ? '' : null) : sub;
+  const folder = typed === null ? '' : joinPath(root, typed);
   const [name, setName] = useState('');
   const [nameEdited, setNameEdited] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -87,8 +95,8 @@ function NewAgent() {
   const [copied, setCopied] = useState(false);
   const [kit, setKit] = useState<KitChoice>(noKit);
   const [kitProblem, setKitProblem] = useState('');
-  const shownName = nameEdited ? name : suggestName(folder);
-  const subValid = sub.trim() !== '' && !sub.split(/[\\/]/).some((part) => part.trim() === '..') && (!!root || sub.trim().length > 3);
+  const shownName = nameEdited ? name : typed?.trim() ? suggestName(folder) : '';
+  const subValid = typed !== null && typed.trim() !== '' && !typed.split(/[\\/]/).some((part) => part.trim() === '..') && (!!root || typed.trim().length > 3);
   const valid = /^[A-Za-z0-9_-]{1,64}$/.test(shownName) && baseName(folder) !== '' && subValid && kitValid(kit);
 
   const browse = async () => {
@@ -97,7 +105,7 @@ function NewAgent() {
       if (!picked) return;
       const inside = root ? under(root, picked) : picked;
       setOutside(inside === null ? picked : '');
-      if (inside !== null) setSub(inside);
+      setSub(inside ?? '');
     } catch (e) {
       setError(errorText(e));
     }
@@ -162,7 +170,11 @@ function NewAgent() {
           </div>
           <button type="button" className="btn" onClick={() => void browse()} disabled={busy}>{t('browse')}</button>
         </div>
-        <small>{outside ? <span className="bad">{t('projectFolderOutside', { root, folder: outside })}</span> : t('projectFolderHint')}</small>
+        <small>
+          {outside || typed === null
+            ? <span className="bad">{t('projectFolderOutside', { root, folder: outside || sub.trim() })}</span>
+            : t('projectFolderHint')}
+        </small>
       </label>
       <label className="field">
         <span>{t('agentName')}</span>
