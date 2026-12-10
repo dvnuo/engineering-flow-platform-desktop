@@ -124,18 +124,15 @@ func heldConnectorApp(t *testing.T) (*App, *heldPortal) {
 	return a, held
 }
 
-// proposed runs efp connector propose and returns the one proposal that waits.
+// proposed runs efp connector propose and returns the proposal it made.
 func proposed(t *testing.T, a *App, args ...string) ConnectorProposalView {
 	t.Helper()
 	out, errs, code := runConnector(t, a, append([]string{"propose"}, args...)...)
-	if code != 0 {
-		t.Fatalf("propose %v: %q %q", args, out, errs)
-	}
 	list := waiting(a)
-	if len(list) != 1 {
-		t.Fatalf("propose %v: %d proposals wait: %+v", args, len(list), list)
+	if code != 0 || len(list) == 0 || !strings.Contains(out, "Proposed ("+list[len(list)-1].ID+")") {
+		t.Fatalf("propose %v: %q %q, and what waits is %+v", args, out, errs, list)
 	}
-	return list[0]
+	return list[len(list)-1]
 }
 
 func connectorOn(a *App, id string) bool {
@@ -450,4 +447,151 @@ func TestSettingsMadeTheMembersOwnStartFromTheGroups(t *testing.T) {
 	if card := cardOf(t, form, "wiki"); form.Mode != "custom" || card.Values["url"] != "https://wiki.new.example" || !card.Set["token"] {
 		t.Fatalf("Confluence, the member's own: %q %+v", form.Mode, card)
 	}
+}
+
+// pageBody is what the connector's own page sends back for a form in which
+// nothing was changed, by the page's rule (ConnectorForm.tsx: draftOf, sent
+// and the body of save), read from the form as the Portal sent it: every
+// named item that is no text to show and no kind of card is a field, every
+// value of a card goes back, and a credential that is blank where the Portal
+// said whether one is stored is left out.
+func pageBody(t *testing.T, raw []byte) any {
+	t.Helper()
+	var form struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &form); err != nil {
+		t.Fatal(err)
+	}
+	sent := func(values map[string]any, fields []any, said func(name string) bool) map[string]any {
+		out := map[string]any{}
+		for name, v := range values {
+			secret := false
+			for _, f := range fields {
+				if f := f.(map[string]any); f["name"] == name && f["kind"] == "secret" {
+					secret = true
+				}
+			}
+			if !(secret && v == "" && said(name)) {
+				out[name] = v
+			}
+		}
+		return out
+	}
+	values, rows, fields := map[string]any{}, map[string]any{}, []any{}
+	for _, item := range form.Items {
+		name, _ := item["name"].(string)
+		switch item["kind"] {
+		case "rows":
+			layout, _ := item["fields"].([]any)
+			cards := []any{}
+			for _, r := range item["rows"].([]any) {
+				row := r.(map[string]any)
+				set, _ := row["set"].(map[string]any)
+				held, _ := row["values"].(map[string]any)
+				cards = append(cards, map[string]any{"key": row["key"], "values": sent(held, layout, func(name string) bool { _, ok := set[name]; return ok })})
+			}
+			rows[name] = cards
+		case "note", "heading":
+		default:
+			fields = append(fields, item)
+			values[name] = item["value"]
+			if item["value"] == nil {
+				values[name] = ""
+			}
+		}
+	}
+	body := map[string]any{"rows": rows, "values": sent(values, fields, func(name string) bool {
+		for _, f := range fields {
+			if f := f.(map[string]any); f["name"] == name {
+				_, ok := f["set"]
+				return ok
+			}
+		}
+		return false
+	})}
+	return body
+}
+
+// asJSON is a value as its JSON reads, for comparing what two sides send.
+func asJSON(t *testing.T, v any) string {
+	t.Helper()
+	data, err := json.Marshal(v) // the names of a map in order
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// A save sends the form back as the connector's page does, with the change
+// in it. The page sends every value it was given; the save of a proposal
+// went by the six kinds of field this build lists and by the layout of a
+// card, and left out what was neither: from every card of the connector,
+// which the Portal stores as it is sent.
+func TestASaveSendsBackEveryValueTheFormCameWith(t *testing.T) {
+	a := connectorApp(t)
+	// Every form of the stand-in Portal, with nothing changed.
+	for _, id := range []string{"jira", "confluence", "github", "aws", "heet", "browserstack", "image_analysis", "nexus"} {
+		raw, err := a.ConnectorForm(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := proposalBody(formOf(t, a, id), store.ConnectorProposal{Connector: id}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := asJSON(t, body), asJSON(t, pageBody(t, raw)); got != want {
+			t.Errorf("%s: a save sends\n%s\nand the page\n%s", id, got, want)
+		}
+	}
+
+	// A form with what this build does not list: a field of another kind, of
+	// the connector and of a card, a value of a card that its layout does not
+	// name, and a field that came with no value.
+	raw := []byte(`{"id":"x","title":"X","mode":"custom","managed":false,"editable":true,"items":[
+		{"kind":"toggle","name":"x_enabled","label":"Enabled","value":true},
+		{"kind":"text","name":"x_note","label":"Note"},
+		{"kind":"textarea","name":"x_banner","label":"Banner","value":"hello"},
+		{"kind":"secret","name":"x_key","label":"Key","value":"","set":true},
+		{"kind":"heading","label":"Instances"},
+		{"kind":"rows","name":"x_instances","title":"Instance","fields":[
+			{"kind":"text","name":"name","label":"Name"},
+			{"kind":"text","name":"url","label":"URL"},
+			{"kind":"textarea","name":"certificate","label":"Certificate"},
+			{"kind":"secret","name":"token","label":"Token"}],
+		 "rows":[
+			{"key":{"name":"prod"},"values":{"name":"prod","url":"https://a","certificate":"CERT-A","id":"17","token":""},"set":{"token":true}},
+			{"key":{"name":"stage"},"values":{"name":"stage","url":"https://b","certificate":"CERT-B","id":"18","token":""},"set":{"token":true}}]}]}`)
+	var form connectorForm
+	if err := json.Unmarshal(raw, &form); err != nil {
+		t.Fatal(err)
+	}
+	sends := func(what string, p store.ConnectorProposal, want string) {
+		t.Helper()
+		body, err := proposalBody(form, p, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		var wanted any
+		if err := json.Unmarshal([]byte(want), &wanted); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := asJSON(t, body), asJSON(t, wanted); got != want {
+			t.Errorf("%s: a save sends\n%s\nand not\n%s", what, got, want)
+		}
+	}
+	const values = `"values":{"x_enabled":true,"x_note":"","x_banner":"hello"}`
+	const stage = `{"key":{"name":"stage"},"values":{"name":"stage","url":"https://b","certificate":"CERT-B","id":"18"}}`
+	if got, want := asJSON(t, pageBody(t, raw)), `{"rows":{"x_instances":[{"key":{"name":"prod"},"values":{"certificate":"CERT-A","id":"17","name":"prod","url":"https://a"}},`+
+		`{"key":{"name":"stage"},"values":{"certificate":"CERT-B","id":"18","name":"stage","url":"https://b"}}]},"values":{"x_banner":"hello","x_enabled":true,"x_note":""}}`; got != want {
+		t.Fatalf("the page's rule, as this test has it, gives\n%s", got)
+	}
+	sends("nothing changed", store.ConnectorProposal{}, asJSON(t, pageBody(t, raw)))
+	sends("a card's address", store.ConnectorProposal{List: "x_instances", Card: "prod", Fields: []store.ProposedField{{Name: "url", Kind: "text", Value: "https://new"}}},
+		`{`+values+`,"rows":{"x_instances":[{"key":{"name":"prod"},"values":{"name":"prod","url":"https://new","certificate":"CERT-A","id":"17"}},`+stage+`]}}`)
+	sends("the connector's own switch", store.ConnectorProposal{Fields: []store.ProposedField{{Name: "x_enabled", Kind: "toggle", Value: false}}},
+		`{"values":{"x_enabled":false,"x_note":"","x_banner":"hello"},"rows":{"x_instances":[{"key":{"name":"prod"},"values":{"name":"prod","url":"https://a","certificate":"CERT-A","id":"17"}},`+stage+`]}}`)
+	sends("a new card", store.ConnectorProposal{List: "x_instances", Card: "dev", CardDo: "add", Fields: []store.ProposedField{{Name: "url", Kind: "text", Value: "https://d"}}},
+		`{`+values+`,"rows":{"x_instances":[{"key":{"name":"prod"},"values":{"name":"prod","url":"https://a","certificate":"CERT-A","id":"17"}},`+stage+
+			`,{"key":{},"values":{"name":"dev","url":"https://d","certificate":""}}]}}`)
 }

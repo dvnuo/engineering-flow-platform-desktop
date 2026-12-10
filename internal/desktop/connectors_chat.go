@@ -1178,6 +1178,12 @@ func worseAnswer(first, second portalapi.ConnectorSaved) portalapi.ConnectorSave
 // proposalBody is what a save sends to the Portal: the form as it is now, as
 // the page would send it back, with the proposed change in it. A credential
 // left alone is left out, which keeps what is stored.
+//
+// Every other value goes back as it came, as the connector's page sends it
+// (ConnectorForm.tsx, draftOf and sent): also the value of a field of a kind
+// this build does not know, and a value of a card that the layout does not
+// name. The Portal stores a card as it is sent, so a value left out here
+// would be emptied in every card of the connector, whatever the change was.
 func proposalBody(form connectorForm, p store.ConnectorProposal, typed map[string]string) (map[string]any, error) {
 	type card struct {
 		Key    map[string]any `json:"key"`
@@ -1188,18 +1194,11 @@ func proposalBody(form connectorForm, p store.ConnectorProposal, typed map[strin
 	// is how the member empties it, so those go back as they came.
 	sent := func(fields []formItem, values map[string]any, said func(name string) bool) map[string]any {
 		out := map[string]any{}
-		for _, f := range fields {
-			if !f.isField() {
+		for name, v := range values {
+			if f, known := fieldOf(fields, name); known && f.Kind == "secret" && valueText(v) == "" && said(name) {
 				continue
 			}
-			v, has := values[f.Name]
-			if !has {
-				continue
-			}
-			if f.Kind == "secret" && valueText(v) == "" && said(f.Name) {
-				continue
-			}
-			out[f.Name] = v
+			out[name] = v
 		}
 		return out
 	}
@@ -1224,8 +1223,11 @@ func proposalBody(form connectorForm, p store.ConnectorProposal, typed map[strin
 	values := map[string]any{}
 	stated := map[string]bool{}
 	for _, it := range form.Items {
-		if it.isField() {
+		if it.hasValue() {
 			values[it.Name] = it.Value
+			if it.Value == nil {
+				values[it.Name] = "" // a field the Portal gave no value
+			}
 			stated[it.Name] = it.Set != nil
 		}
 	}
@@ -1233,7 +1235,11 @@ func proposalBody(form connectorForm, p store.ConnectorProposal, typed map[strin
 	for _, list := range form.lists() {
 		cards := []card{}
 		for _, row := range list.Rows {
-			cards = append(cards, card{Key: row.Key, Values: sent(list.Fields, row.Values, func(name string) bool { _, ok := row.Set[name]; return ok })})
+			key := row.Key
+			if key == nil {
+				key = map[string]any{}
+			}
+			cards = append(cards, card{Key: key, Values: sent(list.Fields, row.Values, func(name string) bool { _, ok := row.Set[name]; return ok })})
 		}
 		rows[list.Name] = cards
 	}
@@ -1257,7 +1263,7 @@ func proposalBody(form connectorForm, p store.ConnectorProposal, typed map[strin
 			fresh := map[string]any{}
 			for _, f := range list.Fields {
 				switch {
-				case !f.isField() || f.Kind == "secret":
+				case !f.hasValue() || f.Kind == "secret":
 				case f.Kind == "toggle":
 					fresh[f.Name] = f.Name == "enabled"
 				case f.Kind == "multiselect":
