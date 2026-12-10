@@ -13,6 +13,7 @@ import {
 import type { Key } from '../../i18n';
 import { IconAlert, IconBuilding, IconCheck, IconEdit, IconMore, IconShield, IconUsers, IconX } from '../../icons';
 import { Menu, Modal, Spinner } from '../Common';
+import { nameAmong, shownName } from '../../names';
 
 const close = () => openDialog(null);
 
@@ -43,6 +44,7 @@ function DraftCard({ draft }: { draft: AppDraft }) {
   const t = useT();
   const when = useWhen();
   const trying = useStore((s) => s.trial?.folder === draft.folder && s.trial.busy);
+  const who = useStore((s) => nameAmong(s.agents, draft.agent));
   const items = [
     { label: t('appContinue'), onSelect: () => keepMaking(draft), name: 'draft-continue' },
     ...(draft.appId ? [{ label: t('appManage'), onSelect: () => openDialog({ kind: 'app-manage', id: draft.appId, name: draft.name }), name: 'draft-manage' }] : []),
@@ -59,7 +61,7 @@ function DraftCard({ draft }: { draft: AppDraft }) {
         <div className="panel-title">
           <h1 title={draft.name}>{draft.name}</h1>
           <div className="panel-sub">
-            <span className="app-asks" title={draft.folder}>{t('appMadeWith', { agent: draft.agent, path: draft.path || draft.folder })}</span>
+            <span className="app-asks" title={draft.folder}>{t('appMadeWith', { agent: who, path: draft.path || draft.folder })}</span>
           </div>
         </div>
         <span className="grow" />
@@ -147,7 +149,7 @@ export function NewAppDialog() {
           <label className="field">
             <span>{t('appNewAgent')}</span>
             <select value={agent} onChange={(e) => setAgent(e.target.value)} disabled={busy} data-field="app-agent">
-              {agents.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
+              {agents.map((a) => <option key={a.name} value={a.name}>{shownName(a)}</option>)}
             </select>
           </label>
         </>

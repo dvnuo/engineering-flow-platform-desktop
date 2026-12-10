@@ -1,7 +1,7 @@
 // What an assistant can reach: its MCP servers, and the tools that run on this PC.
 
 import { api, errorText, type ConnectorProposal, type ToolsStatus } from '../api';
-import { fail, noListing, set, state, t, toast, type McpOf, type State } from './core';
+import { fail, noListing, set, shown, state, t, toast, type McpOf, type State } from './core';
 import { asked } from './portal';
 import { mine } from './windows';
 
@@ -104,7 +104,7 @@ export function putProposals(list: ConnectorProposal[]) {
   for (const p of list) {
     if (known.has(p.id) || p.state !== 'proposed') continue;
     const inView = state.view === 'agents' && state.agent === p.agent && state.session === p.session && !!p.session;
-    if (!inView || !mine(p.agent, p.session)) toast(t('connProposalToast', { agent: p.agent }));
+    if (!inView || !mine(p.agent, p.session)) toast(t('connProposalToast', { agent: shown(p.agent) }));
   }
   set({ proposals: list });
 }

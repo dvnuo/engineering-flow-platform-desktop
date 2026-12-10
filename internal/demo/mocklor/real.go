@@ -109,14 +109,18 @@ func serveReal(program, name, workspace string, stderr io.Writer) int {
 	if err := cmd.Start(); err != nil {
 		return fail(err)
 	}
+	unlock := lockState()
 	st := load()
 	sb := st.Sandboxes[name]
 	if sb == nil {
+		unlock()
 		_ = cmd.Process.Kill()
 		return 1
 	}
 	sb.Port = port
-	if err := st.save(); err != nil {
+	err = st.save()
+	unlock()
+	if err != nil {
 		_ = cmd.Process.Kill()
 		return fail(err)
 	}

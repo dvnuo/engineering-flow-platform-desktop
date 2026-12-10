@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"time"
+	"unicode"
 
 	"engineering-flow-platform-spark/internal/chat"
 	"engineering-flow-platform-spark/internal/hosttools"
@@ -24,6 +25,8 @@ import (
 // AgentView is one row of the agent list.
 type AgentView struct {
 	Name      string          `json:"name"`
+	Title     string          `json:"title"`            // what the member calls it; empty when it is shown by its name
+	Titles    []string        `json:"titles,omitempty"` // the display names it had before (titles.go): no new assistant is named so
 	Workspace string          `json:"workspace"`
 	Model     string          `json:"model"`
 	Effort    string          `json:"effort"`  // the thinking level picked; empty for the model's default
@@ -104,20 +107,11 @@ func (a *App) ListAgents() AgentList {
 	managed := map[string]bool{}
 	for _, agent := range st.Agents() {
 		managed[agent.Name] = true
-		view := AgentView{Name: agent.Name, Workspace: agent.Workspace, Model: agent.Model, Effort: agent.Effort, Kit: agent.Kit, Managed: true,
-			Main: agent.Main, MainSession: agent.MainSession,
-			Sandbox: "unknown", State: chat.StateStopped, Fields: map[string]string{}}
+		view := a.viewOf(agent)
 		if sb, ok := state[agent.Name]; ok {
 			view.Sandbox = sb.State
 		} else if known {
 			view.Sandbox = "missing"
-		}
-		a.mu.Lock()
-		h := a.hubs[agent.Name]
-		a.mu.Unlock()
-		if h != nil {
-			status := h.Status()
-			view.State, view.Detail = status.State, status.Detail
 		}
 		out.Agents = append(out.Agents, view)
 	}
@@ -127,6 +121,22 @@ func (a *App) ListAgents() AgentList {
 		}
 	}
 	return out
+}
+
+// viewOf is one managed agent as the list shows it, with how its connection
+// stands; its sandbox is "unknown", as lor was not asked.
+func (a *App) viewOf(agent store.Agent) AgentView {
+	view := AgentView{Name: agent.Name, Title: agent.Title, Titles: agent.Titles, Workspace: agent.Workspace, Model: agent.Model, Effort: agent.Effort, Kit: agent.Kit, Managed: true,
+		Main: agent.Main, MainSession: agent.MainSession,
+		Sandbox: "unknown", State: chat.StateStopped, Fields: map[string]string{}}
+	a.mu.Lock()
+	h := a.hubs[agent.Name]
+	a.mu.Unlock()
+	if h != nil {
+		status := h.Status()
+		view.State, view.Detail = status.State, status.Detail
+	}
+	return view
 }
 
 // within reports whether path is root or inside it.
@@ -241,8 +251,21 @@ func (a *App) folderFree(name, workspace string) error {
 // CreateCommand is the command line that creates the sandbox, for the user to
 // run in a terminal when lor will not create it for the app. There is none
 // for a folder another assistant has: a sandbox made that way is refused when
-// it is added.
+// it is added. An empty name is the one CreateAgent made for the folder last,
+// in the last minutes: lor may have made the sandbox before it failed, and
+// that is the one the member adds or the command starts. With none, it is
+// made from the folder's, as CreateAgent makes it.
 func (a *App) CreateCommand(name, workspace string) string {
+	if strings.TrimSpace(name) == "" {
+		name = a.madeFor(workspace)
+	}
+	if strings.TrimSpace(name) == "" {
+		made, _, err := a.nameForFolder(workspace)
+		if err != nil {
+			return ""
+		}
+		name = made
+	}
 	if a.folderFree(name, workspace) != nil {
 		return ""
 	}
@@ -258,15 +281,23 @@ func (a *App) CreateCommand(name, workspace string) string {
 	return strings.Join(parts, " ")
 }
 
-// CreateAgent makes a new sandbox for a project folder and starts it. choice
-// says where its instructions and skills come from; they are put into the
-// project folder when the agent starts.
-func (a *App) CreateAgent(name, workspace string, choice store.KitChoice) (AgentView, error) {
+// CreateAgent makes a new sandbox for a project folder and starts it. An
+// empty name is made from the folder's name (nameFromFolder). title is what
+// the member calls it (titles.go); left empty with a name made so, it is the
+// folder's name, trimmed, when that is not the name and no assistant or
+// sandbox has it, so the member sees what they typed.
+// choice says where its instructions and skills come from; they are put into
+// the project folder when the agent starts.
+func (a *App) CreateAgent(name, workspace, title string, choice store.KitChoice) (AgentView, error) {
 	name = strings.TrimSpace(name)
-	if !lorica.ValidName(name) {
+	if name != "" && !lorica.ValidName(name) {
 		return AgentView{}, errors.New("the name may use letters, digits, - and _, at most 64 characters")
 	}
 	workspace, err := a.checkWorkspace(workspace)
+	if err != nil {
+		return AgentView{}, err
+	}
+	title, err = cleanTitle(title)
 	if err != nil {
 		return AgentView{}, err
 	}
@@ -275,8 +306,32 @@ func (a *App) CreateAgent(name, workspace string, choice store.KitChoice) (Agent
 		return AgentView{}, err
 	}
 	st := a.data()
-	if _, exists := st.Agent(name); exists {
-		return AgentView{}, fmt.Errorf("an assistant named %q already exists", name)
+	made := name == ""
+	var sandboxes []string
+	if made {
+		if name, sandboxes, err = a.nameForFolder(workspace); err != nil {
+			return AgentView{}, err
+		}
+	} else if title != "" {
+		sandboxes = a.sandboxNames()
+	}
+	if title == name {
+		title = ""
+	}
+	// Left empty, the folder's name as the member typed it, when that is not
+	// the name made of it and it can be one; else none.
+	auto := false
+	if clean, err := cleanTitle(filepath.Base(workspace)); title == "" && made && err == nil && clean != "" && clean != name {
+		title, auto = clean, true
+	}
+	// Nor what another assistant was shown as before: a model told that name
+	// would reach the new one (assistantCalled).
+	if auto && formerlyCalled(st.Agents(), title) != nil {
+		title, auto = "", false
+	}
+	// Checked before anything is made, and again as it is written down.
+	if err := newAgentFree(st.Agents(), sandboxes, name, &title, auto); err != nil {
+		return AgentView{}, err
 	}
 	if err := a.folderFree(name, workspace); err != nil {
 		return AgentView{}, err
@@ -288,23 +343,223 @@ func (a *App) CreateAgent(name, workspace string, choice store.KitChoice) (Agent
 	if err := os.MkdirAll(workspace, 0o755); err != nil {
 		return AgentView{}, err
 	}
+	if made {
+		a.rememberMade(workspace, name)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	if _, err := lor.Create(ctx, lorica.CreateOptions{Name: name, Workspace: workspace}); err != nil {
 		return AgentView{}, err
 	}
-	agent := store.Agent{Name: name, Workspace: workspace, Kit: choice}
-	if err := st.PutAgent(agent); err != nil {
+	sandboxMade(name)
+	// While lor made the sandbox, which takes minutes, another window may
+	// have given another assistant this name or this display name to show.
+	// A display name that is taken now is not kept: the assistant is shown
+	// by its name.
+	agent, err := st.PutAgentChecked(store.Agent{Name: name, Title: title, Workspace: workspace, Kit: choice},
+		func(agent *store.Agent, all []store.Agent) error {
+			if err := newAgentFree(all, sandboxes, agent.Name, &agent.Title, true); err != nil {
+				return fmt.Errorf("the sandbox %s was made but not added as an assistant: %w. It is in the list: add it with Add once that is settled", agent.Name, err)
+			}
+			return nil
+		})
+	if err != nil {
 		return AgentView{}, err
 	}
+	a.forgetMade(workspace)
 	a.refreshMainNote()
 	_ = a.StartAgent(name)
-	return AgentView{Name: name, Workspace: workspace, Kit: choice, Managed: true, Sandbox: "running", State: chat.StateStarting, Fields: map[string]string{}}, nil
+	return AgentView{Name: name, Title: agent.Title, Workspace: workspace, Kit: choice, Managed: true, Sandbox: "running", State: chat.StateStarting, Fields: map[string]string{}}, nil
+}
+
+// sandboxMade is told the name of each sandbox CreateAgent made, before the
+// assistant is written down; a test does something in between.
+var sandboxMade = func(string) {}
+
+// newAgentFree checks a new assistant's name and display name against the
+// assistants there are (all) and the sandboxes lor listed: no assistant may
+// have its name or be shown as it, nor may another be shown as its display
+// name (titleTaken). A display name that is taken is refused, or with drop
+// taken off, so that the assistant is shown by its name.
+func newAgentFree(all []store.Agent, sandboxes []string, name string, title *string, drop bool) error {
+	for _, other := range all {
+		if other.Name == name {
+			return fmt.Errorf("an assistant named %q already exists", name)
+		}
+	}
+	if err := shownAsFree(all, name); err != nil {
+		return err
+	}
+	if *title == "" {
+		return nil
+	}
+	if why := titleTaken(all, sandboxes, name, *title); why != "" {
+		if !drop {
+			return errors.New(why)
+		}
+		*title = ""
+	}
+	return nil
+}
+
+// shownAsFree refuses name for an assistant when another one is shown as
+// that (titles.go): the two would look alike in every list.
+func shownAsFree(all []store.Agent, name string) error {
+	for _, other := range all {
+		if other.Name != name && other.Title != "" && sameName(other.Title, name) {
+			return fmt.Errorf("another assistant is shown as %q; rename that one first, or choose another name", other.Title)
+		}
+	}
+	return nil
+}
+
+// madeName is a name CreateAgent made for a project folder, and when.
+type madeName struct {
+	name string
+	at   time.Time
+}
+
+// madeKept is how long CreateCommand takes the name CreateAgent made for a
+// folder.
+const madeKept = 10 * time.Minute
+
+// madeKey is the key of a project folder among the names made.
+func madeKey(workspace string) string {
+	workspace = filepath.Clean(strings.TrimSpace(workspace))
+	if caselessFolders {
+		return strings.ToLower(workspace)
+	}
+	return workspace
+}
+
+// rememberMade keeps the name CreateAgent made for a folder, before lor is
+// asked to make its sandbox.
+func (a *App) rememberMade(workspace, name string) {
+	a.madeMu.Lock()
+	defer a.madeMu.Unlock()
+	if a.made == nil {
+		a.made = map[string]madeName{}
+	}
+	for key, m := range a.made {
+		if time.Since(m.at) > madeKept {
+			delete(a.made, key)
+		}
+	}
+	a.made[madeKey(workspace)] = madeName{name: name, at: time.Now()}
+}
+
+// forgetMade forgets it once the assistant is made.
+func (a *App) forgetMade(workspace string) {
+	a.madeMu.Lock()
+	defer a.madeMu.Unlock()
+	delete(a.made, madeKey(workspace))
+}
+
+// madeFor is the name CreateAgent made for a folder in the last minutes and
+// did not make an assistant of; "" for none.
+func (a *App) madeFor(workspace string) string {
+	a.madeMu.Lock()
+	m, ok := a.made[madeKey(workspace)]
+	a.madeMu.Unlock()
+	if !ok || time.Since(m.at) > madeKept {
+		return ""
+	}
+	if _, managed := a.data().Agent(m.name); managed {
+		return ""
+	}
+	return m.name
+}
+
+// nameForFolder is the name a new assistant over workspace gets
+// (nameFromFolder), with the names of the sandboxes lor lists: none that an
+// assistant has, that it is shown as or was shown as before, nor that of a
+// sandbox lor has, which must never be taken over. When lor cannot say which
+// it has, no name is made.
+func (a *App) nameForFolder(workspace string) (string, []string, error) {
+	lor := a.lor()
+	if lor.Path == "" {
+		return "", nil, errors.New("lor was not found; set its path in Settings")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	list, err := lor.List(ctx)
+	if err != nil {
+		return "", nil, fmt.Errorf("Spark could not list the sandboxes, so it cannot be sure that a name is free, and makes none; trying again usually works (lor ls: %w)", err)
+	}
+	var taken, sandboxes []string
+	for _, agent := range a.data().Agents() {
+		taken = append(append(taken, agent.Name, agent.Title), agent.Titles...)
+	}
+	for _, sb := range list {
+		sandboxes = append(sandboxes, sb.Name)
+	}
+	name, err := nameFromFolder(filepath.Base(filepath.Clean(workspace)), append(taken, sandboxes...))
+	return name, sandboxes, err
+}
+
+// folderNameRoom is how long the part of a name made of a folder's name may
+// be: room is left for a number after it (-999) within lor's 64 characters.
+const folderNameRoom = 64 - len("-999")
+
+// lorAgentType is the agent lor runs, which `lor run opencode` takes as a
+// word: a sandbox of that name would be taken for it.
+const lorAgentType = "opencode"
+
+// reservedName says whether no assistant is named so: a name Windows keeps
+// for a device (the cache keeps a folder for each assistant), or lor's agent
+// type.
+func reservedName(name string) bool {
+	return store.DeviceName(name) || strings.EqualFold(name, lorAgentType)
+}
+
+// nameFromFolder makes a new assistant's name of its project folder's name:
+// ASCII letters, digits, - and _ are kept, each run of anything else (spaces,
+// dots, Chinese) is one -, there is no - at either end, and it is cut to
+// leave room for a number; "assistant" when nothing is left. A name in taken
+// (as nameKey compares them), or a reserved one, gets -2, -3 and so on until
+// it is not. The page makes it the same way (nameFromFolder in
+// frontend/src/names.ts).
+func nameFromFolder(folder string, taken []string) (string, error) {
+	var b strings.Builder
+	dash := false
+	for _, r := range folder {
+		if r < 128 && (r == '-' || r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)) {
+			b.WriteRune(r)
+			dash = false
+		} else if !dash {
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	base := strings.Trim(b.String(), "-")
+	if len(base) > folderNameRoom {
+		base = strings.TrimRight(base[:folderNameRoom], "-")
+	}
+	if base == "" {
+		base = "assistant"
+	}
+	used := map[string]bool{}
+	for _, name := range taken {
+		if name != "" {
+			used[nameKey(name)] = true
+		}
+	}
+	for n := 1; n <= 999; n++ {
+		name := base
+		if n > 1 {
+			name = fmt.Sprintf("%s-%d", base, n)
+		}
+		if !used[nameKey(name)] && !reservedName(name) {
+			return name, nil
+		}
+	}
+	return "", fmt.Errorf("every name made of %q is taken", folder)
 }
 
 // AdoptAgent takes over a sandbox that exists already. The folder the user
 // names is checked against the sandbox: a file written there on this machine
-// has to be readable at /workspace inside it.
+// has to be readable at /workspace inside it. A sandbox named as another
+// assistant is shown is refused: the two would look alike in every list.
 func (a *App) AdoptAgent(name, workspace string) (AgentView, error) {
 	name = strings.TrimSpace(name)
 	if !lorica.ValidName(name) {
@@ -313,6 +568,9 @@ func (a *App) AdoptAgent(name, workspace string) (AgentView, error) {
 	workspace = filepath.Clean(strings.TrimSpace(workspace))
 	if info, err := os.Stat(workspace); err != nil || !info.IsDir() || !filepath.IsAbs(workspace) {
 		return AgentView{}, fmt.Errorf("%s is not a folder", workspace)
+	}
+	if err := shownAsFree(a.data().Agents(), name); err != nil {
+		return AgentView{}, err
 	}
 	// Before the mark below is written: the folder may be another assistant's.
 	if err := a.folderFree(name, workspace); err != nil {
@@ -349,7 +607,9 @@ func (a *App) AdoptAgent(name, workspace string) (AgentView, error) {
 	if strings.TrimSpace(seen) != token {
 		return AgentView{}, fmt.Errorf("%s is not the project folder of sandbox %s", workspace, name)
 	}
-	if err := a.data().PutAgent(store.Agent{Name: name, Workspace: workspace}); err != nil {
+	if _, err := a.data().PutAgentChecked(store.Agent{Name: name, Workspace: workspace}, func(_ *store.Agent, all []store.Agent) error {
+		return shownAsFree(all, name)
+	}); err != nil {
 		return AgentView{}, err
 	}
 	a.refreshMainNote()
@@ -432,16 +692,17 @@ func (a *App) RemoveAgent(name string, deleteSandbox bool) error {
 }
 
 // evAgentChoice tells every page, the main window's and those of the windows
-// of one conversation, that the model or thinking level of an agent changed,
-// whichever window changed it.
+// of one conversation, that the model, the thinking level or the display name
+// of an agent changed, whichever window changed it.
 const evAgentChoice = "agent:choice"
 
 // AgentChoice is what evAgentChoice says: the agent, and what changed; a
-// field left out did not.
+// field left out did not. Title is its display name (titles.go).
 type AgentChoice struct {
 	Name   string  `json:"name"`
 	Model  *string `json:"model,omitempty"`
 	Effort *string `json:"effort,omitempty"`
+	Title  *string `json:"title,omitempty"`
 }
 
 // SetAgentModel remembers the model the user picked for an agent.

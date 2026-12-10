@@ -13,6 +13,7 @@ import { effortOf } from './models';
 import { dropFromOrder } from './order';
 import { turnEnded } from './windows';
 import { queueAtTurnEnd, queueBack, turnStopping } from './queue';
+import { errandEvent } from '../errandEvents';
 
 let findNonce = 0;
 
@@ -97,7 +98,7 @@ const said = (m: Message) => m.parts.filter((part) => part.type === 'text').map(
 function settle(pending: Pending[], messages: Message[]): Pending[] {
   const open = (p: Pending) => !!p.sent && !p.error;
   if (!pending.some(open)) return pending;
-  const echoes = messages.filter((m) => m.role === 'user' && !m.parts.some((part) => part.type === 'note'));
+  const echoes = messages.filter((m) => m.role === 'user' && !errandEvent(m));
   const taken = new Set<string>();
   const echoOf = new Map<string, string>();
   const free = (p: Pending, m: Message) => m.id > p.afterId && !taken.has(m.id) && !p.others?.includes(m.id);

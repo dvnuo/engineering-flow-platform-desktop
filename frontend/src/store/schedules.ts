@@ -3,7 +3,7 @@
 
 import { api, errorText, type ScheduledAppView, type ScheduleInput, type ScheduleList, type ScheduleView } from '../api';
 import { selectAgent } from './agents';
-import { agentOf, fail, set, state, t, toast } from './core';
+import { agentOf, fail, set, shown, state, t, toast } from './core';
 import { mine } from './windows';
 
 export async function loadSchedules() {
@@ -97,7 +97,7 @@ export function onProposed(p: { agent: string; session: string; id: string }) {
   // With no conversation known, Spark's own notification has told the member.
   if (state.single || !p.session) return;
   const inView = state.view === 'agents' && state.agent === p.agent && state.session === p.session && !!p.session;
-  if (!inView || !mine(p.agent, p.session)) toast(t('scheduleProposedToast', { agent: p.agent }));
+  if (!inView || !mine(p.agent, p.session)) toast(t('scheduleProposedToast', { agent: shown(p.agent) }));
 }
 
 export async function removeSchedule(id: string): Promise<boolean> {

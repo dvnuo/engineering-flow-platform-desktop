@@ -9,6 +9,7 @@ import { agentOf, fail, getState, loadKit, openDialog, saveKit, useStore, useT, 
 import { IconAlert } from '../../icons';
 import { Clamp, Modal, Spinner } from '../Common';
 import { stateLabel } from './Sidebar';
+import { fixedName, shownName } from '../../names';
 
 export const noKit: KitChoice = { kind: '' };
 
@@ -136,7 +137,7 @@ export function KitDialog({ dialog }: { dialog: Extract<Dialog, { kind: 'kit' }>
 
   return (
     <Modal
-      title={t('kitTitle', { name: dialog.name })} onClose={close} wide className="kit-dialog"
+      title={t('kitTitle', { name: agent ? shownName(agent) : dialog.name })} onClose={close} wide className="kit-dialog"
       footer={
         <>
           {busy && <span className="foot-note"><Spinner /> {t('startingKit')}</span>}
@@ -151,6 +152,7 @@ export function KitDialog({ dialog }: { dialog: Extract<Dialog, { kind: 'kit' }>
         </>
       }
     >
+      {agent && fixedName(agent) && <p className="lead" data-fixed-name>{t('agentFixedIs', { name: dialog.name })}</p>}
       <KitPicker value={current} onChange={setChoice} disabled={busy} saved={saved} />
       {error && <div className="callout error selectable"><IconAlert size={16} /><div>{error}</div></div>}
 

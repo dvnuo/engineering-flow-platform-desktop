@@ -2114,14 +2114,15 @@ func (h *Hub) SendFor(by string, alone bool, sessionID, text, model, variant str
 // is the message, and body goes with it for the model to read, folded under
 // the message in the conversation, under title (opencode.NoteParts). It is
 // never read as a slash command. by says at whose word it is sent, as for
-// SendFor; it joins a turn that runs.
-func (h *Hub) SendNote(by, sessionID, title, shown, body, model, variant string) error {
+// SendFor; it joins a turn that runs. mark, when there is one, says which
+// errand's end the message tells, for the conversation to draw it so.
+func (h *Hub) SendNote(by, sessionID string, mark *opencode.ErrandMark, title, shown, body, model, variant string) error {
 	ctx, cancel, err := h.request()
 	if err != nil {
 		return err
 	}
 	defer cancel()
-	return h.prompt(ctx, sessionID, by, false, opencode.NoteParts(title, shown, body), model, variant)
+	return h.prompt(ctx, sessionID, by, false, opencode.NoteParts(title, shown, body, mark), model, variant)
 }
 
 // prompt sends a message's parts. A message sent while a turn runs joins it:
