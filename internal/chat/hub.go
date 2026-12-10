@@ -368,6 +368,7 @@ type Hub struct {
 	haveCmds    bool
 	streaming   bool            // an event has arrived on this connection
 	listed      bool            // tops holds the server's list, read on this connection
+	blind       bool            // which conversations are in a turn has not been read on this connection (lookAtTurns)
 	fetching    bool            // conversations are being fetched for the search
 	unfetched   map[string]bool // conversations the server would not give for the search
 
@@ -408,6 +409,7 @@ func (h *Hub) reset() {
 	h.settled = map[string]bool{}
 	h.commands, h.haveCmds = nil, false
 	h.streaming, h.listed = false, false
+	h.blind = true
 	h.unfetched = map[string]bool{}
 }
 
@@ -993,38 +995,63 @@ func (h *Hub) bringUp(ctx context.Context) error {
 		h.setKitPending(stale && kitOf(h.started()) != kitOf(mark))
 	}
 
-	// Not fatal: the event stream and the UI's own requests fill these in.
-	sync, cancel := context.WithTimeout(ctx, 30*time.Second)
+	// Not fatal: the event stream and the UI's own requests fill these in,
+	// and the reconcile loop looks again.
+	h.lookAtTurns(ctx, false)
+	return nil
+}
+
+// lookAtTurns asks the server which conversations it has and which of them
+// are in a turn. A turn found running that was not begun from here is one
+// nobody began from here (Standing.Shared), and what it waits for is shown
+// again. Until both answers have come in, the connection is blind: a message
+// sent then may join a turn that runs already, so the turn it begins is not
+// taken for one at its word alone. tell says the UI is to hear of a
+// conversation found in a turn.
+func (h *Hub) lookAtTurns(ctx context.Context, tell bool) {
+	look, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if list, err := h.oc.Sessions(sync); err == nil {
+	list, listErr := h.oc.Sessions(look)
+	if listErr == nil {
 		h.rememberSessions(list)
 	}
-	if busy, err := h.oc.Busy(sync); err == nil {
-		h.mu.Lock()
-		for id := range busy {
-			if _, top := h.tops[id]; top {
-				s := h.sess(id)
-				if !s.busy {
-					s.shared = true // a turn nobody began from here
-				}
-				s.busy, s.touched = true, time.Now()
+	busy, err := h.oc.Busy(look)
+	if err != nil {
+		return
+	}
+	var found []string
+	h.mu.Lock()
+	for id := range busy {
+		if _, top := h.tops[id]; top {
+			s := h.sess(id)
+			if !s.busy {
+				s.shared = true // a turn nobody began from here
+				found = append(found, id)
 			}
+			s.busy, s.touched = true, time.Now()
 		}
-		h.mu.Unlock()
-		// A turn that was waiting for the member when the connection ended is
-		// waiting still: what it asked is shown again at once.
-		if len(busy) > 0 {
-			for _, p := range h.oc.PendingPermissions(sync) {
-				h.addPermission(ctx, p)
-			}
-			if questions, ok := h.oc.PendingQuestions(sync); ok {
-				for _, q := range questions {
-					h.addQuestion(ctx, q)
-				}
+	}
+	if listErr == nil {
+		h.blind = false
+	}
+	h.mu.Unlock()
+	if tell {
+		for _, id := range found {
+			h.emit(EvStatus, SessionStatus{Agent: h.name, SessionID: id, Busy: true})
+		}
+	}
+	// A turn that was waiting for the member when the connection ended is
+	// waiting still: what it asked is shown again at once.
+	if len(busy) > 0 {
+		for _, p := range h.oc.PendingPermissions(look) {
+			h.addPermission(ctx, p)
+		}
+		if questions, ok := h.oc.PendingQuestions(look); ok {
+			for _, q := range questions {
+				h.addQuestion(ctx, q)
 			}
 		}
 	}
-	return nil
 }
 
 // wake makes sure the sandbox runs and answers. A stopped one is started the
@@ -1747,6 +1774,12 @@ func (h *Hub) reconcileLoop(ctx context.Context) {
 		case <-tick.C:
 		}
 		h.mu.Lock()
+		blind := h.blind
+		h.mu.Unlock()
+		if blind { // the look when connecting did not get its answers
+			h.lookAtTurns(ctx, true)
+		}
+		h.mu.Lock()
 		// Not one event so far means the stream is not getting through, and
 		// asking is the only way to follow a turn: ask every second.
 		quietAfter, pace := h.QuietAfter, h.ReconcileEvery
@@ -1837,7 +1870,9 @@ var ErrInTurn = errors.New("the conversation is in a turn")
 // the turn that runs. One that has to start a turn of its own (alone) is
 // refused then, and where the conversation waits for the member, with
 // nothing changed: checking and marking are one step, so of two such
-// messages sent at once only one begins a turn.
+// messages sent at once only one begins a turn. While the connection is
+// blind (lookAtTurns), a turn that seems to begin may be one that runs
+// already, and is not taken for one at by's word alone.
 func (h *Hub) begin(sessionID, by string, alone bool) (turn int, running bool, err error) {
 	h.mu.Lock()
 	s := h.sess(sessionID)
@@ -1847,7 +1882,7 @@ func (h *Hub) begin(sessionID, by string, alone bool) (turn int, running bool, e
 		return 0, running, ErrInTurn
 	}
 	if !running {
-		s.shared = false
+		s.shared = h.blind
 	} else if s.by != by {
 		s.shared = true
 	}

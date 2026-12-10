@@ -391,6 +391,17 @@ func curl(sb *sandbox, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	rest, ok := strings.CutPrefix(url, "http://127.0.0.1:4096")
+	// MOCKLOR_CURL_FAILS names requests that time out, as "GET /session/status"
+	// separated by commas, the path without its query: a server, or a lor,
+	// that does not answer one request in time.
+	if path, _, _ := strings.Cut(rest, "?"); ok && os.Getenv("MOCKLOR_CURL_FAILS") != "" {
+		for _, failing := range strings.Split(os.Getenv("MOCKLOR_CURL_FAILS"), ",") {
+			if strings.TrimSpace(failing) == method+" "+path {
+				fmt.Fprintln(stderr, "curl: (28) Operation timed out")
+				return 28
+			}
+		}
+	}
 	if !ok || sb.Port == 0 {
 		fmt.Fprintln(stderr, "curl: (7) Failed to connect to 127.0.0.1 port 4096: Connection refused")
 		return 7
