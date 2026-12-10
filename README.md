@@ -2417,7 +2417,7 @@ a part the conversation does not show reaches it and comes back with its
 mark and metadata, and that a message sent while a turn runs is taken and
 answered. It is not part of `go test`: run it when the OpenCode in the
 sandbox image changes.
-Thirteen tests put a real OpenCode under the app's own Go side, and are skipped
+Fourteen tests put a real OpenCode under the app's own Go side, and are skipped
 without one (`SPARK_E2E_OPENCODE=<path to opencode>`). With it, the stand-in
 lor starts a real `opencode serve` for a sandbox where it otherwise starts
 the stand-in OpenCode (`internal/demo/mocklor/real.go`): in the sandbox's
@@ -2472,7 +2472,8 @@ not in a conversation made for a main assistant.
 with a sum in dollars, a command between backticks and both kinds of
 quotes in them, arrive as written when the model's shell gives them on
 standard input, and changed when it gives the same words in double quotes.
-The other four are about what no test of the code can show: whether the
+One more is named with what it is for (`SPARK_E2E_KIT`, below). The other
+four are about what no test of the code can show: whether the
 note makes a model behave as a main assistant. Two play a few cases from
 end to end, with a model for every assistant
 (`internal/desktop/mainassistant_cases_test.go`); two play many talks with
@@ -3803,7 +3804,7 @@ an errand from the brief to the reply folded under Spark's message, an
 errand that waits answered from the main conversation, a note kept by the
 assistant and one written and forgotten by the member, the three
 languages), and against OpenCode 1.19.6 from npm on Linux:
-`tools/e2e/opencode.mjs` held, and so did the thirteen tests that put it
+`tools/e2e/opencode.mjs` held, and so did the fourteen tests that put it
 under the Go side (see Tests). That shows the parts are joined as meant,
 with the OpenCode they are meant for.
 
