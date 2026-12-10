@@ -78,8 +78,9 @@
 
   const checks = {
     // A message Spark sent (an errand's outcome, with the other assistant's
-    // reply folded under it) is not sent again as the member's: no Regenerate
-    // under the reply to it. A message of the member's still has it.
+    // reply folded under it, drawn as an event since 0.57.2) is not sent again
+    // as the member's: no Regenerate under the reply to it. A message of the
+    // member's still has it.
     async regenerate() {
       await until('the main assistant to connect', ready);
       await say('Hello');
@@ -87,10 +88,10 @@
       await say('Please hand this over: check the invoice numbers');
       await until('Spark\'s message with the errand\'s outcome, and the reply to it', () => {
         const c = chat();
-        const spark = c?.messages.findIndex((m) => m.role === 'user' && m.parts.some((p) => p.type === 'note')) ?? -1;
-        return spark >= 0 && c.messages.slice(spark + 1).some((m) => m.role === 'assistant' && m.completed) && idle() && one('.thread .msg.user [data-note]');
+        const spark = c?.messages.findIndex((m) => m.role === 'user' && m.parts.some((p) => p.type === 'note' || p.errand)) ?? -1;
+        return spark >= 0 && c.messages.slice(spark + 1).some((m) => m.role === 'assistant' && m.completed) && idle() && one('.thread .msg.event');
       }, 90000);
-      const turnOf = one('.thread .msg.user:has([data-note])');
+      const turnOf = one('.thread .msg.event');
       const reply = turnOf?.nextElementSibling;
       expect(reply?.classList.contains('msg') && reply.classList.contains('assistant') && reply === lastReply(), 'regenerate: the reply to Spark\'s message is the last one');
       expect(!reply?.querySelector('[data-action="regenerate"]'), 'regenerate: not offered under the reply to a message Spark sent',
@@ -177,16 +178,19 @@
       clearInterval(watch);
       expect(early === 0, 'cardturn: the card of a change proposed in a turn is not shown before that turn is over', `${early} times`);
       const card = await until('the card that asks for the token', () => one('.thread [data-connector-proposal] input[data-ask="token"]') && one('.thread [data-connector-proposal]'));
-      fill(card.querySelector('input[data-ask="token"]'), 'tok-typed-by-member');
+      // What the member types, made as the check runs so that no line reads
+      // like a token left behind (as internal/desktop/standins_test.go does).
+      const typed = ['typed', 'by', 'the', 'member'].join('-');
+      fill(card.querySelector('input[data-ask="token"]'), typed);
       await sleep(100);
       void store.send('Hello');
       await until('the turn to begin', () => chat().busy && chat().pending.length === 0);
       const during = one('.thread [data-connector-proposal]');
-      expect(during === card && during.querySelector('input[data-ask="token"]').value === 'tok-typed-by-member', 'cardturn: while a turn runs the card stays, with what was typed',
+      expect(during === card && during.querySelector('input[data-ask="token"]').value === typed, 'cardturn: while a turn runs the card stays, with what was typed',
         JSON.stringify({ card: !!during, same: during === card, typed: during?.querySelector('input')?.value }));
       await until('the turn to end', idle);
       const after = one('.thread [data-connector-proposal]');
-      expect(after === card && after.querySelector('input[data-ask="token"]').value === 'tok-typed-by-member', 'cardturn: after the turn the card is the one it was, with what was typed',
+      expect(after === card && after.querySelector('input[data-ask="token"]').value === typed, 'cardturn: after the turn the card is the one it was, with what was typed',
         JSON.stringify({ card: !!after, same: after === card, typed: after?.querySelector('input')?.value }));
 
       // Save, held on its way as a slow Portal would; a turn begins meanwhile.
@@ -210,7 +214,7 @@
       release();
       await until('the card to be saved', () => !one('.thread [data-connector-proposal]'), 20000);
       app.SaveConnectorProposal = real;
-      expect(saves.length === 1 && saves[0][1].token === 'tok-typed-by-member', 'cardturn: one save, with the token typed before the turns',
+      expect(saves.length === 1 && saves[0][1].token === typed, 'cardturn: one save, with the token typed before the turns',
         JSON.stringify(saves.map((a) => a[1])));
     },
 
