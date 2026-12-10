@@ -32,6 +32,8 @@
   };
   const quote = () => document.querySelector('[data-action="quote-selection"]');
   const area = () => document.querySelector('.composer textarea');
+  // What is quoted is kept beside the message, as cards above its box.
+  const cards = () => [...document.querySelectorAll('.composer .quoted-text')].map((el) => el.textContent);
   try {
     await until('app', () => document.querySelector('.app'));
     const session = await until('seeded session', () => document.querySelector('.session'));
@@ -48,9 +50,8 @@
     quote().dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
     quote().click();
     await settle();
-    expect(area().value.startsWith('My existing question\n\n> '), 'existing draft is preserved');
-    expect(area().value.includes(text.textContent.trim()), 'selected content is inserted');
-    expect(area().value.endsWith('\n\n'), 'composer has space for a follow-up');
+    expect(area().value === 'My existing question', 'existing draft is preserved, and takes no quote mark');
+    expect(cards().length === 1 && cards()[0].includes(text.textContent.trim()), 'selected content is quoted beside the box');
     expect(document.activeElement === area(), 'composer receives focus');
     expect(document.querySelectorAll('.msg.user').length === before, 'Quote does not send');
     expect(!quote(), 'Quote dismisses after insertion');
@@ -64,8 +65,13 @@
     await until('multi-line Quote', quote);
     quote().click();
     await settle();
-    expect(area().value.includes('> First line\n') && area().value.includes('> Second line'), 'paragraphs remain separate quoted lines');
-    expect(!area().value.includes('hidden text') && !area().value.includes('Copy control'), 'hidden text and controls are omitted');
+    const both = cards()[cards().length - 1] || '';
+    expect(cards().length === 2 && /First line\s+Second line/.test(both), 'paragraphs are quoted together, apart');
+    expect(!both.includes('hidden text') && !both.includes('Copy control'), 'hidden text and controls are omitted');
+    expect(area().value === 'My existing question', 'the box still has only what was typed');
+    document.querySelectorAll('.composer [data-action="quote-remove"]')[1].click();
+    await settle();
+    expect(cards().length === 1 && !cards()[0].includes('Second line'), 'a quote is taken off with its cross');
     fixture.remove();
 
     await pick(text, text, true);
@@ -101,10 +107,10 @@
       last[1].click();
       await settle();
       expect(!quote(), 'session switch dismisses Quote');
-      expect(!area().value.includes('My existing question'), 'drafts stay isolated between sessions');
+      expect(!area().value.includes('My existing question') && cards().length === 0, 'drafts stay isolated between sessions');
       session.click();
       await settle();
-      expect(area().value.startsWith('My existing question'), 'original session keeps its draft');
+      expect(area().value.startsWith('My existing question') && cards().length === 1, 'original session keeps its draft and its quote');
     }
     report('DONE');
   } catch (error) { report('FAILED ' + error.message); }

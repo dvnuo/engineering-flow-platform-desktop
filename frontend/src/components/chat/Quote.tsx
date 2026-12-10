@@ -1,9 +1,63 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { chatKey, emptyDraft, getState, setDraft, focusComposer, useStore, useT } from '../../store';
-import { appendQuote, responseSelection } from './responseSelection';
+import { IconQuote, IconX } from '../../icons';
+import { withQuote } from '../../quotes';
+import { responseSelection } from './responseSelection';
 
 /**
- * Words selected in a reply can be quoted into the message box. They are
+ * Words quoted from a reply, beside a message: two lines of them, and all of
+ * them on a click when there are more. Beside a message that is being written
+ * they can be taken off.
+ */
+export function Quoted({ text, onRemove }: { text: string; onRemove?: () => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [more, setMore] = useState(false); // the two lines do not show all of it
+  const words = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = words.current;
+    if (!el || open) return;
+    const measure = () => setMore(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [open, text]);
+  // Folded, its lines are joined: one of several lines opens too, to show them as they are.
+  const folds = more || open || text.includes('\n');
+  const toggle = () => {
+    // The click that ends a selection of these words is not one on the quote.
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed && words.current?.contains(selection.anchorNode)) return;
+    setOpen(!open);
+  };
+  return (
+    <div className={`quoted${open ? ' open' : ''}`} data-quoted="">
+      <IconQuote size={14} />
+      <div
+        ref={words} className="quoted-text" role={folds ? 'button' : undefined} tabIndex={folds ? 0 : undefined}
+        aria-expanded={folds ? open : undefined} title={folds ? t(open ? 'quoteLess' : 'quoteMore') : undefined}
+        onClick={folds ? toggle : undefined}
+        onKeyDown={folds ? (e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          setOpen(!open);
+        } : undefined}
+      >
+        {open ? text : text.replace(/\s+/g, ' ').trim()}
+      </div>
+      {onRemove && (
+        <button type="button" className="chip-x" data-action="quote-remove" title={t('delete')} aria-label={t('delete')} onClick={onRemove}>
+          <IconX size={13} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Words selected in a reply can be quoted: they are put beside the message
+ * that is being written, above its box, and go with it. They are
  * captured before focus or a streaming render can replace them. onHold says
  * when the view has to stay where it is (a selection is being made, or is
  * there) and when it no longer has to.
@@ -100,7 +154,9 @@ export function QuoteSelection({ root, onHold }: { root: RefObject<HTMLDivElemen
     if (s.agent !== picked.agent || s.session !== picked.session || s.dialog) { setPicked(null); return; }
     const key = chatKey(picked.agent, picked.session);
     const draft = s.drafts[key] ?? emptyDraft;
-    setDraft(key, { ...draft, text: appendQuote(draft.text, picked.text) });
+    // Words that are quoted already are not quoted again, and make no step to undo.
+    const quotes = withQuote(draft.quotes, picked.text);
+    if (quotes.length !== (draft.quotes ?? []).length) setDraft(key, { ...draft, quotes });
     dismissed.current = true;
     setPicked(null);
     window.getSelection()?.removeAllRanges();

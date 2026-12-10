@@ -25,6 +25,7 @@ export interface Queued {
   text: string;
   files: Attachment[];
   pastes: import('../pastedText').PastedText[];
+  quotes: string[];
 }
 
 export interface Chat {
@@ -45,6 +46,7 @@ export interface Draft {
   text: string;
   files: Attachment[];
   pastes?: import('../pastedText').PastedText[];
+  quotes?: string[]; // words quoted from a reply: beside the message, not in it
 }
 
 export interface SessionsOf {

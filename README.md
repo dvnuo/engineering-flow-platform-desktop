@@ -289,12 +289,22 @@ people know:
   stream delivers, and what appears or opens comes in with a short motion
   (none with animation effects turned off in Windows).
 - **Quoting a reply.** Words selected in a reply get a **Quote in reply**
-  button over them. It puts them at the end of what is being written as a
-  quotation (`> ` before each line), with the caret under it. Only the words
-  and code of one reply are quoted: not its steps, its buttons or a diagram,
-  and not a selection that runs into another message. While words are being
-  selected the view stays where it is though the reply is still being
-  written; a click that selects nothing changes nothing.
+  button over them. It puts them beside the message that is being written,
+  as a card above its box, as Claude does: two lines of them, all of them on
+  a click, and a cross that takes them off. The box keeps only what is
+  typed. More can be quoted, each once, and `Ctrl+Z` takes the last back.
+  They go with the message as Markdown quotes (`> ` before each line) before
+  its words, or after them when the message is a command, which has to begin
+  the message to be run; nothing else is sent than before. A sent message
+  shows them as quoted blocks of its own, two lines each until clicked. A
+  message that is taken back (edited, brought back with `↑`, one that waits
+  for the turn's end, forked) has them as cards again: the quotes a message
+  begins with are read as such, also where they were typed by hand, and a
+  quote among the words stays among them. Only the words and code of one
+  reply are quoted: not its steps, its buttons or a diagram, and not a
+  selection that runs into another message. While words are being selected
+  the view stays where it is though the reply is still being written; a
+  click that selects nothing changes nothing.
 - **Pictures.** A picture attached to a message or pasted into it shows as a
   small picture in the message, and so does a picture a reply shows from the
   project folder; a click opens it full size, where two buttons copy the
@@ -1629,7 +1639,7 @@ skills is replaced, when no conversation is busy.
 | `internal/desktop/files.go`, `internal/desktop/terminal.go`, `internal/terminal` | the Files and Terminal tabs: a folder of the project as the tree lists it, and the shell in the sandbox (the helper `terminal.py` and the lines it speaks) |
 | `internal/desktop/preview.go`, `internal/apps/preview.go`, `internal/sheet` | the Preview tab: what it is given of a file, pages and PDFs served to its frame by the apps' loopback server, and Excel workbooks read with the standard library |
 | `internal/desktop/take.go`, `internal/clipboard`, `frontend/src/store/take.ts`, `frontend/src/clipboard.ts`, `frontend/src/pictures.ts` | taking what the panel shows to this computer: a copy saved where the member says, a file and a picture on the clipboard as Windows and macOS keep them, and in the page the ways to copy each kind and an SVG drawn as a PNG |
-| `frontend/src/pastedText.ts`, `frontend/src/components/chat/PastedText.tsx`, `Quote.tsx`, `responseSelection.ts`, `typing.ts` | a long pasted text: how it travels in a message's text, its chip and its editor in the Preview tab; quoting the words selected in a reply; the undo steps of what is being written and where the caret goes after one |
+| `frontend/src/pastedText.ts`, `frontend/src/quotes.ts`, `frontend/src/components/chat/PastedText.tsx`, `Quote.tsx`, `responseSelection.ts`, `typing.ts` | a long pasted text: how it travels in a message's text, its chip and its editor in the Preview tab; quoting the words selected in a reply: how quotes travel with a message and are read back from one, and their card; the undo steps of what is being written and where the caret goes after one |
 | `internal/lorica` | running `lor`: list, create, start, stop, remove, exec |
 | `internal/opencode` | OpenCode's HTTP API and event stream, over a `lor exec` runner |
 | `internal/chat` | one hub per agent: connect, sessions, messages, permissions, questions, the agent's instructions and skills, recovery |
@@ -1924,18 +1934,20 @@ on the clipboard of the computer it runs on.
 
 `-Script tools\smoke\quote-paste.js` quotes a reply and pastes a long text,
 from the page through Go and the stand-in OpenCode and back. Words of a
-reply are selected and the Quote button puts them into the box as a
-quotation. A text of 400 lines with Windows' line ends is pasted: it must
+reply are selected and the Quote button puts them on a card above the box,
+which stays empty. A text of 400 lines with Windows' line ends is pasted: it must
 become a chip and leave the box as it was, go with `Ctrl+Z` and come back
 with `Ctrl+Y`, open in the Preview tab whole, be changed there, and be saved
 as a file of exactly its bytes. The message is sent, and what comes back
-from the server must show the quotation and the chip with no frame in
-sight; the chip must open the text as it was sent, to the character, to
-read only, and from there go beside the next message. Last, `/review` is
-sent with a pasted text as its only words, and its message must show the
-command and the chip.
+from the server must show the quotation as a block of its own, with no
+`> ` and no frame in sight, and the chip; the chip must open the text as it
+was sent, to the character, to read only, and from there go beside the next
+message. The up arrow must give the message back with its card, its chip
+and its words. Last, `/review` is sent with a quote beside it, which Go
+must still run as the command, and with a pasted text as its only words:
+each message must show the command and what was beside it.
 
-Three checks of the same run without the app. `tools/smoke/quote.js` and
+Four checks of the same run without the app. `tools/smoke/quote.js` and
 `tools/smoke/pasted-text.js` run in the page against its own stand-in: with
 `npm run dev` open in a browser, `await import('/@fs/<the repository>/tools/smoke/quote.js')`
 in the console (the second reads the page's own modules, so it runs nowhere
@@ -1944,7 +1956,11 @@ not expect it; each prints a PASS line for every thing it checked and ends
 with DONE, in the console and in the page's title. `node --test
 tools/smoke/pasted-text.test.mjs` (Node 24, which reads TypeScript) checks
 how a pasted text travels in a message's text: nested frames, line ends and
-spaces kept, a broken frame left as plain words.
+spaces kept, a broken frame left as plain words. `node --test
+tools/smoke/quotes.test.mjs` checks how quotes travel with a message and are
+read back from one: before the words, after a command's, a quote within a
+quote, what 0.49.0 wrote into the box, and a quote that was typed left among
+the words.
 
 `-Script tools\smoke\queue.js` sends messages while a turn runs. Three are
 sent while the assistant answers: none may go, each must wait above the box.
@@ -2141,6 +2157,15 @@ chip again (the stand-in does; if a real one changes line ends or spaces the
 text shows as plain words with its frame), a real paste from the clipboard
 and a real input method (the script and the checks make the events), a
 selection made with a real pointer while a reply is written, a Mac.
+
+Quotes as cards (0.51.0) ran in the page against its stand-in (a card, the
+same words twice, a long one opened and folded, undo, the bubble, the edit
+box, the up arrow, the line of waiting messages, a command with a quote)
+and in the built app on Windows in demo mode (`tools\smoke\quote-paste.js`).
+Not tried: a real OpenCode, which must give a message back as sent for its
+quotes to be told again (one that changes the blank line after a quote
+leaves it among the words, as before 0.51.0), the three languages' labels
+beyond their text, a Mac.
 
 Messages that wait for the turn's end (0.50.0) ran in the page against its
 stand-in (the three languages, what waits with a pasted text beside it) and
