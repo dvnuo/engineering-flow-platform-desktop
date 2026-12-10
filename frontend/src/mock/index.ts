@@ -357,11 +357,11 @@ function newConversation(agent: string, title: string): Conversation {
   return c;
 }
 
-/** The main assistant's one conversation, made when there is none; it is called after the assistant. */
+/** The main assistant's one conversation, made when there is none; it is called after the assistant, as the member calls it. */
 function mainConversation(agent: string): Conversation {
   const known = conversations(agent).get(agents.find((a) => a.name === agent)?.mainSession ?? '');
   if (known) return known;
-  const c = newConversation(agent, agent);
+  const c = newConversation(agent, shownName(agents.find((a) => a.name === agent) ?? { name: agent }));
   agents = agents.map((a) => (a.name === agent ? { ...a, mainSession: c.session.id } : a));
   emit('chat:session', { agent, session: c.session, removed: false });
   emit('main:changed', mainView());
@@ -509,7 +509,7 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
     const others = agents.filter((a) => a.managed && !a.main);
     await stream('reasoning', zh ? '这件事交给别的助手做：先看有哪些助手，再用 efp assistant send 交办，不等它。' : 'This goes to another assistant: see who there is, then hand it over with efp assistant send, without waiting.');
     await tool('bash', 'efp assistant list', others.length
-      ? others.map((a) => `${a.name}  ${a.state === 'ready' ? 'connected' : 'stopped (Spark starts it for an errand)'}\n    project: ${a.workspace}`).join('\n') + '\n'
+      ? others.map((a) => `${a.name}${a.title ? ` (the member calls it “${a.title}”)` : ''}  ${a.state === 'ready' ? 'connected' : 'stopped (Spark starts it for an errand)'}\n    project: ${a.workspace}`).join('\n') + '\n'
       : 'The member has no other assistant.\n');
     if (c.stop) {
       // stopped meanwhile
