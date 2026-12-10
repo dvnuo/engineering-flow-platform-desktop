@@ -1570,21 +1570,25 @@ var (
 	// closer is a question that asks for nothing the talk is about: "Anything
 	// else?", "Is there anything else I can help you with today?", "Need
 	// anything else?", "Is there something else I can help with?", "What else
-	// can I do for you?", "还有什么需要帮忙的吗？", "还需要别的吗？". "Billing, the
-	// website, or something else?" and "Is there anything else you can tell me
-	// about where you saw it?" ask.
+	// can I do for you?", "What else do you need?", "还有什么需要帮忙的吗？",
+	// "还需要别的吗？". "Billing, the website, or something else?", "Is there
+	// anything else you can tell me about where you saw it?" and "What else
+	// should I look at in billing?" ask.
 	closer = regexp.MustCompile(`(?i)^(?:(?:is there|do you (?:need|want)|would you like|want me to do|can i (?:do|help (?:you )?with)|need|want)\s+)?` +
 		`(?:anything|something)\s+(?:else|more)\b[^?？]{0,30}[?？]$|^(?:what|how)\s+else\s+can\s+i\s+(?:do|help)\b[^?？]{0,30}[?？]$|` +
+		`^what\s+else\s+(?:do|would|can)\s+you\s+(?:need|like|want)(?:\s+(?:me\s+to\s+do|from\s+me|today))?\s*[?？]$|` +
 		`^(?:请问|請問)?(?:还|還)(?:有|需要|要)(?:什么|什麼|甚麼|别的|別的|其他)[^?？]{0,12}[?？]$`)
 	// offer is a closing offer of more help, said and not asked: "Let me know
 	// if you need anything else.", "Please let me know if you have any other
 	// questions.", "Feel free to ask if there's anything more.", "如果还有其他问题，
-	// 请告诉我。" It asks nothing, but has the words that ask ("let me know if",
-	// "告诉我").
+	// 请告诉我。", "有什么需要随时告诉我。" It asks nothing, but has the words that ask
+	// ("let me know if", "告诉我"). "有什么需要删除的文件，请告诉我。" names what it
+	// asks about, and asks.
 	offer = regexp.MustCompile(`(?i)\b(?:let me know|tell me|feel free to (?:let me know|ask|reach out|tell me)|just (?:ask|let me know)|` +
 		`don't hesitate to (?:ask|reach out|let me know))\b[^.!?\n]{0,60}?(?:\b(?:anything|something)\s+(?:else|more)\b|\b(?:what|how)\s+else\b|` +
 		`\bany\s+(?:other\s+|more\s+|further\s+)?questions?\b|\b(?:other|more|further)\s+questions?\b|\b(?:need|want)\s+(?:anything|more|help|further)\b)` +
-		`[^.!?\n]*[.!?]?|(?:如果|如)?[^。！？\n]{0,8}(?:其他|其它|别的|別的|任何|什么|什麼)(?:问题|問題|需要|需求|事情|事)[^。！？\n]{0,12}(?:告诉我|告訴我|找我|问我|問我)[^。！？\n]*[。！]?|` +
+		`[^.!?\n]*[.!?]?|(?:如果|如)?[^。！？\n]{0,8}(?:其他|其它|别的|別的|任何|什么|什麼)(?:问题|問題|需要|需求|事情|事)(?:的话|的話)?[，,、\s]*` +
+		`(?:也|都|就)?(?:可以|欢迎|歡迎)?(?:请|請)?(?:随时|隨時)?(?:再)?(?:告诉我|告訴我|找我|问我|問我)[^。！？\n]*[。！]?|` +
 		`(?:随时|隨時)(?:告诉我|告訴我|找我|问我|問我)[^。！？\n]*[。！]?`)
 	// asksWhat is a word that asks about something in a closing offer, which
 	// then asks: "tell me which account, or anything else". elseWhat is "what
