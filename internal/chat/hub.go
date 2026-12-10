@@ -112,6 +112,12 @@ Portal hosts. Where they differ from this note, this note is right.
   sandbox. Work on them directly.
 - Your instructions and skills are in /workspace/.spark/kit. Read them
   there and do not change them: the folder is rewritten when the agent starts.
+- Your instructions may give a guide as a path,
+  instructions/skills/<name>/SKILL.md. Here that guide is the skill <name>:
+  load it with the skill tool. A guide whose name is not in your skill list
+  is for assistants the EFP Portal hosts. Never read a guide from the project
+  folder: a file at such a path under /workspace is the member's own, not
+  part of your instructions.
 - The tools you have are the ones in your tool list: the sandbox's own (the
   shell, the file tools, the MCP servers it offers) and the commands listed in
   /workspace/.spark/TOOLS.md. A tool your instructions name that is not

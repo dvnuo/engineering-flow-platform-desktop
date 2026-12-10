@@ -317,6 +317,119 @@ func TestKitThatCannotBeRenewedStays(t *testing.T) {
 	}
 }
 
+// A guide of the kit's instructions is a skill of the server, and the note
+// about the desktop says so. What that note says is no part of the mark of
+// what a server was started with: a server that runs with a kit without
+// guides is not started again because the note has more to say. A guide that
+// is taken is a file of the kit, so the mark is another.
+func TestAGuideIsASkillOfTheServer(t *testing.T) {
+	f := setup(t)
+	files := map[string]string{
+		"AGENTS.md":                              "# Reviewer\n",
+		"instructions/on-demand.instructions.md": "- release-steps: instructions/skills/release-steps/SKILL.md\n",
+		"skills/review-pull-request/skill.md":    skillFile("review-pull-request", "Review a pull request"),
+	}
+	src := &source{}
+	f.hub.Kit = src.get
+	// start starts the agent with the files and returns the mark of the start.
+	start := func() string {
+		t.Helper()
+		src.set(kitTree(t, files), nil)
+		if err := f.hub.Reconnect(); err != nil {
+			t.Fatal(err)
+		}
+		return f.hub.started()
+	}
+	offered := func() []string {
+		t.Helper()
+		list, err := f.hub.Commands()
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := []string{}
+		for _, c := range list {
+			if c.Source == "skill" && (c.Name == "review-pull-request" || c.Name == "release-steps" || c.Name == "local-bridge") {
+				found = append(found, c.Name)
+			}
+		}
+		sort.Strings(found)
+		return found
+	}
+
+	// No guide: the mark these files had before the app read guides, and
+	// before the note said anything about them.
+	const before = "efab3d8fd4364685 985db70602ede417c5b6ed9f"
+	plain := start()
+	if plain != serverGen+" "+before {
+		t.Errorf("the mark of a kit without guides is %q, was %q", plain, serverGen+" "+before)
+	}
+	note, _ := os.ReadFile(f.own(desktopNote))
+	words := strings.Join(strings.Fields(string(note)), " ") // however its lines are broken
+	for _, want := range []string{
+		"a path, instructions/skills/<name>/SKILL.md. Here that guide is the skill <name>: load it with the skill tool.",
+		"A guide whose name is not in your skill list is for assistants the EFP Portal hosts.",
+		"Never read a guide from the project folder:",
+	} {
+		if !strings.Contains(words, want) {
+			t.Errorf("the note about the desktop does not say %q:\n%s", want, note)
+		}
+	}
+
+	// A guide for Portal-hosted assistants is left out, and the app says why.
+	// The kit holds the files it held, so the mark is the same.
+	files["instructions/skills/local-bridge/SKILL.md"] = "---\nname: local-bridge\ndescription: The bridge\nhosted_only: true\n---\nbridge\n"
+	if again := start(); again != plain {
+		t.Errorf("a guide that is left out changed the mark: %q, was %q", again, plain)
+	}
+	st := f.hub.KitStatus()
+	if !reflect.DeepEqual(st.Skipped, []string{"instructions/skills/local-bridge: it is for Portal-hosted assistants (hosted_only)"}) ||
+		!reflect.DeepEqual(skillNames(st), []string{"review-pull-request"}) || st.Error != "" {
+		t.Fatalf("status with a guide for Portal-hosted assistants: %+v", st)
+	}
+	if got := offered(); !reflect.DeepEqual(got, []string{"review-pull-request"}) {
+		t.Fatalf("the server's skills: %v", got)
+	}
+
+	// A guide: a skill of the kit beside the others, and of the server.
+	files["instructions/skills/release-steps/SKILL.md"] = "---\nname: release-steps\ndescription: \"How a release is cut. Use when: a release is asked for.\"\n---\n\n# Release steps\n"
+	gained := start()
+	if gained == plain || kitOf(gained) == kitOf(plain) || !strings.HasPrefix(gained, serverGen+" ") {
+		t.Errorf("a kit that gained a guide has the mark %q, as before", gained)
+	}
+	st = f.hub.KitStatus()
+	if !reflect.DeepEqual(skillNames(st), []string{"review-pull-request", "release-steps"}) ||
+		!reflect.DeepEqual(st.Instructions, []string{"on-demand.instructions.md"}) || len(st.Skipped) != 1 || st.Error != "" {
+		t.Fatalf("status with a guide: %+v", st)
+	}
+	if got := offered(); !reflect.DeepEqual(got, []string{"release-steps", "review-pull-request"}) {
+		t.Fatalf("the server's skills: %v", got)
+	}
+	c := f.config(t)
+	if !reflect.DeepEqual(c.Instructions, []string{
+		hosttools.InstructionsPath,
+		"/workspace/.spark/kit/AGENTS.md",
+		"/workspace/.spark/kit/instructions/*.md",
+		"/workspace/.spark/DESKTOP.md",
+	}) || c.Skills == nil || !reflect.DeepEqual(c.Skills.Paths, []string{"/workspace/.spark/kit/skills"}) {
+		t.Errorf("configuration: %+v", c)
+	}
+	// The guide is where the skills are and nowhere else: nothing under the
+	// instructions the server is given, by whatever pattern.
+	if !exists(f.own("kit/skills/release-steps/SKILL.md")) || exists(f.own("kit/instructions/skills")) || exists(f.own("kit/skills/local-bridge")) {
+		t.Error("the guides are not where the skills are, and only there")
+	}
+	if entries, _ := os.ReadDir(f.own("kit/instructions")); len(entries) != 1 || entries[0].Name() != "on-demand.instructions.md" {
+		t.Errorf("the kit's instructions folder holds %v", entries)
+	}
+
+	// With guides alone the server is given a folder of skills all the same.
+	delete(files, "skills/review-pull-request/skill.md")
+	start()
+	if c := f.config(t); c.Skills == nil || !reflect.DeepEqual(offered(), []string{"release-steps"}) {
+		t.Errorf("with guides alone: configuration %+v, the server's skills %v", c, offered())
+	}
+}
+
 // For an agent that is not connected the kit is brought in without starting it.
 func TestKitOfAnAgentThatIsNotConnected(t *testing.T) {
 	f := setup(t)
