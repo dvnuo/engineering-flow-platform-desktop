@@ -1460,7 +1460,8 @@ it brings the files back too), a forced `git push` (`--force`, `-f`, also as
 `git branch -D` and a branch deleted by force in its other forms (`--delete
 --force`, `-d -f`, `-df`), and `git stash drop` and `clear`. Each git
 command waits also with `-C <folder>` or `-c <setting>` before it; a commit
-with them does not. The
+with them does not, and nor does any other git command after them that has
+`commit` as a word of its own (`git -C . clean -fd -e commit`). The
 same holds for what is deleted in a system a tool reaches: a branch or tag
 deleted on the remote (`git push --delete`, `git push origin :name`), what
 `gh` deletes on GitHub (`gh repo delete`, `gh release delete`, `gh pr close
