@@ -242,11 +242,12 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
     else void send(asSent(written.text, written.quotes, written.pastes), attached);
   };
 
-  // What the user said last in this conversation, without its files.
+  // What the user said last in this conversation, without its files. A
+  // message Spark sent (an errand's outcome) is not theirs to write again.
   const lastSaid = () => {
     for (let i = chat.messages.length - 1; i >= 0; i--) {
       const m = chat.messages[i];
-      if (m.role !== 'user') continue;
+      if (m.role !== 'user' || m.parts.some((p) => p.type === 'note')) continue;
       const said = m.parts.filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n');
       return asTyped(splitAttachments(said).body, commands).again; // includes artifact content for recall
     }

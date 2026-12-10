@@ -4,6 +4,7 @@ import {
   api, errorText, type Attachment, type Message, type MessageUpdate, type Part, type SearchHit, type SearchIndexed,
   type Session, type SessionStatus, type Transcript,
 } from '../api';
+import { mergeQuotes } from '../quotes';
 import { ensureReady, openSession } from './agents';
 import { moveDraftHistory, withAttachments } from './composer';
 import { agentOf, chatKey, chatOf, emptyChat, fail, set, state, updateChat, type Pending } from './core';
@@ -117,21 +118,39 @@ function ended(agent: string, session: string) {
  * Moves what the user sees from an assistant's unnamed draft to the
  * conversation made for it, with what was written meanwhile. The main
  * assistant's conversation can be made by Spark as well (a scheduled run, an
- * errand's outcome), so this may be asked twice for one conversation: the
- * second time finds nothing left to move.
+ * errand's outcome), whichever assistant the window shows then, so this may
+ * be asked twice for one conversation: the second time finds nothing left to
+ * move. A conversation the page already holds keeps what it shows and what
+ * is being written in it, and takes what the draft had besides.
  */
 export function moveDraft(agent: string, id: string) {
   const at = chatKey(agent, '');
   const to = chatKey(agent, id);
   const chats = { ...state.chats };
-  chats[to] = { ...(chats[at] ?? chats[to] ?? emptyChat), live: true };
+  const from = chats[at];
+  const held = chats[to];
+  chats[to] = held
+    ? { ...held, pending: [...held.pending, ...(from?.pending ?? [])], queue: [...held.queue, ...(from?.queue ?? [])], live: true }
+    : { ...(from ?? emptyChat), live: true };
   delete chats[at];
   const drafts = { ...state.drafts };
-  if (drafts[at]) {
-    drafts[to] = drafts[at];
-    delete drafts[at];
+  const draft = drafts[at];
+  const there = drafts[to];
+  if (draft && there && (there.text.trim() || there.files.length || there.pastes?.length || there.quotes?.length)) {
+    const files = [...there.files, ...draft.files];
+    const pastes = [...(there.pastes ?? []), ...(draft.pastes ?? [])];
+    drafts[to] = {
+      ...there,
+      text: [there.text, draft.text].filter((words) => words.trim() !== '').join('\n\n'),
+      files: files.filter((f, i) => files.findIndex((o) => o.path === f.path) === i),
+      pastes: pastes.filter((p, i) => pastes.findIndex((o) => o.id === p.id) === i),
+      quotes: mergeQuotes(there.quotes, draft.quotes),
+    };
+  } else {
+    if (draft) drafts[to] = draft;
+    moveDraftHistory(at, to);
   }
-  moveDraftHistory(at, to);
+  delete drafts[at];
   // A pasted text of the draft that is open beside the conversation follows it.
   const preview = state.preview;
   const source = preview?.source;

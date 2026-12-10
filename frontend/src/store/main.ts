@@ -7,7 +7,7 @@
 import { api, type AgentView, type Errand, type MainView, type Note } from '../api';
 import { loadMenus, selectAgent } from './agents';
 import { loadSessions, moveDraft } from './chats';
-import { agentOf, fail, set, state, t, toast, type State } from './core';
+import { agentOf, chatKey, fail, set, state, t, toast, type State } from './core';
 
 /** The main assistant, when there is one. */
 export const mainOf = (s: State): AgentView | undefined => s.agents.find((a) => a.managed && a.main);
@@ -59,10 +59,13 @@ export function onMain(view: MainView) {
     }
   }
   // A window of one conversation keeps the one it was opened on.
-  if (state.single || !view.name || state.agent !== view.name || state.session === view.session) return;
-  // The window shows the assistant: it shows its one conversation, with what was being written.
-  if (!state.session) moveDraft(view.name, view.session);
-  else selectAgent(view.name, view.session, state.view);
+  if (state.single || !view.name) return;
+  // What was being written to it before it had a conversation follows into
+  // the one it has now, whichever assistant the window shows: from then on
+  // nothing shows the unnamed draft.
+  if (view.session && (state.chats[chatKey(view.name, '')] || state.drafts[chatKey(view.name, '')])) moveDraft(view.name, view.session);
+  // The window shows the assistant: it shows its one conversation.
+  if (state.agent === view.name && state.session !== view.session) selectAgent(view.name, view.session, state.view);
 }
 
 /**
