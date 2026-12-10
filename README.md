@@ -1349,6 +1349,25 @@ that read a bare "stopped" took the work up again. A message that arrives
 while the main assistant is in a turn is read in that turn. The outcome waits while the main assistant is not running, and
 Spark does not start it for that. Up to 8 errands run at once.
 
+The conversation draws the outcome as an event of Spark's, not as a message
+of the member's (0.57.2): a line across the conversation that says which
+assistant replied on which piece of work, or that it failed there and why,
+or that it was stopped, with the time it came; what the assistant said
+unfolds under the line. Outcomes that came one after another, with no reply
+of the main assistant between them, go under one heading ("3 errands came
+back"), and the main assistant's own words follow as before. The line has
+no Copy, Edit or ask-again: each would send Spark's words as the member's.
+Spark tells the message by a mark on its text part
+(`metadata.sparkErrand`: the errand, the assistant, the title and how it
+ended), which OpenCode keeps and does not send to the model, so the model
+reads the same words as before. A message sent before 0.57.2 has no mark; it
+is told by the reply folded under it, which Spark puts under no other
+message, and its line is the message's first paragraph, with no sign of how
+the errand ended. The up arrow in an empty box does not bring such a
+message back as the member's last words. Search over what was said finds it
+by what its line shows (the assistant, the title and why it failed), and
+does not call it the member's.
+
 **An errand whose model is retried.** When the model service pushes back (a
 rate limit, an overload, a usage limit that was reached), OpenCode makes the
 call again by itself and reports why, and when the next try is. Up to 8
@@ -2617,7 +2636,8 @@ The main assistant's tests run against the stand-ins as well: only the main
 assistant has `efp assistant`, and gets and loses it with the mark, without a
 restart; an errand from the brief (with a file) to its outcome in the main
 assistant's one conversation, the reply folded under Spark's message, and
-files fetched back; what an errand refuses (the main assistant itself, an
+files fetched back; the mark on that message, read back from OpenCode, and
+no model request that holds it; what an errand refuses (the main assistant itself, an
 assistant that is not there, a file outside the project by a path or a
 link, more than 8 at once); an errand that waits for the member, and one
 stopped; an errand whose model is retried (status, show and the list say so
@@ -3096,7 +3116,12 @@ spaces kept, a broken frame left as plain words. `node --test
 tools/smoke/quotes.test.mjs` checks how quotes travel with a message and are
 read back from one: before the words, after a command's, a quote within a
 quote, what 0.49.0 wrote into the box, and a quote that was typed left among
-the words.
+the words. `node --test tools/smoke/errand-events.test.mjs` checks which
+messages are drawn as an errand's outcome (by the mark, or by the reply
+folded under one sent before the mark; never the member's own words, a
+skill they called or a reply), how a row says the errand ended, which come
+under one heading, and that a title is put into the row's words as it is
+written.
 
 `-Script tools\smoke\queue.js` sends messages while a turn runs. Three are
 sent while the assistant answers: none may go, each must wait above the box.

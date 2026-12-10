@@ -7,6 +7,7 @@ import { isMac } from '../platform';
 import { en } from './en';
 import { hans } from './zh-Hans';
 import { hant } from './zh-Hant-HK';
+import { fill } from './fill';
 
 export type Lang = 'en' | 'zh-Hans' | 'zh-Hant-HK';
 
@@ -74,8 +75,5 @@ export function systemLang(): Lang {
 
 export function translate(lang: Lang, key: Key, vars?: Record<string, string>): string {
   let text: string = (isMac ? onMac[lang][key] : undefined) ?? tables[lang][key] ?? key;
-  if (vars) {
-    for (const [name, value] of Object.entries(vars)) text = text.replaceAll(`{${name}}`, value);
-  }
-  return text;
+  return vars ? fill(text, vars) : text;
 }

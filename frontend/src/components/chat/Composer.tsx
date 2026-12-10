@@ -17,6 +17,7 @@ import { PasteChip, pasteLabel } from './PastedText';
 import { Quoted } from './Quote';
 import { changedEnd, useUndoStep } from './typing';
 import { shownName } from '../../names';
+import { errandEvent } from '../../errandEvents';
 
 const noCommands: Command[] = [];
 const noLevels: string[] = [];
@@ -254,7 +255,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
   const lastSaid = () => {
     for (let i = chat.messages.length - 1; i >= 0; i--) {
       const m = chat.messages[i];
-      if (m.role !== 'user' || m.parts.some((p) => p.type === 'note')) continue;
+      if (m.role !== 'user' || errandEvent(m)) continue;
       const said = m.parts.filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n');
       return asTyped(splitAttachments(said).body, commands).again; // includes artifact content for recall
     }

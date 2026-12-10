@@ -1049,7 +1049,10 @@ func (a *App) tellMain(st *store.Store, e store.Errand) bool {
 	if e.Run != "" {
 		by = byRun(e.Run)
 	}
-	if err := h.SendNote(by, session.ID, fmt.Sprintf(w.errandReplyTitle, e.Agent), shown.String(), reply, a.modelFor(main), main.Effort); err != nil {
+	// The conversation draws the message as what came of the errand, by the
+	// mark, and not as the member's words; the model reads the words alone.
+	mark := &opencode.ErrandMark{ID: e.ID, Agent: e.Agent, Title: e.Title, State: e.State, Error: e.Error}
+	if err := h.SendNote(by, session.ID, mark, fmt.Sprintf(w.errandReplyTitle, e.Agent), shown.String(), reply, a.modelFor(main), main.Effort); err != nil {
 		return false
 	}
 	return told()
