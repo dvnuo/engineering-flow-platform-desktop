@@ -60,6 +60,18 @@ func (s *Smoke) EfpApp(workspace string, args []string) string {
 	return fmt.Sprintf("exit %d\n%s%s", answer.Exit, answer.Out, answer.Err)
 }
 
+// Run runs a command of the assistant's sandbox, a tool or `efp`'s, the way
+// the sandbox runs it, and says what came of it.
+func (s *Smoke) Run(workspace string, argv []string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	answer, err := hosttools.Call(ctx, filepath.Join(workspace, chat.FolderName), argv, "/workspace", nil)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	return fmt.Sprintf("exit %d\n%s%s", answer.Exit, answer.Out, answer.Err)
+}
+
 // EfpBrowser runs `efp browser` with args as an assistant's sandbox runs it.
 func (s *Smoke) EfpBrowser(workspace string, args []string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

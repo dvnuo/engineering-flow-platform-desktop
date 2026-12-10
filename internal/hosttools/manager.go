@@ -119,6 +119,16 @@ type Manager struct {
 	signingIn context.CancelFunc
 	logMu     sync.Mutex
 	kitMu     sync.Mutex // one assistant type's files are fetched at a time
+
+	// bundle is the file of certificate authorities every tool gets as
+	// AWS_CA_BUNDLE (certs.go); empty for none. certMu lets one refresh of it
+	// run at a time, certCtx ends them when the app closes, and certRuns is
+	// what Close waits for.
+	bundle   string
+	certMu   sync.Mutex
+	certCtx  context.Context
+	certStop context.CancelFunc
+	certRuns sync.WaitGroup
 }
 
 type job struct {
@@ -167,6 +177,8 @@ func (m *Manager) Open(portal string) {
 	defer m.mu.Unlock()
 	m.on, m.paths, m.jobs, m.failed = map[string]bool{}, map[string]string{}, map[string]*job{}, map[string]string{}
 	m.portal = portal
+	m.certCtx, m.certStop = context.WithCancel(context.Background())
+	m.bundle = latestBundle(m.dir("certs"))
 	// No gh or inspect-image runs, nor apps' questions, yet: a folder there is
 	// what a run the app's end cut short left behind.
 	_ = os.RemoveAll(m.ghRuns())
@@ -381,6 +393,14 @@ func (m *Manager) Refresh(ctx context.Context) error {
 	m.outdated = false
 	m.sealFrom("profile.bin", &p)
 	m.applyLocked()
+	if m.certCtx != nil && m.certCtx.Err() == nil {
+		ctx, want := m.certCtx, p.Certificates
+		m.certRuns.Add(1)
+		go func() {
+			defer m.certRuns.Done()
+			m.refreshCertificates(ctx, s, want)
+		}()
+	}
 	var fetch []string
 	for _, c := range p.Connectors {
 		if m.on[c.ID] && c.Configured && m.missingLocked(c) > 0 && m.jobs[c.ID] == nil {
@@ -811,6 +831,7 @@ func (m *Manager) environmentLocked(c Connector, t Tool) []string {
 	path = append(path, os.Getenv("PATH"))
 	env = append(env, "PATH="+strings.Join(unique(path), string(os.PathListSeparator)))
 	env = append(env, sysproxy.Env(c.Hosts)...)
+	env = append(env, m.bundleEnvLocked()...)
 
 	// Sign-ins the tools make are kept apart from the member's own: an agent
 	// uses what the Portal gave it, not whatever this PC is signed in to.
@@ -862,6 +883,13 @@ func (m *Manager) Log(rec Record) {
 
 // Close stops what runs in the background.
 func (m *Manager) Close() {
+	m.mu.Lock()
+	if m.certStop != nil {
+		m.certStop()
+	}
+	m.mu.Unlock()
+	m.certRuns.Wait()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.signingIn != nil {

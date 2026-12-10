@@ -12,3 +12,10 @@ func HoldSignIn() (release func()) {
 	signInTurn <- struct{}{}
 	return func() { <-signInTurn }
 }
+
+// ComposeBundle is the file of certificate authorities the tools get.
+var ComposeBundle = composeBundle
+
+// WaitCertificates waits for the refreshes of the certificate authorities
+// that are under way.
+func (m *Manager) WaitCertificates() { m.certRuns.Wait() }
