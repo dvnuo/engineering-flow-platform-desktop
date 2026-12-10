@@ -142,6 +142,14 @@ func TestRecallTellsSparksMessagesOnARealOpenCode(t *testing.T) {
 	if marks["Delete what is not needed in the billing project."] != byRun("r1") || marks["Billing keeps old invoices for seven years before they are deleted."] != "" {
 		t.Fatalf("the marks OpenCode gives back: %q", marks)
 	}
+	// The mark is the conversation's, not the model's: it is not sent.
+	for _, r := range model.Asked() {
+		for _, m := range r.Messages {
+			if strings.Contains(m.Text, "sparkSent") || strings.Contains(m.Text, byRun("r1")) {
+				t.Errorf("the model was sent the mark (%s): %q", m.Role, m.Text)
+			}
+		}
+	}
 	out, err := a.recallCommand("lead", []string{"billing"})
 	if err != nil {
 		t.Fatal(err)
