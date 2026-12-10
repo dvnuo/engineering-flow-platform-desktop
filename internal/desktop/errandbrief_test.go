@@ -46,7 +46,7 @@ func TestWhatToDoGivenTwiceIsRefused(t *testing.T) {
 		t.Fatalf("an argument with an empty standard input: %d %q", code, errs)
 	}
 	e := onlyNew(t, a, over.ID)
-	if !strings.HasPrefix(said(t, a, "hand", waitErrand(t, a, e, func(e store.Errand) bool { return e.Session != "" }).Session), "Look at how the receipts are numbered.") {
+	if !strings.HasPrefix(said(t, a, "hand", waitErrand(t, a, e, func(e store.Errand) bool { return e.Over() }).Session), "Look at how the receipts are numbered.") {
 		t.Errorf("the argument was not sent as what to do")
 	}
 }
@@ -74,7 +74,7 @@ func TestABlankArgumentBesideStandardInputIsNone(t *testing.T) {
 		t.Fatalf("a blank argument and words on standard input: %d %q", code, errs)
 	}
 	e := onlyNew(t, a, "")
-	if !strings.HasPrefix(said(t, a, "hand", waitErrand(t, a, e, func(e store.Errand) bool { return e.Session != "" }).Session), "Count the receipts of May.") {
+	if !strings.HasPrefix(said(t, a, "hand", waitErrand(t, a, e, func(e store.Errand) bool { return e.Over() }).Session), "Count the receipts of May.") {
 		t.Errorf("the words on standard input were not sent as what to do")
 	}
 }
