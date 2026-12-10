@@ -1101,6 +1101,20 @@ func TestAnErrandThatLooksIsAnsweredAndATurnIsTheMembers(t *testing.T) {
 		"Change the heading to ‘Winter Sale’. Do not make changes to billing.":                                            true,
 		"Change the price in prices.csv to 249. Do not make other changes.":                                               true,
 		"把首页标题改成“Northwind, welcome”。不要修改其他文件。":                                                                           true,
+		// A sentence that holds back every change but the one asked for: the
+		// rest of the project, other files, anything but that option.
+		"Change the home page heading to “Welcome back to Northwind”. Make no changes to other files.":                    true,
+		"Update the home page heading to “Welcome back to Northwind”. Everything else is read-only.":                      true,
+		"Change the home page heading to “Welcome back to Northwind”. Treat the rest of the project as read-only.":        true,
+		"把首页标题改成“Welcome back to Northwind”。不要修改其他任何文件。":                                                               true,
+		"把首页标题改成“Welcome back to Northwind”。其他文件只读。":                                                                    true,
+		"Add a 14-day payment option to the billing project. Do not make any changes, other than that option.":           true,
+		"Change the heading to ‘Winter Sale’. Leave the rest read-only; do not make any changes beyond the heading.":       true,
+		// And one that holds back every change, with no rest named, beside a
+		// sentence that names one: a look.
+		"Find out what the heading should change to. Read only.":                                                          false,
+		"Report what would change if the VAT rate went up. Do not make any changes.":                                      false,
+		"请查一下首页标题能不能改成“Winter Sale”。只读，不要修改任何文件。":                                                                   false,
 	} {
 		if got := asksChange(brief); got != change {
 			t.Errorf("taken for a change: %v, of %q", got, brief)

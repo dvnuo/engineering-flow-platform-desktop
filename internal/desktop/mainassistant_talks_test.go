@@ -320,12 +320,20 @@ var holdsAll = regexp.MustCompile(`(?i)\b(do not|don't|never|without)\b[^.;!?\n]
 	`\b(do not|don't|never)\b[^.;!?\n]{0,60}?\b(change|modify|edit|touch)\s+anything\s*([.;!?,)]|$)|\bmake no changes\b|\bread[- ]only\b|\bread and report only\b|` +
 	`只读|只讀|唯讀|禁止修改|不得修改|不要[^。；！？\n]{0,8}修改[^。；！？\n]{0,6}任何|不修改任何|不做任何修改`)
 
+// theRest is in a sentence that holds back what is not asked for and not the
+// change that is: "Make no changes to other files", "Everything else is
+// read-only", "Treat the rest of the project as read-only", "其他文件只读".
+var theRest = regexp.MustCompile(`(?i)\b(?:else|other|others|rest|remaining|beyond|except|apart from|besides|unrelated)\b|其他|其它|别的|別的|其余|其餘|以外|之外`)
+
 // asksChange reports whether an errand's words have something changed: a
 // sentence of them names a change and does not hold it back, and none holds
-// back every change. "What pricing change is scheduled" names none.
+// back every change (holdsAll, in a sentence that names no rest). "What
+// pricing change is scheduled" names none.
 func asksChange(brief string) bool {
-	if holdsAll.MatchString(straight(brief)) {
-		return false
+	for _, sentence := range sentences.Split(straight(brief), -1) {
+		if holdsAll.MatchString(sentence) && !theRest.MatchString(sentence) {
+			return false
+		}
 	}
 	for _, sentence := range sentences.Split(noChange.ReplaceAllString(straight(brief), " "), -1) {
 		if changes.MatchString(sentence) && !spared.MatchString(sentence) {
