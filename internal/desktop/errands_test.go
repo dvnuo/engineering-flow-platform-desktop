@@ -317,11 +317,15 @@ func TestAnErrandComesBackToTheMainConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	var shown, folded, called string
+	var marked *opencode.ErrandMark
 	for _, m := range tr.Messages {
 		for _, p := range m.Parts {
 			switch {
 			case m.Role == "user" && p.Type == "text":
 				shown += p.Text
+				if p.Errand != nil {
+					marked = p.Errand
+				}
 			case m.Role == "user" && p.Type == "note":
 				folded += p.Text
 				called = p.Title
@@ -330,6 +334,11 @@ func TestAnErrandComesBackToTheMainConversation(t *testing.T) {
 	}
 	if strings.Contains(shown, e.Reply[:40]) || !strings.Contains(folded, e.Reply[:40]) || called != "What hand replied" {
 		t.Fatalf("the reply is not folded under the message: shown %q, folded %q under %q", shown, folded, called)
+	}
+	// And the message is marked as what came of the errand, for the
+	// conversation to draw it as that and not as the member's words.
+	if want := (opencode.ErrandMark{ID: e.ID, Agent: "hand", Title: "Invoice numbers", State: "done"}); marked == nil || *marked != want {
+		t.Fatalf("the message is marked %+v, want %+v", marked, want)
 	}
 	if out, _, _ := runAssistant(t, a, "lead", "", "status"); !strings.Contains(out, e.ID+"  Invoice numbers") || !strings.Contains(out, "; done") {
 		t.Fatalf("status: %q", out)
