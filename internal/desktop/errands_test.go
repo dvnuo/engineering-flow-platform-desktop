@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -488,6 +489,167 @@ func TestAnErrandThatWaitsIsStopped(t *testing.T) {
 	}
 	if out, _, _ := runAssistant(t, a, "lead", "", "stop", e.ID); !strings.Contains(out, "over already") {
 		t.Fatalf("stopping it twice: %q", out)
+	}
+}
+
+// When the model side pushes back, OpenCode asks the model again by itself,
+// and an errand is late with nothing wrong with it. The main assistant is
+// told so where it looks, in OpenCode's words, and told not to stop it or
+// send it again to hurry it: one that takes a late errand for a stuck one
+// does, and so adds to what the model is asked.
+func TestAnErrandWhoseModelIsRetriedSaysSo(t *testing.T) {
+	a, _, _ := mainApp(t)
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	connected(t, a, "lead")
+	// The stand-in's model pushes back for a few seconds when told to.
+	if _, errs, code := runAssistant(t, a, "lead", "Simulate retry, and say what came of it.\n", "send", "hand", "--title", "Slow model", "-"); code != 0 {
+		t.Fatalf("send: %d %s", code, errs)
+	}
+	e := onlyErrand(t, a)
+	// says waits, while the errand is under way, for efp assistant to answer
+	// a command as wanted, and returns the answer: the stand-in's model is
+	// retried a moment after the turn began.
+	says := func(what string, as func(string) bool, args ...string) string {
+		t.Helper()
+		out := ""
+		for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+			now, _ := a.data().Errand(e.ID)
+			if out, _, _ = runAssistant(t, a, "lead", "", args...); as(out) {
+				return out
+			}
+			if now.Over() {
+				break
+			}
+		}
+		t.Fatalf("efp assistant %s did not come to say %s; it said last:\n%s", args[0], what, out)
+		return ""
+	}
+	const why = `reported as "Provider is overloaded"`
+	retried := func(out string) bool { return strings.Contains(out, why) }
+	late := says("that the model is being retried", retried, "status")
+	for _, want := range []string{"; hand works on it, but its model answers late", "retried by itself, " + why + "\n",
+		"Nothing of it is lost", "Do not stop it or send it again to hurry it", "tell the member; otherwise wait"} {
+		if !strings.Contains(late, want) {
+			t.Errorf("the status of an errand whose model is retried does not say %q:\n%s", want, late)
+		}
+	}
+	if out := says("that the model is being retried", retried, "show", e.ID); !strings.Contains(out, "otherwise wait") {
+		t.Errorf("show, while the model is retried: %q", out)
+	}
+	says("in how many of its errands the model is being retried", func(out string) bool {
+		return strings.Contains(out, "    your errands with it: 1 under way\n    in 1 of them the call to its model is being retried by itself")
+	}, "list")
+
+	// One try after another is one wait to the main assistant, which looks
+	// once: from the first of them until the model answers, every look says
+	// that the model is retried. Between two tries the call is made again and
+	// the turn is busy as in any call; "works on it" then would be read as
+	// the model's answer.
+	h := connected(t, a, "hand")
+	e, _ = a.data().Errand(e.ID) // with its conversation, which it had none of when it was sent
+	for deadline, answered := time.Now().Add(60*time.Second), false; h.Standing(e.Session).Reply == ""; time.Sleep(10 * time.Millisecond) {
+		out, _, _ := runAssistant(t, a, "lead", "", "status")
+		if retried(out) && answered {
+			t.Fatalf("status said that hand works on the errand, and then that its model is retried once more:\n%s", out)
+		}
+		if answered = answered || !retried(out); time.Now().After(deadline) {
+			t.Fatalf("the model of the errand did not answer; status said last:\n%s", out)
+		}
+	}
+
+	// The model answers at last: the errand is worked on as any other, and
+	// comes back done.
+	if out, _, _ := runAssistant(t, a, "lead", "", "status"); !strings.HasSuffix(out, "; hand works on it\n") {
+		t.Fatalf("status, once the model answered: %q", out)
+	}
+	// The list counts it as under way still, and not as one whose model is retried.
+	if out, _, _ := runAssistant(t, a, "lead", "", "list"); !strings.Contains(out, "    your errands with it: 1 under way\n") || strings.Contains(out, "retried by itself") {
+		t.Fatalf("list, once the model answered: %q", out)
+	}
+	e = waitErrand(t, a, e.ID, func(e store.Errand) bool { return e.Told })
+	if e.State != store.ErrandDone || !strings.Contains(e.Reply, "third retry") {
+		t.Fatalf("the errand whose model was retried ended as %+v", e)
+	}
+	if out, _, _ := runAssistant(t, a, "lead", "", "status"); !strings.HasSuffix(out, "; done\n") || strings.Contains(out, "retried") {
+		t.Fatalf("status, with the errand done: %q", out)
+	}
+	if out, _, _ := runAssistant(t, a, "lead", "", "list"); strings.Contains(out, "retried by itself") {
+		t.Fatalf("list, with the errand done: %q", out)
+	}
+
+	// An assistant that is not connected has no turn Spark knows of: what
+	// was last heard of its model is not passed on as how the errand stands.
+	if _, errs, code := runAssistant(t, a, "lead", "", "send", "--to", e.ID, "Simulate retry once more."); code != 0 {
+		t.Fatalf("going on: %d %s", code, errs)
+	}
+	says("that the model is being retried again", retried, "status")
+	h.Disconnect()
+	if out, _, _ := runAssistant(t, a, "lead", "", "status"); !strings.HasSuffix(out, "; hand works on it\n") {
+		t.Fatalf("status of an errand whose assistant is not connected: %q", out)
+	}
+}
+
+// What OpenCode says of a retry is a provider's error, which may be a page
+// of JSON: the main assistant is given the beginning of it, on one line.
+func TestWhatARetrySaysIsCutToALine(t *testing.T) {
+	e := store.Errand{ID: "abc123", Agent: "hand", Title: "Slow model", State: store.ErrandWorking, Sent: time.Now()}
+	said := describeErrand(e, chat.Standing{Retry: "429 Too Many Requests\n{\"error\":\n  \"" + strings.Repeat("slow down ", 100) + "\"}"}, false)
+	lines := strings.Split(said, "\n")
+	if len(lines) != 3 {
+		t.Fatalf("a long retry is told of in %d lines:\n%s", len(lines), said)
+	}
+	_, quoted, _ := strings.Cut(lines[1], "reported as ")
+	words, err := strconv.Unquote(quoted)
+	if err != nil || !strings.HasPrefix(words, `429 Too Many Requests {"error": "slow down slow down`) ||
+		!strings.HasSuffix(words, "…") || len(words) > maxErrandRetry+len("…") {
+		t.Fatalf("a long retry is told of as %q (%v) in:\n%s", words, err, said)
+	}
+	// Nothing is said of a retry that is not there, or of an errand that is not being worked on.
+	if said := describeErrand(e, chat.Standing{Retry: " \n", RetryNext: time.Now().Add(time.Hour)}, false); !strings.HasSuffix(said, "; hand works on it") {
+		t.Errorf("an errand with no retry is told of as:\n%s", said)
+	}
+	e.State = store.ErrandWaiting
+	if said := describeErrand(e, chat.Standing{Retry: "Provider is overloaded"}, false); strings.Contains(said, "retried") || strings.Contains(said, "overloaded") {
+		t.Errorf("an errand that waits for the member is told of as:\n%s", said)
+	}
+}
+
+// OpenCode reports a limit that was reached the way it reports a service
+// that is busy, and waits for as long as the model service says: hours, or
+// days. Such an errand is not called late, and the main assistant is not told
+// to wait: it is told when the next try is, and to tell the member, whose
+// limit it is.
+func TestAnErrandWhoseModelIsNotTriedAgainSoonSaysWhen(t *testing.T) {
+	e := store.Errand{ID: "abc123", Agent: "hand", Title: "Slow model", State: store.ErrandWorking, Sent: time.Now()}
+	// OpenCode's words for a plan's limit (session/retry.ts, GoUsageLimitError).
+	const limit = "Weekly usage limit reached. It will reset in 2 days 3 hours. To continue using this model now, enable usage from your available balance - https://opencode.ai/workspace/wrk_1/go"
+	next := time.Now().Add(51 * time.Hour)
+	said := describeErrand(e, chat.Standing{Retry: limit, RetryNext: next}, false)
+	for _, want := range []string{"; hand works on it, but its model does not answer: the call to it is retried by itself, next at " +
+		next.In(schedule.Zone).Format("2006-01-02 15:04") + `, reported as "Weekly usage limit reached. It will reset in 2 days 3 hours.`,
+		"The errand stands still until then, and nothing of it is lost", "Sending it again does not hurry it",
+		"Tell the member what is reported and when the next try is", "efp assistant stop abc123"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("an errand whose model is tried again in two days does not say %q:\n%s", want, said)
+		}
+	}
+	for _, not := range []string{"answers late", "otherwise wait"} {
+		if strings.Contains(said, not) {
+			t.Errorf("an errand whose model is tried again in two days says %q:\n%s", not, said)
+		}
+	}
+	// A try that is seconds away, one whose time OpenCode did not say and one
+	// that is being made are waits like any other. What is reported may still
+	// be the member's to deal with, and the main assistant is told to look.
+	for _, next := range []time.Time{time.Now().Add(30 * time.Second), {}, time.Now().Add(-time.Second)} {
+		said := describeErrand(e, chat.Standing{Retry: "Free usage exceeded, subscribe to Go", RetryNext: next}, false)
+		if !strings.Contains(said, `its model answers late: the call to it is being retried by itself, reported as "Free usage exceeded, subscribe to Go"`) ||
+			!strings.Contains(said, "If what is reported names a limit that was reached or something the member has to do, tell the member") ||
+			strings.Contains(said, "next at") || strings.Contains(said, "nothing to do but wait") {
+			t.Errorf("an errand whose model is tried again at %v is told of as:\n%s", next, said)
+		}
 	}
 }
 

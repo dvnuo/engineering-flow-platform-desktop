@@ -147,6 +147,17 @@ func (r *run) play(text string) string {
 			"模型服務傳回 503：上游暫時無法使用（這是示範模式裏預設的錯誤）。",
 			"The model service answered 503: upstream unavailable (a scripted error of the demo mode).")
 
+	case mentions(text, "模拟重试", "模擬重試", "simulate retry"):
+		// A model that pushes back: OpenCode asks it again by itself and says
+		// so meanwhile, and the turn goes on when the model answers.
+		_ = r.stream("reasoning", say("用户想看模型服务繁忙、自动重试时的样子。", "用戶想看看模型服務繁忙、自動重試時的樣子。",
+			"The user wants to see a model service that pushes back and is retried.")) &&
+			r.retry("Provider is overloaded", 3) &&
+			r.stream("text", say(
+				"模型服务刚才繁忙，自动重试了 3 次才答复，这一轮照常做完了。\n\n> 这是演示模式里预设的重试；真实的助手遇到限流或过载时，也是这样自己重试，不用你做什么。\n",
+				"模型服務剛才繁忙，自動重試了 3 次才回覆，這一輪照常完成了。\n\n> 這是示範模式裏預設的重試；真實的助手遇到限流或過載時，也是這樣自行重試，不用你做甚麼。\n",
+				"The model service pushed back just now and answered at the third retry; the turn went on as usual.\n\n> This is a scripted retry of the demo mode; a real assistant is retried the same way when its model is rate limited or overloaded, with nothing for you to do.\n"))
+
 	case strings.HasPrefix(strings.TrimSpace(text), "/"):
 		name := strings.Fields(strings.TrimPrefix(strings.TrimSpace(text), "/"))[0]
 		_ = r.stream("reasoning", say("这是一个技能调用，先读技能说明再动手。", "這是使用技能的要求，先讀技能說明再動手。",
@@ -157,6 +168,27 @@ func (r *run) play(text string) string {
 				"已按技能 **"+name+"** 的步骤处理完。\n\n1. 读取了技能说明\n2. 查看了项目里的 `README.md`\n3. 下面是结果\n\n> 这是演示模式的预设回答；接上真实沙盒后，这里是技能的实际输出。\n",
 				"已按技能 **"+name+"** 的步驟處理完成。\n\n1. 讀取了技能說明\n2. 查看了項目裏的 `README.md`\n3. 結果如下\n\n> 這是示範模式的預設回答；接上真實沙盒後，這裏是技能的實際輸出。\n",
 				"Done, following the steps of the **"+name+"** skill.\n\n1. Read the skill\n2. Looked at `README.md` in the project\n3. The result is below\n\n> This is a scripted answer of the demo mode; with a real sandbox this is the skill's own output.\n"))
+
+	case mentions(text, "截图", "截圖", "screenshot", "图片", "圖片", "picture"):
+		// The read tool on a picture; GitHub Copilot is then sent it with
+		// the next request, and turns it down unless the configuration says
+		// the model takes text only, when OpenCode sends a line instead.
+		if !r.stream("reasoning", say("先打开截图看看。", "先打開截圖看看。", "Open the screenshot first.")) || !r.readPicture() {
+			break
+		}
+		model := modelOf(obj{"providerID": r.msg.Info["providerID"], "modelID": r.msg.Info["modelID"]})
+		switch {
+		case !strings.HasPrefix(model, "github-copilot/"):
+			r.stream("text", say("截图里是登录页，用户名和密码两个输入框，下面是蓝色的“登录”按钮。",
+				"截圖裏是登入頁，有用戶名稱和密碼兩個輸入框，下面是藍色的「登入」按鈕。",
+				"The screenshot shows a sign-in page: a user name and a password box, and a blue Sign in button below them."))
+		case r.s.textOnly(model):
+			r.stream("text", say("我用的这个模型看不到图片，没法读这张截图。可以用 inspect-image 看，或者告诉我上面写了什么。",
+				"我用的這個模型看不到圖片，無法讀這張截圖。可以用 inspect-image 看，或者告訴我上面寫了甚麼。",
+				"The model I am on cannot see pictures, so I could not read the screenshot. inspect-image can look at it, or tell me what it shows."))
+		default:
+			return copilotRefusal
+		}
 
 	case mentions(text, "问我", "問我", "ask me"):
 		if !r.stream("reasoning", say("有两种做法，先问用户要哪一种。", "有兩種做法，先問用戶要哪一種。",

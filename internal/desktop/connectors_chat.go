@@ -440,8 +440,9 @@ func choicesOf(f formItem) string {
 	return "; one of " + strings.Join(values, ", ")
 }
 
-// connectorTried tries a connector on this computer: the card named, every
-// card when none is, or the connector as a whole.
+// connectorTried tries a connector on this computer for the assistant that
+// asked: the card named, every card when none is, or the connector as a
+// whole.
 func (a *App) connectorTried(ctx context.Context, name, card string) (string, error) {
 	c, err := a.connectorNamed(name)
 	if err != nil {
@@ -472,7 +473,7 @@ func (a *App) connectorTried(ctx context.Context, name, card string) (string, er
 		if card != "" {
 			return "", fmt.Errorf("%s has no cards: efp connector test %s tries it", c.ID, c.ID)
 		}
-		t, err := a.toolbox().TestCard(ctx, c.ID, "")
+		t, err := a.toolbox().TestCardForAssistant(ctx, c.ID, "")
 		if err != nil {
 			return "", err
 		}
@@ -503,12 +504,25 @@ func (a *App) connectorTried(ctx context.Context, name, card string) (string, er
 		}
 	}
 	var b strings.Builder
-	for _, one := range cards {
-		t, err := a.toolbox().TestCard(ctx, c.ID, one)
+	signedIn := false
+	for i, one := range cards {
+		t, err := a.toolbox().TestCardForAssistant(ctx, c.ID, one)
 		if err != nil {
 			return b.String(), err
 		}
 		b.WriteString(say(c.Title+" "+one, t) + "\n")
+		signedIn = signedIn || t.OK
+		// A sign-in that was rejected is most often the password, which is the
+		// same for every card, and each card tried with it is one more failed
+		// sign-in at the member's directory account. So the cards after it are
+		// not tried, as aws-auth login --all stops there, unless a card before
+		// it signed in: the password is then right.
+		if rest := cards[i+1:]; t.Rejected && !signedIn && len(rest) > 0 {
+			fmt.Fprintf(&b, "Not tried: %s. A sign-in that is rejected is most often the connector's username or password, which every card signs in with, "+
+				"so Spark stopped here: each further try would be one more failed sign-in at the member's directory account. "+
+				"Tell the member to check them in Spark, under Connectors\n", strings.Join(rest, ", "))
+			break
+		}
 	}
 	return b.String(), nil
 }

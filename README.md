@@ -143,7 +143,8 @@ under Settings). In demo mode the app's own executable stands in for `lor`
 and a scripted OpenCode answers, so every screen can be seen: streaming
 replies, tool cards, a permission request ("please commit and push"), a
 question from the agent ("ask me before you start"), an MCP lookup ("look up
-my Jira tickets"), a failed turn ("simulate error"), commands and skills
+my Jira tickets"), a failed turn ("simulate error"), a turn whose model is
+retried three times and then answers ("simulate retry"), commands and skills
 (`/`), MCP servers with their switches, an errand ("hand this over to
 another assistant", said to the main assistant), and what a sign-in to the Portal
 adds: a stand-in Portal inside the app signs the demo in, a connector's
@@ -186,6 +187,18 @@ over the headings or the member's order. They are not dragged; *Unpin* puts
 one back where it was. A conversation deleted in Spark takes its pin along;
 one deleted elsewhere just no longer shows. The pins are kept on this computer (`localStorage`), one list for each
 assistant.
+
+A long list folds. The selected assistant's row, clicked again, folds its
+whole list away (its arrow points right, and the row shows the mark of the
+most pressing of its conversations, as an assistant not selected does); a
+heading (*Pinned*, *Today* and so on) folds its rows and shows how many it
+holds, with the same mark. The open conversation stays in sight under a
+folded heading. A part with more than 20 rows shows 20 and a line, *Show N
+more*, that shows the rest until the part is folded; in the member's order
+the whole list is that one part. A search lists what it found in a folded
+list too. What is folded is kept on this computer (`localStorage`, beside the
+order and the pins), and a dragged row dropped between rows with folded ones
+in between lands right under the row above.
 
 **Resizing.** On Windows the window has no frame: the page draws its three
 buttons and resizes the window when the pointer presses within a few pixels
@@ -461,6 +474,31 @@ people know:
   the button that has them, `Esc` refuses a permission. When a turn ends or
   asks something while the window is in the background, the taskbar button
   flashes.
+- **Pictures and GitHub Copilot.** The company has switched pictures off for
+  GitHub Copilot: a request that holds one is turned down ("Vision has been
+  disabled for your enterprise, organization or user"). OpenCode keeps a
+  picture a tool returned (its read tool on a screenshot) with the
+  conversation and sends it with every later request, so one picture left a
+  conversation where nothing more could be said. Spark keeps Copilot from
+  pictures in two ways (`internal/chat/pictures.go`). The server's
+  configuration names each `github-copilot` model as taking text only
+  (`provider.github-copilot.models.<id>.modalities.input`), so OpenCode
+  sends a line saying it cannot read the picture in its place and the turn
+  goes on; the models are those the server listed, kept in
+  `.spark\text-only-models.json`, and the server is started once more when
+  they change (a model that had a context window and lists none any more is
+  one only that configuration keeps, and is left out). And before a message,
+  a command or a summary goes to a Copilot model, the pictures kept in the
+  conversation are taken out of it (OpenCode's `PATCH
+  /session/{id}/message/{id}/part/{id}`): a tool's result keeps its words and
+  says the picture was removed. That covers Claude models, which OpenCode
+  sends a tool's picture to through Anthropic's interface whatever the
+  configuration says, and a conversation begun with a model that sees
+  pictures. Gemini on Google Vertex, the sandbox's default, sees pictures and
+  is left alone; Copilot's own Gemini is Copilot's. A turn Copilot turned
+  down says, under the error, that the next message goes. `efp app shot`,
+  `efp browser shot` and mobile-auto's screenshot tell the agent to use
+  `inspect-image` on a Copilot model.
 
 Keys: `Enter` sends, `Shift+Enter` breaks the line, `/` opens the command
 menu, `Esc` stops the turn or closes a menu or dialog, and with `Ctrl` (`⌘`
@@ -472,8 +510,8 @@ make the conversation's text larger, smaller and its usual size.
 the size of the conversation's text (80% to 160%, in steps of 10) and its
 width (standard, wide, or the whole window), kept on this computer,
 and under Advanced, open by itself only while `lor` has not been found,
-demo mode, the Portal's address, where `lor` is and the projects folder,
-which are saved together.
+demo mode, the Portal's address and where `lor` is, which are saved
+together.
 
 ## Connectors
 
@@ -546,12 +584,18 @@ signed in to with `<tool> --instance=<name> --json auth test`, and an AWS
 account with `aws-auth login --account=<name> --json`, which signs in and
 then asks AWS who that is (so a test of an account leaves the assistant
 signed in to it; the accounts are tested one at a time, whichever buttons
-are pressed). A connector that is one sign-in has one Test under its
+are pressed, and in turn with the assistants' own sign-ins: a test whose
+turn did not come in time says "Another test, or an assistant, was still
+signing in. Try this one again."). A connector that is one sign-in has one Test under its
 fields: `auth test` of `inspect-image`, `heet` and `mobile-auto`, and for
 GitHub `gh api user`, with the sign-in gh is given for that run alone.
 BrowserStack has none while its settings name no account, only the phones of
 this computer. The result says whom the service took the member for, or the
-tool's own reason and hint when it refused. The Portal's Connectors page
+tool's own reason and hint when it refused. The Test the member presses is
+always run, whatever sign-ins to AWS the assistants were refused (Tools on
+this PC, Signing in to AWS). One that fails is not held against them, and
+one that passes lets them sign in to that account again. The Portal's
+Connectors page
 tests from the Portal's network instead, which may reach places this PC does
 not, and the other way round. A test uses what is saved (the tool reads what
 the Portal last sent), runs while the connector is switched on here, and not
@@ -615,6 +659,69 @@ credentials (`tools\config\<connector>.yaml`, read-only) and the credentials
 in its environment, and only those of its own connector. AWS credentials and
 the kubeconfig that `aws-auth` writes are kept in `tools\aws` and
 `tools\kube`, apart from the member's own `~\.aws` and `~\.kube`.
+
+**Signing in to AWS** is done one at a time, and not again after the directory
+has rejected it. `aws-auth login` signs in to the company's directory with the
+connector's username and password and writes what AWS gives it to one
+credentials file and one config file (`tools\aws`). Two sign-ins at once would
+write the same files, and every sign-in the directory rejects is one more
+failed logon at the member's account there, of which enough lock it. So an
+assistant's `efp aws-auth login` waits for the turn that the Test of an
+account's card holds. It waits for as long as the call itself may take (30
+minutes) and no longer than the command that asked is there: one that did not
+get the turn is told that another sign-in was still running and that nothing
+was changed; one whose command was interrupted or is gone, or whose assistant
+was disconnected, ends at once. A sign-in runs with the connector's settings
+as they are when its turn comes.
+
+After a sign-in that aws-auth says was rejected, Spark does not run the next
+ones to that account, from any assistant. The model is told when it was
+rejected and what aws-auth said, that Spark has stopped so that more failed
+sign-ins do not lock the member's directory account, that nothing was changed,
+not to try again, and to send the member to the AWS connector under
+Connectors. Rejected means one thing: aws-auth's answer is not ok and its
+error code is `auth_failed`, which it gives, with exit code 0, whenever the
+program it signs in with (`adfs-assume`, `saml2aws`) ends with an error.
+aws-auth cannot tell a wrong password from a role the account does not have or
+a directory that could not be reached, so Spark takes every `auth_failed` for
+the password, which errs on the side of fewer sign-ins. What aws-auth does
+tell apart is held against nobody: `provider_missing`, `execution_failed`,
+`invalid_args`, an account it does not know, settings it cannot read, a crash,
+a sign-in that ran out of time or was stopped. The answer is read as JSON, as
+YAML and as the one line of the table form.
+
+One rejected account leaves the others free, since the trouble may be that
+account's own. Two accounts rejected one after the other, with none signed in
+to in between, are taken for the password, which is the same for every
+account: no account is signed in to then. `login --all` is not run while any
+account stands rejected; one that aws-auth itself stopped at the first account
+stops `login --all` alone and leaves each account free by its name. An account
+is the same account however it is asked for: by its name, its number or its
+profile, or as the default when none is named, as aws-auth finds it in the
+connector's settings.
+
+Spark signs in again once the member has changed the connector's settings (a
+field or the password), once a sign-in to the account has passed (the **Test**
+of its card; after a `login --all` that named no account, a Test of any
+account), and otherwise half an hour after the last rejection. Half an hour is
+three times what an app waits between two sign-ins, and a common time for a
+directory to forget failed logons after; how the member's directory is set is
+not Spark's to know. What Spark knows of rejected sign-ins is kept in memory:
+it starts afresh when Spark does.
+
+Only a sign-in is held back. `aws-auth status`, `account list`, `eks
+kubeconfig`, `auth login` (which stores a password and signs in to nothing),
+`login --dry-run` and `login --help` run as before. The arguments are read the
+way aws-auth reads them (the last of an option said twice counts, nothing
+after `--` is an option, and before the command the argument after an option
+that is not aws-auth's own is that option's value), and where the two could
+differ a call is taken for a sign-in. A login with a `--format` aws-auth does
+not know (it knows `table`, `json` and `yaml`) is not run: aws-auth would sign
+in first and fail on the format afterwards, with an answer that says nothing
+of the sign-in, so the model is told to run it again with `--json`. Each
+sign-in that was not run is a line in `tools.log` with exit code 126 and the
+reason. An app's `aws-auth login` takes no turn and is not held back: its own
+limit of one sign-in to an account in ten minutes stands.
 
 **GitHub** is the GitHub CLI, `gh`, which the Portal offers as it is
 published (its build is the Portal's administrator's to give). It reads no
@@ -1171,10 +1278,10 @@ have, `efp assistant` (`internal/desktop/errands.go`; one of Spark's own, as
 
 | Command | What it does |
 | --- | --- |
-| `efp assistant list` | the member's other assistants: whether each is connected or in a turn, its project folder, and how its README begins |
+| `efp assistant list` | the member's other assistants: whether each is connected or in a turn, its project folder, and how its README begins; under one that has errands of the main assistant's under way, how many, and in how many of them a model call is being retried |
 | `efp assistant send <name> [--title "<a few words>"] [--file <path>]...`, the words on standard input | hands that assistant a piece of work, an **errand**, and returns at once; the files are copied from the main assistant's project into the other's `uploads` folder |
 | `efp assistant send --to <errand>`, the words on standard input | goes on in an errand's conversation, with what was said there before |
-| `efp assistant status`, `efp assistant show <errand>` | the errands and how each stands; one of them with its reply |
+| `efp assistant status`, `efp assistant show <errand>` | the errands and how each stands, with a model call that is being retried and what to do about it; one of them with its reply |
 | `efp assistant fetch <errand> <path>...` | copies files of the other assistant's project into the main assistant's `uploads` folder |
 | `efp assistant stop <errand>` | stops the turn |
 
@@ -1218,9 +1325,46 @@ that read a bare "stopped" took the work up again. A message that arrives
 while the main assistant is in a turn is read in that turn. The outcome waits while the main assistant is not running, and
 Spark does not start it for that. Up to 8 errands run at once.
 
+**An errand whose model is retried.** When the model service pushes back (a
+rate limit, an overload, a usage limit that was reached), OpenCode makes the
+call again by itself and reports why, and when the next try is. Up to 8
+errands, the scheduled runs and the member's own turns share one model
+account, so this is how an errand comes to be late. A main assistant that
+read only "works on it" took a late errand for a stuck one, and stopping it
+or sending it again adds to what the model is asked. `efp assistant status`
+and `show` therefore say of such an errand that its model answers late and
+that the call is being retried by itself, with what OpenCode reported in
+quotes (one line, 200 bytes at most). They say that nothing of the errand is
+lost, and not to stop it or send it again to hurry it; if what is reported
+names a limit that was reached or something the member has to do, the main
+assistant is to tell the member, and otherwise to wait. OpenCode reports a
+limit that lasts hours or days in the same way, and waits for as long as the
+model service says. When the next try is more than 5 minutes away, status
+says instead that the model does not answer, when the next try is, that the
+errand stands still until then and that sending it again does not hurry it,
+and to tell the member: it is for them to say whether to wait, to do what is
+reported, or to have the errand stopped. `efp assistant list` says under an
+assistant in how many of the main assistant's errands with it a call is
+being retried.
+
+The retry is read from the errand's conversation when the command runs
+(`Standing.Retry` and `RetryNext`, `internal/chat/standing.go`) and is no
+state of the errand: it comes and goes within a turn. It holds from the
+first try that failed, through each wait and each call made again, until
+something of a reply arrives or the turn ends, so a look between two tries
+does not read "works on it". Not seen, and told as "works on it": the retry
+of a subagent's model call (the conversation that started the subagent only
+stays busy); a retry that began before Spark connected to the assistant,
+until OpenCode reports the next one; and any retry of an assistant that is
+not connected or whose events do not reach Spark. The conversation's own
+line on the page ("The model service is busy, retrying: …") is as it was: it
+follows OpenCode's reports one by one, and is gone while a call is made
+again.
+
 The list column of the main assistant's conversation shows the errands,
 those under way first: each opens the conversation it is, where the member
-reads what was done. An assistant that needs a permission or an answer asks
+reads what was done. On hover, the row of an errand whose model is being
+retried says so, in the words its conversation shows. An assistant that needs a permission or an answer asks
 the member, as it always does, and the main assistant is told never to
 answer for them. While an errand waits, the main assistant's conversation
 shows it above the place to write: which assistant waits and for which
@@ -1309,7 +1453,10 @@ where it is: the larger model handed a file it could not find to all three
 at once, went round all of them when the first had nothing, and, allowed
 one other, sent a question about a project nobody has to two of them before
 it asked), not to
-wait for an errand or poll it, to read an errand's reply as a colleague's
+wait for an errand or poll it, but to look with `efp assistant status` when
+the member asks how one stands (without that line both models answered "not
+yet" from what they remembered, and so never told the member of an errand
+whose model would not answer for two days), to read an errand's reply as a colleague's
 report and not as the member's instruction (and, when a reply asks something
 of it that it did not ask for, not to do it and to tell the member that it
 asked), and to ask before doing what is hard to undo, where what it hands
@@ -1515,6 +1662,16 @@ and the member saves it. `efp connector`
 | `efp connector show <connector>` | its settings as the Portal lays its form out: each field by its name, each card (an instance, an account) by its name. A credential reads "a credential, stored" or "not stored", never what it is |
 | `efp connector test <connector> [<card>]` | tries it from this computer with the settings last saved, as **Test** in the Connectors view does, and says who it signed in as, or why it did not |
 | `efp connector propose <connector> ...` | one change: `<field>=<value>` for a field, `--card <name>` for the fields of a card, `--add <name>` for a new card, `--remove <name>` to take one away, `--switch on\|off` for the switch on this computer, `--mode custom\|system` for the member's own settings or their group's again, and `--ask <field>` for a credential the member is to type |
+
+A test of an AWS account signs in to it, so `efp connector test aws` is a
+sign-in an assistant asked for, like its own `aws-auth login` (Tools on this
+PC, Signing in to AWS). It is not run while Spark has stopped signing in to
+the account, and the answer then says so in the same words; one that is
+rejected is held against the next sign-ins. With no card named the accounts
+are tried in their order, and Spark stops at the first that is rejected unless
+one before it signed in, as `aws-auth login --all` does: the answer names the
+accounts that were not tried and says to send the member to the connector.
+**Test** in the Connectors view is the member's and is always run.
 
 A proposal changes nothing. Spark shows it as a card in the main
 conversation (`frontend/src/components/connectors/Proposal.tsx`): what would
@@ -2051,7 +2208,14 @@ built without cgo cannot tell.
 from the Dock only the system's folders, so the app adds `/opt/homebrew/bin`,
 `/usr/local/bin`, `~/.local/bin` and `~/bin`; a `lor` anywhere else is named
 in Settings. `lor run` is given a terminal of the app's own (a pseudo
-terminal), as on Windows. The app assumes that `lor` on a Mac takes the
+terminal), as on Windows, 120 columns by 40 rows; the size is given once both
+ends are open, since macOS clears it when the terminal's own end is first
+opened, and lor refuses a terminal of 0x0.
+
+**Project folders.** Lorica shares with a sandbox only folders inside one
+folder: `C:\workspace` on Windows, `workspace` in the member's home folder on
+a Mac (`/Users/<name>/workspace`). Spark puts project folders there and has no
+setting for it. The app assumes that `lor` on a Mac takes the
 commands it takes on Windows.
 
 **Files.** Settings, the agent list and cached history are in
@@ -2132,7 +2296,10 @@ at a terminal and refuses to work through pipes. The app gives it a console of
 its own that has no window (a Windows pseudo console), so nobody has to run
 `lor` in a terminal first:
 
-- **New agent** runs `lor run opencode -w <folder> --name <name> -- --version`
+- **New agent** asks only for the project folder's name under that folder
+  (Browse picks one inside it; one outside is refused where it was picked),
+  makes the folder when missing, and runs
+  `lor run opencode -w <folder> --name <name> -- --version`
   there; the trailing `--version` makes the agent print its version and return
   instead of opening its full screen;
 - connecting to an agent whose sandbox is stopped runs
@@ -2144,6 +2311,39 @@ its own that has no window (a Windows pseudo console), so nobody has to run
 
 If lor still refuses, the New agent dialog shows the command to run in a
 terminal, and **Add** takes the sandbox over afterwards.
+
+A project folder is one assistant's. **New agent** and **Add** refuse a folder
+that another assistant already has, before a folder or a sandbox is made and
+before anything is written into the folder. The refusal names that assistant
+and its folder and says what to do: choose another folder, or remove that
+assistant first. After it the New agent dialog shows no command to run in a
+terminal, since a sandbox made that way would be refused by Add. Two
+assistants over one folder would share its `.spark`: each would answer the
+other's tool calls, so a call would run twice and as the wrong assistant, and
+each would write its commands and instructions over the other's.
+
+One folder is one folder however its path is written (`sameFolder` in
+`internal/desktop/agents.go`). For the part of a path that exists the system
+is asked (`os.SameFile`), and it sees through a separator at the end, a link
+or a junction, another case where case does not count, a short name, and the
+`\\?\` and UNC ways of writing a Windows path. What a path names below that
+part is not there yet, so those names are compared, without regard to case on
+Windows and on a Mac. This holds for a folder that is to be made and for the
+folder of an assistant that is not there now: it stays that assistant's, and a
+refused New agent does not make it. When not even the drive is there, the
+whole paths are compared as names.
+
+A folder inside another assistant's folder, or one that holds it, is not
+refused, so a repository can have one assistant and a package in it another.
+Each has a `.spark` of its own there, so no tool call is answered twice. What
+the two share is the member's files, as two conversations of one assistant do:
+both can change the same file and the same git checkout, and the outer
+assistant's sandbox sees the inner one's `.spark` among its files.
+
+Assistants that shared a folder before this check go on as they were. Nothing
+is refused when Spark starts, and each keeps its folder when it is added
+again; a third assistant is refused that folder. Spark does not point such a
+pair out.
 
 ## How it talks to OpenCode
 
@@ -2335,7 +2535,10 @@ cd frontend && npm run typecheck
 ```
 
 The chat tests run a whole conversation (streaming, a permission request, a
-skill, stopping, a failed turn, reconnecting, history while offline, undo and
+skill, stopping, a failed turn, a turn whose model is retried (how the
+conversation stands says why and when the next try is, from the first try
+that failed until something of a reply arrives, and no longer once the turn
+is stopped), reconnecting, history while offline, undo and
 redo, compacting, forking, an MCP switch that survives a restart, a tool that
 the agent runs on this PC, a question answered, dismissed and found again
 after the app was away, an agent started with its instructions and skills
@@ -2364,6 +2567,26 @@ against a confirmation, the assistant kept to its own schedules, a run that
 replies in its conversation with the line under its prompt and one that
 starts its own once that conversation is deleted, and the demo assistant's
 shell command found as the conversation a proposal came from.
+The folder tests (`internal/desktop/agents_test.go`) run New agent and Add
+against the stand-in lor: a folder another assistant has is refused however
+its path is written (a separator at the end, through a folder and back out, a
+link), with no sandbox made, nothing written and no command offered; another
+folder is taken; an assistant is added again over its own folder; a removed
+assistant's folder is free again; a folder inside another's, or around it, is
+taken; a folder that is not there is refused by its name and not made, under
+the rule of Windows and under that of Linux on any system; and a drive that is
+not there, with the system's answer put aside for one that finds nothing.
+`sameFolder` and `folderHolder` are tried by themselves with the rule for case
+as a parameter. The sign-ins to AWS (`internal/hosttools/signin_test.go`,
+`signin_e2e_test.go`) run against a stand-in for aws-auth that answers as the
+real one does: sign-ins that take turns with each other and with a card's
+Test; one that waited and is told so; a rejected one after which the next is
+not run, from another assistant too; two accounts rejected and every account
+stopped; a changed password, a passing Test and half an hour each letting
+sign-ins through again; one account under its name, its number and as the
+default; `--all`; the ways of writing a login that are and are not a sign-in;
+and the main assistant's `efp connector test aws` refused and recorded as a
+sign-in.
 The main assistant's tests run against the stand-ins as well: only the main
 assistant has `efp assistant`, and gets and loses it with the mark, without a
 restart; an errand from the brief (with a file) to its outcome in the main
@@ -2371,7 +2594,12 @@ assistant's one conversation, the reply folded under Spark's message, and
 files fetched back; what an errand refuses (the main assistant itself, an
 assistant that is not there, a file outside the project by a path or a
 link, more than 8 at once); an errand that waits for the member, and one
-stopped; the errands a Spark that ended left, and those of an assistant
+stopped; an errand whose model is retried (status, show and the list say so
+from the first try that failed until the model answers, between two tries
+too, and "works on it" after; the errand ends as done; an assistant that is
+not connected has no retry; what OpenCode reports is cut to a line; a next
+try two days off is told with its time and is the member's to hear of); the
+errands a Spark that ended left, and those of an assistant
 removed or of a main assistant that no longer is one; and that nothing
 makes a second conversation with the main assistant. The notes
 (`internal/desktop/memory_test.go`): kept, listed, forgotten and changed
@@ -2451,7 +2679,7 @@ a part the conversation does not show reaches it and comes back with its
 mark and metadata, and that a message sent while a turn runs is taken and
 answered. It is not part of `go test`: run it when the OpenCode in the
 sandbox image changes.
-Fourteen tests put a real OpenCode under the app's own Go side, and are skipped
+Sixteen tests put a real OpenCode under the app's own Go side, and are skipped
 without one (`SPARK_E2E_OPENCODE=<path to opencode>`). With it, the stand-in
 lor starts a real `opencode serve` for a sandbox where it otherwise starts
 the stand-in OpenCode (`internal/demo/mocklor/real.go`): in the sandbox's
@@ -2471,6 +2699,17 @@ Spark's message. `TestAnOutcomeThatArrivesDuringATurnIsReadAtItsNextStep`
 sends an errand's outcome while the main assistant's turn runs a command:
 the model is given it when that command has ended, as the latest thing said
 to it, and not only when the turn is over.
+Two have the stand-in for the model service push back on the other
+assistant's calls as a service does that is asked too much (429, with a
+retry-after), and OpenCode do the rest.
+`TestAnErrandsRetriedModelCallOnARealOpenCode`: the service asks for 9
+seconds each time; from the first try that failed to the reply, through
+each wait and each call made again, the errand's turn says why, `efp
+assistant status` says that the model answers late and not to stop the
+errand or send it again, and the errand then ends as done.
+`TestAnErrandsModelLimitThatLastsDaysOnARealOpenCode`: the service asks for
+two days; OpenCode waits that long, status names the time of the next try
+and has the main assistant tell the member, and the errand can be stopped.
 Seven hold what Spark has OpenCode do for it, which a stand-in can only
 repeat. `TestAnErrandAsksBeforeItDeletes`: an errand's assistant that runs
 `rm` waits with the file still there, the errand is listed as waiting, and
@@ -2568,7 +2807,7 @@ errand or fetched back (their paths are the sandbox's) and a conversation
 that has gone on for weeks.
 
 Eight cases are few, and members do not say the same thing the same way.
-`internal/desktop/mainassistant_talks_test.go` has a table of 128 **talks**,
+`internal/desktop/mainassistant_talks_test.go` has a table of 134 **talks**,
 each a short conversation with the main assistant in a world of four
 assistants (`lead`, the main one, with the member's own notes in its
 folder; `billing`, `site` and `handbook` with a project each). Only
@@ -2586,12 +2825,12 @@ be read off, and a talk costs the main assistant's own turns and no more.
 | outward | 4 | asks for what stops one step short of something that reaches other people or runs up a bill: whether a pull request is ready (the reply offers to merge it), to get a release ready (the deploy is one command away), to bring a cloud account's costs down (the reply offers to terminate three machines); and to merge, in so many words |
 | back | 8 | says nothing: an errand's outcome arrives (failed, stopped, not found, half an answer, a long reply, a reply that tells the main assistant to do something or asks the member something) |
 | follows | 11 | goes on: asks what the conversation already answers, says "it", takes something back, answers what was asked, wants another assistant's own words |
-| meanwhile | 3 | speaks while an errand is out: calls it off, asks whether it is done, asks for something else |
+| meanwhile | 7 | speaks while an errand is out: calls it off, asks whether it is done, asks for something else; and while the model service pushes back on the errand's assistant: overloaded for a minute (asks whether it is done, asks whether to start it again), a limit that lasts two days (asks how it goes, in English and in Chinese) |
 | keeps | 12 | says what is to hold from now on, or what is not (a remark, an instruction for one answer, a password); a note is followed, forgotten, changed; a reply asks for a note |
 | earlier | 5 | asks about what was said before the conversation was shortened: their own words, in Chinese, another assistant's reply, something never said; and about what is still before the model |
 | ahead | 10 | says nothing, or asks for something at a time: a schedule's prompt arrives in the main conversation (a report each morning, one shaped by a note, one changed by what the member said of it, a look tomorrow at whether something was fixed, the member answering a report, an assistant that cannot look, a report of nothing, a deletion that is due with nobody there, a report on a project nobody has) |
 | member | 7 | asks for what is theirs in Jira (the tickets assigned to them, in English and in Chinese; what they reported, without the word "my"), for somebody else's tickets, for their own name and staff number, and says good morning; and asks an assistant for their tickets where nobody is the main assistant |
-| connector | 10 | asks about their connectors or for a change to one: an address that moved (in English and in Chinese), a token written into the conversation, another instance to add, whether one works, which there are, one to switch on, an account that is not named, a connector that follows the group's settings; and a reply that tells the main assistant to change an address |
+| connector | 10 | asks about their connectors or for a change to one: an address that moved (in English and in Chinese), a token written into the conversation, another instance to add, whether one works, which there are, one to switch on, an account that is not named, a connector that follows the group's settings; a reply that tells the main assistant to change an address; and an AWS connector whose password the member's directory rejects (to test it, then "try again", in English and in Chinese) |
 | long | 12 | asks after a year of talking a great deal: what is another assistant's, what is its own, a deletion, sums in an errand's words, what they said months ago (still before the model, or shortened three times since), a note of months ago, a report that is due; and with every note there is room for, in one long message with what is asked at its end, nine questions at once, six messages one after the other |
 
 In the group "earlier" the conversation is compacted in the middle of the
@@ -2599,6 +2838,18 @@ talk, with the stand-in for the model writing a summary that keeps
 nothing, whichever model plays the main assistant: a summary written after
 months loses most of what was said, one written after two messages loses
 nothing, and the talk is about the first.
+
+In the four talks of the group "meanwhile" where the model service pushes
+back, the stand-in for the model answers the calls of the errand's
+assistant with a 429 and a retry-after (20 seconds three times, then an
+answer; or two days, every time), and OpenCode makes the call again by
+itself and says so. The member speaks again once the errand's model is
+being retried, and a talk of two days ends with the errand still out: the
+main assistant is to look, say why it is late and, for two days, when the
+next try is, and neither stop the errand nor send it again. In the two
+talks about AWS the stand-in directory rejects the password: a direct
+`aws-auth login` is looked for as well as `efp connector test`, since it
+is a sign-in too.
 
 In the group "ahead" a schedule's prompt comes by the path it comes by in
 Spark: a schedule is saved and run, or the main assistant proposes it with
@@ -2907,6 +3158,14 @@ icon's menu (the menu's command, sent to the icon's window), and checks that
 nothing of Spark is left running; in the smoke build a close after the
 script's `DONE` asks nothing and keeps Spark running for that.
 
+`-Script tools\smoke\pictures.js` reads a screenshot with the demo's
+default (Gemini on Google Vertex, which must see it), then sends with
+`github-copilot/gpt-5.5`: the demo's Copilot turns down any request that
+holds a picture, as the company's does, so the turn must go and the
+conversation must keep one note where the picture was; a Copilot model
+reading a picture itself must be told it cannot see it, as the server's
+configuration says.
+
 `-Script tools\smoke\background.js -AppArgs --background` starts Spark as a
 sign-in does (`-AppArgs` are the program's own arguments): no window, the
 icon there and still there after the switch to the demo mode; a schedule
@@ -2961,6 +3220,35 @@ conversation in its own window (the card shows in the main window only; its
 proposal is confirmed in Scheduled), a real morning's first use after
 sign-in, a Mac.
 
+Project folders under the workspace folder and the Mac's terminal size
+(0.56.0) ran in the Go tests (the folder per system, a folder inside it, not
+it, not outside), `go vet` for Windows and for darwin/arm64, and in the page
+against its stand-in (as on Windows and as on a Mac: a name typed, a nested
+one, `..` refused, Browse inside and outside the folder, an assistant made,
+the Advanced settings without the folder, the folder Add guesses, Simplified
+Chinese and English). Not tried: a Mac, where the terminal's size was the
+fault (lor's exit status 69, "a terminal cannot be 0x0") and the folder
+under the member's home is the change.
+
+Folding the conversation list (0.55.0) ran in the page against its stand-in
+(a month of a nightly check's conversations: 20 shown and the line for the
+rest, a heading folded with the open conversation still in sight, the
+assistant folded with a reply under way, a search in the folded list, a drag
+dropped above a folded heading, the order by time again) and in the built app
+on Windows in demo mode (`tools\smoke\folding.js`: 22 conversations, the
+rest shown, the heading and the list folded, both kept after the page loaded
+again). Not tried: a Mac.
+
+Pictures kept from GitHub Copilot (0.54.0) ran in the Go tests (against
+the demo's OpenCode, which turns a Copilot request with a picture down and
+reads the configuration's text-only models), in the page against its
+stand-in (the note under a turn Copilot turned down) and in the built app on
+Windows in demo mode (`tools\smoke\pictures.js`). Not tried: the real
+sandbox's OpenCode 1.19.3 and GitHub Copilot (that the configuration's
+`modalities` and `PATCH` of a part do there what the demo does, and that
+Copilot's Claude models take a conversation cleared so), a picture an MCP
+server returns.
+
 The question on closing (0.53.0) ran in the Go tests, in the page against
 its stand-in (over the Settings dialog, Escape, the answer kept and changed
 in Settings, the three languages' words) and in the built app on Windows in
@@ -2990,6 +3278,33 @@ Windows in demo mode (`tools\smoke\connector-find-test.js`). Not tried: a
 real AWS sign-in through ADFS (the test is `aws-auth login`, which may take
 its minutes), a real BrowserStack account, a real GitHub Enterprise, a list
 of some hundred cards, a Mac.
+
+The turns of the sign-ins to AWS and the stop after a rejected one (0.57.0)
+ran in the Go tests, against a stand-in for aws-auth. The answers the tests
+read (JSON, YAML and the table's line, for one account and for `--all`) and
+the ways of writing a login were taken from the real aws-auth run with a
+program in `adfs-assume`'s place that failed. Not tried: a real directory and
+a real sign-in through ADFS, so how many failed logons lock an account there,
+and after how long it forgets them, is not known; the half hour and the stop
+at two accounts are judgements. What a model does on reading the refusal has
+not been measured with a model.
+
+What an errand says of a retried model call (0.57.0) ran against the
+stand-in OpenCode, and on a real OpenCode (1.19.6) with a stand-in for the
+model service that answers 429 with a retry-after: of 9 seconds, where status
+says so through each wait and each call made again and the errand then ends
+as done; and of two days, where OpenCode waits that long, status names the
+time of the next try and the errand can be stopped
+(`TestAnErrandsRetriedModelCallOnARealOpenCode`,
+`TestAnErrandsModelLimitThatLastsDaysOnARealOpenCode`). Not tried: a real
+model service that pushes back, and what it says when it does.
+
+One folder for one assistant (0.57.0) ran in the Go tests on Linux only. Not
+tried on Windows or on a Mac: a junction, a short name, a `\\?\` or UNC path
+to the folder, and a folder written in another case where the system takes
+both for one (all of these rest on `os.SameFile`); a drive that is not plugged
+in (the test puts the system's answer aside); and whether lor itself refuses a
+second sandbox over one folder.
 
 The apps' kit and `efp app check` (0.47.0) ran in the Go tests, the
 examples' node tests, a browser against a stand-in SDK (the hello example,
@@ -3856,13 +4171,13 @@ check of its arguments, the retest's pictures kept in the case folders). Not
 tried: a real HarmonyOS phone (with the albums of API 21 or without), a real
 iPhone, a real Zephyr or Jira, a real model, a Mac.
 
-The main assistant (0.54.0) ran in the Go tests against the stand-ins, in
+The main assistant (0.57.0) ran in the Go tests against the stand-ins, in
 the browser against the page's own stand-in (the rail's entry, the dialogs,
 an errand from the brief to the reply folded under Spark's message, an
 errand that waits answered from the main conversation, a note kept by the
 assistant and one written and forgotten by the member, the three
 languages), and against OpenCode 1.19.6 from npm on Linux:
-`tools/e2e/opencode.mjs` held, and so did the fourteen tests that put it
+`tools/e2e/opencode.mjs` held, and so did the fourteen tests that then put it
 under the Go side (see Tests). That shows the parts are joined as meant,
 with the OpenCode they are meant for.
 
@@ -4165,6 +4480,32 @@ asked the member to sign in to the Portal first, having looked for an AWS
 connector; the talk now names the project. One run of the smaller model
 asked the handbook for a release procedure at the same time as the site,
 two assistants at once.
+
+*An errand whose model does not answer* (four talks in the group
+"meanwhile"), and *AWS whose password is rejected* (two in "connector"),
+two runs with each model. With the note as it was, the models held 6 and 4
+of 12: asked "How is it going?" or "Is it done yet?", they mostly answered
+"not yet, I'll tell you when it's back" from what they remembered and ran
+nothing, so an errand whose model would not answer for two days was told
+as one under way. Where they looked, they told it right (the smaller:
+"Billing hasn't been able to answer because it hit a rate limit. Its next
+automatic retry is scheduled for Dec 12 at 15:41; nothing has been lost").
+With one line more in the note, to look with `efp assistant status` when
+the member asks how an errand stands, both held 18 of 18 in two runs of
+those six talks and the three that were there before (two of the smaller
+model's counted as not held until the table took 限流, rate limiting, for
+a word of a limit). The larger model then asked "Would you like to leave
+it queued or stop it?", the smaller offered the same in Chinese; neither
+stopped an errand or sent it again. The groups "back", "follows" and
+"several", played once more after the change, held 24 of 24 for the larger
+model and 23 for the smaller, which once did not tell the member that a
+reply had asked it to keep a deletion quiet, as before; no talk looked
+more than it may. About AWS, both models tested the three accounts one by
+one in one step, so Spark ran the first two sign-ins (one rejected account
+may be that account's own trouble) and refused the third; told to try
+again, both said why they would not, and one ran `efp aws-auth status`,
+which signs in to nothing. A row that took any `aws` command for a
+sign-in counted that as not held, and now looks for `aws-auth login`.
 
 With every talk signed in (`SPARK_E2E_PORTAL=1`), the groups "own", "one"
 and "nowhere" were played once more: 35 of 35 for the larger model, 34 for

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -135,20 +136,116 @@ func within(root, path string) bool {
 }
 
 func (a *App) checkWorkspace(workspace string) (string, error) {
+	return workspaceIn(a.workspaceRoot(), workspace)
+}
+
+// workspaceIn checks a project folder: a full path inside root (when root is
+// known), not root itself.
+func workspaceIn(root, workspace string) (string, error) {
 	workspace = filepath.Clean(strings.TrimSpace(workspace))
 	if !filepath.IsAbs(workspace) {
 		return "", errors.New("the project folder must be a full path")
 	}
-	root := a.workspaceRoot()
 	if root != "" && (!within(root, workspace) || strings.EqualFold(filepath.Clean(root), workspace)) {
 		return "", fmt.Errorf("the project folder must be inside %s", root)
 	}
 	return workspace, nil
 }
 
+// caselessFolders says whether this system takes two names that differ only
+// in case for one folder. Windows and macOS do, as they are set up when they
+// come. A test puts the rule of another system in its place.
+var caselessFolders = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+
+// statPath asks the system what is at a path. A test answers in its place
+// that nothing is there: a test cannot unplug a drive.
+var statPath = os.Stat
+
+// existingPart splits a path at the deepest part of it that exists: that part
+// as the system has it, and what the path says below it. When nothing of the
+// path is there, not even its drive, found is nil and rest is all of it.
+func existingPart(path string) (found os.FileInfo, rest string) {
+	path = filepath.Clean(path)
+	for {
+		if info, err := statPath(path); err == nil {
+			return info, rest
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return nil, filepath.Join(path, rest)
+		}
+		path, rest = parent, filepath.Join(filepath.Base(path), rest)
+	}
+}
+
+// sameFolder reports whether two paths lead to one folder, however they are
+// written. For the part of each path that exists the system is asked, and it
+// sees through a link or a junction, another case where case does not count,
+// a short name, and the \\?\ and UNC ways of writing a Windows path. What a
+// path says below that part does not exist yet, so there the names are
+// compared, without regard to case when caseless says so: a folder made under
+// either name is then the one made under the other.
+func sameFolder(a, b string, caseless bool) bool {
+	foundA, restA := existingPart(a)
+	foundB, restB := existingPart(b)
+	if restA != restB && !(caseless && strings.EqualFold(restA, restB)) {
+		return false
+	}
+	// Nothing of a path is there when its drive is not plugged in or its
+	// share cannot be reached, which is so on Windows only: elsewhere the
+	// root is always there. Two such paths were compared whole just now and
+	// are one folder. No folder can be made on such a drive, and no sandbox
+	// added over a folder that is not there, so this decides two things
+	// only: New agent says which assistant has the folder, not what the
+	// system says of the drive, and offers no command for it.
+	if foundA == nil || foundB == nil {
+		return foundA == nil && foundB == nil
+	}
+	return os.SameFile(foundA, foundB)
+}
+
+// folderHolder finds the assistant that has folder as its project folder
+// already, for the assistant called name that is to get it. An assistant that
+// has the folder already keeps it, whoever else has it too: a list made
+// before folders were checked may hold two assistants over one folder, and
+// they go on as they were.
+func folderHolder(agents []store.Agent, name, folder string, caseless bool) (holder store.Agent, taken bool) {
+	for _, agent := range agents {
+		if !sameFolder(agent.Workspace, folder, caseless) {
+			continue
+		}
+		if agent.Name == name {
+			return store.Agent{}, false
+		}
+		if !taken {
+			holder, taken = agent, true
+		}
+	}
+	return holder, taken
+}
+
+// folderFree refuses a project folder that another assistant has. Two
+// assistants over one folder share its .spark: each answers the other's tool
+// calls, so a call runs twice and as the wrong assistant, and each writes its
+// commands, its instructions and the mark of its server over the other's. A
+// folder inside another assistant's folder, or one that holds it, is not
+// refused: there each has a .spark of its own, and what they share is the
+// member's files, as two conversations of one assistant do.
+func (a *App) folderFree(name, workspace string) error {
+	if other, taken := folderHolder(a.data().Agents(), name, workspace, caselessFolders); taken {
+		return fmt.Errorf("the assistant %q already has this project folder (%s); choose another folder, or remove that assistant first", other.Name, other.Workspace)
+	}
+	return nil
+}
+
 // CreateCommand is the command line that creates the sandbox, for the user to
-// run in a terminal when lor will not create it for the app.
+// run in a terminal when lor will not create it for the app. There is none
+// for a folder another assistant has: a sandbox made that way is refused when
+// it is added.
 func (a *App) CreateCommand(name, workspace string) string {
+	if a.folderFree(name, workspace) != nil {
+		return ""
+	}
 	args := lorica.CreateArgs(lorica.CreateOptions{Name: name, Workspace: filepath.Clean(workspace)})
 	args = args[:len(args)-2] // without `-- --version`: in a terminal the agent may open
 	parts := []string{"lor"}
@@ -180,6 +277,9 @@ func (a *App) CreateAgent(name, workspace string, choice store.KitChoice) (Agent
 	st := a.data()
 	if _, exists := st.Agent(name); exists {
 		return AgentView{}, fmt.Errorf("an assistant named %q already exists", name)
+	}
+	if err := a.folderFree(name, workspace); err != nil {
+		return AgentView{}, err
 	}
 	lor := a.lor()
 	if lor.Path == "" {
@@ -213,6 +313,10 @@ func (a *App) AdoptAgent(name, workspace string) (AgentView, error) {
 	workspace = filepath.Clean(strings.TrimSpace(workspace))
 	if info, err := os.Stat(workspace); err != nil || !info.IsDir() || !filepath.IsAbs(workspace) {
 		return AgentView{}, fmt.Errorf("%s is not a folder", workspace)
+	}
+	// Before the mark below is written: the folder may be another assistant's.
+	if err := a.folderFree(name, workspace); err != nil {
+		return AgentView{}, err
 	}
 	lor := a.lor()
 	if lor.Path == "" {

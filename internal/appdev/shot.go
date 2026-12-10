@@ -72,5 +72,5 @@ func (t *Trial) shot(ctx context.Context, agent string, c hosttools.BuiltinCall,
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%s (%d×%d pixels). Read the file to look at it.", path, part.Dx(), part.Dy()), nil
+	return fmt.Sprintf("%s (%d×%d pixels). Read the file to look at it; a GitHub Copilot model sees no pictures, so on one run inspect-image on it instead.", path, part.Dx(), part.Dy()), nil
 }
