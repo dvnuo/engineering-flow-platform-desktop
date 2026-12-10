@@ -375,6 +375,7 @@ type Hub struct {
 	docs     map[string]*searchDoc // the searchable text of each conversation's copy, by session id
 
 	upMu       sync.Mutex  // one start at a time has the project folder
+	toolsMu    sync.Mutex  // one writer of the tools' file at a time, from what it reads then
 	kitMu      sync.Mutex  // one build of the kit at a time
 	kit        kit.Summary // what the project folder holds
 	kitErr     string
@@ -876,8 +877,13 @@ func (h *Hub) Reconnect() error {
 }
 
 // writeTools puts the commands of the tools that are switched on, and the
-// note about them, into the app's folder in the project.
+// note about them, into the app's folder in the project. Each writer reads
+// what it writes and writes it whole, one at a time: of two changes made at
+// once (two notes kept, a note and a tool switched off), the one that writes
+// last read both.
 func (h *Hub) writeTools() error {
+	h.toolsMu.Lock()
+	defer h.toolsMu.Unlock()
 	var commands []hosttools.Command
 	if h.Tools != nil {
 		commands = h.Tools.Commands()
