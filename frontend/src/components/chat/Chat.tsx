@@ -856,9 +856,12 @@ function Reply(props: { user?: Message; replies: Message[]; live: boolean; again
     cost > 0 ? t('usageCost', { cost: cost < 0.01 ? cost.toFixed(4) : cost.toFixed(2) }) : '',
   ].filter(Boolean).join(' · ');
   const meta = [modelName, level, took > 0 ? duration(t, took) : ''].filter(Boolean).join(' · ');
+  // Files the message carries itself could not go with it again, nor what
+  // Spark folded under a message of its own: such a message is not sent again.
+  const sendable = !!user && !user.parts.some((p) => p.type === 'file' || p.type === 'note');
 
   const regenerate = () => {
-    if (!user) return;
+    if (!user || !sendable) return;
     const { body, files } = splitAttachments(textOf(user, '\n'));
     // A command OpenCode ran goes again as the command, when it can be told.
     void resendFrom(user.id, againOf(getState().agent, body), files);
@@ -908,7 +911,7 @@ function Reply(props: { user?: Message; replies: Message[]; live: boolean; again
               {copied ? <IconCheck size={15} /> : <IconCopy size={15} />}
             </button>
           )}
-          {again && user && !user.parts.some((p) => p.type === 'file') && (
+          {again && sendable && (
             <button type="button" className="icon-btn sm" title={t('regenerate')} data-action="regenerate" onClick={regenerate}>
               <IconRefresh size={15} />
             </button>
