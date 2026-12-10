@@ -1135,7 +1135,7 @@ function ErrandWaits({ errand }: { errand: Errand }) {
       <div className="permission-text">{t('errandWaitsFor', { title: errand.title })}</div>
       {chat.permissions.map((p) => (
         <div key={p.id} className="errand-ask" data-permission={p.id}>
-          <div className="errand-ask-tool"><span className="permission-tool">{p.tool}</span></div>
+          {p.tool && <div className="errand-ask-tool"><span className="permission-tool">{p.tool}</span></div>}
           <PermissionAsked permission={p} />
           <div className="permission-actions">
             <button type="button" className="btn primary" disabled={!!sent} onClick={() => answer(p.id, 'once')}>{t('permOnce')}</button>
