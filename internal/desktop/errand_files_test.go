@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -13,6 +14,24 @@ import (
 
 // What an errand reads and writes in a project folder stays in it, whatever
 // its sandbox left there.
+
+// folderLink makes link a link to the folder target: a symbolic link, or on
+// Windows, where a symbolic link needs a right of its own, a junction, which
+// needs none (target is then a full path). It says whether it made one.
+func folderLink(t *testing.T, target, link string) bool {
+	t.Helper()
+	if os.Symlink(target, link) == nil {
+		return true
+	}
+	if runtime.GOOS == "windows" && filepath.IsAbs(target) {
+		out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput()
+		if err == nil {
+			return true
+		}
+		t.Logf("no junction: %v %s", err, out)
+	}
+	return false
+}
 
 // holds lists what a folder holds, by path below it.
 func holds(t *testing.T, dir string) []string {
@@ -45,9 +64,6 @@ func errandOf(t *testing.T, a *App) store.Errand {
 }
 
 func TestFetchWritesInItsOwnUploadsFolderAndNowhereElse(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a link needs a right of its own on Windows")
-	}
 	a, lead, hand := mainApp(t)
 	if _, err := a.SetMainAssistant("lead", ""); err != nil {
 		t.Fatal(err)
@@ -58,14 +74,17 @@ func TestFetchWritesInItsOwnUploadsFolderAndNowhereElse(t *testing.T) {
 		return runAssistant(t, a, "lead", "", append([]string{"fetch", e.ID}, paths...)...)
 	}
 
-	// The sandbox made its uploads folder a link to a folder of the member's.
+	// The sandbox made its uploads folder a link to a folder of the member's:
+	// by a full path, or by a relative one (no junction is relative).
 	outside := t.TempDir()
 	uploads := filepath.Join(lead, "uploads")
+	made := 0
 	for _, target := range []string{outside, filepath.Join("..", filepath.Base(outside))} {
 		_ = os.Remove(uploads)
-		if err := os.Symlink(target, uploads); err != nil {
-			t.Fatal(err)
+		if !folderLink(t, target, uploads) {
+			continue
 		}
+		made++
 		out, errs, code := fetch("evil.desktop", "tree")
 		if code == 0 || out != "" {
 			t.Errorf("fetched through a link to %s: exit %d, %q", target, code, out)
@@ -77,9 +96,12 @@ func TestFetchWritesInItsOwnUploadsFolderAndNowhereElse(t *testing.T) {
 			t.Fatalf("a fetch wrote outside the project: %v", found)
 		}
 	}
+	if made == 0 {
+		t.Fatal("this computer makes no links here")
+	}
 
 	// A file in its place refuses too, and is left as it is.
-	if err := os.Remove(uploads); err != nil {
+	if err := os.Remove(uploads); err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
 	writeFiles(t, lead, map[string]string{"uploads": "a file"})
@@ -108,13 +130,16 @@ func TestFetchWritesInItsOwnUploadsFolderAndNowhereElse(t *testing.T) {
 	if err := os.Mkdir(uploads, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for name, target := range map[string]string{"evil.desktop": filepath.Join(outside, "evil.desktop"), "tree": outside} {
-		if err := os.Symlink(target, filepath.Join(uploads, name)); err != nil {
-			t.Fatal(err)
-		}
+	if !folderLink(t, outside, filepath.Join(uploads, "tree")) {
+		t.Fatal("no link")
+	}
+	// A link to a file Windows makes only with a right of its own.
+	want := "/workspace/uploads/evil.desktop\n/workspace/uploads/tree-2/\n"
+	if os.Symlink(filepath.Join(outside, "evil.desktop"), filepath.Join(uploads, "evil.desktop")) == nil {
+		want = "/workspace/uploads/evil-2.desktop\n/workspace/uploads/tree-2/\n"
 	}
 	out, errs, code = fetch("evil.desktop", "tree")
-	if code != 0 || out != "/workspace/uploads/evil-2.desktop\n/workspace/uploads/tree-2/\n" {
+	if code != 0 || out != want {
 		t.Fatalf("fetch beside links: exit %d, %q, %q", code, out, errs)
 	}
 	if found := holds(t, outside); len(found) != 0 {
@@ -123,9 +148,6 @@ func TestFetchWritesInItsOwnUploadsFolderAndNowhereElse(t *testing.T) {
 }
 
 func TestAnErrandsFilesGoIntoTheOthersUploadsFolderAndNowhereElse(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a link needs a right of its own on Windows")
-	}
 	a, lead, hand := mainApp(t)
 	if _, err := a.SetMainAssistant("lead", ""); err != nil {
 		t.Fatal(err)
@@ -133,8 +155,8 @@ func TestAnErrandsFilesGoIntoTheOthersUploadsFolderAndNowhereElse(t *testing.T) 
 	writeFiles(t, lead, map[string]string{"evil.plist": "<plist/>", "tree/sub/a.txt": "a"})
 	// The other assistant's sandbox made its uploads folder a link.
 	outside := t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(hand, "uploads")); err != nil {
-		t.Fatal(err)
+	if !folderLink(t, outside, filepath.Join(hand, "uploads")) {
+		t.Fatal("this computer makes no links here")
 	}
 	for _, file := range []string{"evil.plist", "tree"} {
 		out, errs, code := runAssistant(t, a, "lead", "Look at this.", "send", "hand", "--file", file)
@@ -156,14 +178,11 @@ func TestAnErrandsFilesGoIntoTheOthersUploadsFolderAndNowhereElse(t *testing.T) 
 // The member's own attaching is not changed by this: what they pick goes where
 // their uploads folder leads, as it always went.
 func TestTheMembersOwnFilesGoWhereTheirUploadsFolderLeads(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a link needs a right of its own on Windows")
-	}
 	a, _, hand := mainApp(t)
 	elsewhere, picked := t.TempDir(), filepath.Join(t.TempDir(), "notes.txt")
 	writeFiles(t, filepath.Dir(picked), map[string]string{"notes.txt": "mine"})
-	if err := os.Symlink(elsewhere, filepath.Join(hand, "uploads")); err != nil {
-		t.Fatal(err)
+	if !folderLink(t, elsewhere, filepath.Join(hand, "uploads")) {
+		t.Fatal("this computer makes no links here")
 	}
 	got, err := a.AttachPaths("hand", []string{picked})
 	if err != nil || len(got) != 1 || got[0].Path != "/workspace/uploads/notes.txt" {

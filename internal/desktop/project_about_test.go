@@ -3,7 +3,6 @@ package desktop
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -15,9 +14,6 @@ import (
 // own: a README that leads out of the project, by a link of its own or of a
 // folder on the way, is not read.
 func TestTheRosterQuotesAREADMEOfTheProjectOnly(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a link needs a right of its own on Windows")
-	}
 	a, lead, hand := mainApp(t)
 	if _, err := a.SetMainAssistant("lead", ""); err != nil {
 		t.Fatal(err)
@@ -28,6 +24,11 @@ func TestTheRosterQuotesAREADMEOfTheProjectOnly(t *testing.T) {
 	writeFiles(t, outside, map[string]string{".git-credentials": token + "\n", "docs/README.md": "# Secrets\n\n" + token + "\n"})
 	writeFiles(t, hand, map[string]string{"docs/intro.md": "# Billing\n\nInvoices.\n"})
 	readme := filepath.Join(hand, "README.md")
+	// A README that is a link is a link to a file, which Windows makes only
+	// with a right of its own.
+	if err := os.Symlink(filepath.Join(outside, ".git-credentials"), readme); err != nil {
+		t.Skip("this computer makes no links to a file here:", err)
+	}
 	link := func(target string) {
 		t.Helper()
 		_ = os.Remove(readme)
