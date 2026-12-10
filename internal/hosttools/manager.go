@@ -122,10 +122,12 @@ type Manager struct {
 
 	// bundle is the file of certificate authorities every tool gets as
 	// AWS_CA_BUNDLE (certs.go); empty for none. certMu lets one refresh of it
-	// run at a time, certCtx ends them when the app closes, and certRuns is
-	// what Close waits for.
+	// run at a time, certGen numbers them (only the newest may change the
+	// file), certCtx ends them when the app closes, and certRuns is what
+	// Close waits for.
 	bundle   string
 	certMu   sync.Mutex
+	certGen  uint64
 	certCtx  context.Context
 	certStop context.CancelFunc
 	certRuns sync.WaitGroup
@@ -178,7 +180,7 @@ func (m *Manager) Open(portal string) {
 	m.on, m.paths, m.jobs, m.failed = map[string]bool{}, map[string]string{}, map[string]*job{}, map[string]string{}
 	m.portal = portal
 	m.certCtx, m.certStop = context.WithCancel(context.Background())
-	m.bundle = latestBundle(m.dir("certs"))
+	m.bundle = ""
 	// No gh or inspect-image runs, nor apps' questions, yet: a folder there is
 	// what a run the app's end cut short left behind.
 	_ = os.RemoveAll(m.ghRuns())
@@ -199,6 +201,10 @@ func (m *Manager) Open(portal string) {
 		var p Profile
 		if m.unsealInto("profile.bin", &p) {
 			m.profile = &p
+			// The file the last run made serves until the next refresh.
+			if p.Certificates != nil {
+				m.bundle = latestBundle(m.dir("certs"))
+			}
 		}
 	}
 	m.applyLocked()
@@ -282,6 +288,7 @@ func (m *Manager) forgetLocked() {
 	m.jobs, m.failed = map[string]*job{}, map[string]string{}
 	_ = os.Remove(m.dir("session.bin"))
 	_ = os.Remove(m.dir("profile.bin"))
+	m.stopCertificatesLocked()
 	m.applyLocked()
 }
 
@@ -393,14 +400,7 @@ func (m *Manager) Refresh(ctx context.Context) error {
 	m.outdated = false
 	m.sealFrom("profile.bin", &p)
 	m.applyLocked()
-	if m.certCtx != nil && m.certCtx.Err() == nil {
-		ctx, want := m.certCtx, p.Certificates
-		m.certRuns.Add(1)
-		go func() {
-			defer m.certRuns.Done()
-			m.refreshCertificates(ctx, s, want)
-		}()
-	}
+	m.startCertificatesLocked(s, p.Certificates)
 	var fetch []string
 	for _, c := range p.Connectors {
 		if m.on[c.ID] && c.Configured && m.missingLocked(c) > 0 && m.jobs[c.ID] == nil {

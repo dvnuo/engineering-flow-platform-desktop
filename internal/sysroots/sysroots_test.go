@@ -1,6 +1,7 @@
 package sysroots
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -74,7 +75,7 @@ func TestRootsReadsThisComputersStores(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("only Windows always has roots to read here")
 	}
-	roots := Roots()
+	roots := Roots(context.Background())
 	if len(roots) == 0 {
 		t.Fatal("no root in the certificate stores of this computer")
 	}
@@ -82,5 +83,70 @@ func TestRootsReadsThisComputersStores(t *testing.T) {
 		if _, err := x509.ParseCertificate(der); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestAdminTrustSettingsTrustWhatTheyTrustAndDoNotDeny(t *testing.T) {
+	settings := []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>trustList</key>
+	<dict>
+		<key>AAAA000000000000000000000000000000000001</key>
+		<dict>
+			<key>issuerName</key><data>MAA=</data>
+			<key>trustSettings</key>
+			<array/>
+		</dict>
+		<key>aaaa000000000000000000000000000000000002</key>
+		<dict>
+			<key>trustSettings</key>
+			<array>
+				<dict>
+					<key>kSecTrustSettingsPolicyName</key><string>sslServer</string>
+					<key>kSecTrustSettingsResult</key><integer>1</integer>
+				</dict>
+			</array>
+		</dict>
+		<key>AAAA000000000000000000000000000000000003</key>
+		<dict>
+			<key>trustSettings</key>
+			<array>
+				<dict><key>kSecTrustSettingsResult</key><integer>3</integer></dict>
+			</array>
+		</dict>
+		<key>AAAA000000000000000000000000000000000004</key>
+		<dict>
+			<key>trustSettings</key>
+			<array>
+				<dict><key>kSecTrustSettingsResult</key><integer>4</integer></dict>
+			</array>
+		</dict>
+		<key>AAAA000000000000000000000000000000000005</key>
+		<dict>
+			<key>trustSettings</key>
+			<array>
+				<dict><key>kSecTrustSettingsPolicyName</key><string>basicX509</string></dict>
+			</array>
+		</dict>
+	</dict>
+	<key>trustVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>
+`)
+	got := adminTrusted(settings)
+	want := []string{"AAAA000000000000000000000000000000000001", "AAAA000000000000000000000000000000000002", "AAAA000000000000000000000000000000000005"}
+	if len(got) != len(want) {
+		t.Fatalf("trusted %v", got)
+	}
+	for _, sum := range want {
+		if !got[sum] {
+			t.Fatalf("trusted %v, want %v", got, want)
+		}
+	}
+	if adminTrusted([]byte("not a property list")) != nil {
+		t.Fatal("trust from nothing")
 	}
 }

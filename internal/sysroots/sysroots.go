@@ -10,14 +10,16 @@ package sysroots
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"crypto/x509"
 	"time"
 )
 
 // Roots returns, as DER, every authority this computer trusts that is valid
-// now, each once. A store that cannot be read is passed over.
-func Roots() [][]byte { return usable(read(), time.Now()) }
+// now, each once. A store that cannot be read is passed over; ctx ends the
+// reading early.
+func Roots(ctx context.Context) [][]byte { return usable(read(ctx), time.Now()) }
 
 // usable keeps the certificates that parse, are valid at now, and can sign
 // another: an authority, or one that signed itself (an old root, or a

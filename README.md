@@ -688,8 +688,11 @@ browser on the same computer works. So every tool is started with
 list (the public authorities, then the company's own that the deployment
 added), then the authorities this computer trusts that the list does not
 hold (Windows' certificate stores of trusted roots, the member's and the
-machine's, less what Windows was told to distrust; a Mac's System keychain).
-The file is under `tools\certs` in the app's folder. Without the Portal's
+machine's, less what Windows was told to distrust; on a Mac the certificates
+of the System keychain that the administrator's trust settings trust). The
+file is under `tools\certs` in the app's folder; a new one leaves the last in
+place until the change after, for a tool still running, and signing out takes
+them away. Without the Portal's
 list there is no file and the tools keep their own lists: the variable
 replaces a program's list, and one without the public authorities would
 refuse every address the network leaves as it is. A member who set
@@ -2184,7 +2187,8 @@ the member's own variable), and in the built app on Windows in demo mode
 (`tools\smoke\certs.js`: Jira run as the sandbox runs it was handed the
 stand-in's certificate and this computer's roots). Not tried: a network that re-signs HTTPS with a real AWS account, a real Portal
 with the deployment's own authorities, a Mac (its System keychain is read
-with `security find-certificate`, never run).
+with `security trust-settings-export` and `security find-certificate`, never
+run; the reading of the trust settings is tested on Windows).
 
 Quotes as cards (0.51.0) ran in the page against its stand-in (a card, the
 same words twice, a long one opened and folded, undo, the bubble, the edit

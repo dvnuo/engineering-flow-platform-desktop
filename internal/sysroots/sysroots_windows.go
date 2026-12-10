@@ -4,6 +4,7 @@ package sysroots
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"unsafe"
 
@@ -34,7 +35,8 @@ var (
 	}
 )
 
-func read() [][]byte {
+// read takes a moment at most, so ctx is not looked at.
+func read(context.Context) [][]byte {
 	refused := map[[32]byte]bool{}
 	for _, s := range distrusted {
 		for _, der := range s.certificates() {

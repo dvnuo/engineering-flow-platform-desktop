@@ -104,17 +104,53 @@ func latestBundle(dir string) string {
 	return found
 }
 
+// startCertificatesLocked starts bringing the tools' file in line with a
+// profile the Portal just gave. Only the newest of these runs does anything:
+// one that an older profile started and that waited for its turn behind a
+// newer one, or that a sign-out overtook, ends without a change.
+func (m *Manager) startCertificatesLocked(s portalapi.Session, want *Download) {
+	if m.certCtx == nil || m.certCtx.Err() != nil {
+		return
+	}
+	m.certGen++
+	ctx, gen := m.certCtx, m.certGen
+	m.certRuns.Add(1)
+	go func() {
+		defer m.certRuns.Done()
+		m.refreshCertificates(ctx, gen, s, want)
+	}()
+}
+
+// stopCertificatesLocked is the sign-out's part: no file, and no run under
+// way makes one.
+func (m *Manager) stopCertificatesLocked() {
+	m.certGen++
+	m.bundle = ""
+	_ = os.RemoveAll(m.dir("certs"))
+}
+
+// current says whether gen is still the newest run.
+func (m *Manager) current(gen uint64) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.certGen == gen
+}
+
 // refreshCertificates brings the tools' file in line with the Portal's
-// answer and with what the computer trusts now. It runs after each refresh,
-// one at a time; what goes wrong leaves the file the tools had.
-func (m *Manager) refreshCertificates(ctx context.Context, s portalapi.Session, want *Download) {
+// answer and with what the computer trusts now. The runs go one at a time;
+// what goes wrong leaves the file the tools had.
+func (m *Manager) refreshCertificates(ctx context.Context, gen uint64, s portalapi.Session, want *Download) {
 	m.certMu.Lock()
 	defer m.certMu.Unlock()
+	if !m.current(gen) {
+		return
+	}
 	dir := m.dir("certs")
 	if want == nil || !validSum(want.SHA256) || want.URL == "" || want.Size <= 0 || want.Size > certificatesMaxBytes {
 		// A Portal with no list: the tools trust their own lists again.
-		m.setBundle("")
-		_ = os.RemoveAll(dir)
+		if m.setBundle(gen, "") {
+			_ = os.RemoveAll(dir)
+		}
 		return
 	}
 	listFile := filepath.Join(dir, portalListPrefix+strings.ToLower(want.SHA256)+".pem")
@@ -127,9 +163,9 @@ func (m *Manager) refreshCertificates(ctx context.Context, s portalapi.Session, 
 			return
 		}
 	}
-	bundle := composeBundle(list, sysroots.Roots())
+	bundle := composeBundle(list, sysroots.Roots(ctx))
 	if bundle == nil {
-		m.setBundle("")
+		m.setBundle(gen, "")
 		return
 	}
 	// A file of its own for each content: a tool that is reading the last one
@@ -140,10 +176,20 @@ func (m *Manager) refreshCertificates(ctx context.Context, s portalapi.Session, 
 			return
 		}
 	}
-	m.setBundle(file)
+	m.mu.Lock()
+	previous := m.bundle
+	m.mu.Unlock()
+	if !m.setBundle(gen, file) {
+		if file != previous {
+			_ = os.Remove(file)
+		}
+		return
+	}
+	// The file the tools had stays until the next change: a tool that is
+	// still running reads it again for each connection it makes.
 	if entries, err := os.ReadDir(dir); err == nil {
 		for _, e := range entries {
-			if path := filepath.Join(dir, e.Name()); path != file && path != listFile {
+			if path := filepath.Join(dir, e.Name()); path != file && path != listFile && path != previous {
 				_ = os.Remove(path)
 			}
 		}
@@ -177,10 +223,16 @@ func (m *Manager) fetchCertificates(ctx context.Context, s portalapi.Session, wa
 	return data, nil
 }
 
-func (m *Manager) setBundle(file string) {
+// setBundle hands the tools file from now on, unless a newer run or a
+// sign-out came first; it says whether it did.
+func (m *Manager) setBundle(gen uint64, file string) bool {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.certGen != gen {
+		return false
+	}
 	m.bundle = file
-	m.mu.Unlock()
+	return true
 }
 
 // bundleEnvLocked is the variable that hands a tool the file, unless the

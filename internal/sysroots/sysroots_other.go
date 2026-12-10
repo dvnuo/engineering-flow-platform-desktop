@@ -2,5 +2,7 @@
 
 package sysroots
 
+import "context"
+
 // read finds nothing: Spark runs on Windows and on a Mac.
-func read() [][]byte { return nil }
+func read(context.Context) [][]byte { return nil }

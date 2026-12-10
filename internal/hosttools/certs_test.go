@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/pem"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -85,7 +86,8 @@ func TestToolsTrustThePortalsAuthoritiesAndThisComputers(t *testing.T) {
 		t.Fatalf("after a restart: %q", again)
 	}
 
-	// A new list replaces the file, and the old one goes.
+	// A new list replaces the file. The old one stays for a tool that is
+	// still running, and goes at the change after.
 	d.portal.SetCertificates(pemOf("the public authorities, a month later"))
 	if err := d.m.Refresh(context.Background()); err != nil {
 		t.Fatal(err)
@@ -94,8 +96,37 @@ func TestToolsTrustThePortalsAuthoritiesAndThisComputers(t *testing.T) {
 	if newer == file || !bytes.HasPrefix(data, pemOf("the public authorities, a month later")) || bytes.Contains(data, []byte("company")) {
 		t.Fatalf("after a new list: %q", newer)
 	}
-	if _, err := os.Stat(file); !os.IsNotExist(err) {
-		t.Fatalf("the old file is still there: %v", err)
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("the file a running tool may read went at once: %v", err)
+	}
+	d.portal.SetCertificates(pemOf("the public authorities, two months later"))
+	if err := d.m.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	newest, _ := bundleOf(t, d)
+	if _, err := os.Stat(file); !os.IsNotExist(err) || newest == newer {
+		t.Fatalf("the oldest file is still there: %v", err)
+	}
+	if _, err := os.Stat(newer); err != nil {
+		t.Fatalf("the last file went at once: %v", err)
+	}
+
+	// Many refreshes at once end with the newest list.
+	for i := 0; i < 5; i++ {
+		d.portal.SetCertificates(pemOf(fmt.Sprintf("list %d", i)))
+		if err := d.m.Refresh(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, data := bundleOf(t, d); !bytes.HasPrefix(data, pemOf("list 4")) {
+		t.Fatalf("after five refreshes the file starts %q", data[:min(len(data), 80)])
+	}
+
+	// Signing out takes the file away.
+	d.m.SignOut()
+	d.m.WaitCertificates()
+	if _, err := os.Stat(filepath.Join(d.data, "tools", "certs")); !os.IsNotExist(err) {
+		t.Fatalf("the files outlived the sign-out: %v", err)
 	}
 }
 
