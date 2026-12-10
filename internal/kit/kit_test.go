@@ -502,6 +502,8 @@ func guide(name, about, more, body string) string {
 
 const notAPlainName = ": its folder's name cannot be a skill's name (lower case, digits and dashes, at most 64 characters), and a guide is the skill its folder names"
 
+const aDevicesName = ": its folder's name is one Windows keeps for a device, so no folder of a kit can have it"
+
 // A folder of the instructions' own skills folder is a guide: a skill of the
 // kit named as its folder, held with the other skills and nowhere else.
 func TestGuidesAreSkillsOfTheKit(t *testing.T) {
@@ -674,14 +676,16 @@ func TestAGuideIsRefusedAsASkillIs(t *testing.T) {
 	// nothing of it becomes a path of the kit.
 	odd := map[string]string{"AGENTS.md": "# You\n", "instructions/skills/fine/SKILL.md": guide("fine", "d", "", "fine\n")}
 	folders := []string{"UPPER", "under_score", "two  spaces", "a..b", "-dash", "double--dash", "中文", strings.Repeat("long-name-", 7)}
+	devices := []string{}
 	if filepath.Separator == '/' { // names Windows has no folder of
-		folders = append(folders, `back\slash`, `up\..\..\and-out`, "con")
+		folders = append(folders, `back\slash`, `up\..\..\and-out`)
+		devices = append(devices, "con", "lpt1")
 		// A name that begins with a dot is hidden, as in a skills folder:
 		// nothing is said of it.
 		odd["instructions/skills/.../SKILL.md"] = guide("dots", "d", "", "dots\n")
 		odd[`instructions/skills/..\..\up/SKILL.md`] = guide("up", "d", "", "up\n")
 	}
-	for _, name := range folders {
+	for _, name := range append(slices.Clone(folders), devices...) {
 		odd["instructions/skills/"+name+"/SKILL.md"] = guide("fine", "d", "", "odd\n")
 	}
 	dst := filepath.Join(t.TempDir(), "kit")
@@ -689,11 +693,15 @@ func TestAGuideIsRefusedAsASkillIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(got.Skills, []Skill{{"fine", "d"}}) || len(got.Skipped) != len(folders) {
+	if !reflect.DeepEqual(got.Skills, []Skill{{"fine", "d"}}) || len(got.Skipped) != len(folders)+len(devices) {
 		t.Fatalf("skills %+v\nskipped:\n%s", got.Skills, strings.Join(got.Skipped, "\n"))
 	}
 	for _, line := range got.Skipped {
-		if !strings.HasPrefix(line, "instructions/skills/") || !strings.HasSuffix(line, notAPlainName) {
+		why := notAPlainName
+		if slices.Contains(devices, strings.TrimPrefix(strings.Split(line, ": ")[0], "instructions/skills/")) {
+			why = aDevicesName
+		}
+		if !strings.HasPrefix(line, "instructions/skills/") || !strings.HasSuffix(line, why) {
 			t.Errorf("skipped: %s", line)
 		}
 	}
@@ -702,6 +710,37 @@ func TestAGuideIsRefusedAsASkillIs(t *testing.T) {
 	}
 	if text := read(t, dst, "skills/fine/SKILL.md"); !strings.HasSuffix(text, "---\nfine\n") {
 		t.Errorf("fine:\n%q", text)
+	}
+}
+
+// A folder named as a Windows device comes only from a Mac or a Linux
+// machine. As a guide it is refused for that name, and the reason says so:
+// such a name is lower case letters and digits, the shape a skill's name
+// has. The test calls the builder with the name, since Windows makes no such
+// folder. A skill of the skills folder named so is renamed, as before.
+func TestAGuideNamedAsADeviceIsRefusedForThat(t *testing.T) {
+	dir := tree(t, map[string]string{"SKILL.md": guide("con", "d", "", "device\n"), "notes.md": "notes\n"})
+	b := &builder{root: t.TempDir()}
+	taken := map[string]string{}
+	names := []string{"con", "prn", "aux", "nul", "com1", "lpt9"}
+	want := []string{}
+	for _, name := range names {
+		if err := b.skill(dir, name, taken, true); err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, "instructions/skills/"+name+aDevicesName)
+	}
+	if !reflect.DeepEqual(b.summary.Skipped, want) || len(b.summary.Skills) != 0 || len(taken) != 0 || b.files != 0 {
+		t.Errorf("skills %+v, taken %v, %d files, skipped:\n%s", b.summary.Skills, taken, b.files, strings.Join(b.summary.Skipped, "\n"))
+	}
+	if entries, _ := os.ReadDir(b.root); len(entries) != 0 {
+		t.Errorf("the kit holds %v", entries)
+	}
+	if err := b.skill(dir, "con", taken, false); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(b.summary.Skills, []Skill{{"skill-con", "d"}}) || len(b.summary.Skipped) != len(names) {
+		t.Errorf("a skill named as a device: skills %+v, skipped %q", b.summary.Skills, b.summary.Skipped)
 	}
 }
 

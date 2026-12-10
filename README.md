@@ -893,6 +893,9 @@ is left out, and the dialog lists it under what was left out with its path
 - its folder's name is not a skill's name as it stands (lower case, digits
   and single dashes, at most 64 characters), since the instructions name a
   guide by its folder; the `name` its front matter gives is not used;
+- its folder's name is one Windows keeps for a device (`con`, `prn`, `aux`,
+  `nul`, `com0` to `com9`, `lpt0` to `lpt9`), which only a Mac or Linux
+  folder can have;
 - it would be refused as a skill: no front matter, or front matter that is
   not YAML. A description with a colon and a space in it has to be in
   quotes, though OpenCode itself reads such a file.
@@ -2596,7 +2599,8 @@ refusal, and the guides of a kit's instructions: each is a skill named as
 its folder, read after the skills folder's own, and is left out, with its
 path and the reason, for a skill of the same name, `hosted_only` (as other
 writers write it, or with a value that is neither true nor false), a
-folder's name that is no skill's name, or whatever would refuse a skill; a
+folder's name that is no skill's name, a folder named as a Windows device
+(with that reason, on any system), or whatever would refuse a skill; a
 `SKILL.md` deeper in a guide's folder is not copied. A kit without guides
 keeps the stamp it had before guides were read. The `hosttools` tests
 cover the sandbox's script (run by a real `sh` when Git for Windows is

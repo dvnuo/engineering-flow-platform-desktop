@@ -336,7 +336,12 @@ func (b *builder) skill(dir, folderName string, taken map[string]string, guide b
 		}
 		// The instructions point at a guide by its folder, so that is the
 		// skill's name, whatever the front matter says; and only as it stands,
-		// since a name that had to be changed is not the one they give.
+		// since a name that had to be changed is not the one they give. A
+		// device's name is a plain one that no folder on Windows can have.
+		if deviceName.MatchString(folderName) {
+			skip("its folder's name is one Windows keeps for a device, so no folder of a kit can have it")
+			return nil
+		}
 		if skillName(folderName, dir) != folderName {
 			skip("its folder's name cannot be a skill's name (lower case, digits and dashes, at most 64 characters), and a guide is the skill its folder names")
 			return nil
