@@ -281,6 +281,14 @@ type session struct {
 	messages map[string]*message
 	busy     bool
 	retry    string
+	// retried is what OpenCode last said of a retry in the turn that runs,
+	// and retryAt when it makes the call again (milliseconds since 1970, 0
+	// when it did not say): what Standing gives. They outlast retry, which
+	// the next status clears: the call that is made again says busy, as any
+	// call does, and the turn has gone on only when something of a reply
+	// arrives.
+	retried  string
+	retryAt  int64
 	touched  time.Time // the last event or local action
 	turn     int       // counts the user's messages, so a late check cannot end a newer turn
 	by       string    // whose word the last message sent here was (Standing.By)
@@ -1183,6 +1191,14 @@ func (h *Hub) root(id string) string {
 	return id
 }
 
+// goesOn says something of a reply arrived: the model call that was retried
+// has answered, unless OpenCode waits to make it again.
+func (s *session) goesOn() {
+	if s.retry == "" {
+		s.retried, s.retryAt = "", 0
+	}
+}
+
 // usedLocked is what the ended model requests among msgs used, for Usage.
 // A subagent's requests belong to a turn of the conversation that started
 // it, so they carry none of their own. The caller holds the lock.
@@ -1261,6 +1277,9 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 			m.touch(d.PartID)
 		}
 		s.dirty, s.touched = true, now
+		if m.Role != "user" { // a message that joins the turn is no sign of the model
+			s.goesOn()
+		}
 
 	case opencode.KindDelta:
 		if d.Field != "text" || d.Delta == "" {
@@ -1276,6 +1295,7 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 		p.Text += d.Delta
 		m.touch(d.PartID)
 		s.dirty, s.touched = true, now
+		s.goesOn()
 
 	case opencode.KindPartRemoved:
 		s := h.sess(d.SessionID)
@@ -1294,6 +1314,11 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 			s.shared = true // a turn nobody began from here
 		}
 		s.busy, s.retry, s.touched = d.Busy, d.Retry, now
+		if d.Retry != "" {
+			s.retried, s.retryAt = d.Retry, d.RetryNext
+		} else if !d.Busy {
+			s.retried, s.retryAt = "", 0
+		}
 		h.mu.Unlock()
 		if changed {
 			h.emit(EvStatus, SessionStatus{Agent: h.name, SessionID: d.SessionID, Busy: d.Busy, Retry: d.Retry})
@@ -1794,6 +1819,7 @@ func (h *Hub) settle(sessionID string, turn int) {
 	changed := s.turn == turn && s.busy
 	if changed {
 		s.busy, s.retry, s.touched = false, "", time.Now()
+		s.retried, s.retryAt = "", 0
 	}
 	h.mu.Unlock()
 	if changed {

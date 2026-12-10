@@ -3,6 +3,7 @@ package chat
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"engineering-flow-platform-spark/internal/opencode"
 )
@@ -16,10 +17,17 @@ type Standing struct {
 	Questions   []string // questions waiting for an answer, shown in this conversation
 	// Retry says why the model is being asked again in the turn that runs,
 	// in OpenCode's words: the model side pushed back (a rate limit, an
-	// overload) and OpenCode retries by itself, so the turn is late and not
-	// stuck. Empty when the model is not being retried, and again once the
-	// turn goes on or ends.
+	// overload, a usage limit) and OpenCode retries by itself, so the turn
+	// waits and nothing of it is lost. It holds from the first try that
+	// failed, through each wait and each call made again, until something
+	// of a reply arrives or the turn ends: one look between two tries does
+	// not find it gone. Empty when the model is not being retried.
 	Retry string
+	// RetryNext is when OpenCode makes the call again, as it said with
+	// Retry: seconds away as a rule, and as far off as the model service
+	// said when it named a time (hours or days, for a limit that was
+	// reached). Zero when OpenCode did not say; past while the call is made.
+	RetryNext time.Time
 	// Error says why the last reply failed; empty when it did not, or was stopped.
 	Error string
 	// Stopped says the last reply was stopped before its end.
@@ -118,7 +126,10 @@ func (h *Hub) Standing(sessionID string) Standing {
 	defer h.mu.Unlock()
 	st := Standing{Connected: h.state == StateReady}
 	if s := h.sessions[sessionID]; s != nil {
-		st.Busy, st.Retry, st.By, st.Shared = s.busy, s.retry, s.by, s.shared
+		st.Busy, st.Retry, st.By, st.Shared = s.busy, s.retried, s.by, s.shared
+		if s.retryAt > 0 {
+			st.RetryNext = time.UnixMilli(s.retryAt)
+		}
 		// The last reply after the member's last message: none when that
 		// message has none yet.
 		for i := len(s.order) - 1; i >= 0; i-- {

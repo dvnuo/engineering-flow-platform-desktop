@@ -34,6 +34,7 @@ type Decoded struct {
 	Delta        string          // KindDelta
 	Busy         bool            // KindStatus
 	Retry        string          // KindStatus: why the model call is being retried, if it is
+	RetryNext    int64           // KindStatus: when it is made again, in milliseconds since 1970; 0 when not said
 	Session      Session         // KindSession
 	Permission   Permission      // KindPermission
 	Question     QuestionRequest // KindQuestion
@@ -77,7 +78,7 @@ func Decode(ev Event) Decoded {
 		kind := str(status, "type")
 		d.Kind, d.Busy = KindStatus, kind != "" && kind != "idle"
 		if kind == "retry" {
-			d.Retry = str(status, "message")
+			d.Retry, d.RetryNext = str(status, "message"), int64(num(status, "next"))
 		}
 	case "session.idle":
 		d.Kind = KindStatus

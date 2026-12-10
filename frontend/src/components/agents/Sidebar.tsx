@@ -186,8 +186,8 @@ function ErrandMark({ state }: { state: Errand['state'] }) {
 
 /**
  * A piece of work handed over, as a row of the list. While the model of the
- * assistant that works on it is being retried, the row says so in the words
- * its conversation shows: the work is late, not stuck.
+ * assistant that works on it is being retried, the row says so on hover, in
+ * the words its conversation shows.
  */
 function ErrandRow({ e }: { e: Errand }) {
   const t = useT();
