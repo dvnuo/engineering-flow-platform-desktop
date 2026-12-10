@@ -394,6 +394,11 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
         ? '我提议了一个定时任务：工作日每天早上 8 点后你第一次用电脑时，在这个对话里汇总昨天的 Confluence 和 Jira。请在下面的卡片上确认，它才会开始。'
         : "I proposed a schedule: on weekdays, the first time you are at the computer after 08:00, I sum up yesterday's Confluence and Jira here. Confirm it on the card below and it starts.");
     }
+  } else if (/copilot.*(截图|screenshot)|(截图|screenshot).*copilot/i.test(text)) {
+    // GitHub Copilot turning down a conversation that holds a picture (internal/chat/pictures.go).
+    await tool('read', 'shots/now.png', 'Image read successfully');
+    reply.error = 'Vision has been disabled for your enterprise, organization or user.';
+    emit('chat:error', { agent, sessionId, message: reply.error });
   } else if (/模拟错误|simulate error/i.test(text)) {
     await stream('reasoning', '用户想看出错时的样子。');
     reply.error = '模型服务返回 503：上游暂时不可用（预设的错误）。';

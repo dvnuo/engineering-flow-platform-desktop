@@ -112,6 +112,7 @@ export const hant: typeof hans = {
   stopped: '已停止生成',
   failedToSend: '未能傳送：{error}',
   turnFailed: '這一輪未能完成',
+  noPicturesHint: 'GitHub Copilot 在這裏不接受圖片。下次傳送訊息前，Spark 會先把這段對話裏的圖片移除，直接再傳送一次即可繼續。',
   offlineHistory: '沙盒未連接，這是儲存在本機的記錄。',
   toolInput: '輸入',
   toolOutput: '輸出',

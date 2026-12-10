@@ -88,6 +88,9 @@ type Part struct {
 	Todos []Todo `json:"todos,omitempty"`
 	// Steps is what a subagent the task tool started has done so far.
 	Steps []Step `json:"steps,omitempty"`
+	// Pictures counts the pictures the part carries: a tool's result's, or
+	// the part itself as a picture file (pictures.go).
+	Pictures int `json:"-"`
 }
 
 // Todo is one item of the agent's to-do list.
@@ -339,6 +342,7 @@ func ApplyInfo(msg *Message, info obj) {
 // the UI does not show (step markers, snapshots, synthetic text).
 func ParsePart(p obj) (part Part, ok bool) {
 	part.ID = str(p, "id")
+	part.Pictures = picturesIn(p)
 	kind := str(p, "type")
 	switch kind {
 	case "text", "reasoning":

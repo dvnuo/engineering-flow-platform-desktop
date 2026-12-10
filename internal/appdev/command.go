@@ -49,7 +49,8 @@ at a picture of it.
                               wait until the text or element shows (or is gone)
   efp app shot [<file.png>]   a picture of the app as it is on the member's screen, in
                               /workspace/.spark/shots/ unless you name a file in
-                              /workspace; read the file to look at it
+                              /workspace; read the file to look at it (a GitHub
+                              Copilot model sees no pictures: run inspect-image on it)
 
 After each command that acts on the page, what the page logged meanwhile is shown.
 While you drive the app, Spark keeps it from the member's files, phones,

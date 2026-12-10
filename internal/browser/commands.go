@@ -56,7 +56,9 @@ in to there; the member sees each step and can take it over at any time.
   efp browser shot [<file.png>] [--full]
                                a picture of the page (--full: all of it, not only what
                                shows), in /workspace/.spark/shots/ unless you name a
-                               file in /workspace; read the file to look at it
+                               file in /workspace; read the file to look at it (a
+                               GitHub Copilot model sees no pictures: run
+                               inspect-image on it)
   efp browser tabs             the open tabs: [n], profile, title and address; * is the
                                tab in use
   efp browser tab <n>          use tab [n]: the panel shows it, and the commands act on it
@@ -1303,7 +1305,7 @@ func (t *Tab) shot(ctx context.Context, v view, name string, full bool, save Sav
 	if err != nil {
 		return "", err
 	}
-	return path + ". Read the file to look at it." + t.after(navState{}, false), nil
+	return path + ". Read the file to look at it; a GitHub Copilot model sees no pictures, so on one run inspect-image on it instead." + t.after(navState{}, false), nil
 }
 
 // harmlessShortcut is a shortcut that edits only what is typed: select all,
