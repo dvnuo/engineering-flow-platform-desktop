@@ -74,9 +74,10 @@ const (
 // such rules.
 var errandAsks = append([]string{
 	"rm *", "rmdir *", "unlink *", "shred *", "truncate *",
-	"find * -delete*", "find * -exec rm*", "xargs rm*", "xargs * rm*",
-	"git clean*", "git reset --hard*", "git checkout -- *", "git checkout .", "git restore *",
-	"git push --force*", "git push -f*", "git push * --force*", "git push * -f*",
+	"find -delete*", "find * -delete*", "find -exec rm*", "find * -exec rm*", "xargs rm*", "xargs * rm*",
+	"git clean*", "git reset --hard*", "git reset * --hard*", "git checkout -- *", "git checkout * -- *", "git checkout .",
+	"git restore *",
+	"git push --force*", "git push -f*", "git push * --force*", "git push * -f*", "git push +*", "git push * +*",
 	"git branch -D*", "git stash drop*", "git stash clear*",
 	"git push --delete*", "git push -d *", "git push * --delete*", "git push * -d *", "git push * :*",
 }, behindEfp(
@@ -94,18 +95,27 @@ func behindEfp(patterns ...string) []string {
 	return out
 }
 
-// errandAllows are commands errandAsks would hold that take nothing away.
-// They come after: the last rule that matches decides.
+// errandAllows are commands errandAsks would hold that take nothing away:
+// what is staged is taken back, and the files are as they were. They come
+// after: the last rule that matches decides.
 var errandAllows = []string{"git restore --staged *"}
+
+// errandAsksAgain are what errandAllows let through that does take
+// something away: the same restore of the files themselves as well, which
+// throws away what was not committed. They come last.
+var errandAsksAgain = []string{"git restore *--worktree*", "git restore * -W*", "git restore * -SW*"}
 
 // errandRules are the permission rules of an errand's conversation.
 func errandRules() []opencode.Rule {
-	rules := make([]opencode.Rule, 0, len(errandAsks)+len(errandAllows))
+	rules := make([]opencode.Rule, 0, len(errandAsks)+len(errandAllows)+len(errandAsksAgain))
 	for _, pattern := range errandAsks {
 		rules = append(rules, opencode.Rule{Permission: "bash", Pattern: pattern, Action: "ask"})
 	}
 	for _, pattern := range errandAllows {
 		rules = append(rules, opencode.Rule{Permission: "bash", Pattern: pattern, Action: "allow"})
+	}
+	for _, pattern := range errandAsksAgain {
+		rules = append(rules, opencode.Rule{Permission: "bash", Pattern: pattern, Action: "ask"})
 	}
 	return rules
 }
