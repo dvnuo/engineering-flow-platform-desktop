@@ -208,13 +208,13 @@ func TestAProposedChangeChangesNothingUntilTheMemberSavesIt(t *testing.T) {
 func TestACredentialIsNeverPartOfACommand(t *testing.T) {
 	a := connectorApp(t)
 	for _, args := range [][]string{
-		{"propose", "jira", "--card", "main", "token=abc123"},
-		{"propose", "github", "github_api_token=ghp_abcdefghijklmnopqrstuvwxyz0123"},
-		{"propose", "jira", "--card", "main", "username=ghp_abcdefghijklmnopqrstuvwxyz0123"},
-		{"propose", "jira", "--add", "ops", "url=https://ops.demo.example", "token=abc123"},
+		{"propose", "jira", "--card", "main", "token=" + standInPassword},
+		{"propose", "github", "github_api_token=" + standInToken},
+		{"propose", "jira", "--card", "main", "username=" + standInToken},
+		{"propose", "jira", "--add", "ops", "url=https://ops.demo.example", "token=" + standInPassword},
 	} {
 		_, errs, code := runConnector(t, a, args...)
-		if code == 0 || !strings.Contains(errs, "never part of a command") || strings.Contains(errs, "abc123") || strings.Contains(errs, "ghp_") {
+		if code == 0 || !strings.Contains(errs, "never part of a command") || strings.Contains(errs, standInPassword) || strings.Contains(errs, "ghp_") {
 			t.Errorf("%v: %q %d", args, errs, code)
 		}
 	}

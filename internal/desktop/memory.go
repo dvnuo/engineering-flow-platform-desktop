@@ -264,7 +264,7 @@ var (
 		{"a token", regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,}`)},
 		{"a password inside an address", addressPassword},
 	}
-	// "my password is hunter2", "API key: abc123...", "密码是 ...".
+	// "my password is …", "API key: …", "密码是 …": a word for a credential and its value.
 	secretNamed = regexp.MustCompile(`(?i)(pass(word|code|phrase)?|passwd|pwd|secret|api[ _-]?key|access[ _-]?key|token|credential|密码|密碼|口令|密钥|密鑰|令牌)` +
 		`\s*(for\s+[\w .-]{1,30}\s*)?(is|are|=|:|：|是|为|為)\s*["'“]?([^\s"'”]{6,})`)
 	// A long run of letters and digits mixed is a key more often than a word.
