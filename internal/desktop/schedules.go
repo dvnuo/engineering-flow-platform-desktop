@@ -868,8 +868,20 @@ func (r *scheduleRun) follow(h *chat.Hub, session string) (chat.Standing, bool) 
 // outcome of an errand that is not the run's had a turn of its own after the
 // run's. A turn the run's message began stands at the run's word, and one
 // that others spoke into is Shared.
-func (r *scheduleRun) passed(stand chat.Standing) bool {
-	return stand.Before != nil && stand.By != r.word() && !stand.Shared
+func (r *scheduleRun) passed(stand chat.Standing) bool { return passedBy(stand, r.word()) }
+
+// passedBy is passed for the turn begun at word.
+func passedBy(stand chat.Standing, word string) bool {
+	return stand.Before != nil && stand.By != word && !stand.Shared
+}
+
+// turnPassed says the conversation's turn has passed the run's (passed): the
+// run no longer follows the conversation, and tells the member nothing of it.
+func (a *App) turnPassed(agent, session, run string) bool {
+	a.mu.Lock()
+	h := a.hubs[agent]
+	a.mu.Unlock()
+	return h != nil && passedBy(h.Standing(session), byRun(run))
 }
 
 // ended is how the run's turn ended when the next one has passed it: as the

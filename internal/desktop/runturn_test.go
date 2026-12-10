@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -280,5 +281,74 @@ func TestARefusingRunLeavesTheNextRunsTurnAlone(t *testing.T) {
 	time.Sleep(2 * followEvery)
 	if now := h.Standing(s.ID); len(now.Permissions) != 1 || !now.At(other) {
 		t.Errorf("the other run's request was answered: %+v", now)
+	}
+}
+
+// With the window in the notification area, what the member's turn after a
+// run's asks is told of at once, though the run has not looked since its own
+// turn ended: the run no longer follows the conversation, and tells of
+// nothing in it. Its own turn's end is still the run's to tell of.
+func TestARequestInTheTurnAfterARunsIsToldInTheTray(t *testing.T) {
+	a := scheduleApp(t)
+	h := connected(t, a, "demo")
+	s, err := h.CreateSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A run that follows the conversation and does not look meanwhile.
+	sched := schedule.Schedule{ID: "sch1", Agent: "demo", Session: s.ID, Name: "Morning sum-up", Prompt: "Sum up yesterday's builds",
+		Rule: schedule.Rule{Kind: schedule.Daily, At: "09:00"}}
+	sched.Add(schedule.Run{ID: "r1", Session: s.ID, Outcome: schedule.Running, Started: time.Now()})
+	if err := a.data().PutSchedule(sched); err != nil {
+		t.Fatal(err)
+	}
+	a.markLive("r1")
+	t.Cleanup(func() { a.unmarkLive("r1") })
+	type heard struct {
+		body string
+		told bool
+	}
+	var mu sync.Mutex
+	var got []heard
+	a.inTray.Store(true)
+	a.away.tell = func(agent, session, body string) {
+		_, told := a.awayTitle(agent, session) // what tellAway decides by
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, heard{body, told})
+	}
+	seen := func(body string) (heard, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, x := range got {
+			if x.body == body {
+				return x, true
+			}
+		}
+		return heard{}, false
+	}
+	wait := func(body string) heard {
+		t.Helper()
+		for deadline := time.Now().Add(90 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			if x, ok := seen(body); ok {
+				return x
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("not heard: %q; the conversation %+v", body, h.Standing(s.ID))
+			}
+		}
+	}
+	if err := h.SendFor(byRun("r1"), true, s.ID, "Sum up yesterday's builds", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	// The page sends the member's message as it hears the turn end.
+	if x := wait(a.words().runDone); x.told {
+		t.Errorf("the end of the run's own turn was told of as the conversation's")
+	}
+	if err := a.SendMessage("demo", s.ID, "Commit and push this.", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if x := wait(a.words().runWaiting); !x.told {
+		t.Errorf("the request of the member's turn after the run's was not told of: %+v", h.Standing(s.ID))
 	}
 }
