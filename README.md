@@ -1663,7 +1663,7 @@ question) or answer what such a turn asks; their turn was running when
 Spark was started again or connected anew, or began before Spark could
 read from the sandbox which conversations are in a turn (the hub knows
 whose word a message was only while its connection lasts, and asks the
-sandbox again each second until it can read that); or another
+sandbox again every few seconds until it can read that); or another
 conversation of the assistant's is in a turn and Spark does not find the
 command in the main conversation's shell within two seconds (one written
 without the words `efp memory` or `efp connector`, such as a script that
