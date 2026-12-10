@@ -13,6 +13,14 @@ export interface ErrandEvent {
   reply?: Part;
 }
 
+/** How the errand a row tells of ended; old for a message sent before Spark marked them, which does not say. */
+export type EventState = 'done' | 'failed' | 'stopped' | 'old';
+
+export function eventState(event: ErrandEvent): EventState {
+  const state = event.mark?.state;
+  return !event.mark ? 'old' : state === 'failed' || state === 'stopped' ? state : 'done';
+}
+
 /** The errand event a message is, or undefined when it is not one (the member's own words, a reply). */
 export function errandEvent(m: Message | undefined): ErrandEvent | undefined {
   if (!m || m.role !== 'user') return undefined;

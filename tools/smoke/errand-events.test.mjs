@@ -1,7 +1,8 @@
 // node --test tools/smoke/errand-events.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { errandEvent, errandRuns } from '../../frontend/src/errandEvents.ts';
+import { errandEvent, errandRuns, eventState } from '../../frontend/src/errandEvents.ts';
+import { fill } from '../../frontend/src/i18n/fill.ts';
 
 const mark = { id: 'e7', agent: 'billing', title: 'Invoice numbers', state: 'done' };
 const user = (parts) => ({ id: 'm', sessionId: 's', role: 'user', created: 1, completed: 0, parts });
@@ -27,6 +28,28 @@ test('one sent before Spark marked them is told by the reply folded under it', (
   ]));
   assert.equal(event?.mark, undefined);
   assert.equal(event?.line, '交办 e7「发票编号」已完成：billing 已回复。');
+  // It does not say how the errand ended, so its row gives no sign of it: a stopped one carries a note too.
+  assert.equal(eventState(event), 'old');
+  const stopped = errandEvent(user([
+    { id: 'p1', type: 'text', text: 'Errand e9 “Export” was stopped before billing had finished.' },
+    { id: 'p2', type: 'note', title: 'What billing replied', text: 'It was stopped where it ran.' },
+  ]));
+  assert.equal(eventState(stopped), 'old');
+});
+
+test('a marked row tells how the errand ended', () => {
+  const of = (state) => eventState(errandEvent(user([{ id: 'p1', type: 'text', text: 'x', errand: { ...mark, state } }])));
+  assert.equal(of('done'), 'done');
+  assert.equal(of('failed'), 'failed');
+  assert.equal(of('stopped'), 'stopped');
+  assert.equal(of('something new'), 'done');
+});
+
+test("a row's words take a title as it is written", () => {
+  assert.equal(fill('“{title}” failed at {name}: {error}', { name: 'billing', title: 'Fix {error} now', error: 'it broke' }),
+    '“Fix {error} now” failed at billing: it broke');
+  assert.equal(fill('{name} replied on “{title}”', { name: 'a{title}', title: 't' }), 'a{title} replied on “t”');
+  assert.equal(fill('{count} errands came back {other}', { count: '3' }), '3 errands came back {other}');
 });
 
 test("the member's own words, a skill they called and a reply are no event", () => {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Message } from '../../api';
-import type { ErrandEvent } from '../../errandEvents';
+import { eventState, type ErrandEvent } from '../../errandEvents';
 import { IconAlert, IconCheck, IconChevron, IconStop } from '../../icons';
 import { useStore, useT } from '../../store';
 import { shown, zone } from '../schedules/when';
@@ -17,7 +17,8 @@ export function ErrandEventRow({ message, event }: { message: Message; event: Er
   const lang = useStore((s) => s.lang);
   const [open, setOpen] = useState(false);
   const mark = event.mark;
-  const state = mark?.state === 'failed' || mark?.state === 'stopped' ? mark.state : 'done';
+  // A message sent before Spark marked them does not say how the errand ended: its row has no sign of it.
+  const state = eventState(event);
   const vars = { name: mark?.agent ?? '', title: mark?.title ?? '', error: mark?.error ?? '' };
   const line = !mark
     ? event.line
@@ -27,7 +28,7 @@ export function ErrandEventRow({ message, event }: { message: Message; event: Er
   // The conversation goes on for days: an outcome of another day says which.
   const day = (at: number) => new Date(at).toLocaleDateString('en-CA', { timeZone: zone });
   const at = message.created ? shown(lang, new Date(message.created).toISOString(), day(message.created) !== day(Date.now())) : '';
-  const Icon = state === 'failed' ? IconAlert : state === 'stopped' ? IconStop : IconCheck;
+  const Icon = state === 'failed' ? IconAlert : state === 'stopped' ? IconStop : state === 'done' ? IconCheck : null;
   return (
     <div className={`msg event event-${state}${open ? ' open' : ''}`} data-msg={message.id} data-errand={mark?.id ?? ''}>
       <button
@@ -36,7 +37,7 @@ export function ErrandEventRow({ message, event }: { message: Message; event: Er
         data-action="errand-reply" onClick={() => event.reply && setOpen(!open)}
       >
         <span className="event-chevron">{event.reply && <IconChevron size={12} />}</span>
-        <span className="event-icon"><Icon size={14} /></span>
+        {Icon && <span className="event-icon"><Icon size={14} /></span>}
         <span className="event-text" title={line}>{line}</span>
         {at && <span className="event-time">{at}</span>}
       </button>

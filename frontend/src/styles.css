@@ -468,10 +468,10 @@ button.session-group:hover { color: var(--text); }
 .msg.event.event-failed .event-icon { color: var(--bad); }
 .msg.event.event-stopped .event-icon { color: var(--faint); }
 .event-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Why an errand failed is read whole: nothing is folded under it. */
-.msg.event.event-failed .event-text { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
-.msg.event.event-failed .event-head { align-items: flex-start; }
-.msg.event.event-failed :is(.event-icon, .event-time) { margin-top: 2px; }
+/* Why an errand failed is read whole, and the line of one sent before the mark, which may be a failure's. */
+.msg.event:is(.event-failed, .event-old) .event-text { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.msg.event:is(.event-failed, .event-old) .event-head { align-items: flex-start; }
+.msg.event:is(.event-failed, .event-old) :is(.event-icon, .event-time) { margin-top: 2px; }
 .event-time { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
 .event-body { margin: 4px 0 8px 24px; max-height: 360px; overflow: auto; padding: 8px 14px; border: 1px solid var(--border); border-radius: 12px; line-height: 1.65; animation: unfold 0.16s ease-out; }
 .event-run-head { margin: 12px 0 2px; padding: 0 6px; color: var(--faint); }

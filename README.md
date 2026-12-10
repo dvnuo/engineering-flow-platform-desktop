@@ -1362,7 +1362,11 @@ Spark tells the message by a mark on its text part
 ended), which OpenCode keeps and does not send to the model, so the model
 reads the same words as before. A message sent before 0.57.2 has no mark; it
 is told by the reply folded under it, which Spark puts under no other
-message, and its line is the message's first paragraph.
+message, and its line is the message's first paragraph, with no sign of how
+the errand ended. The up arrow in an empty box does not bring such a
+message back as the member's last words. Search over what was said finds it
+by what its line shows (the assistant, the title and why it failed), and
+does not call it the member's.
 
 **An errand whose model is retried.** When the model service pushes back (a
 rate limit, an overload, a usage limit that was reached), OpenCode makes the
@@ -3115,7 +3119,9 @@ quote, what 0.49.0 wrote into the box, and a quote that was typed left among
 the words. `node --test tools/smoke/errand-events.test.mjs` checks which
 messages are drawn as an errand's outcome (by the mark, or by the reply
 folded under one sent before the mark; never the member's own words, a
-skill they called or a reply) and which come under one heading.
+skill they called or a reply), how a row says the errand ended, which come
+under one heading, and that a title is put into the row's words as it is
+written.
 
 `-Script tools\smoke\queue.js` sends messages while a turn runs. Three are
 sent while the assistant answers: none may go, each must wait above the box.
