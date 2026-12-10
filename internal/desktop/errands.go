@@ -65,27 +65,57 @@ const (
 // cluster, and what `aws` deletes or terminates. Each tool is held under its
 // own name and behind `efp`, the two ways an assistant runs it.
 //
-// It catches the usual way of doing these things and nothing else: a program
-// that deletes (python, a script of the project) is not held, and neither is
+// It catches the usual ways of doing these things and nothing else: a
+// program that deletes (python, a script of the project, a shell given the
+// command as words with sh -c or eval, rm run by timeout or after a
+// variable) is not held, nor is an option in quotes or git checkout of a
+// path without --, which reads as a switch of branch. Neither is
 // what an assistant creates, changes, merges or starts through a tool (a
 // ticket, a page, a pull request merged, a build that deploys): that is the
 // work errands are for, and holding each such command would have the member
 // answer for all of it. A conversation the member starts themselves has no
 // such rules.
-var errandAsks = append([]string{
-	"rm *", "rmdir *", "unlink *", "shred *", "truncate *",
+var errandAsks = slices.Concat(anyWay("rm", "rmdir", "unlink", "shred", "truncate"), []string{
 	"find -delete*", "find * -delete*", "find -exec rm*", "find * -exec rm*", "find -execdir rm*", "find * -execdir rm*",
 	"xargs rm*", "xargs * rm*",
+}, withGitOptions(
 	"git clean*", "git reset --hard*", "git reset * --hard*", "git checkout -- *", "git checkout * -- *", "git checkout .",
 	"git restore *",
 	"git push --force*", "git push -f*", "git push * --force*", "git push * -f*", "git push +*", "git push * +*",
-	"git branch -D*", "git stash drop*", "git stash clear*",
+	"git push -uf*", "git push * -uf*", "git push -qf*", "git push * -qf*", "git push -vf*", "git push * -vf*",
+	"git push --mirror*", "git push * --mirror*",
+	"git branch -D*", "git branch * -D*", "git branch -df*", "git branch -fd*",
+	"git branch *-d* -f*", "git branch *-d* --f*", "git branch *-f* -d*", "git branch *-f* --d*",
+	"git stash drop*", "git stash clear*",
 	"git push --delete*", "git push -d *", "git push * --delete*", "git push * -d *", "git push * :*",
-}, behindEfp(
+), behindEfp(
 	"gh * delete*", "gh * --delete-branch*", "gh api * DELETE*",
 	"kubectl delete*", "kubectl * delete *",
 	"aws * delete-*", "aws * terminate-*", "aws s3 rm*", "aws s3 rb*",
-)...)
+))
+
+// anyWay is each command as it is usually run, by its path (/bin/rm, and
+// \rm, which OpenCode reads as /rm), in quotes, and behind command or env.
+func anyWay(commands ...string) []string {
+	var out []string
+	for _, c := range commands {
+		out = append(out, c+" *", "*/"+c+" *", `"`+c+`" *`, "'"+c+"' *", "command "+c+" *", "env "+c+" *", "env * "+c+" *")
+	}
+	return out
+}
+
+// withGitOptions is each git pattern as it is and with git's options before
+// the command that name a folder (-C) or a setting (-c).
+func withGitOptions(patterns ...string) []string {
+	out := make([]string, 0, 3*len(patterns))
+	for _, pattern := range patterns {
+		out = append(out, pattern)
+		if rest, ok := strings.CutPrefix(pattern, "git "); ok {
+			out = append(out, "git -C * "+rest, "git -c * "+rest)
+		}
+	}
+	return out
+}
 
 // behindEfp is each pattern as it is and behind `efp`.
 func behindEfp(patterns ...string) []string {
@@ -99,13 +129,13 @@ func behindEfp(patterns ...string) []string {
 // errandAllows are commands errandAsks would hold that take nothing away:
 // what is staged is taken back, and the files are as they were. They come
 // after: the last rule that matches decides.
-var errandAllows = []string{"git restore --staged *"}
+var errandAllows = withGitOptions("git restore --staged *")
 
 // errandAsksAgain are what errandAllows let through that does take
 // something away: the same restore of the files themselves as well
-// (--worktree, which git takes cut short too, or -W alone or after another
-// letter), which throws away what was not committed. They come last.
-var errandAsksAgain = []string{"git restore * --w*", "git restore * -W*", "git restore * -?W*"}
+// (--worktree, which git takes cut short too, or -W alone or after other
+// letters), which throws away what was not committed. They come last.
+var errandAsksAgain = withGitOptions("git restore * --w*", "git restore * -W*", "git restore * -?W*", "git restore * -??W*", "git restore * -???W*")
 
 // errandRules are the permission rules of an errand's conversation. Its
 // model is not offered subagents (OpenCode's task tool): a subagent works in
