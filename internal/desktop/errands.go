@@ -379,20 +379,24 @@ func cutText(text string, max int) string {
 
 // realInside is path with every link followed, when that is still inside
 // root with its links followed: what the sandbox wrote in its project may
-// lead anywhere on this computer.
-func realInside(root, path string) (string, bool) {
+// lead anywhere on this computer. It gives the two as a copy takes them: the
+// project folder, and the path below it. The sandbox may change what is there
+// right after this looked, so the copy does not rest on it: it opens the
+// project folder as a root, which no path leaves (attach.Across).
+func realInside(root, path string) (realRoot, rel string, ok bool) {
 	realRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
-		return "", false
+		return "", "", false
 	}
 	real, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return "", false
+		return "", "", false
 	}
 	if !within(realRoot, real) {
-		return "", false
+		return "", "", false
 	}
-	return real, true
+	rel, err = filepath.Rel(realRoot, real)
+	return realRoot, rel, err == nil
 }
 
 func newErrandID() string {
@@ -479,17 +483,18 @@ func (a *App) sendErrand(main string, c hosttools.BuiltinCall, p scheduleArgs) (
 		return "", fmt.Errorf("at most %d files go with an errand", maxErrandFiles)
 	}
 	own, _ := st.Agent(main)
-	var paths []string
+	var root string
+	var paths []string // below root, the main assistant's project folder
 	for _, f := range p.flags["file"] {
 		host, ok := c.Host(f)
 		if !ok {
 			return "", fmt.Errorf("%s is not in /workspace", f)
 		}
-		real, ok := realInside(own.Workspace, host)
+		realRoot, rel, ok := realInside(own.Workspace, host)
 		if !ok {
 			return "", fmt.Errorf("%s is not there, or leads out of /workspace", c.Guest(host))
 		}
-		paths = append(paths, real)
+		root, paths = realRoot, append(paths, rel)
 	}
 	going := 0
 	for _, e := range st.Errands() {
@@ -505,7 +510,7 @@ func (a *App) sendErrand(main string, c hosttools.BuiltinCall, p scheduleArgs) (
 	// what they held when the work was handed over.
 	var files []schedule.File
 	if len(paths) > 0 {
-		attached, err := a.AttachPaths(target, paths)
+		attached, err := a.errandFiles(root, paths, info)
 		if err != nil {
 			return "", fmt.Errorf("the files could not be put into %s's project: %w", target, err)
 		}
@@ -555,6 +560,51 @@ func (a *App) sendErrand(main string, c hosttools.BuiltinCall, p scheduleArgs) (
 	b.WriteString(" Spark sends its reply into your conversation when the work is done: do not wait for it, poll it or sleep. ")
 	b.WriteString("Tell the member in a sentence what you handed over and to whom, then go on or end your reply.")
 	return b.String(), nil
+}
+
+// errandFiles puts files of the main assistant's project where the assistant
+// an errand goes to reads them, as AttachPaths puts the member's: one that
+// lies in that assistant's project already is named where it is, any other is
+// copied into its uploads folder. They are given by their place below root,
+// the main assistant's project folder (realInside).
+//
+// The member's own files go where their uploads folder leads. These go at a
+// model's word, from a folder one sandbox writes into a folder another
+// writes: the uploads folder has to be a folder of that project, not a link,
+// and the copy stays in the two project folders whatever is put in its way
+// meanwhile (attach.Across). A file written through a link would land
+// anywhere on this computer, under a name and with a content the model chose.
+func (a *App) errandFiles(root string, paths []string, to store.Agent) ([]Attachment, error) {
+	out := []Attachment{}
+	for _, rel := range paths {
+		path := filepath.Join(root, rel)
+		guest := (hosttools.BuiltinCall{Workspace: root}).Guest(path)
+		if within(to.Workspace, path) {
+			named, err := a.AttachPaths(to.Name, []string{path})
+			if err != nil {
+				return out, fmt.Errorf("%s is not there, or leads out of /workspace", guest)
+			}
+			out = append(out, named...)
+			continue
+		}
+		name, folder, err := attach.Across(root, rel, to.Workspace, "uploads")
+		switch {
+		case errors.Is(err, attach.ErrNotFolder):
+			return out, errors.New("its uploads folder is a link or not a folder, and Spark does not follow it")
+		case errors.Is(err, attach.ErrNotFile):
+			return out, fmt.Errorf("%s is neither a file nor a folder", guest)
+		case errors.Is(err, attach.ErrNotThere):
+			return out, fmt.Errorf("%s is not there, or leads out of /workspace", guest)
+		case err != nil:
+			return out, err
+		}
+		slash := ""
+		if folder {
+			slash = "/"
+		}
+		out = append(out, Attachment{Name: name, Path: "/workspace/uploads/" + name + slash})
+	}
+	return out, nil
 }
 
 // startErrand starts the other assistant, opens the errand's conversation and
@@ -691,7 +741,8 @@ func (a *App) stopErrand(e store.Errand) (string, error) {
 }
 
 // fetchFromErrand copies files of the other assistant's project into the
-// main assistant's uploads folder.
+// main assistant's uploads folder, which has to be a folder of its project
+// and not a link: see errandFiles.
 func (a *App) fetchFromErrand(main string, e store.Errand, paths []string) (string, error) {
 	st := a.data()
 	own, _ := st.Agent(main)
@@ -702,7 +753,6 @@ func (a *App) fetchFromErrand(main string, e store.Errand, paths []string) (stri
 	if len(paths) > maxErrandFiles {
 		return "", fmt.Errorf("at most %d paths at a time", maxErrandFiles)
 	}
-	uploads := filepath.Join(own.Workspace, "uploads")
 	var b strings.Builder
 	for _, guest := range paths {
 		rel := strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(guest)), "/workspace")
@@ -711,24 +761,24 @@ func (a *App) fetchFromErrand(main string, e store.Errand, paths []string) (stri
 		if rel == "" || !within(other.Workspace, host) {
 			return b.String(), fmt.Errorf("%s is not a path in %s's /workspace", guest, e.Agent)
 		}
-		real, ok := realInside(other.Workspace, host)
+		root, rel, ok := realInside(other.Workspace, host)
 		if !ok {
 			return b.String(), fmt.Errorf("%s is not in %s's /workspace, or leads out of it", guest, e.Agent)
 		}
-		info, err := os.Stat(real)
-		if err != nil {
-			return b.String(), fmt.Errorf("%s is not in %s's /workspace", guest, e.Agent)
-		}
-		var name string
-		slash := ""
-		if info.IsDir() {
-			name, err = attach.Folder(uploads, real)
-			slash = "/"
-		} else {
-			name, err = attach.File(uploads, real)
-		}
-		if err != nil {
+		name, folder, err := attach.Across(root, rel, own.Workspace, "uploads")
+		switch {
+		case errors.Is(err, attach.ErrNotFolder):
+			return b.String(), errors.New("/workspace/uploads is a link or not a folder, and Spark does not follow it")
+		case errors.Is(err, attach.ErrNotFile):
+			return b.String(), fmt.Errorf("%s is neither a file nor a folder", guest)
+		case errors.Is(err, attach.ErrNotThere):
+			return b.String(), fmt.Errorf("%s is not in %s's /workspace, or leads out of it", guest, e.Agent)
+		case err != nil:
 			return b.String(), err
+		}
+		slash := ""
+		if folder {
+			slash = "/"
 		}
 		fmt.Fprintf(&b, "/workspace/uploads/%s%s\n", name, slash)
 	}
