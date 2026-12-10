@@ -992,13 +992,16 @@ func (a *App) SaveConnectorProposal(id string, typed map[string]string) (Connect
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	m := a.toolbox()
-	message := ""
+	// What the Portal said of the save. An answer of any level is a change it
+	// stored: "error" is one it could not hand to its own assistants, and one
+	// it turns down comes as an error of the call.
+	said := portalapi.ConnectorSaved{Level: "success"}
 	if p.Mode != "" {
 		saved, err := m.SetConnectorMode(ctx, p.Connector, p.Mode)
 		if err != nil {
 			return ConnectorProposalView{}, err
 		}
-		message = saved.Message
+		said = saved
 	}
 	if p.CardDo != "" || len(p.Fields) > 0 || len(p.Asks) > 0 {
 		form, err := a.readForm(ctx, p.Connector)
@@ -1013,10 +1016,7 @@ func (a *App) SaveConnectorProposal(id string, typed map[string]string) (Connect
 		if err != nil {
 			return ConnectorProposalView{}, err
 		}
-		if saved.Level == "error" {
-			return ConnectorProposalView{}, errors.New(saved.Message)
-		}
-		message = saved.Message
+		said = worseAnswer(said, saved)
 	}
 	if p.Switch != "" {
 		if err := m.SetEnabled(p.Connector, p.Switch == "on"); err != nil {
@@ -1024,7 +1024,7 @@ func (a *App) SaveConnectorProposal(id string, typed map[string]string) (Connect
 		}
 	}
 	p, _, err := a.data().UpdateConnectorProposal(id, func(x *store.ConnectorProposal) bool {
-		x.State, x.Message, x.Ended = store.ProposalSaved, message, time.Now()
+		x.State, x.Message, x.Level, x.Ended = store.ProposalSaved, said.Message, said.Level, time.Now()
 		return true
 	})
 	a.emit(evConnectorProposals, a.ListConnectorProposals())
@@ -1035,6 +1035,24 @@ func (a *App) SaveConnectorProposal(id string, typed map[string]string) (Connect
 		}
 	}
 	return ConnectorProposalView{ConnectorProposal: p, Test: test}, err
+}
+
+// worseAnswer is the one of the Portal's two answers to a save that the
+// member is to read: the one that went less well, the later of two alike.
+func worseAnswer(first, second portalapi.ConnectorSaved) portalapi.ConnectorSaved {
+	rank := func(level string) int {
+		switch level {
+		case "error":
+			return 2
+		case "warning":
+			return 1
+		}
+		return 0
+	}
+	if rank(first.Level) > rank(second.Level) {
+		return first
+	}
+	return second
 }
 
 // proposalBody is what a save sends to the Portal: the form as it is now, as

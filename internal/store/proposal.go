@@ -58,9 +58,14 @@ type ConnectorProposal struct {
 	// stays: it would be used with the new address.
 	KeepsSecret bool `json:"keepsSecret,omitempty"`
 
-	State   string    `json:"state"`
-	Message string    `json:"message,omitempty"` // what the Portal said of the save
-	Ended   time.Time `json:"ended,omitzero"`
+	State   string `json:"state"`
+	Message string `json:"message,omitempty"` // what the Portal said of the save
+	// Level is how the Portal said the save went: success, warning or error.
+	// All three are stored: a warning or an error is about handing the change
+	// to the assistants on the Portal, which Message tells. A save the Portal
+	// had no part in (the switch on this computer alone) is a success.
+	Level string    `json:"level,omitempty"`
+	Ended time.Time `json:"ended,omitzero"`
 }
 
 func (s *Store) proposalsLocked() []ConnectorProposal {
