@@ -18,6 +18,7 @@ import (
 	"io"
 	"math"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -216,6 +217,20 @@ func fieldNames(fields []formItem) string {
 	return strings.Join(names, ", ")
 }
 
+// addressPassword is the password of an address that carries one, as in
+// https://user:password@host, with what stands before it. A field that the
+// form does not mark as a credential can hold such an address, so it is one
+// of the shapes of a credential (secretShapes), and what the assistant, the
+// proposals file and the page are given of a stored value is without it.
+var addressPassword = regexp.MustCompile(`(?i)(\b[a-z][a-z0-9+.-]*://[^\s/?#@:]*:)[^\s/?#]+@`)
+
+// withoutPassword is a value with the password of an address in it left out,
+// and whether there was one.
+func withoutPassword(text string) (string, bool) {
+	out := addressPassword.ReplaceAllString(text, "${1}***@")
+	return out, out != text
+}
+
 // valueText is a field's value as the member reads it.
 func valueText(v any) string {
 	switch x := v.(type) {
@@ -390,11 +405,18 @@ func (a *App) connectorShown(ctx context.Context, agent, name string) (string, e
 			fmt.Fprintf(&b, "%s%s: %s  (%s)\n", indent, f.Name, state, f.Label)
 			return
 		}
-		text := valueText(v)
+		// The member may have stored an address with its password in a
+		// field that is no credential's: the password is not the assistant's
+		// to read, and it could not give it back in a command either.
+		text, hidden := withoutPassword(valueText(v))
 		if f.Kind == "toggle" {
 			text = map[bool]string{true: "true", false: "false"}[v == true]
 		}
-		fmt.Fprintf(&b, "%s%s = %s  (%s%s)\n", indent, f.Name, text, f.Label, choicesOf(f))
+		note := ""
+		if hidden {
+			note = "; the password in it is not shown"
+		}
+		fmt.Fprintf(&b, "%s%s = %s  (%s%s%s)\n", indent, f.Name, text, f.Label, choicesOf(f), note)
 	}
 	for _, it := range form.Items {
 		switch {
@@ -856,6 +878,9 @@ func (a *App) fillProposal(p *store.ConnectorProposal, form connectorForm, args 
 		if p.CardDo != "add" && was == shown {
 			continue // as it is already
 		}
+		// What it was is kept with the proposal, shown on its card and said
+		// to the assistant: without the password of an address.
+		was, _ = withoutPassword(was)
 		p.Fields = append(p.Fields, store.ProposedField{Name: name, Label: f.Label, Kind: f.Kind, Was: was, To: shown, Value: value})
 	}
 

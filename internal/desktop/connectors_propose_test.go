@@ -6,7 +6,10 @@ package desktop
 // may wait.
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -113,5 +116,117 @@ func TestNoMoreProposalsWaitThanMay(t *testing.T) {
 	}
 	if _, errs, code := add(99); code != 0 || len(waiting(a)) != store.MaxWaitingProposals {
 		t.Fatalf("after the member answered one: %q, %d wait", errs, len(waiting(a)))
+	}
+}
+
+// An address can carry a password (https://user:password@host), and the
+// field of an address is no credential's by the form. Such a value is not
+// taken in a command, the same as any other that has the shape of a
+// credential, and not kept as a note. One the member stored on the Portal
+// themselves is shown to the main assistant, kept with a proposal and sent to
+// the page without the password.
+func TestAPasswordInsideAnAddressIsACredential(t *testing.T) {
+	for _, text := range []string{
+		"https://bob:Winter2024!@jira.new.example",
+		"https://deploy:S3cretPw9@nexus.corp.example/",
+		"Our Jira is at https://bob:Winter2024!@jira.new.example from now on.",
+		"postgres://report:pw@db.internal:5432/sales",
+		"redis://:hunter2@cache.internal:6379",
+		"HTTPS://Bob:p@ss:w0rd@jira.new.example/browse",
+	} {
+		if what := secretIn(text); what != "a password inside an address" {
+			t.Errorf("%q is taken for %q", text, what)
+		}
+	}
+	for _, text := range []string{
+		"https://jira.new.example:8443/browse/X-1",
+		"See https://host:8443/a and write to bob@demo.example",
+		"https://bob@jira.new.example",
+		"http://[::1]:8080/",
+		"https://jira.new.example/browse?assignee=bob:x@demo.example",
+		"ssh://git@github.example:22/team/repo.git",
+		"Write to demo@demo.example; the wiki is at https://wiki.demo.example:8443",
+		"at 10:30 mail a:b@demo.example",
+	} {
+		if what := secretIn(text); what != "" {
+			t.Errorf("%q is taken for %s", text, what)
+		}
+	}
+
+	a := connectorApp(t)
+	const password = "Winter2024!"
+	for _, args := range [][]string{
+		{"propose", "jira", "--card", "main", "url=https://bob:" + password + "@jira.new.example"},
+		{"propose", "jira", "--add", "ops", "url=https://bob:" + password + "@ops.demo.example"},
+		{"propose", "github", "github_base_url=https://bob:" + password + "@ghe.demo.example"},
+	} {
+		out, errs, code := runConnector(t, a, args...)
+		if code == 0 || !strings.Contains(errs, "looks like a password inside an address, and a credential is never part of a command") ||
+			!strings.Contains(errs, "Nothing was proposed") || strings.Contains(out+errs, password) {
+			t.Errorf("%v: %q %q %d", args, out, errs, code)
+		}
+	}
+	if list := a.ListConnectorProposals(); len(list) != 0 {
+		t.Fatalf("something was proposed: %+v", list)
+	}
+	if _, err := a.AddNote("Our Jira is at https://bob:" + password + "@jira.new.example from now on."); err == nil ||
+		!strings.Contains(err.Error(), "looks like a password inside an address") || strings.Contains(err.Error(), password) || len(a.ListNotes()) != 0 {
+		t.Fatalf("the note: %v, %+v", err, a.ListNotes())
+	}
+
+	// The member stored such an address on the connector's own page.
+	if _, err := a.SaveConnector("jira", map[string]any{"rows": map[string]any{"jira": []any{map[string]any{
+		"key":    map[string]any{"name": "main", "url": "https://jira.demo.example"},
+		"values": map[string]any{"enabled": true, "name": "main", "url": "https://bob:" + password + "@jira.old.example", "username": "demo@demo.example"},
+	}}}}); err != nil {
+		t.Fatal(err)
+	}
+	out, errs, code := runConnector(t, a, "show", "jira")
+	if code != 0 || !strings.Contains(out, "      url = https://bob:***@jira.old.example  (URL; the password in it is not shown)\n") || strings.Contains(out, password) {
+		t.Fatalf("show: %q %q", out, errs)
+	}
+	// As show gave it, it is no value to propose: the stars would be stored as the password.
+	if _, errs, code := runConnector(t, a, "propose", "jira", "--card", "main", "username=bob", "url=https://bob:***@jira.old.example"); code == 0 || !strings.Contains(errs, "a password inside an address") {
+		t.Errorf("the address as show gave it: %q %d", errs, code)
+	}
+	// A new address: what it was is told, kept and sent to the page without the password.
+	out, errs, code = runConnector(t, a, "propose", "jira", "--card", "main", "url=https://jira.new.example")
+	if code != 0 || !strings.Contains(out, `URL from "https://bob:***@jira.old.example" to "https://jira.new.example"`) || strings.Contains(out+errs, password) {
+		t.Fatalf("propose: %q %q", out, errs)
+	}
+	kept, _ := json.Marshal(a.data().ConnectorProposals())
+	page, _ := json.Marshal(a.ListConnectorProposals())
+	file, _ := os.ReadFile(filepath.Join(a.data().Dir(), "connector-proposals.json"))
+	if strings.Contains(string(kept)+string(page)+string(file), password) || !strings.Contains(string(file), `https://bob:***@jira.old.example`) {
+		t.Fatalf("the password is kept with the proposal:\n%s\n%s\n%s", kept, page, file)
+	}
+	if out, _, _ := runConnector(t, a, "list"); strings.Contains(out, password) || !strings.Contains(out, "Waiting for the member") {
+		t.Errorf("list: %q", out)
+	}
+	// The save sends the Portal the new address, and the other card values as they are.
+	if _, err := a.SaveConnectorProposal(waiting(a)[0].ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if card := cardOf(t, formOf(t, a, "jira"), "main"); card.Values["url"] != "https://jira.new.example" || !card.Set["token"] {
+		t.Fatalf("the card after the save: %+v", card)
+	}
+	// The same address again is as it is already, compared as it is stored.
+	if _, err := a.SaveConnector("jira", map[string]any{"rows": map[string]any{"jira": []any{map[string]any{
+		"key":    map[string]any{"name": "main", "url": "https://jira.new.example"},
+		"values": map[string]any{"enabled": true, "name": "main", "url": "https://bob:" + password + "@jira.old.example", "username": "demo@demo.example"},
+	}}}}); err != nil {
+		t.Fatal(err)
+	}
+	p := proposed(t, a, "jira", "--card", "main", "username=bob")
+	if len(p.Fields) != 1 || p.Fields[0].Name != "username" {
+		t.Fatalf("a proposal that leaves the address alone: %+v", p)
+	}
+	if _, err := a.SaveConnectorProposal(p.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	// What the member stored is still there whole: only what is shown lacks the password.
+	raw, err := a.ConnectorForm("jira")
+	if err != nil || !strings.Contains(string(raw), "https://bob:"+password+"@jira.old.example") || !strings.Contains(string(raw), `"username":"bob"`) {
+		t.Fatalf("the address on the Portal after another field was saved: %s %v", raw, err)
 	}
 }
