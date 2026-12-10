@@ -3658,7 +3658,7 @@ minutes 27 seconds, on a computer that ran other tests at the time). Not
 tried: the built app (`tools/smoke/new-agent.js` was changed for the new
 dialog and not run), a real sandbox, a Mac.
 
-A kit's guides as skills (0.58.0) ran in the Go tests and, with the
+A kit's guides as skills (0.59.0) ran in the Go tests and, with the
 stand-in for the model, on a real OpenCode (1.19.6)
 (`TestAKitsGuidesAreSkillsOnARealOpenCode`), on Windows; an earlier form of
 it ran the same way on Linux. A kit built from the agents repository's
@@ -3666,7 +3666,7 @@ master, alone or with the skills repository's master under `skills`, is the
 same, file for file, as before guides were read.
 
 Two real models played the guide cases (`TestAKitsGuidesWithARealModel`)
-on that OpenCode on Windows, first with the note's words on guides as 0.58.0
+on that OpenCode on Windows, first with the note's words on guides as 0.59.0
 first had them: the larger `openai/gpt-6.1-sol` and the
 smaller `openai/gpt-6-luna`, through a ChatGPT subscription, with the
 test's own small kit, whose index follows the agents repository's on-demand
