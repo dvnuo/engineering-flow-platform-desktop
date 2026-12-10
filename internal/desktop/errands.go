@@ -335,9 +335,16 @@ func projectAbout(workspace string) string {
 // prose (badges, pictures, HTML, tables, rules, code) are passed over; a
 // README with no heading gives its first line, and one whose heading is
 // followed by another heading gives the first alone.
+//
+// What is quoted stands on one line of the note. A line ends at any of the
+// marks that end one somewhere (a carriage return alone, Unicode's line and
+// paragraph separators and the rest), and a control character left in a line
+// is a space: a README written with other line ends than Spark's would
+// otherwise have its next lines stand on lines of their own in the note,
+// headings included, where the note says one line is quoted.
 func aboutOf(readme string) string {
 	title, code := "", false
-	for _, line := range strings.Split(readme, "\n") {
+	for _, line := range strings.FieldsFunc(readme, lineEnd) {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
 			code = !code
@@ -348,6 +355,12 @@ func aboutOf(readme string) string {
 		if code || line == "" || !utf8.ValidString(line) || !prose(line) {
 			continue
 		}
+		line = strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return ' '
+			}
+			return r
+		}, line)
 		switch {
 		case title == "" && !heading:
 			return cutText(line, aboutMax)
@@ -366,6 +379,17 @@ func aboutOf(readme string) string {
 
 // aboutMax is how much of a README's beginning the roster has.
 const aboutMax = 200
+
+// lineEnd reports whether r ends a line of a README: a newline, a carriage
+// return, a vertical tab, a form feed, and Unicode's next line, line
+// separator and paragraph separator.
+func lineEnd(r rune) bool {
+	switch r {
+	case '\n', '\r', '\v', '\f', 0x85, 0x2028, 0x2029:
+		return true
+	}
+	return false
+}
 
 // prose reports whether a line of a README is words to read: not a badge, a
 // picture, HTML, a table, a rule under a heading or between parts.
