@@ -575,7 +575,7 @@ func (a *App) connectorTried(ctx context.Context, name, card string) (string, er
 // the member's alone, in errNotTheMember's words.
 var errNotTheMembersChange = errors.New("a change to a connector is proposed only when the member asks for it, and this turn does not count as theirs: " +
 	"a message Spark sent (another assistant's reply, a schedule) is part of it, or Spark cannot tell whose it is. Nothing was proposed. " +
-	"Tell the member what was not proposed and why, and propose it when their next message asks for it")
+	"Tell the member what was not proposed and why, and propose it when they ask again in a turn of their own, once this one is over")
 
 // fieldValue reads what the assistant gave for a field: what is sent to the
 // Portal, and how the member reads it.

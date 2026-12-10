@@ -423,7 +423,7 @@ func TestTheRefusalIsTrueOfATurnTheMemberBegan(t *testing.T) {
 			t.Errorf("%s says of a turn the member began that Spark began it: %q", what, errs)
 		}
 		if !strings.Contains(errs, "a message Spark sent (another assistant's reply, a schedule) is part of it") ||
-			!strings.Contains(errs, "when their next message asks for it") {
+			!strings.Contains(errs, "when they ask again in a turn of their own, once this one is over") {
 			t.Errorf("%s does not say why, or what to do: %q", what, errs)
 		}
 	}

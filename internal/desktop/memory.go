@@ -146,7 +146,7 @@ func (a *App) memoryCommand(agent string, args []string, stdin io.Reader) (strin
 // conversation of the assistant's is in a turn.
 var errNotTheMember = errors.New("a note is kept or forgotten only when the member asks for it, and this turn does not count as theirs: " +
 	"a message Spark sent (another assistant's reply, a schedule) is part of it, or Spark cannot tell whose it is. Nothing was changed. " +
-	"Tell the member what was not done and why, and do it when their next message asks for it")
+	"Tell the member what was not done and why, and do it when they ask again in a turn of their own, once this one is over")
 
 // memberAsked says whether what the main assistant does now with command
 // (efp memory, efp connector) is done at the member's word: a turn runs in
