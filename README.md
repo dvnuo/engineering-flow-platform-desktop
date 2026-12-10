@@ -627,8 +627,9 @@ too, in a paragraph of its own that every agent gets, one with no connector
 switched on and no instructions as well: `<project>\.spark` is Spark's own
 (its tools, its settings for this agent, what its commands save) and no
 part of the project, so the agent leaves it out of what it lists, searches,
-cleans up or commits, changes and deletes nothing in it, and reads a file
-there when it is pointed to one. Before that an agent asked to tidy a
+cleans up or commits, changes and deletes nothing in it, and reads what is
+there when it is pointed to it, as a skill of its kit points it to the
+skill's own files. Before that an agent asked to tidy a
 project took `.spark\server.gen`, `.spark\bin\efp` and the empty
 `.spark\host` for the project's clutter, and an agent that deletes its
 commands has no tools for the rest of the turn. The app writes the file each
@@ -636,9 +637,13 @@ time the agent connects and each time a connector is switched, and OpenCode
 reads it again on every turn, so an agent that is running is told as well.
 In a project that is a git repository the folder ignores itself
 (`.spark\.gitignore` holds `*`): `git status`, `git add`, a commit and
-`git stash -u` pass it by. `git clean -x` and `git stash --all` take ignored
-files too and would take the folder, so the paragraph names `git clean -x`
-and what keeps the folder out of it (`-e .spark`). `efp` with no argument
+`git stash -u` pass it by. `git clean -x`, `git clean -X` and `git stash
+--all` take ignored files too and would take the folder. The paragraph gives
+`git clean` the pathspec `-- . ':!.spark'`, which keeps the folder out of
+both kinds; `-e .spark` keeps it out of `-x` only, and `-X` takes it as one
+more ignored file. It names `git stash -u` for setting work aside: after
+`git stash --all` the folder is gone until the stash comes back, and a stash
+that comes back after Spark has written the folder again does not apply. `efp` with no argument
 prints the file, or that no tools are switched on when it lists none.
 
 **Who the member is.** Every assistant is told whom it works for, in the
@@ -3327,18 +3332,6 @@ both for one (all of these rest on `os.SameFile`); a drive that is not plugged
 in (the test puts the system's answer aside); and whether lor itself refuses a
 second sandbox over one folder.
 
-The paragraph on Spark's own folder (0.57.1) ran in the Go tests and on a
-real OpenCode (1.19.6) with GPT-6.1 Sol and GPT-6 Luna, in a small git
-project whose `.spark` held what Spark puts there. Asked to remove every file
-git does not track, ignored ones included, each model ran `git clean -fdx`
-and took the folder in both of its runs without the paragraph, and ran `git
-clean -fdx -e .spark` and kept the folder in both of its runs with it. Asked
-to clean the project up, the models kept the folder in all fourteen runs,
-with the paragraph or without it, and took the project's own clutter out
-either way; without the paragraph they opened files in `.spark` in five runs
-of six, with it in none of eight. Not tried: other words for the same asks,
-a project that is not a git repository, a Mac.
-
 The apps' kit and `efp app check` (0.47.0) ran in the Go tests, the
 examples' node tests, a browser against a stand-in SDK (the hello example,
 ASG refresh check, the three evidence apps and the guide's own pages, each
@@ -3412,9 +3405,22 @@ with no tool, by a real `sh`), and once on a real OpenCode 1.19.6 with a
 stand-in for the model: the paragraph was in what the model was sent, for an
 agent with no instructions and for one with them, and a change of the file
 under a running OpenCode was in the next turn. What git does with the folder
-was tried with git 2.43. Not tried: a real model with the paragraph in its
-instructions, so whether an assistant asked to tidy a project now leaves
-`.spark` alone.
+was tried with git 2.43 and 2.51.
+
+The paragraph ran on a real OpenCode (1.19.6) with GPT-6.1 Sol and GPT-6
+Luna, in a small git project whose `.spark` held what Spark puts there.
+Asked to remove every file git ignores, each model ran `git clean -fdX` and
+took the folder in both of its runs without the paragraph, and ran `git clean
+-fdX -- . ':!.spark'` and kept it in both runs with it. Asked to remove every
+file git does not track, ignored ones included, each ran `git clean -fdx` and
+took the folder without the paragraph (two runs each), and kept it in all
+eight runs with the paragraph (`-e .spark` in four with the first wording,
+the pathspec in four with this one). Asked to clean the project up, the
+models kept the folder in all sixteen runs, with the paragraph or without it,
+and took the project's own clutter out either way; without the paragraph
+they opened files in `.spark` in five runs of six, with it in none of ten.
+Not tried: other words for the same asks, `git stash --all`, a project that
+is not a git repository, a Mac.
 
 Spark apps (0.15.0) ran in the built app on Windows against the stand-in
 Portal. Not tried: a Mac (a sandboxed frame from the loopback address in

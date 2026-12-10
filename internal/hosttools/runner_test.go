@@ -616,7 +616,8 @@ func TestWriteCommands(t *testing.T) {
 	}
 	// The note lists them, and says whose the folder they are in is.
 	theFolder := []string{"/workspace/.spark here, is Spark's own", "not part of the member's project",
-		"Leave it out of what you list, search, clean up or commit", "do not change or delete anything in it"}
+		"Leave it out of what you list, search, clean up or commit", "do not change or delete anything in it",
+		"`git clean -x` or `-X` the pathspec `-- . ':!.spark'`", "never `git stash --all`"}
 	note, _ := os.ReadFile(filepath.Join(folder, ToolsFile))
 	for _, want := range append([]string{"- `jira`: Jira issues", "- `efp aws`: the AWS command line", "never ask for"}, theFolder...) {
 		if !strings.Contains(string(note), want) {

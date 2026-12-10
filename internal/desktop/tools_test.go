@@ -38,4 +38,7 @@ func TestAnAssistantIsToldTheFolderIsSparks(t *testing.T) {
 	if strings.Contains(note, "`jira`") {
 		t.Errorf("a connector is switched on:\n%s", note)
 	}
+	if tools, folder := strings.Index(note, "- `efp schedule`"), strings.Index(note, "# Spark's own folder"); tools < 0 || folder < tools {
+		t.Errorf("the folder is not told of after the commands:\n%s", note)
+	}
 }

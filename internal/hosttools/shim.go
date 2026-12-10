@@ -60,12 +60,15 @@ const toolsHeading = "# Tools that run on the member's PC"
 // project's own clutter, and one that deletes its commands in the middle of a
 // turn has no tools for the rest of it. The folder ignores itself in git (its
 // .gitignore, which package chat writes), and that keeps it out of a commit
-// but not out of a command that takes ignored files as well.
+// but not out of a command that takes ignored files as well. -e .spark keeps
+// it out of git clean -x and not out of -X, which takes it as one more ignored
+// file; the pathspec keeps it out of both.
 const folderNote = "# Spark's own folder\n\n" +
 	"The .spark folder in the project, " + guestFolder + " here, is Spark's own: its tools and its settings for this assistant, and what its commands save. " +
 	"It is not part of the member's project. Leave it out of what you list, search, clean up or commit, and do not change or delete anything in it. " +
-	"Read a file there when you are pointed to one. " +
-	"Git ignores the folder already, but not in a command that takes ignored files too: give `git clean -x` an `-e .spark`.\n"
+	"Read what is there when you are pointed to it, as a skill is pointed to its own files. " +
+	"Git ignores the folder already, but not in a command that takes ignored files too: give `git clean -x` or `-X` the pathspec `-- . ':!.spark'`, " +
+	"and set work aside with `git stash -u`, never `git stash --all`.\n"
 
 // entryScript is the `efp` command. It is plain POSIX sh: the sandbox image
 // decides which shell there is.
