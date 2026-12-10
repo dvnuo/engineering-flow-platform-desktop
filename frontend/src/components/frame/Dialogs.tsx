@@ -3,10 +3,10 @@ import { api, errorText, type AppGrant, type KitChoice, type Settings } from '..
 import { isMac } from '../../platform';
 import { MAX_CHAT_ZOOM, MIN_CHAT_ZOOM, resetChatLook, setChatLook, useChatLook, zoomChat } from '../../chatlook';
 import {
-  addAgent, agentOf, allowApp, checkForUpdate, forgetApp, deleteSession, installUpdate, mainOf, openDialog, removeAgent, removeSchedule, saveSettings, sessionTitle,
-  setAgentTitle, setMainAssistant, shownOf, updating, useStore, useT, type Dialog,
+  addAgent, agentOf, allowApp, checkForUpdate, forgetApp, deleteSession, installUpdate, mainOf, openDialog, refreshAgents, removeAgent, removeSchedule, saveSettings,
+  sessionTitle, setAgentTitle, setMainAssistant, shownOf, updating, useStore, useT, type Dialog,
 } from '../../store';
-import { checkTitle, fixedName, nameFromFolder, shownName } from '../../names';
+import { checkTitle, fixedName, newName, shownName } from '../../names';
 import { builtIns } from '../../commands';
 import { langForTag, languages } from '../../i18n';
 import { IconAlert, IconCheck, IconChevron, IconCopy } from '../../icons';
@@ -95,9 +95,14 @@ function NewAgent() {
   const [kit, setKit] = useState<KitChoice>(noKit);
   const [kitProblem, setKitProblem] = useState('');
   const folderName = typed?.trim() ? baseName(folder) : '';
-  // What Spark will call it, as the Go side works it out; it adds a number when that is taken.
-  const fixed = folderName ? nameFromFolder(folderName) : '';
-  const titled = checkTitle(agents.filter((a) => a.managed), fixed, title);
+  // What Spark will call it, as the Go side works it out from the same list: with a number when an assistant or a
+  // sandbox has that name. The list is read again as the dialog opens, for a sandbox made in a terminal meanwhile.
+  useEffect(() => {
+    void refreshAgents();
+  }, []);
+  const made = folderName ? newName(agents, folderName) : { name: '', sandbox: '' };
+  const fixed = made.name;
+  const titled = checkTitle(agents, fixed, title);
   const subValid = typed !== null && typed.trim() !== '' && !typed.split(/[\\/]/).some((part) => part.trim() === '..') && (!!root || typed.trim().length > 3);
   const valid = folderName !== '' && subValid && kitValid(kit) && !('error' in titled);
 
@@ -134,10 +139,13 @@ function NewAgent() {
     } catch (e) {
       setError(errorText(e));
       try {
+        // The Go side names the sandbox as it named it for this Create: lor may have made it before it failed.
         setCommand(await api.CreateCommand('', folder.trim()));
       } catch {
         // The hint is optional.
       }
+      // A sandbox lor made before it failed is listed, to be added.
+      void refreshAgents();
       setBusy(false);
     }
   };
@@ -183,6 +191,7 @@ function NewAgent() {
         <input value={title} disabled={busy} spellCheck={false} placeholder={folderName} data-field="agent-title" onChange={(e) => setTitle(e.target.value)} />
         {'error' in titled && <small><span className="bad">{titled.error}</span></small>}
         {fixed && <small data-fixed-name={fixed}>{t('agentFixedNew', { name: fixed })}</small>}
+        {made.sandbox && <small data-unmanaged={made.sandbox}>{t('agentNameUnmanaged', { sandbox: made.sandbox, name: fixed })}</small>}
       </label>
       <KitPicker
         value={kit} disabled={busy} problem={kitProblem}

@@ -314,7 +314,7 @@ function MainPane({ name }: { name: string }) {
         {demo && <span className="badge">{t('demoBadge')}</span>}
         <span className="grow" />
       </div>
-      <div className="agent selected main-row">
+      <div className="agent selected main-row" data-agent={agent.name}>
         <div className="agent-row" onClick={openMain} title={`${whoIs(agent)}\n${agent.workspace}\n${t(stateLabel(agent))}`}>
           <span className={`dot ${agent.state}${agent.state === 'stopped' && agent.sandbox === 'missing' ? ' error' : ''}`} />
           <span className="agent-name">{shownName(agent)}</span>
@@ -408,7 +408,7 @@ function AgentItem({ agent, selected, found, cursor }: { agent: AgentView; selec
       onSelect: () => openDialog({ kind: 'remove-agent', name: agent.name, sandbox: agent.sandbox }) },
   ];
   return (
-    <div className={`agent${selected ? ' selected' : ''}`}>
+    <div className={`agent${selected ? ' selected' : ''}`} data-agent={agent.name}>
       <div
         className="agent-row" aria-expanded={selected ? !folded : undefined}
         onClick={() => {
