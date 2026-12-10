@@ -60,6 +60,14 @@ func serveReal(program, name, workspace string, stderr io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
+	// MOCKLOR_OPENCODE_HIDE names paths in the project folder, apart by the
+	// list separator, that are taken away just before the server starts: a
+	// test has the server miss something that Spark saw there.
+	for _, rel := range filepath.SplitList(os.Getenv("MOCKLOR_OPENCODE_HIDE")) {
+		if err := os.RemoveAll(filepath.Join(workspace, filepath.FromSlash(rel))); err != nil {
+			return fail(err)
+		}
+	}
 	own := filepath.Join(home(), name+".opencode")
 	// What it downloads, ripgrep and what it runs a model provider with, is
 	// the same for every sandbox. MOCKLOR_OPENCODE_CACHE names a folder for it

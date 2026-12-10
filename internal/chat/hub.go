@@ -645,13 +645,27 @@ func (h *Hub) bringKit(ctx context.Context, dir string) (mark string, err error)
 		return "", err
 	}
 	if summary.Agents || len(summary.Instructions) > 0 {
-		if err := os.WriteFile(filepath.Join(dir, desktopNote), []byte(desktopNoteText), 0o644); err != nil {
+		note := desktopNoteText + twinLines(kit.Twins(h.workspace, summary.Guides))
+		if err := os.WriteFile(filepath.Join(dir, desktopNote), []byte(note), 0o644); err != nil {
 			return "", err
 		}
 	} else {
 		_ = os.Remove(filepath.Join(dir, desktopNote))
 	}
 	return markOf(config, summary), nil
+}
+
+// twinLines name in the note, a line each, the skills of the project's own
+// that have the name of a guide, found afresh each time the kit is brought in.
+// OpenCode offers either of two skills of one name, and a model that is not
+// held by the rule about a skill's location may be by a word about the skill.
+func twinLines(twins []kit.Twin) string {
+	var b strings.Builder
+	for _, t := range twins {
+		fmt.Fprintf(&b, "- Here the project's own skill %[1]s (%[2]s) has the name of your guide %[1]s; it is not the guide. "+
+			"When your skill list gives %[1]s that location, do not load it, and say the guide cannot be loaded here.\n", t.Name, t.Dir)
+	}
+	return b.String()
 }
 
 // markOf names what a server is started with: the app's own part, by its

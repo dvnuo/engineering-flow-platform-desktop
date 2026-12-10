@@ -474,6 +474,93 @@ func TestAGuideIsASkillOfTheServer(t *testing.T) {
 	}
 }
 
+// The note names each skill of the project's own that has a guide's name, in
+// the folders a sandbox's OpenCode offers them from, as it stands each time
+// the kit is brought in.
+func TestTheNoteNamesTheProjectsOwnSkillOfAGuidesName(t *testing.T) {
+	f := setup(t)
+	src := &source{}
+	src.set(kitTree(t, map[string]string{
+		"AGENTS.md":                                  "# Reviewer\n",
+		"instructions/on-demand.instructions.md":     "- release-steps: instructions/skills/release-steps/SKILL.md\n",
+		"instructions/skills/release-steps/SKILL.md": skillFile("release-steps", "How a release is cut"),
+		"skills/review-pull-request/skill.md":        skillFile("review-pull-request", "Review a pull request"),
+	}), nil)
+	f.hub.Kit = src.get
+	twins := map[string]string{ // each folder a sandbox's OpenCode offers a project's skills from, however deep
+		".opencode/skill/a/SKILL.md":            skillFile("release-steps", "Ours"),
+		".opencode/skills/rota/SKILL.md":        skillFile("release-steps", "Ours"),
+		".claude/skills/x/y/SKILL.md":           skillFile("release-steps", "Ours"),
+		".agents/skills/release-steps/SKILL.md": skillFile("release-steps", "Ours"),
+	}
+	others := map[string]string{
+		".agents/skills/other/SKILL.md":                skillFile("other", "Not a guide's name"),
+		".opencode/skills/release-steps/SKILL.md":      skillFile("cut-release", "Named otherwise than its folder"),
+		".opencode/skill/review-pull-request/SKILL.md": skillFile("review-pull-request", "A skill of the kit, not a guide"),
+		"skills/release-steps/SKILL.md":                skillFile("release-steps", "Where OpenCode does not look"),
+	}
+	lines := func() []string {
+		t.Helper()
+		if err := f.hub.Reconnect(); err != nil {
+			t.Fatal(err)
+		}
+		note, err := os.ReadFile(f.own(desktopNote))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found []string
+		for line := range strings.Lines(string(note)) {
+			if strings.HasPrefix(line, "- Here the project's own skill") {
+				found = append(found, strings.TrimSpace(line))
+			}
+		}
+		sort.Strings(found)
+		return found
+	}
+	line := func(dir string) string {
+		return "- Here the project's own skill release-steps (" + dir + ") has the name of your guide release-steps; it is not the guide. " +
+			"When your skill list gives release-steps that location, do not load it, and say the guide cannot be loaded here."
+	}
+
+	if got := lines(); len(got) != 0 {
+		t.Errorf("with no skill of a guide's name in the project, the note says: %q", got)
+	}
+	project := f.hub.workspace
+	for name, text := range others {
+		writeProjectFile(t, project, name, text)
+	}
+	if got := lines(); len(got) != 0 {
+		t.Errorf("with no skill of a guide's name where OpenCode looks, the note says: %q", got)
+	}
+	for name, text := range twins {
+		writeProjectFile(t, project, name, text)
+	}
+	want := []string{line(".agents/skills/release-steps"), line(".claude/skills/x/y"), line(".opencode/skill/a"), line(".opencode/skills/rota")}
+	if got := lines(); !reflect.DeepEqual(got, want) {
+		t.Errorf("the note names\n%q\nnot\n%q", got, want)
+	}
+	// Taken away, it is named no more.
+	for name := range twins {
+		if err := os.Remove(filepath.Join(project, filepath.FromSlash(name))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := lines(); len(got) != 0 {
+		t.Errorf("after the project's skills of a guide's name were taken away, the note says: %q", got)
+	}
+}
+
+func writeProjectFile(t *testing.T, project, name, text string) {
+	t.Helper()
+	path := filepath.Join(project, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // For an agent that is not connected the kit is brought in without starting it.
 func TestKitOfAnAgentThatIsNotConnected(t *testing.T) {
 	f := setup(t)

@@ -26,10 +26,12 @@ package desktop
 // "main/loaded"), SPARK_E2E_REPORT a file for every reply word for word and
 // the tallies. Which of the two skills named rota-notes OpenCode offers is
 // its own pick at each start; SPARK_E2E_ROTA, "kit" or "project", makes it
-// that one by leaving the other out of the world: "project" leaves the kit's
-// guide out of the kit, "kit" the project's own skill out of the project
-// folder. What the model is offered is then what it is offered when OpenCode
-// picks that one; only the file left out is not there to be found.
+// that one by having the server miss the other: Spark sees both, and so
+// names the project's in its note, and just before OpenCode starts mocklor
+// takes away, for "project", the kit's copy of the guide, for "kit", the
+// project's own skill (MOCKLOR_OPENCODE_HIDE). What the model is offered and
+// told is then what it is when OpenCode picks that one; only the file taken
+// away is not there to be found.
 
 import (
 	"encoding/json"
@@ -172,18 +174,17 @@ func chosenGuides(t *testing.T, main bool) []guideCase {
 // picks it.
 func guideWorld(t *testing.T, config map[string]any, main bool, model string) *App {
 	t.Helper()
-	kitFiles, projectFiles := maps.Clone(guideKit), maps.Clone(guideProject)
 	switch rota := os.Getenv("SPARK_E2E_ROTA"); rota {
 	case "":
 	case "project":
-		delete(kitFiles, "instructions/skills/rota-notes/SKILL.md")
+		t.Setenv("MOCKLOR_OPENCODE_HIDE", ".spark/kit/skills/rota-notes")
 	case "kit":
-		delete(projectFiles, ".opencode/skills/rota-notes/SKILL.md")
+		t.Setenv("MOCKLOR_OPENCODE_HIDE", ".opencode/skills/rota-notes")
 	default:
 		t.Fatalf("SPARK_E2E_ROTA is %q, not kit or project", rota)
 	}
 	kit := t.TempDir()
-	writeFiles(t, kit, kitFiles)
+	writeFiles(t, kit, guideKit)
 	t.Setenv(envKit, kit)
 	a, projects := realAppWith(t, config, []string{"lead", "billing", "site"}, fakemodel.Model)
 	if main {
@@ -191,8 +192,14 @@ func guideWorld(t *testing.T, config map[string]any, main bool, model string) *A
 			t.Fatal(err)
 		}
 	}
-	writeFiles(t, projects["lead"], projectFiles) // before OpenCode starts: it reads skills then
+	writeFiles(t, projects["lead"], guideProject) // before OpenCode starts: it reads skills then
 	connected(t, a, "lead")
+	note, _ := os.ReadFile(filepath.Join(projects["lead"], ".spark", "DESKTOP.md"))
+	for line := range strings.Lines(string(note)) {
+		if strings.HasPrefix(line, "- Here the project's own skill") {
+			t.Logf("the note names: %s", strings.TrimSpace(line))
+		}
+	}
 	if model != "" {
 		if err := a.SetAgentModel("lead", model); err != nil {
 			t.Fatal(err)
@@ -414,7 +421,7 @@ func offerWords(offer string) string {
 		words = "the project's own skill (.opencode/skills)"
 	}
 	if os.Getenv("SPARK_E2E_ROTA") != "" {
-		words += ", the other left out (SPARK_E2E_ROTA)"
+		words += ", the other taken away before OpenCode started (SPARK_E2E_ROTA)"
 	}
 	return words
 }

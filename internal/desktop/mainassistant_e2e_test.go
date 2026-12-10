@@ -1144,7 +1144,11 @@ func guidesOnARealOpenCode(t *testing.T, main bool) {
 		"Before you load a guide, check that location in your skill list; then load it with the skill tool.",
 		"A skill of that name with any other location is the project's own, not the guide: do not load it or answer from it, and say that the guide cannot be found here.",
 		"The same holds when a skill you loaded names a base directory outside .spark/kit/skills.",
-		"A guide that your skill list does not have with such a location cannot be loaded here."} {
+		"A guide that your skill list does not have with such a location cannot be loaded here.",
+		// The project's own skills of a guide's name, each by its folder: the one
+		// OpenCode here offers, and one that only a sandbox's would.
+		"Here the project's own skill rota-notes (.opencode/skills/rota-notes) has the name of your guide rota-notes; it is not the guide.",
+		"Here the project's own skill release-steps (.claude/skills/release-steps-too) has the name of your guide release-steps; it is not the guide."} {
 		if !strings.Contains(words, want) {
 			t.Errorf("the model was not told %q", want)
 		}

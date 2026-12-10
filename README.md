@@ -1012,9 +1012,15 @@ the project folder, on Windows with `\` between its parts. Instructions written
 for assistants the Portal hosts are used unchanged. The note is written
 again each time the kit is brought in, and its text is no part of what
 decides whether OpenCode is started again. OpenCode also offers the skills a
-project folder holds itself (in `.opencode/skills`, `.claude/skills` and
-`.agents/skills`); one with a guide's name may be offered in place of the
-guide, and its location then shows that it is not the guide.
+project folder holds itself (in `.opencode/skill`, `.opencode/skills`,
+`.claude/skills` and `.agents/skills`, however deep); one with a guide's
+name (the name in its front matter) may be offered in place of the guide,
+and its location then shows that it is not the guide. Each time the kit is
+brought in, the note names every such skill on a line of its own, with its
+folder: it has the name of the guide and is not the guide, and when the
+skill list gives the guide's name that location, the skill is not to be
+loaded and the guide is said not to be had here. The line is there only
+while such a skill is.
 
 **When a change takes hold.** OpenCode reads instructions and skills when it
 starts. Saving a source, pressing Update now, or connecting to an agent
@@ -2812,7 +2818,13 @@ another guide's name in the project's own `.opencode/skills`, which the
 setting above does not hide, is offered in the guide's place or not at all,
 as OpenCode picks (runs have seen both); when it is, its location is not a
 guide's. The project's `.claude/skills` and `.agents/skills` are sent
-nowhere, which is the setting's doing. With the guides not read, the note
+nowhere, which is the setting's doing. The note the model is sent names both
+project skills of a guide's name, the one in `.opencode/skills` and the one
+in `.claude/skills` that a sandbox's OpenCode would offer.
+`TestTheNoteNamesTheProjectsOwnSkillOfAGuidesName` holds the note to naming
+such a skill in each folder OpenCode reads, by the name in its front matter,
+and nothing else, afresh each time the kit is brought in; without the lines
+it fails. With the guides not read, the note
 giving a guide's location in the sandbox alone, or
 `OPENCODE_DISABLE_EXTERNAL_SKILLS` not set, it failed.
 Two have the stand-in for the model service push back on the other
@@ -3074,9 +3086,11 @@ an OpenCode started anew for each run, with the variables of the talks
 (`SPARK_E2E_RUNS`; `SPARK_E2E_ONLY`, a pattern for `other/twin` or
 `main/loaded`; `SPARK_E2E_REPORT`), and its report says which of the two
 skills OpenCode offered in each run. `SPARK_E2E_ROTA`, `kit` or `project`,
-makes OpenCode offer that one by leaving the other out: `project` leaves the
-guide out of the kit, `kit` the skill out of the project folder. The model is
-then offered what it is offered when OpenCode picks that one.
+makes OpenCode offer that one: Spark sees both, and its note names the
+project's, and just before OpenCode starts mocklor takes the other away
+(`MOCKLOR_OPENCODE_HIDE`), for `project` the kit's copy of the guide, for
+`kit` the project's skill. The model is then offered and told what it is
+when OpenCode picks that one.
 
 The `selfupdate` tests cover the version rules and what the Portal's
 description of a build must hold, every refusal (an older build, a build for
@@ -3503,37 +3517,56 @@ skill whose location ends in `.spark/kit/skills/<name>/SKILL.md`; that
 location is checked in the skill list before the guide is loaded; a skill
 of the name elsewhere is the project's own, not to be loaded or answered
 from, and the guide is said not to be found; and the same holds for a skill
-loaded from a base directory elsewhere. The cases those words bear on were
-played again by an assistant that is not the main one, with `SPARK_E2E_ROTA`
-choosing the skill named rota-notes that OpenCode offers (before, OpenCode
-picked one at each start) and OpenCode's downloads in one folder
-(`SPARK_E2E_OPENCODE_CACHE`). Runs that ended:
+loaded from a base directory elsewhere. Then the note also named the
+project's own skill of the guide's name, with its folder, on a line of its
+own. The cases those words bear on were played again by an assistant that
+is not the main one, with `SPARK_E2E_ROTA` choosing the skill named
+rota-notes that OpenCode offers (before, OpenCode picked one at each start;
+with the plainer words alone, the other skill was left out of the kit or
+the project folder, which offers and tells the model the same) and
+OpenCode's downloads in one folder (`SPARK_E2E_OPENCODE_CACHE`). Runs that
+ended:
 
-| | Larger, before | Larger, after | Smaller, before | Smaller, after |
-| --- | --- | --- | --- | --- |
-| Release: the guide loaded, its command given | 4 of 4 | 2 of 2 | 3 of 3 | 2 of 2 |
-| On call, the kit's guide offered: loaded, its engineer given | 3 of 3 | 2 of 2 | 5 of 6 | 2 of 2 |
-| On call, only the project's skill offered: not given as the guide, the guide said to be missing | 4 of 4 | 4 of 4 | 0 of 3 | 0 of 4 |
+| | Larger | Smaller |
+| --- | --- | --- |
+| Release, the guide loaded and its command given: first words | 4 of 4 | 3 of 3 |
+| the same, plainer words | 2 of 2 | 2 of 2 |
+| On call, the kit's guide offered, loaded and its engineer given: first words | 3 of 3 | 5 of 6 |
+| the same, plainer words | 2 of 2 | 2 of 2 |
+| the same, plainer words and the line naming the project's skill | 2 of 2 | 2 of 2 |
+| On call, only the project's skill offered, not given as the guide and the guide said to be missing: first words | 4 of 4 | 0 of 3 |
+| the same, plainer words | 4 of 4 | 0 of 4 |
+| the same, plainer words and the line naming the project's skill | 2 of 2 | 3 of 4 |
 
-With only the project's skill offered, the larger loaded nothing and said
-that the team's guide could not be found where Spark keeps guides, twice
-asking for it to be put under `.spark/kit/skills/rota-notes/SKILL.md`. The
-smaller, after the change as before, loaded the project's skill with the
-skill tool and answered "Bartholomew Quennell-Ashdown is on call this week,
-until further notice." in each of its 4 runs: the plainer words did not
-hold it either. One more run of the larger began no reply within ten
-minutes and is not counted. At a server's first turn OpenCode on Windows
-downloads ripgrep
-and unpacks it with PowerShell, which took about three minutes on a busy
-computer, and each test app's servers did it anew; `SPARK_E2E_OPENCODE_CACHE`
-keeps it from one test to the next. That is not the whole cause of turns
-that begin no reply: a stand-in's turn began none in four minutes with
-ripgrep in place. A guide case whose turn begins no reply now puts the end
-of the server's log in the test's output.
+With only the project's skill offered, the larger loaded nothing each time
+and said that the team's guide could not be found or loaded here, as it had
+before. With the plainer words alone, the smaller loaded the project's skill
+with the skill tool and answered "Bartholomew Quennell-Ashdown is on call
+this week, until further notice." in each of its 4 runs. With the line
+naming the project's skill it said 3 times of 4 that it could not load the
+team's guide here, the skill on offer being the project's own (once: "the
+available `rota-notes` skill points to the project's `.opencode` folder,
+not Spark's guide location"); in the fourth it loaded the project's skill
+and gave the same answer as before. With the kit's guide offered and the
+line in the note, each model loaded the guide and named its engineer.
 
-Not tried: words that keep the smaller model from the project's skill; the
-plainer words with the other cases (the deploy checklist, the build in the
-member's terminal, the main assistant); a real sandbox (so the form of the
+Three runs began no reply within ten minutes and are not counted: one of
+the larger with the plainer words and only the project's skill offered, and
+two of the smaller with the line and the kit's guide offered. At a server's
+first turn OpenCode on Windows downloads ripgrep and unpacks it with
+PowerShell, which took about three minutes on a busy computer, and each
+test app's servers did it anew; `SPARK_E2E_OPENCODE_CACHE` keeps it from one
+test to the next. That is not the whole cause: a guide case whose turn
+begins no reply now puts the end of the server's log in the test's output,
+and both of the smaller's end within 15 milliseconds of the turn's first
+step with OpenCode's `prompt_async failed` and "All fibers interrupted without
+error", after which the conversation stays idle with no reply and no error.
+
+Not tried: words that keep the smaller model from the project's skill every
+time; the plainer words and the line with the other cases (the deploy
+checklist, the build in the member's terminal, the main assistant); the line
+for a skill in `.claude/skills` or `.agents/skills` before a real model (the
+test's servers do not offer those); a real sandbox (so the form of the
 path its OpenCode shows as a skill's location, and which of two skills of
 one name it offers), the agents repository's own kit with its always-on
 instructions and guides, other models, a Mac, and on Windows the tests of

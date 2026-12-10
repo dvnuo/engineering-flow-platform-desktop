@@ -49,6 +49,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -89,8 +90,9 @@ type Summary struct {
 	Agents       bool     `json:"agents"`       // an AGENTS.md
 	Instructions []string `json:"instructions"` // the files of the instructions folder
 	Skills       []Skill  `json:"skills"`
-	Skipped      []string `json:"skipped"` // what was left out, and why, a line each
-	Stamp        string   `json:"stamp"`   // names the content: the same stamp, the same files
+	Guides       []string `json:"guides,omitempty"` // the names of the skills that are guides
+	Skipped      []string `json:"skipped"`          // what was left out, and why, a line each
+	Stamp        string   `json:"stamp"`            // names the content: the same stamp, the same files
 	// What a chat with no messages yet shows (starters.go). Not files of the
 	// kit, so not part of its stamp.
 	Welcome string `json:"welcome"`
@@ -414,7 +416,55 @@ func (b *builder) skill(dir, folderName string, taken map[string]string, guide b
 		return leaveOut(err)
 	}
 	b.summary.Skills = append(b.summary.Skills, Skill{Name: name, Description: description})
+	if guide {
+		b.summary.Guides = append(b.summary.Guides, name)
+	}
 	return nil
+}
+
+// ProjectSkillDirs are the folders of a project's own skills that OpenCode
+// (1.19.6) in a sandbox offers besides the kit's, each searched however deep
+// for SKILL.md: .opencode's skill and skills folders, and those of the other
+// agents, which Spark's script does not turn off.
+var ProjectSkillDirs = []string{".opencode/skill", ".opencode/skills", ".claude/skills", ".agents/skills"}
+
+// Twin is a skill of a project's own with the name of a guide of the kit:
+// OpenCode offers either of the two under that name.
+type Twin struct {
+	Name string // the guide's
+	Dir  string // the twin's folder, from the project folder on, with / between its parts
+}
+
+// Twins are the skills in a project's own folders of skills that bear the
+// name of one of the guides, as OpenCode names a skill: by the name in its
+// front matter.
+func Twins(project string, guides []string) []Twin {
+	var twins []Twin
+	if len(guides) == 0 {
+		return twins
+	}
+	for _, top := range ProjectSkillDirs {
+		root := filepath.Join(project, filepath.FromSlash(top))
+		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || d.Name() != SkillFile {
+				return nil // what cannot be read is not offered either
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return nil
+			}
+			head, _, err := frontMatter(string(data))
+			if err != nil {
+				return nil
+			}
+			if name, _ := head["name"].(string); slices.Contains(guides, name) {
+				rel, _ := filepath.Rel(project, filepath.Dir(path))
+				twins = append(twins, Twin{Name: name, Dir: filepath.ToSlash(rel)})
+			}
+			return nil
+		})
+	}
+	return twins
 }
 
 func (b *builder) read(src string) error {
