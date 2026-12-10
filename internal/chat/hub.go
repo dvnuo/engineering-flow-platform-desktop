@@ -289,6 +289,7 @@ type session struct {
 	// arrives.
 	retried  string
 	retryAt  int64
+	failed   string    // what OpenCode said of the turn that failed last, since a turn began (Standing.Failed)
 	touched  time.Time // the last event or local action
 	turn     int       // counts the user's messages, so a late check cannot end a newer turn
 	by       string    // whose word the last message sent here was (Standing.By)
@@ -1312,6 +1313,7 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 		changed := s.busy != d.Busy || s.retry != d.Retry
 		if d.Busy && !s.busy {
 			s.shared = true // a turn nobody began from here
+			s.failed = ""
 		}
 		s.busy, s.retry, s.touched = d.Busy, d.Retry, now
 		if d.Retry != "" {
@@ -1377,6 +1379,9 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 
 	case opencode.KindError:
 		sessionID := h.root(d.SessionID)
+		if s := h.sessions[d.SessionID]; s != nil && d.Text != "" {
+			s.failed = d.Text
+		}
 		h.mu.Unlock()
 		h.emit(EvError, ChatError{Agent: h.name, SessionID: sessionID, Message: d.Text})
 		return
@@ -1847,7 +1852,7 @@ func (h *Hub) begin(sessionID, by string, alone bool) (turn int, running bool, e
 		return 0, running, ErrInTurn
 	}
 	if !running {
-		s.shared = false
+		s.shared, s.failed = false, ""
 	} else if s.by != by {
 		s.shared = true
 	}

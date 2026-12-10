@@ -30,6 +30,11 @@ type Standing struct {
 	RetryNext time.Time
 	// Error says why the last reply failed; empty when it did not, or was stopped.
 	Error string
+	// Failed is what OpenCode said, in this connection, of the last turn
+	// that failed with no reply to say it: one whose model it cannot run
+	// fails before a reply is begun. Empty when no turn failed since the
+	// last one began.
+	Failed string
 	// Stopped says the last reply was stopped before its end.
 	Stopped bool
 	// Ended says the last message is a reply that came to its end: it was
@@ -138,7 +143,7 @@ func (h *Hub) Standing(sessionID string) Standing {
 	defer h.mu.Unlock()
 	st := Standing{Connected: h.state == StateReady}
 	if s := h.sessions[sessionID]; s != nil {
-		st.Busy, st.Retry, st.By, st.Shared, st.Whole = s.busy, s.retried, s.by, s.shared, s.loaded
+		st.Busy, st.Retry, st.By, st.Shared, st.Whole, st.Failed = s.busy, s.retried, s.by, s.shared, s.loaded, s.failed
 		if s.retryAt > 0 {
 			st.RetryNext = time.UnixMilli(s.retryAt)
 		}

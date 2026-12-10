@@ -1022,6 +1022,12 @@ func (a *App) followErrand(st *store.Store, e store.Errand) bool {
 		return set(store.ErrandFailed, stand.Error, reply)
 	case stand.Stopped:
 		return set(store.ErrandStopped, "", reply)
+	case !stand.Ended && stand.Failed != "":
+		// OpenCode failed the turn with no reply to say it: a model it
+		// cannot run. Its first line says why; the rest is where in
+		// OpenCode it happened.
+		why, _, _ := strings.Cut(strings.TrimSpace(stand.Failed), "\n")
+		return set(store.ErrandFailed, cutText(strings.TrimSpace(why), maxErrandRetry), reply)
 	case !stand.Ended:
 		// Its server ended in the middle of the turn: the assistant was
 		// stopped, or its sandbox or this computer started again. What it
