@@ -288,15 +288,29 @@ func TestSparkOnARealOpenCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	folded := ""
+	var marked *opencode.ErrandMark
 	for _, m := range tr.Messages {
 		for _, p := range m.Parts {
 			if m.Role == "user" && p.Type == "note" {
 				folded += p.Title + ": " + p.Text
 			}
+			if m.Role == "user" && p.Errand != nil {
+				marked = p.Errand
+			}
 		}
 	}
 	if !strings.Contains(folded, "What billing replied: ") || !strings.Contains(folded, "INV-<year>") {
 		t.Errorf("the reply is not folded under its message: %q", folded)
+	}
+	// OpenCode keeps the mark that the message tells an errand's end, and
+	// the model is not sent it.
+	if marked == nil || marked.Agent != "billing" || marked.State != "done" || marked.ID == "" {
+		t.Errorf("the message of the errand's end is marked %+v", marked)
+	}
+	for _, r := range model.Asked() {
+		if strings.Contains(r.Said(), opencode.ErrandMeta) || strings.Contains(r.System(), opencode.ErrandMeta) {
+			t.Errorf("the model was sent the mark: %q", r.Said())
+		}
 	}
 	if calls := ran(tr, 0); len(calls) != 1 || !strings.HasPrefix(calls[0], "bash: efp assistant send billing") {
 		t.Errorf("the main assistant ran %q", calls)

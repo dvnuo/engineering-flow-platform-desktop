@@ -28,8 +28,8 @@ type SearchHit struct {
 	SessionID string `json:"sessionId"`
 	Title     string `json:"title"`
 	Updated   int64  `json:"updated"`
-	// The first message that has the words, who wrote it (user or
-	// assistant), and a piece of its text around them. Empty when only the
+	// The first message that has the words, who wrote it (user, assistant,
+	// or spark for an errand's outcome), and a piece of its text around them. Empty when only the
 	// title has them.
 	MessageID string `json:"messageId,omitempty"`
 	Role      string `json:"role,omitempty"`
@@ -167,7 +167,7 @@ func (h *Hub) searchDoc(id string) *searchDoc {
 	doc := &searchDoc{stamp: stamp, lines: make([]searchLine, 0, len(messages))}
 	for _, m := range messages {
 		if text := searchText(m); text != "" {
-			doc.lines = append(doc.lines, searchLine{id: m.ID, role: m.Role, text: text, lower: lower(text)})
+			doc.lines = append(doc.lines, searchLine{id: m.ID, role: whoSaid(m), text: text, lower: lower(text)})
 		}
 	}
 	h.docs[id] = doc
@@ -266,8 +266,22 @@ func wide(r rune) bool {
 }
 
 // searchText is what a message says that can be searched: its text and the
-// names of the files it carries, on one line.
+// names of the files it carries, on one line. Of the message Spark sends when
+// an errand ends, it is what the conversation shows: the assistant, the
+// errand's title and why it failed.
 func searchText(m opencode.Message) string { return saidIn(m, false) }
+
+// whoSaid is whose a message is, as a hit says: user or assistant, or spark
+// for the message Spark sends when an errand ends, which the conversation
+// does not show as the member's.
+func whoSaid(m opencode.Message) string {
+	for _, p := range m.Parts {
+		if p.Errand != nil {
+			return "spark"
+		}
+	}
+	return m.Role
+}
 
 // Said is what a message says, on one line and without markdown's marks:
 // its text, the names of the files it carries, and what Spark sent folded
@@ -277,6 +291,11 @@ func Said(m opencode.Message) string { return saidIn(m, true) }
 func saidIn(m opencode.Message, notes bool) string {
 	var b strings.Builder
 	for _, p := range m.Parts {
+		if p.Errand != nil && !notes {
+			b.WriteString(strings.Join([]string{p.Errand.Agent, p.Errand.Title, p.Errand.Error}, " "))
+			b.WriteByte('\n')
+			continue
+		}
 		if (p.Type == "text" || p.Type == "file" || notes && p.Type == "note") && p.Text != "" {
 			b.WriteString(p.Text)
 			b.WriteByte('\n')

@@ -29,6 +29,8 @@ import { stateLabel } from '../agents/Sidebar';
 import { DiffView, Markdown, Reasoning, TodoCard, ToolRow, useToolLabel, WorkGroup } from './Tools';
 import { ProposalCard, ScheduleNote, useProposals } from '../schedules/Proposal';
 import { ConnectorNote, ConnectorProposalCard, useConnectorProposals } from '../connectors/Proposal';
+import { errandEvent, errandRuns } from '../../errandEvents';
+import { ErrandEventRow, ErrandEventsHead } from './ErrandEvent';
 
 export function ChatView() {
   const t = useT();
@@ -414,6 +416,8 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   const shown = shownMessages(chat.messages, revert);
   const undone = chat.messages.slice(shown.length).filter((m) => m.role === 'user').length;
   const turns = turnsOf(shown);
+  // What came of errands, sent by Spark, is drawn as events, those that come one after another under one heading.
+  const runs = errandRuns(turns.map((turn) => ({ event: !!errandEvent(turn.user), replies: turn.replies.length })));
   const editable = agent.sandbox !== 'missing';
   // A copy from a reply holds its turn and ends before what came next: the
   // next message, shown or undone; none when the turn is the last.
@@ -444,7 +448,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
             const latest = i === turns.length - 1 && chat.pending.length === 0;
             return (
               <TurnView
-                key={turn.key} user={turn.user} replies={turn.replies} live={chat.busy && latest}
+                key={turn.key} user={turn.user} replies={turn.replies} live={chat.busy && latest} run={runs[i]}
                 again={latest && !chat.busy && editable && chat.pending.length === 0} editable={editable}
                 forkAt={editable && !agent.main ? after(turn.replies[turn.replies.length - 1]) : null}
               />
@@ -622,18 +626,21 @@ function piecesOf(replies: Message[]): Piece[] {
 const sameList = (a: Message[], b: Message[]) => a.length === b.length && a.every((m, i) => m === b[i]);
 
 const TurnView = memo(
-  function TurnView(props: { user?: Message; replies: Message[]; live: boolean; again: boolean; editable: boolean; forkAt: string | null }) {
+  function TurnView(props: { user?: Message; replies: Message[]; live: boolean; again: boolean; editable: boolean; forkAt: string | null; run: number }) {
+    // A turn Spark began with what came of an errand: the event, and no asking it again, which would send Spark's words as the member's.
+    const event = errandEvent(props.user);
     return (
       <>
-        {props.user && <UserMessage message={props.user} editable={props.editable} />}
+        {props.run > 1 && <ErrandEventsHead count={props.run} />}
+        {props.user && (event ? <ErrandEventRow message={props.user} event={event} /> : <UserMessage message={props.user} editable={props.editable} />)}
         {props.replies.length > 0 && (
-          <Reply user={props.user} replies={props.replies} live={props.live} again={props.again} forkAt={props.forkAt} />
+          <Reply user={props.user} replies={props.replies} live={props.live} again={props.again && !event} forkAt={props.forkAt} />
         )}
       </>
     );
   },
   (a, b) => a.user === b.user && sameList(a.replies, b.replies) && a.live === b.live && a.again === b.again &&
-    a.editable === b.editable && a.forkAt === b.forkAt,
+    a.editable === b.editable && a.forkAt === b.forkAt && a.run === b.run,
 );
 
 const textOf = (m: Message, join: string) => m.parts.filter((p) => p.type === 'text').map((p) => p.text ?? '').join(join);
