@@ -19,8 +19,8 @@ import (
 // At whose word a note is kept or forgotten and a change to a connector
 // proposed (memberAsked): in a turn of the main assistant's conversation that
 // the member's own message began, that nothing Spark sent went into, and that
-// this Spark saw begin, with no other conversation of the assistant's in a
-// turn. Everything else is refused, whatever was said since.
+// this Spark saw begin, from which the command was run (ranfrom_test.go).
+// Everything else is refused, whatever was said since.
 
 // membersTurn has the member write to their main assistant, and leaves that
 // turn waiting for their answer until the test ends: what efp memory and efp
@@ -432,8 +432,9 @@ func TestTheRefusalIsTrueOfATurnTheMemberBegan(t *testing.T) {
 // The command does not say which of the main assistant's conversations it was
 // run from. A scheduled run that began before its assistant was made the main
 // one goes on in a conversation of its own, at the run's word: while it is in
-// a turn, a note and a change are refused in the member's turn too, since the
-// command may be the run's. Once that turn is over, the member's turn is
+// a turn, a command Spark does not see running in the main conversation (here
+// one called from no conversation at all) is refused in the member's turn too,
+// since it may be the run's. Once that turn is over, the member's turn is
 // theirs again.
 func TestATurnInAnotherConversationIsNotTakenForTheMembers(t *testing.T) {
 	a, _, _ := mainApp(t)

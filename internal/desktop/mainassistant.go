@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"engineering-flow-platform-spark/internal/chat"
 	"engineering-flow-platform-spark/internal/opencode"
@@ -67,22 +68,49 @@ func (a *App) mainStanding() (chat.Standing, bool) {
 	return h.Standing(agent.MainSession), true
 }
 
-// mainTurns counts the main assistant's conversations that are in a turn now:
-// its one conversation, and any other its sandbox holds, where a run that
-// began before it was made the main one, or a window opened before, may have
-// a turn going on.
-func (a *App) mainTurns() int {
+// ranInMain says a command of the main assistant's (efp memory, efp
+// connector) was run from its one conversation, which the caller found in a
+// turn. The command does not say which conversation ran it. While that turn
+// is the only one, it is the one. While another conversation the sandbox
+// holds is in a turn too (a run that began before the assistant was made the
+// main one, a question left unanswered in a conversation of the member's),
+// the shell's tool in the conversations tells (chat.Hub.Running): the main
+// conversation runs the command and no other does. Anything else, or no
+// answer within two seconds, is no.
+//
+// The tool's start may reach Spark a moment after the command does, and the
+// event stream may have given the main conversation's last message only in
+// part (one that began before the stream was read, just after Spark
+// connected): after the first look, the conversation is read from the
+// server.
+func (a *App) ranInMain(command string) bool {
 	agent, ok := a.data().Main()
-	if !ok {
-		return 0
+	if !ok || agent.MainSession == "" {
+		return false
 	}
 	a.mu.Lock()
 	h := a.hubs[agent.Name]
 	a.mu.Unlock()
 	if h == nil {
-		return 0
+		return false
 	}
-	return h.Working()
+	if h.Working() == 1 {
+		return true
+	}
+	for look := range 10 {
+		switch found := h.Running(command); {
+		case len(found) == 1 && found[0] == agent.MainSession:
+			return true
+		case len(found) > 0:
+			return false
+		}
+		if look == 0 {
+			_, _ = h.Transcript(agent.MainSession)
+			continue
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return false
 }
 
 // runOfTurn names the scheduled run the main assistant's turn belongs to:

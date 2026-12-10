@@ -108,7 +108,7 @@ func (a *App) memoryCommand(agent string, args []string, stdin io.Reader) (strin
 		if text == "" {
 			return "", errors.New(`say what to keep, on standard input: efp memory add <<'WORDS'`)
 		}
-		if err := a.memberAsked(); err != nil {
+		if err := a.memberAsked("efp memory"); err != nil {
 			return "", err
 		}
 		n, added, err := a.keepNote(text, store.NoteByAssistant)
@@ -123,7 +123,7 @@ func (a *App) memoryCommand(agent string, args []string, stdin io.Reader) (strin
 		if len(rest) != 1 {
 			return "", errors.New("name one note: efp memory forget <id> (efp memory list shows them)")
 		}
-		if err := a.memberAsked(); err != nil {
+		if err := a.memberAsked("efp memory"); err != nil {
 			return "", err
 		}
 		n, ok, err := a.dropNote(strings.Trim(rest[0], "[]"))
@@ -142,20 +142,20 @@ func (a *App) memoryCommand(agent string, args []string, stdin io.Reader) (strin
 // member's alone. The model reads it and passes it on, so it says what holds
 // of every such turn: one a message of Spark's began, one such a message
 // went into after the member began it, one Spark did not see begin, and one
-// beside which another conversation of the assistant's is in a turn.
+// from which Spark cannot tell the command was run while another
+// conversation of the assistant's is in a turn.
 var errNotTheMember = errors.New("a note is kept or forgotten only when the member asks for it, and this turn does not count as theirs: " +
 	"a message Spark sent (another assistant's reply, a schedule) is part of it, or Spark cannot tell whose it is. Nothing was changed. " +
 	"Tell the member what was not done and why, and do it when their next message asks for it")
 
-// memberAsked says whether what the main assistant does now is done at the
-// member's word: a turn runs in its conversation that the member's own
-// message began, nothing Spark sent went into it, this Spark saw it begin,
-// and no other conversation of the assistant's is in a turn (the command
-// does not say which conversation it was run from). An errand's reply is
-// another model's words, and what it read may be anybody's: a note written
-// at its word would be before the main assistant on every turn from then
-// on. The main assistant's note says not to, and this is what holds when
-// the model does it all the same.
+// memberAsked says whether what the main assistant does now with command
+// (efp memory, efp connector) is done at the member's word: a turn runs in
+// its conversation that the member's own message began, nothing Spark sent
+// went into it, this Spark saw it begin, and the command was run from it
+// (ranInMain). An errand's reply is another model's words, and what it read
+// may be anybody's: a note written at its word would be before the main
+// assistant on every turn from then on. The main assistant's note says not
+// to, and this is what holds when the model does it all the same.
 //
 // Whatever is not known to be such a turn is refused. A turn an errand's
 // outcome or a schedule's prompt began stays refused when the member writes
@@ -164,15 +164,16 @@ var errNotTheMember = errors.New("a note is kept or forgotten only when the memb
 // was running when Spark connected is refused whoever began it: the hub
 // knows whose word a message was (chat.Standing.By, Shared) only for as long
 // as its connection lasts, not after Spark was started again or connected
-// anew. And a run that began before its assistant was made the main one
-// goes on in a conversation of its own, at the run's word: while it is in a
-// turn, the member's turn is refused too. In each the member asks again, in
-// a turn of its own. What this cannot know is whether the member asked for
-// the thing: a turn they began is theirs, whatever in the conversation the
-// model acts on.
-func (a *App) memberAsked() error {
+// anew, and not for a turn begun while it could not see which turns run. And
+// a run that began before its assistant was made the main one goes on in a
+// conversation of its own, at the run's word: what that conversation runs is
+// refused, and so is a command Spark cannot tell is the main
+// conversation's. In each the member asks again, in a turn of its own. What
+// this cannot know is whether the member asked for the thing: a turn they
+// began is theirs, whatever in the conversation the model acts on.
+func (a *App) memberAsked(command string) error {
 	stand, ok := a.mainStanding()
-	if !ok || !stand.Busy || !stand.At("") || a.mainTurns() != 1 {
+	if !ok || !stand.Busy || !stand.At("") || !a.ranInMain(command) {
 		return errNotTheMember
 	}
 	return nil

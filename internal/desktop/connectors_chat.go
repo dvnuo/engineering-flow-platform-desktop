@@ -644,7 +644,7 @@ func (a *App) proposeConnector(ctx context.Context, agent string, args scheduleA
 	if len(args.words) == 0 {
 		return "", errors.New("name the connector: efp connector propose <connector> ... (efp connector list shows them)")
 	}
-	if err := a.memberAsked(); err != nil {
+	if err := a.memberAsked("efp connector"); err != nil {
 		return "", errNotTheMembersChange
 	}
 	c, err := a.connectorNamed(args.words[0])

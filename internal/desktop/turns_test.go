@@ -87,7 +87,7 @@ func TestATurnSparkBeganKeepsNoNoteAndProposesNoChange(t *testing.T) {
 	if err := a.SendMessage("lead", one.ID, "Hand this over: see how the invoices are numbered", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.memberAsked(); err != nil {
+	if err := a.memberAsked("efp memory"); err != nil {
 		t.Fatalf("in the turn the member began: %v", err)
 	}
 	// The other assistant's reply comes back, and the main assistant says
@@ -204,7 +204,7 @@ func TestTwoRunsIntoOneConversationEachGetATurn(t *testing.T) {
 		t.Errorf("sent into the conversation: %q", sent)
 	}
 	// What the last turn did was at a schedule's word.
-	if err := a.memberAsked(); err == nil {
+	if err := a.memberAsked("efp memory"); err == nil {
 		t.Error("a turn a schedule began is taken for the member's")
 	}
 }
