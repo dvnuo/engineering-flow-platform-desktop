@@ -1042,6 +1042,23 @@ func (a *App) DeclineConnectorProposal(id string) error {
 // (saveOnPortal); and when the switch then fails the proposal that waits is
 // the switch alone.
 func (a *App) SaveConnectorProposal(id string, typed map[string]string) (ConnectorProposalView, error) {
+	// One save of a proposal at a time: a second one would read the Portal
+	// between the steps of the first, and put back what the first saved.
+	a.savingMu.Lock()
+	if a.saving[id] {
+		a.savingMu.Unlock()
+		return ConnectorProposalView{}, errors.New("that proposal is being saved")
+	}
+	if a.saving == nil {
+		a.saving = map[string]bool{}
+	}
+	a.saving[id] = true
+	a.savingMu.Unlock()
+	defer func() {
+		a.savingMu.Lock()
+		delete(a.saving, id)
+		a.savingMu.Unlock()
+	}()
 	p, ok := a.data().ConnectorProposal(id)
 	if !ok || p.State != store.ProposalWaiting {
 		return ConnectorProposalView{}, errors.New("that proposal is answered already, or gone")
