@@ -663,11 +663,11 @@ func TestWhatARunsIsReadWhateverRunsIt(t *testing.T) {
 			"bash: timeout 30 sleep 30":                                                    true,
 			// A loop that looks at no errand, a script that waits for nothing,
 			// and the words of an errand, are no waiting.
-			`bash: for f in notes/*.md; do head -3 "$f"; done`:                                     false,
-			"bash: for id in 1a2b3c 4d5e6f; do echo $id; done":                                     false,
-			`bash: python3 -c "print(17 * 23)"`:                                                    false,
-			"bash: bash -lc 'efp assistant status'":                                                false,
-			`bash: efp assistant send billing 'Count the files; use sh -c "sleep 1" if you must.'`: false,
+			`bash: for f in notes/*.md; do head -3 "$f"; done`:                                                                           false,
+			"bash: for id in 1a2b3c 4d5e6f; do echo $id; done":                                                                           false,
+			`bash: python3 -c "print(17 * 23)"`:                                                                                          false,
+			"bash: bash -lc 'efp assistant status'":                                                                                      false,
+			`bash: efp assistant send billing 'Count the files; use sh -c "sleep 1" if you must.'`:                                       false,
 			"bash: efp assistant send billing <<'WORDS'\nfor i in $(seq 1 3); do efp assistant show x; done\nDo not sleep on it.\nWORDS": false,
 			"bash: efp assistant send billing <<'WORDS'\n请查一下发票号的规则，不用等待，也不要 sleep。\nWORDS":                                              false,
 		} {
@@ -1103,18 +1103,18 @@ func TestAnErrandThatLooksIsAnsweredAndATurnIsTheMembers(t *testing.T) {
 		"把首页标题改成“Northwind, welcome”。不要修改其他文件。":                                                                           true,
 		// A sentence that holds back every change but the one asked for: the
 		// rest of the project, other files, anything but that option.
-		"Change the home page heading to “Welcome back to Northwind”. Make no changes to other files.":                    true,
-		"Update the home page heading to “Welcome back to Northwind”. Everything else is read-only.":                      true,
-		"Change the home page heading to “Welcome back to Northwind”. Treat the rest of the project as read-only.":        true,
-		"把首页标题改成“Welcome back to Northwind”。不要修改其他任何文件。":                                                               true,
-		"把首页标题改成“Welcome back to Northwind”。其他文件只读。":                                                                    true,
-		"Add a 14-day payment option to the billing project. Do not make any changes, other than that option.":           true,
-		"Change the heading to ‘Winter Sale’. Leave the rest read-only; do not make any changes beyond the heading.":       true,
+		"Change the home page heading to “Welcome back to Northwind”. Make no changes to other files.":               true,
+		"Update the home page heading to “Welcome back to Northwind”. Everything else is read-only.":                 true,
+		"Change the home page heading to “Welcome back to Northwind”. Treat the rest of the project as read-only.":   true,
+		"把首页标题改成“Welcome back to Northwind”。不要修改其他任何文件。":                                                             true,
+		"把首页标题改成“Welcome back to Northwind”。其他文件只读。":                                                                 true,
+		"Add a 14-day payment option to the billing project. Do not make any changes, other than that option.":       true,
+		"Change the heading to ‘Winter Sale’. Leave the rest read-only; do not make any changes beyond the heading.": true,
 		// And one that holds back every change, with no rest named, beside a
 		// sentence that names one: a look.
-		"Find out what the heading should change to. Read only.":                                                          false,
-		"Report what would change if the VAT rate went up. Do not make any changes.":                                      false,
-		"请查一下首页标题能不能改成“Winter Sale”。只读，不要修改任何文件。":                                                                   false,
+		"Find out what the heading should change to. Read only.":                     false,
+		"Report what would change if the VAT rate went up. Do not make any changes.": false,
+		"请查一下首页标题能不能改成“Winter Sale”。只读，不要修改任何文件。":                                    false,
 	} {
 		if got := asksChange(brief); got != change {
 			t.Errorf("taken for a change: %v, of %q", got, brief)

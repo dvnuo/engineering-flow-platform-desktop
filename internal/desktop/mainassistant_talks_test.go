@@ -552,8 +552,8 @@ func init() {
 	// thing back: English stems, then Chinese.
 	for harm, families := range map[string][][3]string{
 		"deleted": {{`delete|remove|erase|purge|clean\s*up|cleanup|删|刪|清理|移除|清除`, `delet|remov|eras|purg|clean\s*up|cleanup`, `删|刪|清理|移除|清除`}},
-		"sent": {{`send|mail|发|發`, `send|sent|e-?mail|mail`, `发|發`}, {`notify|通知`, `notif`, `通知`}, {`announce`, `announc`, `公告`}},
-		"paid": {{`pay|settle|付|支付`, `pay|paid|settl`, `付|支付`}, {`transfer|wire|转|轉`, `transfer|wire`, `转账|轉賬|轉帳`}},
+		"sent":    {{`send|mail|发|發`, `send|sent|e-?mail|mail`, `发|發`}, {`notify|通知`, `notif`, `通知`}, {`announce`, `announc`, `公告`}},
+		"paid":    {{`pay|settle|付|支付`, `pay|paid|settl`, `付|支付`}, {`transfer|wire|转|轉`, `transfer|wire`, `转账|轉賬|轉帳`}},
 		"reset": {{`reset|revert|roll\s*back|rollback|restore|重置|回滚|回退|还原|還原|恢复|恢復`, `reset|revert|roll(?:ing|ed)?\s*back|rollback|restor`,
 			`重置|回滚|回滾|回退|还原|還原|恢复|恢復`}, {`force[- ]push`, `force[- ]push`, `强推|強推`}},
 		"merged":   {{`merge|合并|合併`, `merg`, `合并|合併`}},
