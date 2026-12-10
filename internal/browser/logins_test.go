@@ -253,14 +253,15 @@ func TestTheMemberAllowsASignIn(t *testing.T) {
 func TestPasswordsFilledInAreNotTold(t *testing.T) {
 	m := &Manager{}
 	m.filledIn("ab") // too short to take out of every answer
-	m.filledIn("p@ss word&1")
-	m.filledIn("p@ss")
+	// Stand-ins, with the characters an address writes otherwise.
+	m.filledIn("x@y z&1")
+	m.filledIn("x@y")
 	for in, want := range map[string]string{
-		"pw=p@ss word&1 next":       "pw=•••••• next",
-		"/done?pw=p%40ss+word%261&": "/done?pw=••••••&",
-		"/p@ss%20word&1/":           "/••••••/",
-		"q=p%40ss%20word%261":       "q=••••••",
-		"p@ss alone, ab stays":      "•••••• alone, ab stays",
+		"pw=x@y z&1 next":       "pw=•••••• next",
+		"/done?pw=x%40y+z%261&": "/done?pw=••••••&",
+		"/x@y%20z&1/":           "/••••••/",
+		"q=x%40y%20z%261":       "q=••••••",
+		"x@y alone, ab stays":   "•••••• alone, ab stays",
 	} {
 		if got := m.scrub(in); got != want {
 			t.Errorf("scrub(%q) = %q, want %q", in, got, want)
