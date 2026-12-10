@@ -21,6 +21,14 @@ export interface Pending {
   sent?: boolean;
   /** Messages that came and stand for others on their way: never this one. */
   others?: string[];
+  /**
+   * A message with the same words failed after a message was taken for it,
+   * which may have been this one's: this one has failed with these words if
+   * the turn ends before its own comes.
+   */
+  doubt?: string;
+  /** Its send has answered: the assistant has it, and a turn runs for it. */
+  kept?: boolean;
 }
 
 /** A message written while a turn runs, which waits for the turn to end. */

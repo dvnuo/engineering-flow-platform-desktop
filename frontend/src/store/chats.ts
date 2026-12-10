@@ -58,7 +58,8 @@ export async function loadTranscript(agent: string, session: string) {
 export function applyTranscript(tr: Transcript) {
   const was = state.chats[chatKey(tr.agent, tr.sessionId)]?.busy ?? false;
   updateChat(tr.agent, tr.sessionId, (c) => {
-    const pending = settle(c.pending, tr.messages);
+    const settled = settle(c.pending, tr.messages);
+    const pending = tr.live && !tr.busy ? doubted(settled) : settled;
     return {
       ...c,
       messages: tr.messages,
@@ -142,7 +143,7 @@ export function onStatus(s: SessionStatus) {
   const was = state.chats[chatKey(s.agent, s.sessionId)]?.busy ?? false;
   // A turn that has ended waits for nothing: what it asked goes with it.
   updateChat(s.agent, s.sessionId, (c) => ({
-    ...c, busy: s.busy, retry: s.retry ?? '', ...(s.busy ? {} : { permissions: [], questions: [] }),
+    ...c, busy: s.busy, retry: s.retry ?? '', ...(s.busy ? {} : { permissions: [], questions: [], pending: doubted(c.pending) }),
   }));
   if (was && !s.busy) ended(s.agent, s.sessionId);
 }
@@ -275,16 +276,23 @@ export async function sendTo(agent: string, session: string, text: string, attac
         ? { ...p, sent: true, afterId: c.messages.length ? c.messages[c.messages.length - 1].id : '' } : p)),
     }));
     await api.SendMessage(agent, session, full, agentOf(state, agent)?.model ?? '', effortOf(state, agent));
+    const at = holding(agent, pending.id, session);
+    updateChat(agent, at, (c) => ({ ...c, pending: c.pending.map((p) => (p.id === pending.id ? { ...p, kept: true } : p)) }));
+    // In doubt, it may have come and its turn ended before its send answered.
+    if (chatOf(state, agent, at).pending.some((p) => p.id === pending.id && p.doubt)) void loadTranscript(agent, at);
   } catch (e) {
     // The message may have been moved meanwhile, to a conversation Spark made
     // for the main assistant: it is marked where it is, not where it was written.
     const at = holding(agent, pending.id, session);
     const moved = at !== draft;
+    const gone = !chatOf(state, agent, at).pending.some((p) => p.id === pending.id);
     updateChat(agent, at, (c) => ({
       ...c,
       busy: (running || moved) && c.busy,
       pending: failed(c.pending, pending, errorText(e)),
     }));
+    // A message of the same words now in doubt may already have had its turn.
+    if (gone) void loadTranscript(agent, at);
     // A conversation the message was moved to can have a turn of its own
     // running (Spark's): the assistant says whether one does. This is no
     // turn's end: nothing that waited is sent for it.
@@ -304,16 +312,26 @@ export async function sendTo(agent: string, session: string, text: string, attac
 
 /**
  * Marks a message that could not be sent. One that is no longer on its way
- * had a message with the same words taken for it, the echo of another that
- * was sent after it with those words: the earliest of those still on its
- * way is the one that came, and it is shown as failed in its place.
+ * had a message with the same words taken for it: its own, if OpenCode kept
+ * it all the same, or that of another sent after it with those words. The
+ * earliest of those still on its way is then in doubt: if its own words come
+ * it was sent, and if its send has answered and the turn ends first, the
+ * failure was the one that came in its place (doubted).
  */
 function failed(pending: Pending[], sent: Pending, error: string): Pending[] {
-  const at = pending.some((p) => p.id === sent.id)
-    ? sent.id
-    : pending.find((p) => p.sent && !p.error && p.text === sent.text)?.id;
-  return pending.map((p) => (p.id === at ? { ...p, error } : p));
+  if (pending.some((p) => p.id === sent.id)) return pending.map((p) => (p.id === sent.id ? { ...p, error } : p));
+  const twin = pending.find((p) => p.sent && !p.error && !p.doubt && p.text === sent.text)?.id;
+  return pending.map((p) => (p.id === twin ? { ...p, doubt: error } : p));
 }
+
+/**
+ * At a turn's end, what is in doubt, was taken by the assistant and has not
+ * come has failed. One whose send has not answered yet may still start a
+ * turn of its own; one whose send fails is marked by that failure.
+ */
+const doubtful = (p: Pending) => !!p.doubt && !p.error && !!p.kept;
+const doubted = (pending: Pending[]) =>
+  pending.some(doubtful) ? pending.map((p) => (doubtful(p) ? { ...p, error: p.doubt! } : p)) : pending;
 
 export function dropPending(id: string) {
   updateChat(state.agent, state.session, (c) => ({ ...c, pending: c.pending.filter((p) => p.id !== id) }));
