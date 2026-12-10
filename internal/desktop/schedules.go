@@ -905,14 +905,17 @@ func refuse(h *chat.Hub, stand chat.Standing) {
 // the run goes on, its schedule is set to refuse each request, and the turn
 // is the main assistant's alone. One the member spoke into is theirs too,
 // and what it asks waits for them. A request the run refuses is not the
-// member's to hear of (followErrand, heard).
+// member's to hear of (followErrand, heard). The run is found by its id: a
+// due time skipped while it goes on is recorded in front of it.
 func (a *App) refusedFor(e store.Errand, stand chat.Standing) bool {
 	if e.Run == "" || !stand.At(byMain) || !a.isLive(e.Run) {
 		return false
 	}
 	for _, s := range a.data().Schedules() {
-		if len(s.Runs) > 0 && s.Runs[0].ID == e.Run {
-			return s.Asks == schedule.AsksRefuse && !s.Runs[0].Over()
+		for _, run := range s.Runs {
+			if run.ID == e.Run {
+				return s.Asks == schedule.AsksRefuse && !run.Over()
+			}
 		}
 	}
 	return false

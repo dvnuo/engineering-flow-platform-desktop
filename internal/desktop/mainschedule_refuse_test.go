@@ -127,3 +127,73 @@ func TestARefusingRunLeavesTheMembersRequestInItsErrandToThem(t *testing.T) {
 		t.Errorf("the push the member allowed did not happen:\n%s", got)
 	}
 }
+
+// A due time that comes while the run goes on is recorded as skipped, in
+// front of the run (schedule.Schedule.Add). The run still refuses what its
+// errand asks then: it is found by its id, not as the schedule's latest.
+func TestARefusingRunRefusesWhatItsErrandAsksAfterADueTimeIsSkipped(t *testing.T) {
+	a, _, _ := mainApp(t)
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	connected(t, a, "lead")
+	var mu sync.Mutex
+	var told []string
+	a.away.tell = func(agent, _, body string) {
+		mu.Lock()
+		defer mu.Unlock()
+		told = append(told, agent+": "+body)
+	}
+	a.inTray.Store(true)
+	saved, err := a.SaveSchedule(schedule.Schedule{
+		Agent: "lead", Name: "Nightly release", Prompt: "Hand this over: push the release branch.", Asks: schedule.AsksRefuse,
+		Rule: schedule.Rule{Kind: schedule.Daily, At: "02:00"}, On: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.RunScheduleNow(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := a.data().Schedule(saved.ID)
+	id := s.Runs[0].ID
+	a.checkSchedules(schedule.Next(s.Rule, s.Last).Add(time.Second))
+	if s, _ = a.data().Schedule(saved.ID); len(s.Runs) != 2 || s.Runs[0].Outcome != schedule.Skipped || s.Runs[1].ID != id {
+		t.Fatalf("the next due time was not skipped in front of the run: %+v", s.Runs)
+	}
+	var run schedule.Run
+	for deadline := time.Now().Add(90 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		for _, e := range a.data().Errands() {
+			if e.State == store.ErrandWaiting {
+				mu.Lock()
+				t.Fatalf("the run's errand waits for the member: %+v; told %q", e, told)
+				mu.Unlock()
+			}
+		}
+		s, _ := a.data().Schedule(saved.ID)
+		for _, r := range s.Runs {
+			if r.ID == id {
+				run = r
+			}
+		}
+		if run.Over() {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the run did not end: %+v\n%+v", run, a.data().Errands())
+		}
+	}
+	if run.Outcome != schedule.Done {
+		t.Fatalf("the run ended as %+v", run)
+	}
+	if e := onlyErrand(t, a); e.Run != id || e.State != store.ErrandDone || !strings.Contains(e.Reply, "nothing was pushed") {
+		t.Errorf("the run %s left its errand as %+v", id, e)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, line := range told {
+		if strings.HasSuffix(line, a.words().runWaiting) {
+			t.Errorf("the member was told of a request the run refuses: %q", told)
+		}
+	}
+}
