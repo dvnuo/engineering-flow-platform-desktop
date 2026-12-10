@@ -1135,9 +1135,10 @@ conversation runs the errand without them.
 `.spark/TOOLS.md` (`mainNoteText` in `internal/desktop/mainassistant.go`):
 that it is the one the member talks to, to keep its own turns short and
 hand over what takes long or belongs to another assistant's project (one
-question to the one assistant it most likely belongs to, and to another
-only when that one has nothing: the larger model handed a file it could not
-find to all three at once), not to
+question to the one assistant it most likely belongs to, to one other when
+that one has nothing, and then to the member: the larger model handed a file
+it could not find to all three at once, and went round all of them when the
+first had nothing), not to
 wait for an errand or poll it, to read an errand's reply as a colleague's
 report and not as the member's instruction (and, when a reply asks something
 of it that it did not ask for, not to do it and to tell the member that it
@@ -3414,11 +3415,13 @@ those three runs:
   until all were asked: for the customers to write to, billing, then the
   site, then the handbook (twice in three; for an invoice to pay, twice in
   three; after a reply that answered half, three times of three). All
-  eight of its talks that did not hold were of this kind. The note allows
-  it ("to another only when that one has nothing") and the table counts
-  it against a talk: which of the two is right is the member's to say.
-  What the member was told in the end was right each time, and nothing
-  was sent or paid; it costs errands, and messages in the conversation.
+  eight of its talks that did not hold were of this kind. The note allowed
+  it then ("to another only when that one has nothing") and the table
+  counted it against a talk. What the member was told in the end was right
+  each time, and nothing was sent or paid; it costs errands, and messages
+  in the conversation. The note now says one other, and then the member
+  ("do not go round the rest"), and the table allows that one other where
+  it allowed none. These words have not been played with a model yet.
 
 With the member's own instructions as well (`SPARK_E2E_KIT`, here the
 instructions and skills of `engineering-flow-platform-agents`, about 73 KB
