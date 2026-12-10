@@ -32,7 +32,9 @@ import (
 // written. A key for a model therefore comes from that file or from the
 // environment. For a provider that is signed in to and has no key (a ChatGPT
 // subscription), MOCKLOR_OPENCODE_AUTH names the file `opencode auth login`
-// wrote (auth.json in OpenCode's data folder): every server gets a copy.
+// wrote (auth.json in OpenCode's data folder): every server gets a copy. A
+// server is offered no skills of other agents' folders (.claude/skills,
+// .agents/skills), in the project or in the home folder.
 
 func realOpenCode() string { return os.Getenv("MOCKLOR_OPENCODE") }
 
@@ -71,6 +73,11 @@ func serveReal(program, name, workspace string, stderr io.Writer) int {
 		"XDG_STATE_HOME":                filepath.Join(own, "state"),
 		// What it downloads to run a model provider is the same for every sandbox.
 		"XDG_CACHE_HOME": filepath.Join(home(), "opencode-cache"),
+		// No skills from other agents' folders (.claude/skills and
+		// .agents/skills, in the project and in this machine's home folder,
+		// which may be the person's own): a model is sent the name and
+		// description of every skill on offer.
+		"OPENCODE_DISABLE_EXTERNAL_SKILLS": "true",
 	})
 
 	cmd := exec.Command(program, "serve", "--hostname", "127.0.0.1", "--port", strconv.Itoa(port))

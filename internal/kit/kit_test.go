@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -792,4 +794,128 @@ func TestGuidesInOtherLayouts(t *testing.T) {
 		t.Errorf("deploy:\n%q", text)
 	}
 	missing(t, dst, "skills/instructions", "instructions/skills")
+}
+
+// hosted_only is read as other YAML readers and other writers may give it: a
+// key in another case or with a dash or a space, and true written as yes, on,
+// y or 1. A value that is neither true nor false leaves the guide out, since
+// it may be meant for the Portal alone.
+func TestHostedOnlyAsOthersWriteIt(t *testing.T) {
+	hosted := map[string]string{
+		"dash-key":   "Hosted-Only: true\n",
+		"space-key":  "hosted only: yes\n",
+		"upper-key":  "HOSTED_ONLY: y\n",
+		"one":        "hosted_only: 1\n",
+		"quoted-one": "hosted_only: \"1\"\n",
+		"capital":    "hosted_only: True\n",
+		"on":         "hosted_only: on\n",
+		"either":     "hosted_only: false\nHosted-Only: true\n",
+	}
+	unclear := map[string]string{
+		"maybe": "hosted_only: maybe\n",
+		"two":   "hosted_only: 2\n",
+		"list":  "hosted_only: [true]\n",
+		"map":   "hosted_only: {portal: true}\n",
+		"half":  "hosted_only: 0.5\n",
+	}
+	taken := map[string]string{
+		"false":   "hosted_only: false\n",
+		"no":      "hosted_only: no\n",
+		"zero":    "hosted_only: 0\n",
+		"off":     "Hosted-Only: off\n",
+		"nothing": "hosted_only:\n",
+		"other":   "hosted_onlyish: true\n",
+	}
+	files := map[string]string{"AGENTS.md": "# You\n"}
+	for _, set := range []map[string]string{hosted, unclear, taken} {
+		for name, more := range set {
+			files["instructions/skills/"+name+"/SKILL.md"] = guide(name, "d", more, name+"\n")
+		}
+	}
+	dst := filepath.Join(t.TempDir(), "kit")
+	got, err := Build(tree(t, files), dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for name := range taken {
+		want = append(want, name)
+	}
+	sort.Strings(want)
+	if !reflect.DeepEqual(names(got.Skills), want) {
+		t.Errorf("skills %v, not %v", names(got.Skills), want)
+	}
+	var skipped []string
+	for name := range hosted {
+		skipped = append(skipped, "instructions/skills/"+name+": it is for Portal-hosted assistants (hosted_only)")
+	}
+	for name := range unclear {
+		skipped = append(skipped, "instructions/skills/"+name+": its hosted_only is neither true nor false, so it may be for Portal-hosted assistants only")
+	}
+	sort.Strings(skipped)
+	if have := slices.Sorted(slices.Values(got.Skipped)); !reflect.DeepEqual(have, skipped) {
+		t.Errorf("skipped:\n%s", strings.Join(have, "\n"))
+	}
+	for name := range hosted {
+		missing(t, dst, "skills/"+name)
+	}
+	for name := range unclear {
+		missing(t, dst, "skills/"+name)
+	}
+
+	// A skill of the skills folder is no guide: what its front matter says of
+	// hosted_only is nobody's concern here.
+	got, err = Build(tree(t, map[string]string{"skills/plain/SKILL.md": guide("plain", "d", "hosted_only: true\n", "plain\n")}), filepath.Join(t.TempDir(), "kit"))
+	if err != nil || !reflect.DeepEqual(names(got.Skills), []string{"plain"}) || len(got.Skipped) != 0 {
+		t.Errorf("a skill that says hosted_only: %v %+v", err, got)
+	}
+}
+
+// OpenCode takes every SKILL.md under a folder of skills for a skill. One
+// below the top of a guide's folder would be a skill that nothing checked
+// for hosted_only or for its name, so it is not copied, and the app says so.
+// The skills folder's own skills are copied whole, as they were before.
+func TestASkillFileInsideAGuideIsNotCopied(t *testing.T) {
+	src := tree(t, map[string]string{
+		"AGENTS.md":                                       "# You\n",
+		"instructions/skills/knowledge/SKILL.md":          guide("knowledge", "What we know", "", "top\n"),
+		"instructions/skills/knowledge/payments/SKILL.md": guide("payments", "For the Portal", "hosted_only: true\n", "INNER\n"),
+		"instructions/skills/knowledge/payments/notes.md": "notes\n",
+		"instructions/skills/knowledge/deep/er/skill.md":  guide("Deeper", "Odd", "", "DEEPER\n"),
+		"skills/bundle/SKILL.md":                          guide("bundle", "A skill with one inside", "", "bundle\n"),
+		"skills/bundle/part/SKILL.md":                     guide("part", "Inside a skill", "", "part\n"),
+	})
+	dst := filepath.Join(t.TempDir(), "kit")
+	got, err := Build(src, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(names(got.Skills), []string{"bundle", "knowledge"}) || !reflect.DeepEqual(got.Skipped, []string{
+		"instructions/skills/knowledge: its file deep/er/skill.md is not copied, since a SKILL.md below the top of a guide's folder would be a skill of its own",
+		"instructions/skills/knowledge: its file payments/SKILL.md is not copied, since a SKILL.md below the top of a guide's folder would be a skill of its own",
+	}) {
+		t.Fatalf("skills %v\nskipped:\n%s", names(got.Skills), strings.Join(got.Skipped, "\n"))
+	}
+	missing(t, dst, "skills/knowledge/payments/SKILL.md", "skills/knowledge/deep")
+	if read(t, dst, "skills/knowledge/payments/notes.md") != "notes\n" || read(t, dst, "skills/bundle/part/SKILL.md") != guide("part", "Inside a skill", "", "part\n") {
+		t.Error("the other files are not copied as they are")
+	}
+
+	// A guide that cannot be copied after all is listed once, with the reason
+	// it was left out.
+	fresh := filepath.Join(t.TempDir(), "kit.new")
+	if err := os.MkdirAll(filepath.Join(fresh, "skills", "knowledge"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fresh, "skills", "knowledge", "payments"), []byte("a file, not a folder"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b := &builder{root: fresh, summary: Summary{Instructions: []string{}, Skills: []Skill{}, Skipped: []string{}}}
+	if err := b.read(src); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(names(b.summary.Skills), []string{"bundle"}) || len(b.summary.Skipped) != 1 ||
+		!strings.HasPrefix(b.summary.Skipped[0], "instructions/skills/knowledge: it could not be copied") {
+		t.Fatalf("skills %v, skipped:\n%s", names(b.summary.Skills), strings.Join(b.summary.Skipped, "\n"))
+	}
 }

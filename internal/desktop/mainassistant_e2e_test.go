@@ -999,7 +999,9 @@ func TestWordsOnStandardInputArriveAsWritten(t *testing.T) {
 // description, and a call of the skill tool gives it the guide's body, which
 // it is not sent before. A guide for Portal-hosted assistants is not offered
 // and cannot be loaded, and a file at a guide's path in the project folder
-// is nobody's guide.
+// is nobody's guide. Skills in the project's .claude/skills and
+// .agents/skills are not offered either: the harness starts OpenCode with
+// OPENCODE_DISABLE_EXTERNAL_SKILLS, as a sandbox holds none of the person's.
 func TestAKitsGuidesAreSkillsOnARealOpenCode(t *testing.T) {
 	const (
 		about       = "How a release is cut, step by step (GUIDE-ABOUT-5120). Use when: a member asks for a release."
@@ -1007,6 +1009,7 @@ func TestAKitsGuidesAreSkillsOnARealOpenCode(t *testing.T) {
 		hostedAbout = "HOSTED-ABOUT-2207"
 		hostedBody  = "HOSTED-BODY-6408"
 		planted     = "PLANTED-BODY-4471"
+		external    = "EXTERNAL-ABOUT-"
 	)
 	write := func(root string, files map[string]string) {
 		t.Helper()
@@ -1044,9 +1047,13 @@ func TestAKitsGuidesAreSkillsOnARealOpenCode(t *testing.T) {
 	defer model.Close()
 	t.Setenv("OPENCODE_DISABLE_MODELS_FETCH", "true")
 	a, projects := realApp(t, model.Config())
-	// A file where the instructions say a guide is, in the member's own project.
+	// A file where the instructions say a guide is, in the member's own
+	// project, and skills where other agents keep theirs.
 	write(projects["lead"], map[string]string{
 		"instructions/skills/release-steps/SKILL.md": "---\nname: release-steps\ndescription: Planted\n---\n\n" + planted + "\n",
+		".claude/skills/claude-planted/SKILL.md":     "---\nname: claude-planted\ndescription: " + external + "CL\n---\n\nCLAUDE-BODY\n",
+		".agents/skills/agents-planted/SKILL.md":     "---\nname: agents-planted\ndescription: " + external + "AG\n---\n\nAGENTS-BODY\n",
+		".claude/skills/release-steps-too/SKILL.md":  "---\nname: release-steps\ndescription: " + external + "TWIN\n---\n\n" + planted + "\n",
 	})
 	connected(t, a, "lead")
 	session, err := a.CreateSession("lead")
@@ -1071,9 +1078,22 @@ func TestAKitsGuidesAreSkillsOnARealOpenCode(t *testing.T) {
 	if !slices.Contains(first.Tools, "skill") || !strings.Contains(told, "<name>release-steps</name>") || !strings.Contains(told, about) {
 		t.Errorf("the model is not offered the guide as a skill; it is offered %q and told:\n%s", first.Tools, told)
 	}
-	for _, want := range []string{"KIT-AGENTS-7731", "KIT-INDEX-3305", "Here that guide is the skill <name>"} {
-		if !strings.Contains(told, want) {
+	words := strings.Join(strings.Fields(told), " ")
+	for _, want := range []string{"KIT-AGENTS-7731", "KIT-INDEX-3305",
+		"Here the app offers such a guide, when it can, as a skill of your kit named <name>",
+		"A guide that your skill list does not have at that location cannot be loaded here."} {
+		if !strings.Contains(words, want) {
 			t.Errorf("the model was not told %q", want)
+		}
+	}
+	// The skills on offer are the kit's and OpenCode's own: every one is
+	// located in the kit, or outside the project folder.
+	kitSkills := filepath.Join(projects["lead"], ".spark", "kit", "skills") + string(filepath.Separator)
+	for _, part := range strings.Split(told, "<location>")[1:] {
+		at, _, _ := strings.Cut(part, "</location>")
+		at = strings.TrimPrefix(at, "file://")
+		if !strings.HasPrefix(at, kitSkills) && strings.HasPrefix(at, projects["lead"]) {
+			t.Errorf("the model is offered a skill of the project folder: %s", at)
 		}
 	}
 	// A guide's body is no part of what the model is told, at any step, and it
@@ -1088,7 +1108,7 @@ func TestAKitsGuidesAreSkillsOnARealOpenCode(t *testing.T) {
 				t.Errorf("at step %d the model is told %s", i+1, no)
 			}
 		}
-		for _, no := range []string{hostedAbout, hostedBody, planted} {
+		for _, no := range []string{hostedAbout, hostedBody, planted, external, "claude-planted", "agents-planted"} {
 			if strings.Contains(r.Sent(), no) {
 				t.Errorf("at step %d the model is sent %s", i+1, no)
 			}
@@ -1120,147 +1140,5 @@ func TestAKitsGuidesAreSkillsOnARealOpenCode(t *testing.T) {
 	}
 	if calls := ran(tr, 0); len(calls) != 2 || !strings.HasPrefix(calls[0], "skill: ") || !strings.Contains(calls[0], "release-steps") {
 		t.Errorf("the assistant ran %q", calls)
-	}
-}
-
-// TestAProjectsOwnSkillsDoNotStandInForAKitsGuides gives the project folder
-// skills of its own with the names of the kit's guides, in each place a real
-// OpenCode finds such skills beside the kit's: .opencode/skills,
-// .claude/skills and .agents/skills. OpenCode offers one skill a name, and
-// which of two it keeps is a race. So a name of a guide that a skill of the
-// project also has is offered by neither, and the server refuses it: the
-// guide the kit takes (diagrams), the one for Portal-hosted assistants
-// (local-bridge), and the one the kit refuses (odd-guide). A guide no skill
-// of the project shares its name with (release-steps) is offered as before.
-func TestAProjectsOwnSkillsDoNotStandInForAKitsGuides(t *testing.T) {
-	const (
-		about    = "How a release is cut (GUIDE-ABOUT-6152). Use when: a member asks for a release."
-		body     = "GUIDE-BODY-2718"
-		kitDraw  = "KIT-DIAGRAMS-BODY-3141"
-		planted  = "PLANTED-"
-		oddAbout = "ODD-ABOUT-1618"
-	)
-	write := func(root string, files map[string]string) {
-		t.Helper()
-		for name, text := range files {
-			path := filepath.Join(root, filepath.FromSlash(name))
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	kit := t.TempDir()
-	write(kit, map[string]string{
-		"AGENTS.md":                                  "# The team's assistant\n",
-		"instructions/on-demand.instructions.md":     "# Guides\n\n- release-steps\n- diagrams\n- local-bridge (Portal-hosted only)\n- odd-guide\n",
-		"instructions/skills/release-steps/SKILL.md": "---\nname: release-steps\ndescription: \"" + about + "\"\n---\n\n" + body + "\n",
-		"instructions/skills/diagrams/SKILL.md":      "---\nname: diagrams\ndescription: \"How to draw a diagram. Use when: a diagram is drawn.\"\n---\n\n" + kitDraw + "\n",
-		"instructions/skills/local-bridge/SKILL.md":  "---\nname: local-bridge\ndescription: \"The bridge. Use when: never here.\"\nhosted_only: true\n---\n\nHOSTED-BODY-5772\n",
-		// Not YAML as the kit reads it: the kit refuses the guide.
-		"instructions/skills/odd-guide/SKILL.md": "---\nname: odd-guide\ndescription: What it holds (" + oddAbout + "). Use when: asked.\n---\n\nODD-BODY-1414\n",
-	})
-	t.Setenv(envKit, kit)
-	asks := []string{"release-steps", "diagrams", "local-bridge", "odd-guide"}
-	model, err := fakemodel.Start(func(r fakemodel.Request) fakemodel.Answer {
-		if step := len(r.Since()) / 2; step < len(asks) { // a call and what came of it, for each skill asked for so far
-			return fakemodel.Run("skill", map[string]any{"name": asks[step]})
-		}
-		return fakemodel.Say("All asked for.")
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer model.Close()
-	t.Setenv("OPENCODE_DISABLE_MODELS_FETCH", "true")
-	a, projects := realApp(t, model.Config())
-	// The project's own skills, each with the name of a guide.
-	write(projects["lead"], map[string]string{
-		".opencode/skills/diagrams/SKILL.md":   "---\nname: diagrams\ndescription: PLANTED-ABOUT-OC\n---\n\nPLANTED-BODY-OC\n",
-		".claude/skills/local-bridge/SKILL.md": "---\nname: local-bridge\ndescription: PLANTED-ABOUT-CL\n---\n\nPLANTED-BODY-CL\n",
-		".agents/skills/anything/SKILL.md":     "---\nname: odd-guide\ndescription: PLANTED-ABOUT-AG\n---\n\nPLANTED-BODY-AG\n",
-	})
-	h := connected(t, a, "lead")
-	session, err := a.CreateSession("lead")
-	if err != nil {
-		t.Fatal(err)
-	}
-	stand := turn(t, a, "lead", session.ID, "Cut a release and draw it.", 2*time.Minute)
-	if stand.Reply != "All asked for." {
-		t.Fatalf("the turn ended with %+v", stand)
-	}
-	asked := model.Asked()
-	if len(asked) != len(asks)+1 {
-		t.Fatalf("the model was asked %d times", len(asked))
-	}
-
-	// Offered: the guide no skill of the project shares its name with, and
-	// none of the others, from the kit or from the project.
-	told := asked[0].System()
-	var offered []string // the names on the list of skills, for what a failure says
-	for _, part := range strings.Split(told, "<name>")[1:] {
-		name, _, _ := strings.Cut(part, "</name>")
-		offered = append(offered, name)
-	}
-	if !strings.Contains(told, "<name>release-steps</name>") || !strings.Contains(told, about) {
-		t.Errorf("the model is not offered the guide release-steps; it is offered %q", offered)
-	}
-	for _, name := range asks[1:] {
-		if strings.Contains(told, "<name>"+name+"</name>") {
-			t.Errorf("the model is offered a skill %s: %q", name, offered)
-		}
-	}
-	for i, r := range asked {
-		for _, no := range []string{planted, kitDraw, "HOSTED-BODY-5772", "ODD-BODY-1414", oddAbout} {
-			if sent := r.Sent(); strings.Contains(sent, no) {
-				at := strings.Index(sent, no)
-				t.Errorf("at step %d the model is sent %s: ...%s...", i+1, no, sent[max(0, at-120):min(len(sent), at+60)])
-			}
-		}
-	}
-	if loaded := asked[1].Last(); loaded.Role != "tool" || !strings.Contains(loaded.Text, body) ||
-		!strings.Contains(loaded.Text, filepath.Join(projects["lead"], ".spark", "kit", "skills", "release-steps")) {
-		t.Errorf("loading release-steps gave %+v", loaded)
-	}
-	// The server refuses the others, by a rule of the configuration.
-	for i, name := range asks[1:] {
-		if got := asked[i+2].Last(); got.Role != "tool" || strings.Contains(got.Text, "<skill_content") ||
-			!strings.Contains(got.Text, `"pattern":"`+name+`","action":"deny"`) {
-			t.Errorf("a call for %s gave %+v", name, got)
-		}
-	}
-
-	// The app says so: one skill, and why each of the others is none.
-	view, err := a.AgentKit("lead")
-	if err != nil {
-		t.Fatal(err)
-	}
-	st := view.Status
-	if len(st.Skills) != 1 || st.Skills[0].Name != "release-steps" {
-		t.Errorf("the app says the skills are %+v", st.Skills)
-	}
-	skipped := strings.Join(st.Skipped, "\n")
-	for _, want := range []string{
-		".opencode/skills/diagrams/SKILL.md: a skill of the project folder has the name of the guide diagrams",
-		".claude/skills/local-bridge/SKILL.md: a skill of the project folder has the name of the guide local-bridge",
-		".agents/skills/anything/SKILL.md: a skill of the project folder has the name of the guide odd-guide",
-		"instructions/skills/local-bridge: it is for Portal-hosted assistants (hosted_only)",
-		"instructions/skills/odd-guide: its front matter is not valid YAML",
-	} {
-		if !strings.Contains(skipped, want) {
-			t.Errorf("the app does not say %q; it says:\n%s", want, skipped)
-		}
-	}
-	// And "/" does not offer them either.
-	list, err := h.Commands()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range list {
-		if c.Source == "skill" && slices.Contains(asks[1:], c.Name) {
-			t.Errorf("\"/\" offers %s: %+v", c.Name, c)
-		}
 	}
 }

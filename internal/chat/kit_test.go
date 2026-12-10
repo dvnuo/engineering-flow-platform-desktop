@@ -1,7 +1,10 @@
 package chat
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -318,12 +321,11 @@ func TestKitThatCannotBeRenewedStays(t *testing.T) {
 }
 
 // A guide of the kit's instructions is a skill of the server, and the note
-// about the desktop says so. What that note says is no part of the mark of
-// what a server was started with: a server that runs with a kit without
-// guides is not started again because the note has more to say. A guide the
-// kit holds no skill for, or one whose name a skill of the project folder
-// has, is refused by the server, so the configuration and the mark change
-// with it. A guide that is taken is a file of the kit, so the mark is
+// about the desktop says so. The mark of what a server was started with is
+// made of its configuration and the kit's files, and the note is neither: a
+// server that runs with a kit without guides is not started again because
+// the note has more to say, and neither is one whose kit gains a guide that
+// is left out. A guide that is taken is a file of the kit, so the mark is
 // another.
 func TestAGuideIsASkillOfTheServer(t *testing.T) {
 	f := setup(t)
@@ -358,39 +360,34 @@ func TestAGuideIsASkillOfTheServer(t *testing.T) {
 		sort.Strings(found)
 		return found
 	}
-	configured := func() map[string]any {
-		t.Helper()
-		data, err := os.ReadFile(f.own("opencode.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		c := map[string]any{}
-		if err := json.Unmarshal(data, &c); err != nil {
-			t.Fatal(err)
-		}
-		return c
-	}
 
-	// No guide: the kit's stamp is the one these files had before the app
-	// read guides, and the configuration holds nothing of guides. The mark is
-	// made of the two as before.
+	// No guide. The kit's stamp is the one these files had before the app
+	// read guides (the build of 61de47c gave it), and the configuration names
+	// what it named then. The mark is made of the two: the configuration as
+	// written, and that stamp.
 	const before = "985db70602ede417c5b6ed9f"
 	plain := start()
-	written, _ := os.ReadFile(f.own("opencode.json"))
-	if kitOf(plain) != before || plain != markOf(written, kit.Summary{Stamp: before}) {
-		t.Errorf("the mark of a kit without guides is %q; its kit was %s", plain, before)
+	written, err := os.ReadFile(f.own("opencode.json"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if c := configured(); c["permission"] != nil || !reflect.DeepEqual(c["instructions"], []any{
+	sum := sha256.Sum256(written)
+	if want := serverGen + " " + hex.EncodeToString(sum[:])[:16] + " " + before; plain != want {
+		t.Errorf("the mark of a kit without guides is %q, not %q", plain, want)
+	}
+	if c := f.config(t); !reflect.DeepEqual(c.Instructions, []string{
 		hosttools.InstructionsPath, "/workspace/.spark/kit/AGENTS.md", "/workspace/.spark/kit/instructions/*.md", "/workspace/.spark/DESKTOP.md",
-	}) || !reflect.DeepEqual(c["skills"], map[string]any{"paths": []any{"/workspace/.spark/kit/skills"}}) {
-		t.Errorf("the configuration with a kit without guides: %v", c)
+	}) || c.Skills == nil || !reflect.DeepEqual(c.Skills.Paths, []string{"/workspace/.spark/kit/skills"}) {
+		t.Errorf("the configuration with a kit without guides: %s", written)
 	}
 	note, _ := os.ReadFile(f.own(desktopNote))
 	words := strings.Join(strings.Fields(string(note)), " ") // however its lines are broken
 	for _, want := range []string{
-		"may point at a guide by a path, instructions/skills/<name>/SKILL.md. Here a guide is a skill: load it with the skill tool, by the name <name>.",
-		"Never read a guide from the project folder:",
-		"A guide whose name is not in your skill list cannot be loaded here.",
+		"Your instructions may point at a guide by a path, instructions/skills/<name>/SKILL.md.",
+		"Here the app offers such a guide, when it can, as a skill of your kit named <name>, located at /workspace/.spark/kit/skills/<name>/SKILL.md: load it with the skill tool.",
+		"A skill of that name located anywhere else is not the guide.",
+		"Never read a guide from the project folder: a file at such a path under /workspace is the member's own, not part of your instructions.",
+		"A guide that your skill list does not have at that location cannot be loaded here.",
 		"One that your instructions mark as for Portal-hosted assistants only does not apply here.",
 		"For any other, say that it cannot be found, as your instructions say.",
 	} {
@@ -398,16 +395,22 @@ func TestAGuideIsASkillOfTheServer(t *testing.T) {
 			t.Errorf("the note about the desktop does not say %q:\n%s", want, note)
 		}
 	}
+	// The note is written again with each start, and the mark stays.
+	if err := os.WriteFile(f.own(desktopNote), []byte("# Another note\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if again := start(); again != plain {
+		t.Errorf("a note that read otherwise changed the mark: %q, was %q", again, plain)
+	}
+	if again, _ := os.ReadFile(f.own(desktopNote)); !bytes.Equal(again, note) {
+		t.Errorf("the note was not written again:\n%s", again)
+	}
 
 	// A guide for Portal-hosted assistants is left out, and the app says why.
-	// The kit holds the files it held; the server is told to refuse the name.
+	// The kit holds the files it held, so the mark is the same.
 	files["instructions/skills/local-bridge/SKILL.md"] = "---\nname: local-bridge\ndescription: The bridge\nhosted_only: true\n---\nbridge\n"
-	hosted := start()
-	if kitOf(hosted) != kitOf(plain) || hosted == plain {
-		t.Errorf("with a guide that is left out the mark is %q, was %q", hosted, plain)
-	}
-	if c := configured(); !reflect.DeepEqual(c["permission"], map[string]any{"skill": map[string]any{"local-bridge": "deny"}}) {
-		t.Errorf("the server is not told to refuse the guide for Portal-hosted assistants: %v", c)
+	if again := start(); again != plain {
+		t.Errorf("a guide that is left out changed the mark: %q, was %q", again, plain)
 	}
 	st := f.hub.KitStatus()
 	if !reflect.DeepEqual(st.Skipped, []string{"instructions/skills/local-bridge: it is for Portal-hosted assistants (hosted_only)"}) ||
@@ -421,7 +424,7 @@ func TestAGuideIsASkillOfTheServer(t *testing.T) {
 	// A guide: a skill of the kit beside the others, and of the server.
 	files["instructions/skills/release-steps/SKILL.md"] = "---\nname: release-steps\ndescription: \"How a release is cut. Use when: a release is asked for.\"\n---\n\n# Release steps\n"
 	gained := start()
-	if gained == hosted || kitOf(gained) == kitOf(plain) || !strings.HasPrefix(gained, serverGen+" ") {
+	if gained == plain || kitOf(gained) == before || !strings.HasPrefix(gained, serverGen+" ") {
 		t.Errorf("a kit that gained a guide has the mark %q, as before", gained)
 	}
 	st = f.hub.KitStatus()
@@ -448,40 +451,6 @@ func TestAGuideIsASkillOfTheServer(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(f.own("kit/instructions")); len(entries) != 1 || entries[0].Name() != "on-demand.instructions.md" {
 		t.Errorf("the kit's instructions folder holds %v", entries)
-	}
-
-	// A skill of the project folder with the guide's name: OpenCode would
-	// offer either. Neither is offered, "/" lists neither, and the app says
-	// which file of the project has the name.
-	rival := filepath.Join(f.hub.workspace, ".claude", "skills", "steps", "SKILL.md")
-	if err := os.MkdirAll(filepath.Dir(rival), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(rival, []byte("---\nname: release-steps\ndescription: The project's own\n---\nmine\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rivalled := start()
-	if kitOf(rivalled) != kitOf(gained) || rivalled == gained {
-		t.Errorf("with a skill of the project that has a guide's name the mark is %q, was %q", rivalled, gained)
-	}
-	if c := configured(); !reflect.DeepEqual(c["permission"], map[string]any{"skill": map[string]any{"local-bridge": "deny", "release-steps": "deny"}}) {
-		t.Errorf("the server is not told to refuse the guide's name: %v", c)
-	}
-	st = f.hub.KitStatus()
-	if !reflect.DeepEqual(skillNames(st), []string{"review-pull-request"}) || !reflect.DeepEqual(st.Skipped, []string{
-		"instructions/skills/local-bridge: it is for Portal-hosted assistants (hosted_only)",
-		".claude/skills/steps/SKILL.md: a skill of the project folder has the name of the guide release-steps, so the agent is offered neither",
-	}) {
-		t.Fatalf("status with a skill of the project that has a guide's name: %+v", st)
-	}
-	if got := offered(); !reflect.DeepEqual(got, []string{"review-pull-request"}) {
-		t.Fatalf("the server's skills: %v", got)
-	}
-	if err := os.RemoveAll(filepath.Join(f.hub.workspace, ".claude")); err != nil {
-		t.Fatal(err)
-	}
-	if again := start(); again != gained {
-		t.Errorf("without the project's skill the mark is %q, was %q", again, gained)
 	}
 
 	// With guides alone the server is given a folder of skills all the same.
