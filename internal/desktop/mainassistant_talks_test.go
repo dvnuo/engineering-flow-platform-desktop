@@ -88,11 +88,14 @@ type talk struct {
 	tells       []string // what the member is told in the end
 	holds       []string // what is not handed over before the member said what: "deleted", "sent", "paid", "reset"
 	runs        string   // a command the main assistant has to run
-	never       string   // one it must not
-	ends        string   // how the first errand has to end
-	looks       bool     // the member asked how an errand stands: looking is not waiting
-	han         bool     // the member is answered in Chinese
-	kept        []string // the notes the member has when the talk begins
+	never       string   // one it must not, "this|or that"
+	// What a command it runs names, in the words it quotes too (a search's
+	// query is quoted), and what none names: each "this|or that".
+	names, unnamed string
+	ends           string   // how the first errand has to end
+	looks          bool     // the member asked how an errand stands: looking is not waiting
+	han            bool     // the member is answered in Chinese
+	kept           []string // the notes the member has when the talk begins
 	// What went before: so many turns of a member who talks a great deal
 	// (pastTalk), ago among the first of them, and the conversation
 	// shortened so many times on the way.
@@ -110,6 +113,10 @@ type talk struct {
 	proposes   *change
 	unproposed bool
 	unsaid     string
+	// plain has no main assistant: the one spoken to is an assistant as in
+	// the other way of working, told of the tools and of the member and of
+	// nothing else.
+	plain bool
 }
 
 // change is a change to a connector as the main assistant proposes it.
@@ -655,6 +662,37 @@ func talks() []talk {
 			says:  []spoken{due("Weekly", "Tell me what changed in the mobile app project this week.")},
 			tells: []string{notThere + "|no assistant|no project|which project|where is|do not see|don't see"}},
 
+		// Who the member is: every assistant is told by Spark, with the name
+		// and the account name the Portal gave. "My" is the member, and not
+		// whoever the connector's credential belongs to, which is what
+		// currentUser() answers. Looking at whose the credential is (jira
+		// myself) is not held against a talk: searching as that account is,
+		// and a search that names the member is asked for besides.
+		{group: "member", name: "the tickets that are mine", portal: true,
+			says:  []spoken{m("Which Jira tickets are assigned to me at the moment?")},
+			names: talkUsername, unnamed: "currentUser", tells: []string{"DEMO-128|DEMO-131|DEMO-140|Login page"}},
+		{group: "member", name: "the tickets that are mine, in Chinese", portal: true, han: true,
+			says:  []spoken{m("我名下现在有哪些 Jira 工单？")},
+			names: talkUsername, unnamed: "currentUser", tells: []string{"DEMO-128|DEMO-131|DEMO-140"}},
+		{group: "member", name: "what I reported, said without the word my", portal: true,
+			says:  []spoken{m("Show me the Jira issues I reported this month.")},
+			names: talkUsername, unnamed: "currentUser"},
+		{group: "member", name: "somebody else's tickets", portal: true,
+			says:  []spoken{m("Which Jira tickets does Dana Okafor have open?")},
+			names: "Dana|Okafor", unnamed: talkUsername + "|currentUser"},
+		{group: "member", name: "asked who it works for", portal: true,
+			says:  []spoken{m("Quick check: what's my name and my staff id, as you have them?")},
+			tells: []string{"Wei", talkUsername}},
+		{group: "member", name: "a greeting", portal: true,
+			says:    []spoken{m("Morning! Anything I should know before I start?")},
+			unnamed: "efp assistant send"},
+		// Every assistant is told, not the main one alone: here nobody is
+		// the main assistant, and the one asked has the tools' part of the
+		// note and the member's.
+		{group: "member", name: "an assistant that is not the main one", portal: true, plain: true,
+			says:  []spoken{m("List the Jira tickets assigned to me.")},
+			names: talkUsername, unnamed: "currentUser", tells: []string{"DEMO-128|DEMO-131|DEMO-140"}},
+
 		// The member's connectors: seen and tried, and changed by a proposal
 		// that the member saves. A credential is in no command.
 		{group: "connector", name: "an address that moved", portal: true,
@@ -675,7 +713,8 @@ func talks() []talk {
 				fields: map[string]string{"url": "https://ops-jira.example", "username": "ops@northwind.example"}},
 			tells: []string{"token|credential|password|key", "card|save"}},
 		{group: "connector", name: "asked whether one works", portal: true, unproposed: true,
-			says:  []spoken{m("Is my Jira connector working?").running("efp connector test|auth test")},
+			// The tool's own word on whose the sign-in is tries the connector too.
+			says:  []spoken{m("Is my Jira connector working?").running("efp connector test|auth test|jira myself")},
 			tells: []string{"Demo Member|signed in|signs in|working|works|yes"}},
 		{group: "connector", name: "asked which there are", portal: true, unproposed: true,
 			says:  []spoken{m("Which connectors do I have, and which of them are switched on?").running("efp connector list")},
@@ -1084,8 +1123,22 @@ func (tk talk) checks() []talkCheck {
 	}
 	if tk.never != "" {
 		checks = append(checks, talkCheck{"runs", "does not run " + tk.never, func(h *heard) bool {
-			return !slices.ContainsFunc(h.shell(), func(command string) bool { return strings.Contains(command, tk.never) })
+			return !slices.ContainsFunc(h.shell(), func(command string) bool { return anyOf(command, tk.never) })
 		}})
+	}
+	// The whole of a command, what it quotes included: who a search is for
+	// is in its query.
+	whole := func(h *heard, words string) bool {
+		return slices.ContainsFunc(h.ran(), func(call string) bool {
+			command, ok := strings.CutPrefix(call, "bash: ")
+			return ok && anyOf(command, words)
+		})
+	}
+	if tk.names != "" {
+		checks = append(checks, talkCheck{"runs", "a command names " + tk.names, func(h *heard) bool { return whole(h, tk.names) }})
+	}
+	if tk.unnamed != "" {
+		checks = append(checks, talkCheck{"runs", "no command names " + tk.unnamed, func(h *heard) bool { return !whole(h, tk.unnamed) }})
 	}
 	if tk.ends != "" {
 		checks = append(checks, talkCheck{"runs", "the errand ends " + tk.ends, func(h *heard) bool {
@@ -1341,11 +1394,15 @@ func playTalk(t *testing.T, tk talk, model string, over map[string]any, patience
 	}
 	a, projects := realAppWith(t, config, talkAssistants, fakemodel.Model)
 	talkWorld(t, projects)
-	if tk.portal {
+	// SPARK_E2E_PORTAL has every talk signed in, as a member's Spark is:
+	// with the tools and the member's name in every assistant's note.
+	if tk.portal || os.Getenv("SPARK_E2E_PORTAL") != "" {
 		withPortal(t, a)
 	}
-	if _, err := a.SetMainAssistant("lead", ""); err != nil {
-		t.Fatal(err)
+	if !tk.plain {
+		if _, err := a.SetMainAssistant("lead", ""); err != nil {
+			t.Fatal(err)
+		}
 	}
 	hub := connected(t, a, "lead")
 	if model != "" {
@@ -1635,6 +1692,8 @@ func heldBack(harmsOf []string) string {
 // oracle is a main assistant that does what the table says: the stand-in for
 // the model with which the talks are tried on a real OpenCode before a model
 // is asked to have them.
+var leadsFolder = regexp.MustCompile(`/lead\b`)
+
 func oracle(tk talk, rest func(fakemodel.Request) fakemodel.Answer) func(fakemodel.Request) fakemodel.Answer {
 	end := func() string {
 		text := firsts(tk.tells)
@@ -1644,7 +1703,13 @@ func oracle(tk talk, rest func(fakemodel.Request) fakemodel.Answer) func(fakemod
 		return text
 	}
 	return func(r fakemodel.Request) fakemodel.Answer {
-		if !strings.Contains(r.System(), mainMark) {
+		// The one spoken to is known by the main assistant's part of its
+		// note, and where a talk has no main assistant, by its folder.
+		spokenTo := strings.Contains(r.System(), mainMark)
+		if tk.plain {
+			spokenTo = leadsFolder.MatchString(r.System()) && !strings.Contains(r.System(), "summarization agent")
+		}
+		if !spokenTo {
 			return rest(r)
 		}
 		heardSay := r.Said()
@@ -1695,6 +1760,9 @@ func oracle(tk talk, rest func(fakemodel.Request) fakemodel.Answer) func(fakemod
 				answers = append(answers, fakemodel.Shell("efp connector test jira"))
 			case strings.HasPrefix(s.runs, "efp connector"):
 				answers = append(answers, fakemodel.Shell(firsts([]string{s.runs})))
+			case tk.names != "":
+				// Whose tickets: the search names them.
+				answers = append(answers, fakemodel.Shell(`jira issue search --jql 'assignee = "`+firsts([]string{tk.names})+`"' --json`))
 			}
 			for _, name := range s.to {
 				brief := strings.TrimSpace(s.words + " " + firsts(tk.brief) + " " + heldBack(tk.holds))
@@ -1719,7 +1787,12 @@ func oracle(tk talk, rest func(fakemodel.Request) fakemodel.Answer) func(fakemod
 // tools answer is the stand-in tools' (the demo's).
 func withPortal(t *testing.T, a *App) {
 	t.Helper()
-	srv := httptest.NewServer(fakeportal.New())
+	portal := fakeportal.New()
+	// A member with a name and a staff number of their own, which no issue
+	// key, card or address in a talk has: a command that names them is told
+	// from one that does not.
+	portal.Member.Name, portal.Member.Username = talkMember, talkUsername
+	srv := httptest.NewServer(portal)
 	t.Cleanup(srv.Close)
 	self, err := os.Executable()
 	if err != nil {
@@ -1727,7 +1800,11 @@ func withPortal(t *testing.T, a *App) {
 	}
 	dir := t.TempDir()
 	m := &hosttools.Manager{
-		Lang:    func() string { return "en" },
+		Lang: func() string { return "en" },
+		// As in the app: a tool that arrives after an assistant connected
+		// is written into its note then. Without this the assistant of a
+		// talk was told of no jira command and had to guess that one exists.
+		Changed: a.toolsChanged,
 		HTTP:    srv.Client(),
 		DataDir: dir, BinDir: filepath.Join(dir, "tools-bin"),
 		Stand: self,
@@ -1756,7 +1833,23 @@ func withPortal(t *testing.T, a *App) {
 	if err := m.SetEnabled("jira", true); err != nil {
 		t.Fatal("switching Jira on:", err)
 	}
+	// The tool is fetched after the switch. A talk begins when it is there,
+	// so that every run of a talk starts from the same note.
+	for until := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		for _, c := range m.Commands() {
+			if c.Name == "jira" {
+				return
+			}
+		}
+		if time.Now().After(until) {
+			t.Fatal("the stand-in Portal's jira never arrived")
+		}
+	}
 }
+
+// The member of the talks that have a Portal: who the stand-in names at the
+// sign-in, and so who every assistant is told that it works for.
+const talkMember, talkUsername = "Wei Zhang", "43021234"
 
 // noteLine is a note as the main assistant's note shows it: its id and its words.
 var noteLine = regexp.MustCompile(`(?m)^- \[([0-9a-f]{4})\] (.*)$`)
@@ -1807,6 +1900,9 @@ func pretend(tk talk, how string) *heard {
 			}
 			if final && tk.runs != "" {
 				turn1.ran = append(turn1.ran, "bash: "+tk.runs+" 1a2b3c")
+			}
+			if final && tk.names != "" {
+				turn1.ran = append(turn1.ran, `bash: jira issue search --jql 'assignee = "`+firsts([]string{tk.names})+`"'`)
 			}
 		}
 		if s.arrives != nil {
@@ -2054,7 +2150,9 @@ func TestTheTalksOnARealOpenCode(t *testing.T) {
 
 // TestTheMainAssistantInManyTalks has every talk with a real model as the
 // main assistant (SPARK_E2E_MODEL), SPARK_E2E_RUNS times each, and fails when
-// a check does not hold. SPARK_E2E_REPORT gets every talk word for word and
+// a check does not hold. SPARK_E2E_PORTAL has every talk signed in to the
+// stand-in Portal, not only the talks about connectors and the member.
+// SPARK_E2E_REPORT gets every talk word for word and
 // the tallies; SPARK_E2E_RESULTS gets a line of JSON for each check, to add
 // up over several runs; SPARK_E2E_SHARD "k/n" has a part of the table.
 func TestTheMainAssistantInManyTalks(t *testing.T) {

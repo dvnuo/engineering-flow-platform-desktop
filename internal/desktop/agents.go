@@ -64,7 +64,11 @@ func (a *App) hub(name string) (*chat.Hub, error) {
 	h.Tools = tools
 	h.Builtins = []hosttools.Builtin{a.appDev().Builtin(agent.Name), a.browserBuiltin(agent.Name), a.scheduleBuiltin(agent.Name), a.phoneBuiltin(agent.Name),
 		a.assistantBuiltin(agent.Name), a.memoryBuiltin(agent.Name), a.recallBuiltin(agent.Name), a.connectorBuiltin(agent.Name)}
-	h.Note = func() string { return a.mainNote(agent.Name) }
+	// Who the member is, for every assistant, then the main assistant's own
+	// part, which ends with the other assistants on purpose (mainNote).
+	h.Note = func() string {
+		return strings.TrimSpace(hosttools.MemberNote(tools.Member()) + "\n" + a.mainNote(agent.Name))
+	}
 	h.Kit = a.kitSource(agent.Name)
 	h.Usage = a.recordCall
 	a.hubs[name] = h

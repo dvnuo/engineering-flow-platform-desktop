@@ -8,9 +8,13 @@ import (
 // Profile is what the Portal tells a signed-in desktop: the member's
 // connectors as the tools want them configured, and where to fetch the tools.
 type Profile struct {
+	// User is the member: what they are called, their account name in the
+	// company's systems, and their login on GitHub where the Portal says it
+	// (a Portal that does not sends none). Assistants are told (MemberNote).
 	User struct {
-		Username string `json:"username"`
-		Name     string `json:"name"`
+		Username    string `json:"username"`
+		Name        string `json:"name"`
+		GitHubLogin string `json:"github_login"`
 	} `json:"user"`
 	// SettingsURL is the Portal page where the member sets connectors up.
 	SettingsURL string      `json:"settings_url"`

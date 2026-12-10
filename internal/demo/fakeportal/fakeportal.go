@@ -82,6 +82,10 @@ type Server struct {
 	HideApp string
 	// NoAnyone makes it a Portal that allows no link for anyone.
 	NoAnyone bool
+	// Member is who signs in, when a test wants somebody else than the
+	// demo's member: the name, the account name and, where the Portal says
+	// it, the GitHub login.
+	Member struct{ Name, Username, GitHubLogin string }
 	// Old makes this a Portal from before assistant types and apps
 	// were offered to the app: it sends no types and has none of the addresses.
 	Old bool
@@ -612,7 +616,21 @@ func (s *Server) issue(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"detail":"The sign-in code is not valid or has expired."}`))
 		return
 	}
-	writeJSON(w, obj{"token": token, "user": obj{"username": "demo", "name": "Demo Member"}})
+	writeJSON(w, obj{"token": token, "user": s.whoSignsIn()})
+}
+
+// whoSignsIn is the member as the Portal names them: the demo's member
+// unless the server was given another. A GitHub login is sent only where
+// there is one, as a Portal that does not know it sends none.
+func (s *Server) whoSignsIn() obj {
+	who := obj{"username": "demo", "name": "Demo Member"}
+	if s.Member.Username != "" || s.Member.Name != "" {
+		who = obj{"username": s.Member.Username, "name": s.Member.Name}
+	}
+	if s.Member.GitHubLogin != "" {
+		who["github_login"] = s.Member.GitHubLogin
+	}
+	return who
 }
 
 func (s *Server) signedIn(r *http.Request) (string, bool) {
@@ -692,7 +710,7 @@ func (s *Server) profile(w http.ResponseWriter, r *http.Request) {
 		tools = append(tools, obj{"name": f.Name, "about": f.About, "hidden": f.Hidden, "config": f.Config,
 			"size": len(data), "sha256": hex.EncodeToString(sum[:]), "archive": kind, "url": platform.WithQuery("/api/desktop/tools/"+f.Name, on)})
 	}
-	answer := obj{"user": obj{"username": "demo", "name": "Demo Member"}, "settings_url": "/app/settings",
+	answer := obj{"user": s.whoSignsIn(), "settings_url": "/app/settings",
 		"connectors": s.connectors, "tools": tools}
 	if !s.Old {
 		types := []obj{}

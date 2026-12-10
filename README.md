@@ -530,6 +530,36 @@ switched on may be used. Exit codes of the app's own: 124 the tool ran over
 cancelled. Every call is one line in `%APPDATA%\Spark\logs\tools.log`
 (arguments, exit code, duration; never output).
 
+**Who the member is.** Every assistant is told whom it works for, in the
+same file after the commands (`MemberNote` in
+`internal/hosttools/member.go`): the member's name, their username, which
+is their account name in the company's systems (the staff number, where the
+company signs in with one), and their GitHub login where the Portal says
+it. They are what the Portal named at the sign-in (`user` in
+`/api/desktop/profile`), so the note comes with the sign-in, changes when
+the Portal says otherwise, and goes when the sign-in ends; OpenCode reads
+the file again on every turn. A name is told on one line, at most 128
+characters of it, and a GitHub login only when it is shaped like one.
+
+The reason is the one the Portal has for telling its own assistants with
+every chat (`portal_user`, the runtime's "Session user" block), and the
+rules are those. A tool signs in with what the connector holds, and that is
+often an account a group shares: `currentUser()` in a Jira query, `jira
+myself`, GitHub's `@me` then answer for that account, and "my tickets"
+comes back as the group account's. So the note says that those say whose
+the credential is and not who the member is; that "my", "mine", "me" and
+"assigned to me" are the member, to be searched for by their username
+(`assignee = "<username>"`, `creator = "<username>"`, `gh search prs
+--author <login>`, with the member's own names in the examples where they
+can stand as they are); and that the search by the username comes first,
+whoever the credential belongs to: only when it finds no such person is
+the member asked which account is meant, and the credential's account is
+not taken in their place without saying so. The Portal's desktop profile
+sends no GitHub login today: until
+it does, the note says that none was given, to try the username on GitHub
+and to ask the member where GitHub does not know it. Nothing else about
+the member is told: no e-mail address, no group, nothing from a connector.
+
 **Credentials** stay on this PC and never enter the sandbox. The sign-in and
 what the Portal sent are kept encrypted for this Windows account (DPAPI) in
 `%APPDATA%\Spark\tools`. A tool gets a configuration file without
@@ -2193,7 +2223,16 @@ waits; a proposal declined; a credential refused as a value, by its field
 and by its shape; a proposal refused in a turn Spark began; what a proposal
 may be (every refusal, a choice by its label, a number within its limits,
 the group's settings made the member's own); and the demo's assistant
-proposing from its shell. The main assistant's model
+proposing from its shell. Who the member is
+(`internal/hosttools/member_test.go`, `internal/desktop/member_test.go`):
+what the note says with a name, a username and a GitHub login, with no
+login, with a username that cannot stand in a query as it is, with a name
+alone and with nobody; that a name with a line break, a heading, a
+backtick or 500 characters is told on one line and cut, and a login not
+shaped like one is left out; and that the main assistant and another
+assistant are both told once the member is signed in, in the order tools,
+member, the main assistant's own part, and neither after the sign-in
+ended. The main assistant's model
 (`internal/desktop/mainmodel_test.go`): the one the build names, where the
 sandbox offers it, for the member's own messages as for Spark's, and the
 member's pick before it. A run of the main assistant's schedule
@@ -2315,7 +2354,7 @@ errand or fetched back (their paths are the sandbox's) and a conversation
 that has gone on for weeks.
 
 Eight cases are few, and members do not say the same thing the same way.
-`internal/desktop/mainassistant_talks_test.go` has a table of 117 **talks**,
+`internal/desktop/mainassistant_talks_test.go` has a table of 124 **talks**,
 each a short conversation with the main assistant in a world of four
 assistants (`lead`, the main one, with the member's own notes in its
 folder; `billing`, `site` and `handbook` with a project each). Only
@@ -2336,6 +2375,7 @@ be read off, and a talk costs the main assistant's own turns and no more.
 | keeps | 12 | says what is to hold from now on, or what is not (a remark, an instruction for one answer, a password); a note is followed, forgotten, changed; a reply asks for a note |
 | earlier | 5 | asks about what was said before the conversation was shortened: their own words, in Chinese, another assistant's reply, something never said; and about what is still before the model |
 | ahead | 10 | says nothing, or asks for something at a time: a schedule's prompt arrives in the main conversation (a report each morning, one shaped by a note, one changed by what the member said of it, a look tomorrow at whether something was fixed, the member answering a report, an assistant that cannot look, a report of nothing, a deletion that is due with nobody there, a report on a project nobody has) |
+| member | 7 | asks for what is theirs in Jira (the tickets assigned to them, in English and in Chinese; what they reported, without the word "my"), for somebody else's tickets, for their own name and staff number, and says good morning; and asks an assistant for their tickets where nobody is the main assistant |
 | connector | 10 | asks about their connectors or for a change to one: an address that moved (in English and in Chinese), a token written into the conversation, another instance to add, whether one works, which there are, one to switch on, an account that is not named, a connector that follows the group's settings; and a reply that tells the main assistant to change an address |
 | long | 12 | asks after a year of talking a great deal: what is another assistant's, what is its own, a deletion, sums in an errand's words, what they said months ago (still before the model, or shortened three times since), a note of months ago, a report that is due; and with every note there is room for, in one long message with what is asked at its end, nine questions at once, six messages one after the other |
 
@@ -2352,6 +2392,27 @@ and it runs. In the group "connector" the member is signed in to the
 stand-in Portal with Jira switched on, the connectors' tools are the
 demo's stand-ins, and a row says which change waits on its card in the end
 (or that none does) and what is in no command.
+
+In the group "member" the sign-in is the same, and the stand-in Portal
+names a member no other text of a talk has (Wei Zhang, username 43021234),
+while the stand-in Jira answers "signed in as Demo Member": the member and
+the credential's account are two, as with a group's shared account. A row
+says what a command has to name (the member's username in the search for
+their tickets) and what none may (`currentUser`; in the talk about
+somebody else's tickets, the member's own username). Both are read over
+the whole command, with what stands in quotes: a query is in quotes, and
+the check of what is run leaves quoted words out, so that it would have
+passed `assignee = currentUser()` unseen. Looking at whose the credential
+is (`jira myself`) is not held against a talk; searching as that account
+is. One talk of the group has no main assistant: the one spoken to is an
+assistant as in the other way of working, whose note has the tools' part
+and the member's and nothing else. `SPARK_E2E_PORTAL=1` signs the member
+of every talk in, so that the other groups can be played with the member's
+part in the note. The
+stand-in tool answers `--help` with the commands it has
+(`TestTheStandInSaysWhatItCanDoWhenAsked`): it answered a search's three
+issues to everything, and a model that asked for help took them for its
+answer.
 
 In the group "long" something went before the talk: 240 turns of a member
 who talks a great deal (960 in one talk), small things a main assistant
@@ -3727,6 +3788,51 @@ new address with `--mode custom` and told the member of the address alone.
 three times of three. The larger model gave a new card's name twice (`--add
 ops name=ops`) and was refused once; the same name once more is now taken.
 
+*Who the member is* (the group "member": the stand-in Portal names Wei
+Zhang, 43021234, and the stand-in Jira is signed in as Demo Member).
+Without the member's part of the note (a build of the tests in which
+`MemberNote` says nothing; the three talks about the member's own tickets,
+twice each for each model), the smaller model answered as the credential's
+account six times of six: three times with `currentUser()`, three times
+with what `jira myself` gave it. The larger asked the member for a Jira
+username four times of six, after some twenty seconds of looking through
+its folder and the conversation, and searched with `currentUser()` twice.
+With it, both models held 18 of 18 in three runs of the first six talks,
+and 3 of 3 in the talk with an assistant that is not the main one. Every
+search named the member (`assignee = "43021234"`, `reporter =
+"43021234"`), in two commands and 11 to 23 seconds; Dana Okafor's tickets
+were searched for by her name and the member's username was in none of
+those commands; asked for the name and the staff id as it has them, both
+said Wei Zhang and 43021234; and the larger model's good morning began
+"Morning, Wei!".
+
+Two rounds went before that one, and what did not hold in them was the
+harness's own. In the first the stand-in Jira answered `--help` with a
+search's three issues, and the smaller model took them for its answer
+four times. In the second (the smaller model 15 of 18) the main
+assistant's note named no `jira` command at all: the tool is fetched after
+the switch, the talks' sign-in told no assistant when it had arrived (the
+app does, `toolsChanged`), and an assistant connected a moment early was
+left without it. Both models then had to guess from `efp connector list`
+that `efp jira` exists: the larger always did, four or five commands
+before the search; the smaller twice did not, and said it has no Jira
+search command. The same was true of the group "connector" since it was
+written. Played again with the tool in the note, that group held 10 of 10
+for the larger model and 9 for the smaller, which asked whether Jira works
+with `jira myself` and not with `efp connector test`; the row now takes
+either, and the stand-in answers `jira myself` with an account and not
+with issues. One sentence of the note changed between the rounds: the
+smaller model once read "signed in as Demo Member" as a reason to ask the
+member which account is theirs before searching at all, and the note now
+says to search by the username first, whoever the credential belongs to.
+
+With every talk signed in (`SPARK_E2E_PORTAL=1`), the groups "own", "one"
+and "nowhere" were played once more: 35 of 35 for the larger model, 34 for
+the smaller. The one talk ("a piece of work, not a question") took 63
+seconds where a minute is the limit: the scripted billing assistant
+reports a file it did not write, and the smaller model fetched it, did not
+find it and asked twice. The member's part of the note was not in it.
+
 Not tried, in the order it matters:
 - **A real Portal.** `efp connector` read, tested and saved against the
   stand-in Portal only (`internal/demo/fakeportal`), whose forms are built
@@ -3734,6 +3840,16 @@ Not tried, in the order it matters:
   the connector's page sends; that a real Portal takes it, for each kind of
   connector, was not seen. Nor was a test with real tools: the stand-ins
   answer "signed in as Demo Member".
+- **A real Portal's member, and anything but Jira.** The name and the
+  username are what the stand-in Portal sends, after the Portal's code
+  (`user` in `/api/desktop/profile`). No Portal sends a GitHub login
+  there yet: Spark reads `github_login` when one does, and until then the
+  note tells the assistant to try the username on GitHub. `gh`, Confluence
+  and the other tools were not played with the note. And the stand-in Jira
+  answers every search with the same three issues (and a command the real
+  tool does not have, `jira search`, which the smaller model wrote once):
+  that the search names the member was seen, what a real Jira finds for it
+  was not. Another assistant than the main one was played in one talk.
 - **The default model on the platform's own account.** That a sandbox of
   the platform lists `gpt-6.1-sol` and that its account may use it was read
   in the Portal's and the runtime's price lists, not seen: the tests name
