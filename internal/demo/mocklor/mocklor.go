@@ -402,6 +402,22 @@ func curl(sb *sandbox, args []string, stdout, stderr io.Writer) int {
 			}
 		}
 	}
+	// MOCKLOR_CURL_HANGS names requests, as MOCKLOR_CURL_FAILS does, that
+	// get no answer: curl waits out its --max-time (a minute without one), or
+	// until it is stopped, and then times out.
+	if path, _, _ := strings.Cut(rest, "?"); ok && os.Getenv("MOCKLOR_CURL_HANGS") != "" {
+		for _, hanging := range strings.Split(os.Getenv("MOCKLOR_CURL_HANGS"), ",") {
+			if strings.TrimSpace(hanging) == method+" "+path {
+				wait := time.Minute
+				if maxTime > 0 {
+					wait = time.Duration(maxTime) * time.Second
+				}
+				time.Sleep(wait)
+				fmt.Fprintln(stderr, "curl: (28) Operation timed out")
+				return 28
+			}
+		}
+	}
 	if !ok || sb.Port == 0 {
 		fmt.Fprintln(stderr, "curl: (7) Failed to connect to 127.0.0.1 port 4096: Connection refused")
 		return 7

@@ -376,6 +376,7 @@ type Hub struct {
 	streaming   bool            // an event has arrived on this connection
 	listed      bool            // tops holds the server's list, read on this connection
 	blind       bool            // which conversations are in a turn has not been read on this connection (lookAtTurns)
+	looking     bool            // the reconcile loop's look at which conversations are in a turn runs (lookAtTurns)
 	fetching    bool            // conversations are being fetched for the search
 	unfetched   map[string]bool // conversations the server would not give for the search
 
@@ -1033,7 +1034,7 @@ func (h *Hub) bringUp(ctx context.Context) error {
 // again. Until both answers have come in, the connection is blind: a message
 // sent then may join a turn that runs already, so the turn it begins is not
 // taken for one at its word alone. tell says the UI is to hear of a
-// conversation found in a turn.
+// conversation found in a turn. ctx is the connection's.
 func (h *Hub) lookAtTurns(ctx context.Context, tell bool) {
 	look, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -1047,6 +1048,10 @@ func (h *Hub) lookAtTurns(ctx context.Context, tell bool) {
 	}
 	var found []string
 	h.mu.Lock()
+	if h.ctx != ctx { // a look of a connection that has ended since
+		h.mu.Unlock()
+		return
+	}
 	for id := range busy {
 		// Without the list, which of them are conversations is not known: each
 		// is taken for one, but a subagent's known as such.
@@ -1799,6 +1804,7 @@ func (h *Hub) flush() {
 // has been silent for a while, it asks the server directly. If lor does not
 // pass the stream through as it is produced, this is what keeps the UI moving.
 func (h *Hub) reconcileLoop(ctx context.Context) {
+	const lookEvery = 3 * time.Second // while blind, the most often lookAtTurns is begun
 	every := h.ReconcileEvery
 	if every > time.Second {
 		every = time.Second
@@ -1806,17 +1812,33 @@ func (h *Hub) reconcileLoop(ctx context.Context) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	last := time.Now()
+	var looked time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
 		}
+		// The look when connecting did not get its answers: look again, every
+		// few seconds and one look at a time, beside the loop, which may be
+		// the only thing following a turn while the look waits for a sandbox
+		// that does not answer.
 		h.mu.Lock()
-		blind := h.blind
+		look := h.blind && !h.looking && time.Since(looked) >= lookEvery
+		if look {
+			h.looking = true
+		}
 		h.mu.Unlock()
-		if blind { // the look when connecting did not get its answers
-			h.lookAtTurns(ctx, true)
+		if look {
+			looked = time.Now()
+			go func() {
+				defer func() {
+					h.mu.Lock()
+					h.looking = false
+					h.mu.Unlock()
+				}()
+				h.lookAtTurns(ctx, true)
+			}()
 		}
 		h.mu.Lock()
 		// Not one event so far means the stream is not getting through, and
