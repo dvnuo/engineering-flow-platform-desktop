@@ -813,12 +813,7 @@ func (r *scheduleRun) follow(h *chat.Hub, session string) (chat.Standing, bool) 
 		own := stand.At(r.word())
 		if stand.Waiting() {
 			if r.s.Asks == schedule.AsksRefuse && own {
-				for _, id := range stand.Permissions {
-					_ = h.ReplyPermission(id, "reject")
-				}
-				for _, id := range stand.Questions {
-					_ = h.RejectQuestion(id)
-				}
+				refuse(h, stand)
 				continue
 			}
 			if !waiting {
@@ -853,6 +848,50 @@ func (r *scheduleRun) follow(h *chat.Hub, session string) (chat.Standing, bool) 
 			return chat.Standing{}, false
 		}
 	}
+}
+
+// refuse answers what a conversation asks with no: each request is rejected
+// and each question dismissed.
+func refuse(h *chat.Hub, stand chat.Standing) {
+	for _, id := range stand.Permissions {
+		_ = h.ReplyPermission(id, "reject")
+	}
+	for _, id := range stand.Questions {
+		_ = h.RejectQuestion(id)
+	}
+}
+
+// refusedFor says the scheduled run that handed an errand over refuses what
+// the errand's conversation asks now, as it refuses what its own turn asks:
+// the run goes on, its schedule is set to refuse each request, and the turn
+// is the main assistant's alone. One the member spoke into is theirs too,
+// and what it asks waits for them. A request the run refuses is not the
+// member's to hear of (followErrand, heard).
+func (a *App) refusedFor(e store.Errand, stand chat.Standing) bool {
+	if e.Run == "" || !stand.At(byMain) || !a.isLive(e.Run) {
+		return false
+	}
+	for _, s := range a.data().Schedules() {
+		if len(s.Runs) > 0 && s.Runs[0].ID == e.Run {
+			return s.Asks == schedule.AsksRefuse && !s.Runs[0].Over()
+		}
+	}
+	return false
+}
+
+// refusedIn is refusedFor for a conversation: false for one that is not an
+// errand's under way.
+func (a *App) refusedIn(agent, session string) bool {
+	for _, e := range a.data().Errands() {
+		if e.Agent != agent || e.Session != session || e.Over() {
+			continue
+		}
+		a.mu.Lock()
+		h := a.hubs[agent]
+		a.mu.Unlock()
+		return h != nil && a.refusedFor(e, h.Standing(session))
+	}
+	return false
 }
 
 // back waits, in a run of the main assistant, for the errands the run handed

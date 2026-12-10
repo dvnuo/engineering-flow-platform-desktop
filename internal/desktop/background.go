@@ -291,11 +291,11 @@ func (a *App) heard(event string, payload any) {
 			tell(p.Agent, p.SessionID, a.words().runDone)
 		}
 	case chat.PermissionRequest:
-		if event == chat.EvPermission && a.inTray.Load() {
+		if event == chat.EvPermission && a.inTray.Load() && !a.refusedIn(p.Agent, p.SessionID) {
 			tell(p.Agent, p.SessionID, a.words().runWaiting)
 		}
 	case chat.QuestionAsked:
-		if event == chat.EvQuestion && a.inTray.Load() {
+		if event == chat.EvQuestion && a.inTray.Load() && !a.refusedIn(p.Agent, p.SessionID) {
 			tell(p.Agent, p.SessionID, a.words().runWaiting)
 		}
 	}

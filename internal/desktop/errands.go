@@ -952,6 +952,10 @@ func (a *App) followErrand(st *store.Store, e store.Errand) bool {
 	}
 	switch {
 	case stand.Waiting():
+		if a.refusedFor(e, stand) {
+			go refuse(h, stand) // not under errandMu: each answer is a request to the sandbox
+			return false
+		}
 		if e.State == store.ErrandWaiting {
 			return false
 		}
