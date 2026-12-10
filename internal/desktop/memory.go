@@ -10,8 +10,9 @@ package desktop
 // The main assistant keeps one with efp memory, when the member asks it to,
 // and the member sees, writes and forgets them in Spark's own view. A note
 // outlives the conversation that made it, so what may write one is narrow:
-// only a turn the member's own message began (not an errand's reply, which is
-// another model's words), and nothing that looks like a credential.
+// only a turn the member's own message began and nothing Spark sent went into
+// (not an errand's reply, which is another model's words), and nothing that
+// looks like a credential.
 
 import (
 	"context"
@@ -142,18 +143,27 @@ var errNotTheMember = errors.New("a note is kept or forgotten only when the memb
 	"(another assistant's reply, a schedule), not by the member's own. Nothing was changed. Tell the member what was asked, " +
 	"and do it when they say so themselves")
 
-// memberAsked says whether the main assistant's turn was begun by the
-// member's own message. An errand's reply is another model's words, and what
-// it read may be anybody's: a note written at its word would be before the
-// main assistant on every turn from then on. The main assistant's note says
-// not to, and this is what holds when the model does it all the same.
+// memberAsked says whether what the main assistant does now is done at the
+// member's word: a turn runs in its conversation that the member's own
+// message began, nothing Spark sent went into it, and this Spark saw it
+// begin. An errand's reply is another model's words, and what it read may be
+// anybody's: a note written at its word would be before the main assistant
+// on every turn from then on. The main assistant's note says not to, and
+// this is what holds when the model does it all the same.
 //
-// It is the last message that counts: an errand's reply that arrives while
-// the member's turn runs has the note refused, and the member asks again.
-// The hub keeps whose word each message it sent was (chat.Standing.By), the
-// member's own being the one sent with no word.
+// Whatever is not known to be such a turn is refused. A turn an errand's
+// outcome or a schedule's prompt began stays refused when the member writes
+// into it: what Spark sent is still what the model may be acting on. The
+// member's own turn is refused once an outcome arrives in it. And a turn
+// that was running when Spark connected is refused whoever began it: the hub
+// knows whose word a message was (chat.Standing.By, Shared) only for as long
+// as its connection lasts, not after Spark was started again or connected
+// anew. In each the member asks again, in a turn of its own. What this
+// cannot know is whether the member asked for the thing: a turn they began
+// is theirs, whatever in the conversation the model acts on.
 func (a *App) memberAsked() error {
-	if stand, ok := a.mainStanding(); ok && stand.By != "" {
+	stand, ok := a.mainStanding()
+	if !ok || !stand.Busy || !stand.At("") {
 		return errNotTheMember
 	}
 	return nil

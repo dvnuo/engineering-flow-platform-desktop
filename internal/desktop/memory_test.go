@@ -34,7 +34,7 @@ func TestTheMainAssistantKeepsNotes(t *testing.T) {
 	if _, err := a.SetMainAssistant("lead", ""); err != nil {
 		t.Fatal(err)
 	}
-	connected(t, a, "lead")
+	membersTurn(t, a) // what is kept and forgotten below is asked for in a turn of the member's
 	tools := filepath.Join(lead, chat.FolderName, hosttools.ToolsFile)
 	note := func() string {
 		data, _ := os.ReadFile(tools)
@@ -100,6 +100,7 @@ func TestWhatMayNotBecomeANote(t *testing.T) {
 	if _, err := a.SetMainAssistant("lead", ""); err != nil {
 		t.Fatal(err)
 	}
+	membersTurn(t, a) // the member asks: what is refused below is refused for what it is
 	for _, text := range []string{
 		"My API key is sk-live-9f8e7d6c5b4a3f2e1d0c",
 		"The deploy password is hunter2!",
@@ -129,7 +130,8 @@ func TestWhatMayNotBecomeANote(t *testing.T) {
 		t.Fatalf("notes were kept: %+v", a.ListNotes())
 	}
 
-	// A turn Spark began keeps and forgets nothing: turns_test.go.
+	// A turn that is not the member's alone keeps and forgets nothing:
+	// turns_test.go, membersword_test.go.
 
 	// There is room for so many, and a note is a sentence.
 	if _, errs, code := runMemory(t, a, "lead", "add", strings.Repeat("word ", 100)); code == 0 || !strings.Contains(errs, "one sentence") {
