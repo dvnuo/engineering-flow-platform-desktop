@@ -145,6 +145,23 @@
       expect(answers.length === 1 && answers[0][2] === 'once', 'errandask: Allow once answers the errand\'s request once', JSON.stringify(answers));
     },
 
+    // A request that names no kind (each of OpenCode's shapes names one, so
+    // this is one Spark cannot tell the kind of) shows what it asks for and no
+    // empty mark for its kind. The stand-in's own event brings it into the
+    // errand's conversation, beside the errand's edit.
+    async errandbare() {
+      await until('the main assistant to connect', ready);
+      await say('Hand this over: change the port');
+      await until('the errand to ask before it changes a file', () => one('.thread .errand-waits .errand-ask'), 60000);
+      const errand = (await window.go.desktop.App.ListErrands()).find((e) => e.state === 'waiting');
+      const { emit } = await import('/src/mock/core.ts');
+      const permission = { id: 'per_bare', sessionId: errand.session, tool: '', title: '', patterns: ['/outside/the/project'], detail: '' };
+      emit('chat:permission', { agent: errand.agent, sessionId: errand.session, permission });
+      const ask = await until('the request with no kind', () => one('.thread .errand-waits .errand-ask[data-permission="per_bare"]'), 5000);
+      expect(!ask.querySelector('.errand-ask-tool') && !ask.querySelector('.permission-tool'), 'errandbare: a request of no kind has no mark for its kind', ask.innerHTML.slice(0, 160));
+      expect(ask.querySelector('.permission-detail')?.textContent === '/outside/the/project', 'errandbare: it shows what it asks for', ask.textContent.slice(0, 120));
+    },
+
     // A connector's card that asks for a token: a turn that begins while the
     // member types it (here their own next message; an errand's outcome or a
     // schedule's run is the same to the page) leaves the card and what was
