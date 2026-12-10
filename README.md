@@ -972,12 +972,16 @@ instructions, the agent also gets a short note of the app's own
 its instructions name but its tool list lacks do not exist here. It also
 says that a guide its instructions give as
 `instructions/skills/<name>/SKILL.md` is offered here, when the app can, as
-the skill `<name>` located at `/workspace/.spark/kit/skills/<name>/SKILL.md`,
-to be loaded with the skill tool; that a skill of that name located anywhere
-else is not the guide; that a guide is never read from the project folder;
-and that a guide the skill list does not have at that location cannot be
-loaded here, does not apply when the instructions mark it for Portal-hosted
-assistants only, and is otherwise said to be missing. Instructions written
+the skill `<name>` whose location ends in `.spark/kit/skills/<name>/SKILL.md`
+(in the sandbox, `/workspace/.spark/kit/skills/<name>/SKILL.md`), to be
+loaded with the skill tool; that a skill of that name with any other
+location is not the guide; that a guide is never read from the project
+folder; and that a guide the skill list does not have with such a location
+cannot be loaded here, does not apply when the instructions mark it for
+Portal-hosted assistants only, and is otherwise said to be missing. The
+note gives the location by its end: the path a sandbox's OpenCode shows has
+not been seen, and an OpenCode the tests run on this computer shows it under
+the project folder, on Windows with `\` between its parts. Instructions written
 for assistants the Portal hosts are used unchanged. The note is written
 again each time the kit is brought in, and its text is no part of what
 decides whether OpenCode is started again. OpenCode also offers the skills a
@@ -2747,11 +2751,14 @@ Spark's commands first on its PATH and the configuration Spark wrote, in
 which `/workspace` is read as the project folder. Each server keeps its
 data and configuration in folders of its own under the test's, so an
 OpenCode the person uses on that machine is neither read nor written. It
-runs with `OPENCODE_DISABLE_EXTERNAL_SKILLS`, so it offers no skills of other
-agents' folders (`.claude/skills`, `.agents/skills`), in the project or in
-the home folder: a sandbox holds none of the person's, and a model is sent
-the name and description of every skill on offer. Only the sandbox is
-missing: an assistant's shell is the machine's.
+runs with `OPENCODE_DISABLE_EXTERNAL_SKILLS`, which Spark's own script does
+not set. A model is sent the name and description of every skill on offer,
+and without the setting those of this machine's home folder
+(`.claude/skills`, `.agents/skills`), which may be the person's own, would
+be among them. The setting also hides those two folders in the project
+folder, which a sandbox's OpenCode offers: in the skills it offers, this is
+where the test setup differs from the sandbox. Only the sandbox is missing:
+an assistant's shell is the machine's.
 `TestSparkOnARealOpenCode` runs one errand from end to end with a stand-in
 for the model alone (`internal/demo/fakemodel`: a provider that speaks
 OpenAI's chat completions, answers what a test tells it to, calls of tools
@@ -2762,16 +2769,22 @@ Spark's message. `TestAnOutcomeThatArrivesDuringATurnIsReadAtItsNextStep`
 sends an errand's outcome while the main assistant's turn runs a command:
 the model is given it when that command has ended, as the latest thing said
 to it, and not only when the turn is over.
-`TestAKitsGuidesAreSkillsOnARealOpenCode` gives the main assistant a kit
-with two guides under `instructions/skills`, with the stand-in for the
-model. The model is sent the guide's name and description in the list of
-skills (OpenCode 1.19.6 keeps that list in what the model is told) and the
-note's sentences on guides, and none of the guide's text until it calls the
-skill tool, which returns it from `.spark/kit/skills`. Of the guide marked
-`hosted_only: true` it is sent nothing, and a call for it is answered as a
-skill not found. A file at a guide's path in the project folder, and skills
-in the project's `.claude/skills` and `.agents/skills`, are sent nowhere.
-With the guides not read, the note's sentences on guides taken out, or
+`TestAKitsGuidesAreSkillsOnARealOpenCode` gives an assistant a kit with
+three guides under `instructions/skills`, with the stand-in for the model,
+once as an assistant that is not the main one and once as the main one.
+The model is sent the guide's name and description in the list of skills
+(OpenCode 1.19.6 keeps that list in what the model is told), at a location
+that ends as the note says a guide's does, and the note's sentences on
+guides, and none of the guide's text until it calls the skill tool, which
+returns it from `.spark/kit/skills`. Of the guide marked `hosted_only: true`
+it is sent nothing, and a call for it is answered as a skill not found. A
+file at a guide's path in the project folder is sent nowhere. A skill of
+another guide's name in the project's own `.opencode/skills`, which the
+setting above does not hide, is offered in the guide's place or not at all,
+as OpenCode picks (runs have seen both); when it is, its location is not a
+guide's. The project's `.claude/skills` and `.agents/skills` are sent
+nowhere, which is the setting's doing. With the guides not read, the note
+giving a guide's location in the sandbox alone, or
 `OPENCODE_DISABLE_EXTERNAL_SKILLS` not set, it failed.
 Two have the stand-in for the model service push back on the other
 assistant's calls as a service does that is asked too much (429, with a

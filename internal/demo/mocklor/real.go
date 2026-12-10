@@ -34,7 +34,9 @@ import (
 // subscription), MOCKLOR_OPENCODE_AUTH names the file `opencode auth login`
 // wrote (auth.json in OpenCode's data folder): every server gets a copy. A
 // server is offered no skills of other agents' folders (.claude/skills,
-// .agents/skills), in the project or in the home folder.
+// .agents/skills), in the home folder or in the project. Spark's own script
+// does not ask for that, and a sandbox's OpenCode offers those of the
+// project: in the skills it offers, this is where a server here differs.
 
 func realOpenCode() string { return os.Getenv("MOCKLOR_OPENCODE") }
 
@@ -74,9 +76,10 @@ func serveReal(program, name, workspace string, stderr io.Writer) int {
 		// What it downloads to run a model provider is the same for every sandbox.
 		"XDG_CACHE_HOME": filepath.Join(home(), "opencode-cache"),
 		// No skills from other agents' folders (.claude/skills and
-		// .agents/skills, in the project and in this machine's home folder,
-		// which may be the person's own): a model is sent the name and
-		// description of every skill on offer.
+		// .agents/skills) of this machine's home folder, which may be the
+		// person's own: a model is sent the name and description of every
+		// skill on offer. It hides those of the project too, which Spark's
+		// own script does not.
 		"OPENCODE_DISABLE_EXTERNAL_SKILLS": "true",
 	})
 
