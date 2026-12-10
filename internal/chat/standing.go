@@ -32,6 +32,17 @@ type Standing struct {
 	Error string
 	// Stopped says the last reply was stopped before its end.
 	Stopped bool
+	// Ended says the last message is a reply that came to its end: it was
+	// completed, failed or was stopped. One cut off with its server (the
+	// sandbox stopped or restarted in the middle of a turn) has not, and
+	// OpenCode (1.19.6) leaves it so, with no error: its text is what was
+	// written before the server ended. False when the last message is not a
+	// reply.
+	Ended bool
+	// Whole says this connection has the conversation as the sandbox keeps
+	// it: it was read from the sandbox, or made, since the connection began.
+	// What arrived as events alone may not hold the end of a turn.
+	Whole bool
 	// Reply is the text of the last reply.
 	Reply string
 	// By is whose word the last message sent into the conversation was: ""
@@ -126,7 +137,7 @@ func (h *Hub) Standing(sessionID string) Standing {
 	defer h.mu.Unlock()
 	st := Standing{Connected: h.state == StateReady}
 	if s := h.sessions[sessionID]; s != nil {
-		st.Busy, st.Retry, st.By, st.Shared = s.busy, s.retried, s.by, s.shared
+		st.Busy, st.Retry, st.By, st.Shared, st.Whole = s.busy, s.retried, s.by, s.shared, s.loaded
 		if s.retryAt > 0 {
 			st.RetryNext = time.UnixMilli(s.retryAt)
 		}
@@ -145,6 +156,7 @@ func (h *Hub) Standing(sessionID string) Standing {
 			} else {
 				st.Stopped = true
 			}
+			st.Ended = m.Completed > 0 || m.Error != ""
 			var text strings.Builder
 			for _, p := range m.Parts {
 				if p.Type == "text" && p.Text != "" {

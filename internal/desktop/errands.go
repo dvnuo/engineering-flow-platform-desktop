@@ -535,7 +535,6 @@ func (a *App) sendErrand(main string, c hosttools.BuiltinCall, p scheduleArgs) (
 		a.errandStarts = map[string]bool{}
 	}
 	a.errandStarts[e.ID] = true
-	delete(a.errandRead, e.ID)
 	a.errandMu.Unlock()
 	if err := st.PutErrand(e); err != nil {
 		a.errandMu.Lock()
@@ -968,17 +967,10 @@ func (a *App) followErrand(st *store.Store, e store.Errand) bool {
 	case stand.Busy:
 		return e.State != store.ErrandWorking && set(store.ErrandWorking, "", "")
 	}
-	// Not in a turn. A conversation this run of Spark has not read says
-	// nothing yet of how its turn ended: read it once, and look again.
-	if stand.Reply == "" && stand.Error == "" && !stand.Stopped && !a.errandRead[e.ID] {
-		if a.errandRead == nil {
-			a.errandRead = map[string]bool{}
-		}
-		a.errandRead[e.ID] = true
-		if has, known := h.Has(e.Session); known && !has {
-			return set(store.ErrandFailed, "its conversation was deleted", "")
-		}
-		go func() { _, _ = h.Transcript(e.Session) }()
+	// Not in a turn. A conversation this connection has not read says
+	// nothing yet of how its turn ended: read it, and look again.
+	if !stand.Whole {
+		a.readErrand(st, h, e)
 		return false
 	}
 	reply := cutText(strings.TrimSpace(stand.Reply), maxErrandReply)
@@ -987,8 +979,49 @@ func (a *App) followErrand(st *store.Store, e store.Errand) bool {
 		return set(store.ErrandFailed, stand.Error, reply)
 	case stand.Stopped:
 		return set(store.ErrandStopped, "", reply)
+	case !stand.Ended:
+		// Its server ended in the middle of the turn: the assistant was
+		// stopped, or its sandbox or this computer started again. What it
+		// had written by then goes with it.
+		return set(store.ErrandFailed, "the assistant stopped before the reply was done", reply)
 	}
 	return set(store.ErrandDone, "", reply)
+}
+
+// readErrand reads an errand's conversation from the sandbox, for
+// followErrand to look at again, one read at a time. One that is not there
+// any more ends the errand. The caller holds errandMu.
+func (a *App) readErrand(st *store.Store, h *chat.Hub, e store.Errand) {
+	if a.errandRead[e.ID] {
+		return
+	}
+	if a.errandRead == nil {
+		a.errandRead = map[string]bool{}
+	}
+	a.errandRead[e.ID] = true
+	go func() {
+		defer func() {
+			a.errandMu.Lock()
+			delete(a.errandRead, e.ID)
+			a.errandMu.Unlock()
+		}()
+		if has, known := h.Has(e.Session); known && !has {
+			changed := false
+			_, _, _ = st.UpdateErrand(e.ID, func(x *store.Errand) bool {
+				if x.Over() || x.Session != e.Session {
+					return false
+				}
+				x.State, x.Error, x.Ended = store.ErrandFailed, "its conversation was deleted", time.Now()
+				changed = true
+				return true
+			})
+			if changed {
+				a.emitErrands()
+			}
+			return
+		}
+		_, _ = h.Transcript(e.Session)
+	}()
 }
 
 // tellMain sends an errand's outcome into the main assistant's conversation,
