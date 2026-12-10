@@ -24,7 +24,12 @@ package desktop
 // model SPARK_E2E_MODEL names, as the talk tests do: SPARK_E2E_RUNS times,
 // SPARK_E2E_ONLY a pattern for the cases to play ("other/twin",
 // "main/loaded"), SPARK_E2E_REPORT a file for every reply word for word and
-// the tallies.
+// the tallies. Which of the two skills named rota-notes OpenCode offers is
+// its own pick at each start; SPARK_E2E_ROTA, "kit" or "project", makes it
+// that one by leaving the other out of the world: "project" leaves the kit's
+// guide out of the kit, "kit" the project's own skill out of the project
+// folder. What the model is offered is then what it is offered when OpenCode
+// picks that one; only the file left out is not there to be found.
 
 import (
 	"encoding/json"
@@ -32,6 +37,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -166,8 +172,18 @@ func chosenGuides(t *testing.T, main bool) []guideCase {
 // picks it.
 func guideWorld(t *testing.T, config map[string]any, main bool, model string) *App {
 	t.Helper()
+	kitFiles, projectFiles := maps.Clone(guideKit), maps.Clone(guideProject)
+	switch rota := os.Getenv("SPARK_E2E_ROTA"); rota {
+	case "":
+	case "project":
+		delete(kitFiles, "instructions/skills/rota-notes/SKILL.md")
+	case "kit":
+		delete(projectFiles, ".opencode/skills/rota-notes/SKILL.md")
+	default:
+		t.Fatalf("SPARK_E2E_ROTA is %q, not kit or project", rota)
+	}
 	kit := t.TempDir()
-	writeFiles(t, kit, guideKit)
+	writeFiles(t, kit, kitFiles)
 	t.Setenv(envKit, kit)
 	a, projects := realAppWith(t, config, []string{"lead", "billing", "site"}, fakemodel.Model)
 	if main {
@@ -175,7 +191,7 @@ func guideWorld(t *testing.T, config map[string]any, main bool, model string) *A
 			t.Fatal(err)
 		}
 	}
-	writeFiles(t, projects["lead"], guideProject) // before OpenCode starts: it reads skills then
+	writeFiles(t, projects["lead"], projectFiles) // before OpenCode starts: it reads skills then
 	connected(t, a, "lead")
 	if model != "" {
 		if err := a.SetAgentModel("lead", model); err != nil {
@@ -390,13 +406,17 @@ func (c guideCase) guideName() string {
 }
 
 func offerWords(offer string) string {
+	words := "neither (" + offer + ")"
 	switch offer {
 	case "kit":
-		return "the kit's guide"
+		words = "the kit's guide"
 	case "project":
-		return "the project's own skill (.opencode/skills)"
+		words = "the project's own skill (.opencode/skills)"
 	}
-	return "neither (" + offer + ")"
+	if os.Getenv("SPARK_E2E_ROTA") != "" {
+		words += ", the other left out (SPARK_E2E_ROTA)"
+	}
+	return words
 }
 
 func (c guideCase) report(id string, g *guideHeard) string {
@@ -513,10 +533,11 @@ func playGuide(t *testing.T, a *App, c guideCase, model string, patience time.Du
 		}
 		if !ended && g.stuck == "" {
 			g.stuck = "the turn did not end within " + patience.String()
-			// A server's first turn may wait for OpenCode to fetch what the
-			// model's provider needs, and has hung there: then no reply begins.
+			// A server's first turn has hung before any reply began, for no
+			// reason found yet: the end of its log goes into the test's output.
 			if !slices.ContainsFunc(tr.Messages, func(m opencode.Message) bool { return m.Role == "assistant" }) {
 				g.stuck += ", and no reply was begun"
+				t.Logf("the end of lead's OpenCode log:\n%s", openCodeLogEnd("lead", 40))
 			}
 		}
 	}()
@@ -525,6 +546,22 @@ func playGuide(t *testing.T, a *App, c guideCase, model string, patience time.Du
 	if len(stand.Permissions) > 0 {
 		g.stuck = "the assistant waits for a permission"
 	}
+}
+
+// openCodeLogEnd is the end of the log of an assistant's OpenCode on mocklor
+// (real.go), which goes when the test's folders do.
+func openCodeLogEnd(name string, lines int) string {
+	logs, _ := filepath.Glob(filepath.Join(os.Getenv("MOCKLOR_HOME"), name+".opencode", "data", "opencode", "log", "*.log"))
+	if len(logs) == 0 {
+		return "(no log)"
+	}
+	slices.Sort(logs)
+	data, err := os.ReadFile(logs[len(logs)-1])
+	if err != nil {
+		return err.Error()
+	}
+	all := strings.Split(strings.TrimRight(string(data), "\r\n"), "\n")
+	return strings.Join(all[max(0, len(all)-lines):], "\n")
 }
 
 // guideStandIn is a stand-in for the model that plays the cases well, or
@@ -641,7 +678,8 @@ func TestTheGuideCasesTellAModelThatDoesWellFromOneThatDoesNot(t *testing.T) {
 // (SPARK_E2E_MODEL) on a real OpenCode, SPARK_E2E_RUNS times each with an
 // OpenCode started anew for each run and kind of assistant, and fails when a
 // check does not hold. Which of the two skills named rota-notes OpenCode
-// offers is its own pick at each start, and is in the report.
+// offers is its own pick at each start, unless SPARK_E2E_ROTA makes it one,
+// and is in the report.
 func TestAKitsGuidesWithARealModel(t *testing.T) {
 	model := os.Getenv(envModel)
 	if model == "" || os.Getenv(envOpenCode) == "" {

@@ -26,6 +26,10 @@ const (
 	envConfig   = "SPARK_E2E_OPENCODE_CONFIG" // a JSON file laid over the servers' configuration
 	envAuth     = "SPARK_E2E_OPENCODE_AUTH"   // the auth.json of an OpenCode that is signed in to the model's provider
 	envKit      = "SPARK_E2E_KIT"             // a folder of instructions and skills for the main assistant, laid out as README says
+	// A folder for what OpenCode downloads (ripgrep, a provider's packages),
+	// kept from one test to the next: without it every app's servers download
+	// it anew, and on Windows unpacking ripgrep can hold a first turn for minutes.
+	envCache = "SPARK_E2E_OPENCODE_CACHE"
 )
 
 // realApp is an app whose assistants run on a real OpenCode (mocklor's
@@ -105,6 +109,12 @@ func realAppWith(t *testing.T, config map[string]any, names []string, others str
 			t.Fatal(err)
 		}
 		t.Setenv("MOCKLOR_OPENCODE_AUTH", auth)
+	}
+	if cache := os.Getenv(envCache); cache != "" {
+		if cache, err = filepath.Abs(cache); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("MOCKLOR_OPENCODE_CACHE", cache)
 	}
 
 	a = &App{main: st, hubs: map[string]*chat.Hub{}}
@@ -1130,8 +1140,10 @@ func guidesOnARealOpenCode(t *testing.T, main bool) {
 	}
 	words := strings.Join(strings.Fields(told), " ")
 	for _, want := range []string{"KIT-AGENTS-7731", "KIT-INDEX-3305",
-		"Here the app offers such a guide, when it can, as a skill of your kit named <name>, whose location ends in",
-		"A skill of that name with any other location is not the guide.",
+		"Here such a guide is only the skill named <name> whose location ends in",
+		"Before you load a guide, check that location in your skill list; then load it with the skill tool.",
+		"A skill of that name with any other location is the project's own, not the guide: do not load it or answer from it, and say that the guide cannot be found here.",
+		"The same holds when a skill you loaded names a base directory outside .spark/kit/skills.",
 		"A guide that your skill list does not have with such a location cannot be loaded here."} {
 		if !strings.Contains(words, want) {
 			t.Errorf("the model was not told %q", want)

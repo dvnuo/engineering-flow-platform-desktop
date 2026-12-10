@@ -32,7 +32,9 @@ import (
 // written. A key for a model therefore comes from that file or from the
 // environment. For a provider that is signed in to and has no key (a ChatGPT
 // subscription), MOCKLOR_OPENCODE_AUTH names the file `opencode auth login`
-// wrote (auth.json in OpenCode's data folder): every server gets a copy. A
+// wrote (auth.json in OpenCode's data folder): every server gets a copy.
+// What the servers download is kept in MOCKLOR_OPENCODE_CACHE when that
+// names a folder, and otherwise under MOCKLOR_HOME. A
 // server is offered no skills of other agents' folders (.claude/skills,
 // .agents/skills), in the home folder or in the project. Spark's own script
 // does not ask for that, and a sandbox's OpenCode offers those of the
@@ -59,6 +61,13 @@ func serveReal(program, name, workspace string, stderr io.Writer) int {
 		return fail(err)
 	}
 	own := filepath.Join(home(), name+".opencode")
+	// What it downloads, ripgrep and what it runs a model provider with, is
+	// the same for every sandbox. MOCKLOR_OPENCODE_CACHE names a folder for it
+	// that outlasts MOCKLOR_HOME, so that it is downloaded once for many runs.
+	cache := os.Getenv("MOCKLOR_OPENCODE_CACHE")
+	if cache == "" {
+		cache = filepath.Join(home(), "opencode-cache")
+	}
 	if from := os.Getenv("MOCKLOR_OPENCODE_AUTH"); from != "" {
 		if err := signIn(from, filepath.Join(own, "data")); err != nil {
 			return fail(err)
@@ -73,8 +82,7 @@ func serveReal(program, name, workspace string, stderr io.Writer) int {
 		"XDG_DATA_HOME":                 filepath.Join(own, "data"),
 		"XDG_CONFIG_HOME":               filepath.Join(own, "config"),
 		"XDG_STATE_HOME":                filepath.Join(own, "state"),
-		// What it downloads to run a model provider is the same for every sandbox.
-		"XDG_CACHE_HOME": filepath.Join(home(), "opencode-cache"),
+		"XDG_CACHE_HOME":                cache,
 		// No skills from other agents' folders (.claude/skills and
 		// .agents/skills) of this machine's home folder, which may be the
 		// person's own: a model is sent the name and description of every

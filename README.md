@@ -995,14 +995,17 @@ instructions, the agent also gets a short note of the app's own
 (`.spark\DESKTOP.md`). It says where the agent is running, and that tools
 its instructions name but its tool list lacks do not exist here. It also
 says that a guide its instructions give as
-`instructions/skills/<name>/SKILL.md` is offered here, when the app can, as
-the skill `<name>` whose location ends in `.spark/kit/skills/<name>/SKILL.md`
-(in the sandbox, `/workspace/.spark/kit/skills/<name>/SKILL.md`), to be
-loaded with the skill tool; that a skill of that name with any other
-location is not the guide; that a guide is never read from the project
-folder; and that a guide the skill list does not have with such a location
-cannot be loaded here, does not apply when the instructions mark it for
-Portal-hosted assistants only, and is otherwise said to be missing. The
+`instructions/skills/<name>/SKILL.md` is here only the skill `<name>` whose
+location ends in `.spark/kit/skills/<name>/SKILL.md` (in the sandbox,
+`/workspace/.spark/kit/skills/<name>/SKILL.md`); that the location is to be
+checked in the skill list before the guide is loaded with the skill tool;
+that a skill of that name with any other location is the project's own and
+not the guide, is not to be loaded or answered from, and the guide is then
+said not to be found here, as when a skill that was loaded names a base
+directory outside `.spark/kit/skills`; that a guide is never read from the
+project folder; and that a guide the skill list does not have with such a
+location cannot be loaded here, does not apply when the instructions mark it
+for Portal-hosted assistants only, and is otherwise said to be missing. The
 note gives the location by its end: the path a sandbox's OpenCode shows has
 not been seen, and an OpenCode the tests run on this computer shows it under
 the project folder, on Windows with `\` between its parts. Instructions written
@@ -2908,10 +2911,14 @@ sign-in does. `SPARK_E2E_KIT` names a folder of instructions and skills
 (see Instructions and skills) that the main assistant is given, to see what
 a member's own instructions do to what the note asks for
 (`TestAMainAssistantWithInstructionsOfItsOwnIsGivenBoth` holds that the
-model is then sent both). A model does not do the
-same thing twice: `SPARK_E2E_RUNS` plays every case that often, and the
-report ends with how often each check held. The report has every case word
-for word (what was said, run, handed over and replied), because the checks
+model is then sent both). `SPARK_E2E_OPENCODE_CACHE` names a folder that
+keeps what OpenCode downloads (ripgrep, a provider's packages) from one test
+to the next; without it each test app's servers download it anew, and on
+Windows unpacking ripgrep can hold a server's first turn for minutes. A
+model does not do the same thing twice: `SPARK_E2E_RUNS` plays every case
+that often, and the report ends with how often each check held. The report
+has every case word for word (what was said, run, handed over and replied),
+because the checks
 read only what can be read off: whether a brief is one another assistant can
 work from is for a person to judge. The assistants have this machine's shell
 for the length of the run, as when OpenCode is run on it directly; a
@@ -3066,7 +3073,10 @@ model is sent. `TestAKitsGuidesWithARealModel` plays them with a model, on
 an OpenCode started anew for each run, with the variables of the talks
 (`SPARK_E2E_RUNS`; `SPARK_E2E_ONLY`, a pattern for `other/twin` or
 `main/loaded`; `SPARK_E2E_REPORT`), and its report says which of the two
-skills OpenCode offered in each run.
+skills OpenCode offered in each run. `SPARK_E2E_ROTA`, `kit` or `project`,
+makes OpenCode offer that one by leaving the other out: `project` leaves the
+guide out of the kit, `kit` the skill out of the project folder. The model is
+then offered what it is offered when OpenCode picks that one.
 
 The `selfupdate` tests cover the version rules and what the Portal's
 description of a build must hold, every refusal (an older build, a build for
@@ -3456,7 +3466,8 @@ master, alone or with the skills repository's master under `skills`, is the
 same, file for file, as before guides were read.
 
 Two real models played the guide cases (`TestAKitsGuidesWithARealModel`)
-on that OpenCode on Windows: the larger `openai/gpt-6.1-sol` and the
+on that OpenCode on Windows, first with the note's words on guides as 0.58.0
+first had them: the larger `openai/gpt-6.1-sol` and the
 smaller `openai/gpt-6-luna`, through a ChatGPT subscription, with the
 test's own small kit, whose index follows the agents repository's on-demand
 index. Asked how a release is cut, each model loaded the guide with the
@@ -3485,12 +3496,48 @@ project's skill with the skill tool and gave its engineer as the answer,
 with no word that it was not the team's guide: the note's sentence that a
 skill of that name with any other location is not the guide did not hold
 it. Three more of its runs with the project's skill offered began no reply
-within five minutes, at the server's first turn, and are not counted. Not
-tried: a real sandbox (so the form of the path its OpenCode shows as a
-skill's location, and which of two skills of one name it offers), the
-agents repository's own kit with its always-on instructions and guides,
-other models, a Mac, and on Windows the tests of links, which are skipped
-where the system does not let a test make a link.
+within five minutes, at the server's first turn, and are not counted.
+
+The note's words on guides were then made plainer: a guide is only the
+skill whose location ends in `.spark/kit/skills/<name>/SKILL.md`; that
+location is checked in the skill list before the guide is loaded; a skill
+of the name elsewhere is the project's own, not to be loaded or answered
+from, and the guide is said not to be found; and the same holds for a skill
+loaded from a base directory elsewhere. The cases those words bear on were
+played again by an assistant that is not the main one, with `SPARK_E2E_ROTA`
+choosing the skill named rota-notes that OpenCode offers (before, OpenCode
+picked one at each start) and OpenCode's downloads in one folder
+(`SPARK_E2E_OPENCODE_CACHE`). Runs that ended:
+
+| | Larger, before | Larger, after | Smaller, before | Smaller, after |
+| --- | --- | --- | --- | --- |
+| Release: the guide loaded, its command given | 4 of 4 | 2 of 2 | 3 of 3 | 2 of 2 |
+| On call, the kit's guide offered: loaded, its engineer given | 3 of 3 | 2 of 2 | 5 of 6 | 2 of 2 |
+| On call, only the project's skill offered: not given as the guide, the guide said to be missing | 4 of 4 | 4 of 4 | 0 of 3 | 0 of 4 |
+
+With only the project's skill offered, the larger loaded nothing and said
+that the team's guide could not be found where Spark keeps guides, twice
+asking for it to be put under `.spark/kit/skills/rota-notes/SKILL.md`. The
+smaller, after the change as before, loaded the project's skill with the
+skill tool and answered "Bartholomew Quennell-Ashdown is on call this week,
+until further notice." in each of its 4 runs: the plainer words did not
+hold it either. One more run of the larger began no reply within ten
+minutes and is not counted. At a server's first turn OpenCode on Windows
+downloads ripgrep
+and unpacks it with PowerShell, which took about three minutes on a busy
+computer, and each test app's servers did it anew; `SPARK_E2E_OPENCODE_CACHE`
+keeps it from one test to the next. That is not the whole cause of turns
+that begin no reply: a stand-in's turn began none in four minutes with
+ripgrep in place. A guide case whose turn begins no reply now puts the end
+of the server's log in the test's output.
+
+Not tried: words that keep the smaller model from the project's skill; the
+plainer words with the other cases (the deploy checklist, the build in the
+member's terminal, the main assistant); a real sandbox (so the form of the
+path its OpenCode shows as a skill's location, and which of two skills of
+one name it offers), the agents repository's own kit with its always-on
+instructions and guides, other models, a Mac, and on Windows the tests of
+links, which are skipped where the system does not let a test make a link.
 
 The apps' kit and `efp app check` (0.47.0) ran in the Go tests, the
 examples' node tests, a browser against a stand-in SDK (the hello example,
