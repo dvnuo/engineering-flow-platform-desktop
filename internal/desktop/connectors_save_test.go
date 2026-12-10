@@ -449,6 +449,101 @@ func TestSettingsMadeTheMembersOwnStartFromTheGroups(t *testing.T) {
 	}
 }
 
+// bodyOf is what a save of the proposal would send to the Portal, as JSON
+// read back.
+func bodyOf(t *testing.T, form connectorForm, p store.ConnectorProposal, typed map[string]string) (body struct {
+	Values map[string]any `json:"values"`
+	Rows   map[string][]struct {
+		Key    map[string]any `json:"key"`
+		Values map[string]any `json:"values"`
+	} `json:"rows"`
+}) {
+	t.Helper()
+	made, err := proposalBody(form, p, typed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &body); err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
+// A credential that is left alone is left out of what a save sends, where the
+// Portal said whether one is stored: that is what keeps it, by the Portal's
+// contract. The stand-in Portal keeps a stored credential when it is sent
+// blank as well, so only what is sent can show that it is left out.
+func TestACredentialLeftAloneIsLeftOutOfWhatASaveSends(t *testing.T) {
+	a := connectorApp(t)
+	// A second card, with a token of its own.
+	if _, err := a.SaveConnector("jira", map[string]any{"rows": map[string]any{"jira": []any{
+		map[string]any{"key": map[string]any{"name": "main", "url": "https://jira.demo.example"},
+			"values": map[string]any{"enabled": true, "name": "main", "url": "https://jira.demo.example", "username": "demo@demo.example"}},
+		map[string]any{"key": map[string]any{}, "values": map[string]any{"enabled": true, "name": "ops", "url": "https://ops.demo.example", "username": "", "token": "ops-token"}},
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	form := formOf(t, a, "jira")
+	if !cardOf(t, form, "main").Set["token"] || !cardOf(t, form, "ops").Set["token"] {
+		t.Fatalf("the cards as the Portal shows them: %+v", form.lists()[0].Rows)
+	}
+
+	// An address changes: no card's token is sent, the changed card's neither.
+	p := proposed(t, a, "jira", "--card", "main", "url=https://jira.new.example").ConnectorProposal
+	body := bodyOf(t, form, p, nil)
+	if len(body.Rows["jira"]) != 2 || body.Rows["jira"][0].Values["url"] != "https://jira.new.example" {
+		t.Fatalf("what is sent: %+v", body)
+	}
+	for _, card := range body.Rows["jira"] {
+		if v, sent := card.Values["token"]; sent {
+			t.Errorf("the card %v is sent with its token, as %q: a credential left alone is left out", card.Values["name"], v)
+		}
+	}
+	// A Portal that does not say whether one is stored: a blank one sent is
+	// how the member empties it there, so it goes back as it came.
+	silent := formOf(t, a, "jira")
+	for i := range silent.Items {
+		for j := range silent.Items[i].Rows {
+			silent.Items[i].Rows[j].Set = nil
+		}
+	}
+	for _, card := range bodyOf(t, silent, p, nil).Rows["jira"] {
+		if v, sent := card.Values["token"]; !sent || v != "" {
+			t.Errorf("to a Portal that does not say, the card %v is sent without its blank token", card.Values["name"])
+		}
+	}
+
+	// A token the member typed goes with the card it was asked for and with
+	// no other; one they left empty, or typed spaces for, goes with none.
+	p = proposed(t, a, "jira", "--card", "ops", "--ask", "token").ConnectorProposal
+	body = bodyOf(t, form, p, map[string]string{"token": "typed-on-the-card"})
+	if _, sent := body.Rows["jira"][0].Values["token"]; sent || body.Rows["jira"][1].Values["token"] != "typed-on-the-card" {
+		t.Fatalf("the typed token: %+v", body.Rows["jira"])
+	}
+	for _, typed := range []map[string]string{nil, {}, {"token": ""}, {"token": "  "}} {
+		for _, card := range bodyOf(t, form, p, typed).Rows["jira"] {
+			if v, sent := card.Values["token"]; sent {
+				t.Errorf("typed %q: the card %v is sent with a token, %q", typed, card.Values["name"], v)
+			}
+		}
+	}
+
+	// The same for a credential of the connector's own fields.
+	github := formOf(t, a, "github")
+	p = proposed(t, a, "github", "github_base_url=https://ghe.new.example").ConnectorProposal
+	if body := bodyOf(t, github, p, nil); body.Values["github_base_url"] != "https://ghe.new.example" || len(body.Values) != 2 {
+		t.Errorf("GitHub with its token left alone is sent %+v", body.Values)
+	}
+	p = proposed(t, a, "github", "--ask", "github_api_token").ConnectorProposal
+	if body := bodyOf(t, github, p, map[string]string{"github_api_token": "typed-for-github"}); body.Values["github_api_token"] != "typed-for-github" {
+		t.Errorf("GitHub with a typed token is sent %+v", body.Values)
+	}
+}
+
 // pageBody is what the connector's own page sends back for a form in which
 // nothing was changed, by the page's rule (ConnectorForm.tsx: draftOf, sent
 // and the body of save), read from the form as the Portal sent it: every
