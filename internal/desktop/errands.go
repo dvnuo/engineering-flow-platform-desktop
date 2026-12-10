@@ -102,9 +102,10 @@ func behindEfp(patterns ...string) []string {
 var errandAllows = []string{"git restore --staged *"}
 
 // errandAsksAgain are what errandAllows let through that does take
-// something away: the same restore of the files themselves as well, which
-// throws away what was not committed. They come last.
-var errandAsksAgain = []string{"git restore *--worktree*", "git restore * -W*", "git restore * -SW*"}
+// something away: the same restore of the files themselves as well
+// (--worktree, which git takes cut short too, or -W alone or after another
+// letter), which throws away what was not committed. They come last.
+var errandAsksAgain = []string{"git restore * --w*", "git restore * -W*", "git restore * -?W*"}
 
 // errandRules are the permission rules of an errand's conversation. Its
 // model is not offered subagents (OpenCode's task tool): a subagent works in

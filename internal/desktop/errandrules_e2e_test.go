@@ -73,6 +73,8 @@ func TestWhatAnErrandAsksAboutInOtherForms(t *testing.T) {
 		{"git restore --staged --worktree .", true},
 		{"git restore --staged -W kept.csv", true},
 		{"git restore --staged -SW kept.csv", true},
+		{"git restore --staged --w kept.csv", true}, // git takes --worktree cut short
+		{"git restore --staged -qW kept.csv", true},
 		{"git reset HEAD --hard", true},
 		{"git checkout HEAD -- .", true},
 		{"git push origin +main", true},
@@ -82,7 +84,8 @@ func TestWhatAnErrandAsksAboutInOtherForms(t *testing.T) {
 		{"find . -name '*.csv'", false},
 		{"git checkout -b other", false},
 		{"git reset --soft HEAD", false},
-		{"git restore --staged kept.csv", false}, // the work stays, no longer staged
+		{"git restore --staged -q kept.csv", false}, // the work stays, no longer staged
+		{"git restore --staged kept.csv", false},
 		{"find . -name '*.csv' -execdir rm {} +", true},
 		// Last: run unasked, these empty the project.
 		{"find -exec rm -rf {} +", true},
