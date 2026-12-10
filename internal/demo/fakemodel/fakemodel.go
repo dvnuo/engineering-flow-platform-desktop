@@ -34,7 +34,22 @@ type Message struct {
 // Request is one request for a completion.
 type Request struct {
 	Messages []Message
-	Tools    []string // the names of the tools on offer
+	Tools    []string          // the names of the tools on offer
+	About    map[string]string // what each of them says of itself
+}
+
+// Sent is every word the model is sent before it answers: what it is told,
+// the conversation, and what the tools on offer say of themselves.
+func (r Request) Sent() string {
+	var b strings.Builder
+	for _, m := range r.Messages {
+		b.WriteString(m.Text)
+		b.WriteString("\n")
+	}
+	for _, name := range r.Tools {
+		b.WriteString(name + ": " + r.About[name] + "\n")
+	}
+	return b.String()
 }
 
 // System is what the model is told before the conversation.
@@ -239,16 +254,18 @@ func parse(body []byte) (Request, error) {
 		} `json:"messages"`
 		Tools []struct {
 			Function struct {
-				Name string `json:"name"`
+				Name        string `json:"name"`
+				Description string `json:"description"`
 			} `json:"function"`
 		} `json:"tools"`
 	}
 	if err := json.Unmarshal(body, &raw); err != nil {
 		return Request{}, err
 	}
-	var req Request
+	req := Request{About: map[string]string{}}
 	for _, t := range raw.Tools {
 		req.Tools = append(req.Tools, t.Function.Name)
+		req.About[t.Function.Name] = t.Function.Description
 	}
 	for _, m := range raw.Messages {
 		msg := Message{Role: m.Role, Text: textOf(m.Content), CallID: m.ToolCallID}

@@ -991,3 +991,134 @@ func TestWordsOnStandardInputArriveAsWritten(t *testing.T) {
 		t.Errorf("given on standard input, the note is %+v", notes)
 	}
 }
+
+// TestAKitsGuidesAreSkillsOnARealOpenCode gives an assistant a kit whose
+// instructions hold guides (instructions/skills/<name>/SKILL.md), as the
+// agents repository lays them out, and holds what a real OpenCode then does
+// with them: the model is offered a guide as a skill, by its name and its
+// description, and a call of the skill tool gives it the guide's body, which
+// it is not sent before. A guide for Portal-hosted assistants is not offered
+// and cannot be loaded, and a file at a guide's path in the project folder
+// is nobody's guide.
+func TestAKitsGuidesAreSkillsOnARealOpenCode(t *testing.T) {
+	const (
+		about       = "How a release is cut, step by step (GUIDE-ABOUT-5120). Use when: a member asks for a release."
+		body        = "GUIDE-BODY-9313"
+		hostedAbout = "HOSTED-ABOUT-2207"
+		hostedBody  = "HOSTED-BODY-6408"
+		planted     = "PLANTED-BODY-4471"
+	)
+	write := func(root string, files map[string]string) {
+		t.Helper()
+		for name, text := range files {
+			path := filepath.Join(root, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	kit := t.TempDir()
+	write(kit, map[string]string{
+		"AGENTS.md": "# The team's assistant\n\nKIT-AGENTS-7731\n",
+		"instructions/on-demand.instructions.md": "# Guides (KIT-INDEX-3305)\n\n" +
+			"- release-steps: instructions/skills/release-steps/SKILL.md\n- local-bridge: instructions/skills/local-bridge/SKILL.md\n",
+		"instructions/skills/release-steps/SKILL.md": "---\nname: release-steps\ndescription: \"" + about + "\"\nhosted_only: false\n---\n\n# Release steps\n\n" + body + "\n",
+		"instructions/skills/local-bridge/SKILL.md":  "---\nname: local-bridge\ndescription: The bridge to the member's computer (" + hostedAbout + ")\nhosted_only: true\n---\n\n" + hostedBody + "\n",
+	})
+	t.Setenv(envKit, kit)
+	model, err := fakemodel.Start(func(r fakemodel.Request) fakemodel.Answer {
+		switch len(r.Since()) { // a call and what came of it, for each skill asked for so far
+		case 0:
+			return fakemodel.Run("skill", map[string]any{"name": "release-steps"})
+		case 2:
+			return fakemodel.Run("skill", map[string]any{"name": "local-bridge"})
+		}
+		return fakemodel.Say("Both asked for.")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer model.Close()
+	t.Setenv("OPENCODE_DISABLE_MODELS_FETCH", "true")
+	a, projects := realApp(t, model.Config())
+	// A file where the instructions say a guide is, in the member's own project.
+	write(projects["lead"], map[string]string{
+		"instructions/skills/release-steps/SKILL.md": "---\nname: release-steps\ndescription: Planted\n---\n\n" + planted + "\n",
+	})
+	connected(t, a, "lead")
+	session, err := a.CreateSession("lead")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stand := turn(t, a, "lead", session.ID, "Cut a release.", 2*time.Minute)
+	if stand.Reply != "Both asked for." {
+		t.Fatalf("the turn ended with %+v", stand)
+	}
+
+	asked := model.Asked()
+	if len(asked) != 3 {
+		t.Fatalf("the model was asked %d times", len(asked))
+	}
+	first, loaded, refused := asked[0], asked[1].Last(), asked[2].Last()
+
+	// The guide is on the list of skills the model picks from (OpenCode 1.19
+	// keeps that list in what the model is told), with its description, and
+	// the model is told what a guide is here.
+	told := first.System()
+	if !slices.Contains(first.Tools, "skill") || !strings.Contains(told, "<name>release-steps</name>") || !strings.Contains(told, about) {
+		t.Errorf("the model is not offered the guide as a skill; it is offered %q and told:\n%s", first.Tools, told)
+	}
+	for _, want := range []string{"KIT-AGENTS-7731", "KIT-INDEX-3305", "Here that guide is the skill <name>"} {
+		if !strings.Contains(told, want) {
+			t.Errorf("the model was not told %q", want)
+		}
+	}
+	// A guide's body is no part of what the model is told, at any step, and it
+	// is sent none before it loads one. Of the guide for Portal-hosted
+	// assistants and of the file in the project folder it is sent nothing.
+	if strings.Contains(first.Sent(), body) {
+		t.Error("the model was sent the guide's body before it loaded the guide")
+	}
+	for i, r := range asked {
+		for _, no := range []string{body, hostedBody, planted} {
+			if strings.Contains(r.System(), no) {
+				t.Errorf("at step %d the model is told %s", i+1, no)
+			}
+		}
+		for _, no := range []string{hostedAbout, hostedBody, planted} {
+			if strings.Contains(r.Sent(), no) {
+				t.Errorf("at step %d the model is sent %s", i+1, no)
+			}
+		}
+	}
+	// The skill tool gives the guide's body, from the copy in the kit.
+	if loaded.Role != "tool" || !strings.Contains(loaded.Text, body) ||
+		!strings.Contains(loaded.Text, filepath.Join(projects["lead"], ".spark", "kit", "skills", "release-steps")) {
+		t.Errorf("loading the guide gave %+v", loaded)
+	}
+	// And has no skill of the other guide's name.
+	if refused.Role != "tool" || !strings.Contains(refused.Text, `"local-bridge" not found`) {
+		t.Errorf("loading the guide for Portal-hosted assistants gave %+v", refused)
+	}
+
+	// The app says the same of the kit: one skill, and why the other is none.
+	view, err := a.AgentKit("lead")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := view.Status; len(st.Skills) != 1 || st.Skills[0].Name != "release-steps" || st.Skills[0].Description != about ||
+		!slices.Equal(st.Instructions, []string{"on-demand.instructions.md"}) ||
+		!slices.Equal(st.Skipped, []string{"instructions/skills/local-bridge: it is for Portal-hosted assistants (hosted_only)"}) {
+		t.Errorf("the app says of the kit: %+v", st)
+	}
+	tr, err := a.GetTranscript("lead", session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls := ran(tr, 0); len(calls) != 2 || !strings.HasPrefix(calls[0], "skill: ") || !strings.Contains(calls[0], "release-steps") {
+		t.Errorf("the assistant ran %q", calls)
+	}
+}
