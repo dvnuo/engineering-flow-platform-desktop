@@ -66,6 +66,16 @@
   const { translate } = await import('/src/i18n/index.ts');
   const words = (key) => translate(getState().lang, key);
 
+  /** Has the main assistant propose a change to Jira, and saves it on its card. */
+  const proposeAndSave = async (text) => {
+    await say(text);
+    const card = await until('the card of the change', () => one('.thread [data-connector-proposal]'));
+    card.querySelector('[data-action="conn-proposal-save"]').click();
+    await until('the card to be saved', () => !one('.thread [data-connector-proposal]') && one('.thread [data-connector-note]'), 20000);
+    await sleep(300);
+  };
+  const lines = () => all('.thread [data-connector-note]');
+
   const checks = {
     // A message Spark sent (an errand's outcome, with the other assistant's
     // reply folded under it) is not sent again as the member's: no Regenerate
@@ -224,6 +234,19 @@
       waits.querySelector('.permission-actions .btn.primary').click();
       await until('the card to go', () => !one('.thread .errand-waits'), 20000).catch(() => false);
       expect(!one('.thread .errand-waits'), 'window: Allow once there answers it');
+    },
+
+    // A saved change is a line under the reply it follows, until the next
+    // message of the conversation: the main conversation never ends, and the
+    // lines did not pile up under its newest reply.
+    async savedline() {
+      await until('the main assistant to connect', ready);
+      await proposeAndSave('Change my Jira address to https://jira.new.example');
+      expect(lines().length === 1, 'savedline: saved, the card is a line under the reply', `${lines().length} lines`);
+      await say('Hello');
+      expect(lines().length === 0, 'savedline: the line goes with the next message', lines().map((l) => l.textContent.slice(0, 60)).join(' / '));
+      await proposeAndSave('Change my Jira address to https://jira2.new.example');
+      expect(lines().length === 1, 'savedline: the next change saved is one line, not two', lines().map((l) => l.textContent.slice(0, 60)).join(' / '));
     },
   };
 

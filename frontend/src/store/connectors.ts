@@ -1,7 +1,7 @@
 // What an assistant can reach: its MCP servers, and the tools that run on this PC.
 
-import { api, errorText, type ConnectorProposal, type ToolsStatus } from '../api';
-import { fail, noListing, set, state, t, toast, type McpOf, type State } from './core';
+import { api, errorText, type ConnectorProposal, type Message, type ToolsStatus } from '../api';
+import { chatOf, fail, noListing, set, state, t, toast, type McpOf, type State } from './core';
 import { asked } from './portal';
 import { mine } from './windows';
 
@@ -88,6 +88,26 @@ export async function portalCancelSignIn() {
 
 // --- changes the main assistant proposed (internal/desktop/connectors_chat.go) ---
 
+/**
+ * The changes saved while this page was open, each with the last message of
+ * its conversation at the time. A saved change is a line under the reply it
+ * follows until the next message of the conversation; one saved before the
+ * page was opened is not shown again.
+ */
+const savedAfter = new Map<string, string>();
+
+function seenSaved(p: ConnectorProposal) {
+  if (savedAfter.has(p.id)) return;
+  const messages = chatOf(state, p.agent, p.session).messages;
+  savedAfter.set(p.id, messages[messages.length - 1]?.id ?? '');
+}
+
+/** Whether a saved change is still shown: it was saved in this page, and no message came after. */
+export function savedShown(p: ConnectorProposal, messages: Message[]): boolean {
+  const after = savedAfter.get(p.id);
+  return after !== undefined && !messages.some((m) => m.role === 'user' && m.id > after);
+}
+
 export async function loadProposals() {
   try {
     set({ proposals: await api.ListConnectorProposals() });
@@ -103,7 +123,9 @@ export async function loadProposals() {
  */
 export function putProposals(list: ConnectorProposal[]) {
   const known = new Set(state.proposals.map((p) => p.id));
+  const waited = new Set(state.proposals.filter((p) => p.state === 'proposed').map((p) => p.id));
   for (const p of list) {
+    if (p.state === 'saved' && waited.has(p.id)) seenSaved(p);
     if (state.single || known.has(p.id) || p.state !== 'proposed') continue;
     const inView = state.view === 'agents' && state.agent === p.agent && state.session === p.session && !!p.session;
     if (!inView || !mine(p.agent, p.session)) toast(t('connProposalToast', { agent: p.agent }));
@@ -115,6 +137,7 @@ export function putProposals(list: ConnectorProposal[]) {
 export async function saveProposal(id: string, typed: Record<string, string>): Promise<boolean> {
   try {
     const saved = await api.SaveConnectorProposal(id, typed);
+    seenSaved(saved);
     set({ proposals: state.proposals.map((p) => (p.id === id ? saved : p)) });
     toast(t('connSaved'));
     return true;

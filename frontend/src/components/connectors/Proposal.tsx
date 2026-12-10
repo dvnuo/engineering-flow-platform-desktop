@@ -5,14 +5,16 @@
 
 import { useState } from 'react';
 import { api, errorText, type CardTest, type ConnectorProposal } from '../../api';
-import { declineProposal, openConnector, saveProposal, setView, useStore, useT } from '../../store';
+import { chatOf, declineProposal, openConnector, savedShown, saveProposal, setView, useStore, useT } from '../../store';
 import { IconAlert, IconPlug } from '../../icons';
 import { Spinner } from '../Common';
 
-/** The changes proposed in this conversation: the ones that wait, and the ones the member saved. */
+/** The changes proposed in this conversation: the ones that wait, and the ones the member saved since its last message. */
 export function useConnectorProposals(agent: string, session: string): ConnectorProposal[] {
   const list = useStore((s) => s.proposals);
-  return list.filter((p) => p.agent === agent && !!session && p.session === session && p.state !== 'declined');
+  const messages = useStore((s) => chatOf(s, agent, session).messages);
+  return list.filter((p) => p.agent === agent && !!session && p.session === session &&
+    (p.state === 'proposed' || (p.state === 'saved' && savedShown(p, messages))));
 }
 
 /** What a proposal changes, line by line. */
