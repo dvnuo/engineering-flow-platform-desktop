@@ -984,6 +984,12 @@ func (a *App) DeclineConnectorProposal(id string) error {
 // SaveConnectorProposal carries a proposed change out, as the member saves
 // it on its card: typed are the credentials they typed there, by field name.
 // They go to the Portal with the change and are kept nowhere else.
+//
+// A change is what the Portal stores (whose settings the connector uses, and
+// its form), then the switch on this computer. Each takes hold as it is done,
+// so a proposal is not left saying that all of it waits when part of it is
+// done: the Portal's part is stored whole or not at all (saveOnPortal), and
+// when the switch then fails the proposal that waits is the switch alone.
 func (a *App) SaveConnectorProposal(id string, typed map[string]string) (ConnectorProposalView, error) {
 	p, ok := a.data().ConnectorProposal(id)
 	if !ok || p.State != store.ProposalWaiting {
@@ -995,36 +1001,36 @@ func (a *App) SaveConnectorProposal(id string, typed map[string]string) (Connect
 	// What the Portal said of the save. An answer of any level is a change it
 	// stored: "error" is one it could not hand to its own assistants, and one
 	// it turns down comes as an error of the call.
-	said := portalapi.ConnectorSaved{Level: "success"}
-	if p.Mode != "" {
-		saved, err := m.SetConnectorMode(ctx, p.Connector, p.Mode)
-		if err != nil {
+	said, onPortal := portalapi.ConnectorSaved{Level: "success"}, p.Mode != "" || changesForm(p)
+	if onPortal {
+		var err error
+		if said, err = a.saveOnPortal(ctx, p, typed); err != nil {
 			return ConnectorProposalView{}, err
 		}
-		said = saved
-	}
-	if p.CardDo != "" || len(p.Fields) > 0 || len(p.Asks) > 0 {
-		form, err := a.readForm(ctx, p.Connector)
-		if err != nil {
-			return ConnectorProposalView{}, err
-		}
-		body, err := proposalBody(form, p, typed)
-		if err != nil {
-			return ConnectorProposalView{}, err
-		}
-		saved, err := m.SaveConnector(ctx, p.Connector, body)
-		if err != nil {
-			return ConnectorProposalView{}, err
-		}
-		said = worseAnswer(said, saved)
 	}
 	if p.Switch != "" {
 		if err := m.SetEnabled(p.Connector, p.Switch == "on"); err != nil {
-			return ConnectorProposalView{}, err
+			if !onPortal {
+				return ConnectorProposalView{}, err
+			}
+			// The Portal has its part, and a second save of a card added or
+			// taken away would find it done and call the proposal out of
+			// date: what waits from here on is the switch.
+			_, _, _ = a.data().UpdateConnectorProposal(id, func(x *store.ConnectorProposal) bool {
+				x.Mode, x.List, x.Card, x.CardDo, x.Fields, x.Asks, x.KeepsSecret = "", "", "", "", nil, nil, false
+				x.Message, x.Level = said.Message, said.Level
+				return true
+			})
+			a.emit(evConnectorProposals, a.ListConnectorProposals())
+			return ConnectorProposalView{}, fmt.Errorf("the change is saved on the EFP Portal, but the switch on this computer was not turned %s: %w", p.Switch, err)
 		}
 	}
 	p, _, err := a.data().UpdateConnectorProposal(id, func(x *store.ConnectorProposal) bool {
-		x.State, x.Message, x.Level, x.Ended = store.ProposalSaved, said.Message, said.Level, time.Now()
+		x.State, x.Ended = store.ProposalSaved, time.Now()
+		// The switch that was left of a proposal keeps what the Portal said of the rest.
+		if onPortal || x.Level == "" {
+			x.Message, x.Level = said.Message, said.Level
+		}
 		return true
 	})
 	a.emit(evConnectorProposals, a.ListConnectorProposals())
@@ -1035,6 +1041,61 @@ func (a *App) SaveConnectorProposal(id string, typed map[string]string) (Connect
 		}
 	}
 	return ConnectorProposalView{ConnectorProposal: p, Test: test}, err
+}
+
+// changesForm says whether a proposal changes the connector's form: a card
+// of it, or fields.
+func changesForm(p store.ConnectorProposal) bool {
+	return p.CardDo != "" || len(p.Fields) > 0 || len(p.Asks) > 0
+}
+
+// saveOnPortal does the part of a proposal that the Portal stores: whose
+// settings the connector uses, and its form. They are two calls, and the
+// Portal is left with both or with neither: when the form does not follow
+// (it is out of date, the Portal turns it down, the Portal is not reached),
+// whose settings the connector uses is put back.
+func (a *App) saveOnPortal(ctx context.Context, p store.ConnectorProposal, typed map[string]string) (portalapi.ConnectorSaved, error) {
+	m := a.toolbox()
+	if !changesForm(p) {
+		return m.SetConnectorMode(ctx, p.Connector, p.Mode)
+	}
+	saveForm := func() (portalapi.ConnectorSaved, error) {
+		form, err := a.readForm(ctx, p.Connector)
+		if err != nil {
+			return portalapi.ConnectorSaved{}, err
+		}
+		body, err := proposalBody(form, p, typed)
+		if err != nil {
+			return portalapi.ConnectorSaved{}, err
+		}
+		return m.SaveConnector(ctx, p.Connector, body)
+	}
+	if p.Mode == "" {
+		return saveForm()
+	}
+	before, err := a.readForm(ctx, p.Connector)
+	if err != nil {
+		return portalapi.ConnectorSaved{}, err
+	}
+	switched, err := m.SetConnectorMode(ctx, p.Connector, p.Mode)
+	if err != nil {
+		return portalapi.ConnectorSaved{}, err
+	}
+	saved, err := saveForm()
+	if err == nil {
+		return worseAnswer(switched, saved), nil
+	}
+	// In time of its own: the time of the save may be what ran out.
+	back, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if _, undo := m.SetConnectorMode(back, p.Connector, before.Mode); undo != nil {
+		now := "your own settings now and not your group's defaults"
+		if p.Mode == "system" {
+			now = "your group's default settings now and not your own"
+		}
+		return portalapi.ConnectorSaved{}, fmt.Errorf("the change was not saved (%w), but %s uses %s: putting that back failed. Open its settings to see them", err, p.Title, now)
+	}
+	return portalapi.ConnectorSaved{}, err
 }
 
 // worseAnswer is the one of the Portal's two answers to a save that the

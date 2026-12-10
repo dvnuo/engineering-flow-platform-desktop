@@ -200,3 +200,148 @@ func TestAnAnswerOfLevelErrorIsAChangeThePortalStored(t *testing.T) {
 		t.Fatalf("the switch alone: %+v %v", saved, err)
 	}
 }
+
+// A change is saved in steps, and a step that fails after another took hold
+// leaves a proposal that says what is left, not one that says all of it
+// waits. Here the card and its password are on the Portal and the switch is
+// not turned, since the stand-in's Nexus is not set up while its own Enabled
+// is off: what waits is the switch, and a second Save sends the Portal
+// nothing.
+func TestASaveDoneInPartLeavesWhatIsLeft(t *testing.T) {
+	a, portal := heldConnectorApp(t)
+	p := proposed(t, a, "nexus", "--add", "main", "url=https://nexus.demo.example", "username=demo", "--switch", "on")
+	portal.changes()
+	_, err := a.SaveConnectorProposal(p.ID, map[string]string{"password": "typed-on-the-card"})
+	if err == nil || err.Error() != "the change is saved on the EFP Portal, but the switch on this computer was not turned on: Nexus is not set up on the EFP Portal yet" {
+		t.Fatalf("the save whose switch failed: %v", err)
+	}
+	if card := cardOf(t, formOf(t, a, "nexus"), "main"); card.Values["url"] != "https://nexus.demo.example" || !card.Set["password"] {
+		t.Fatalf("the card on the Portal: %+v", card)
+	}
+	if sent := portal.changes(); len(sent) != 1 || !strings.HasPrefix(sent[0], "PUT /api/desktop/connectors/nexus ") {
+		t.Fatalf("the Portal was sent %q", sent)
+	}
+	left := waiting(a)
+	if len(left) != 1 || left[0].ID != p.ID || left[0].Switch != "on" || left[0].Card != "" || left[0].List != "" || left[0].CardDo != "" ||
+		len(left[0].Fields) != 0 || len(left[0].Asks) != 0 || left[0].Mode != "" || left[0].Message != "Saved." || left[0].Level != "success" ||
+		proposalWords(left[0].ConnectorProposal) != "Nexus: its switch on this computer turned on" {
+		t.Fatalf("what is left of the proposal: %+v", left)
+	}
+	out, _, _ := runConnector(t, a, "show", "nexus")
+	if !strings.Contains(out, "card main") || !strings.Contains(out, "Waiting for the member to save it on its card ("+p.ID+"): Nexus: its switch on this computer turned on\n") {
+		t.Errorf("show after the save in part:\n%s", out)
+	}
+	// Saved again: the switch alone, with its own reason, and nothing out of date.
+	if _, err := a.SaveConnectorProposal(p.ID, map[string]string{"password": "typed-on-the-card"}); err == nil || err.Error() != "Nexus is not set up on the EFP Portal yet" {
+		t.Fatalf("the second save: %v", err)
+	}
+	if sent := portal.changes(); len(sent) != 0 {
+		t.Fatalf("the second save sent the Portal %q", sent)
+	}
+	// Declined: what is turned down is the switch, and the card stays.
+	if err := a.DeclineConnectorProposal(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if rows := formOf(t, a, "nexus").lists()[0].Rows; len(rows) != 1 || len(waiting(a)) != 0 {
+		t.Fatalf("after declining what was left: %d cards, %d wait", len(rows), len(waiting(a)))
+	}
+
+	// Once more with another card; then the member sets Nexus up, and the switch that waits is saved.
+	p = proposed(t, a, "nexus", "--add", "second", "url=https://nexus2.demo.example", "--switch", "on")
+	if _, err := a.SaveConnectorProposal(p.ID, map[string]string{"password": "typed-again"}); err == nil || !strings.Contains(err.Error(), "saved on the EFP Portal") {
+		t.Fatalf("the save whose switch failed: %v", err)
+	}
+	if _, err := a.SaveConnector("nexus", map[string]any{"values": map[string]any{"nexus_enabled": true}}); err != nil {
+		t.Fatal(err)
+	}
+	portal.changes()
+	saved, err := a.SaveConnectorProposal(p.ID, nil)
+	if err != nil || saved.State != store.ProposalSaved || saved.Switch != "on" || saved.Message != "Saved." || saved.Level != "success" || !connectorOn(a, "nexus") {
+		t.Fatalf("the switch that was left, saved: %+v %v", saved, err)
+	}
+	if sent := portal.changes(); len(sent) != 0 || len(formOf(t, a, "nexus").lists()[0].Rows) != 2 {
+		t.Fatalf("the save of the switch sent the Portal %q", sent)
+	}
+	if kept, _ := json.Marshal(a.data().ConnectorProposals()); strings.Contains(string(kept), "typed-") {
+		t.Fatalf("a credential was kept with a proposal: %s", kept)
+	}
+
+	// A switch that fails with nothing before it leaves the proposal as it was.
+	if _, err := a.SetToolConnector("nexus", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.SaveConnector("nexus", map[string]any{"values": map[string]any{"nexus_enabled": false}}); err != nil {
+		t.Fatal(err)
+	}
+	p = proposed(t, a, "nexus", "--switch", "on")
+	if _, err := a.SaveConnectorProposal(p.ID, nil); err == nil || err.Error() != "Nexus is not set up on the EFP Portal yet" || len(waiting(a)) != 1 || waiting(a)[0].Switch != "on" {
+		t.Fatalf("a switch alone that cannot be turned: %v, %+v", err, waiting(a))
+	}
+}
+
+// Whose settings a connector uses and its form are two calls to the Portal.
+// When the form does not follow the first, the first is put back: the member
+// reads why nothing was saved, and nothing was. Before, Confluence was left on
+// the member's own settings, the card went on waiting and Decline left it so.
+func TestSettingsMadeTheMembersOwnArePutBackWhenTheFormIsRefused(t *testing.T) {
+	a, portal := heldConnectorApp(t)
+	mode := func() string { return formOf(t, a, "confluence").Mode }
+	source := func() string {
+		for _, c := range a.ToolsStatus().Connectors {
+			if c.ID == "confluence" {
+				return c.Source
+			}
+		}
+		return ""
+	}
+	// A card with no name is what the Portal turns down.
+	p := proposed(t, a, "confluence", "--mode", "custom", "--card", "wiki", "name=")
+	portal.changes()
+	if _, err := a.SaveConnectorProposal(p.ID, nil); err == nil || err.Error() != "Confluence instance 1 needs a name." {
+		t.Fatalf("the save the Portal turned down: %v", err)
+	}
+	sent := portal.changes()
+	if len(sent) != 3 || sent[0] != `POST /api/desktop/connectors/confluence/mode {"mode":"custom"}` || !strings.HasPrefix(sent[1], "PUT ") ||
+		sent[2] != `POST /api/desktop/connectors/confluence/mode {"mode":"system"}` {
+		t.Fatalf("the Portal was sent %q", sent)
+	}
+	if mode() != "system" || source() != "group" {
+		t.Fatalf("after the refused save Confluence is %q, of the %s", mode(), source())
+	}
+	if left := waiting(a); len(left) != 1 || left[0].Mode != "custom" || left[0].Card != "wiki" || len(left[0].Fields) != 1 {
+		t.Fatalf("the proposal after the refused save: %+v", left)
+	}
+	// One that is out of date after the switch is put back as well.
+	p = proposed(t, a, "confluence", "--mode", "custom", "--card", "wiki", "url=https://wiki.new.example")
+	stale := p.ConnectorProposal
+	stale.ID, stale.Card, stale.Fields = "cstale", "gone", p.Fields
+	if _, err := a.data().PutConnectorProposal(stale); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.SaveConnectorProposal("cstale", nil); err == nil || !strings.Contains(err.Error(), "the card gone is no longer there") || mode() != "system" {
+		t.Fatalf("the save that was out of date: %v, Confluence %q", err, mode())
+	}
+	if err := a.DeclineConnectorProposal("cstale"); err != nil {
+		t.Fatal(err)
+	}
+
+	// The Portal takes the first and then neither the form nor the way back:
+	// the member is told whose settings Confluence uses now.
+	portal.set(refusing(func(r *http.Request) bool {
+		return r.Method == http.MethodPut || portalSaid(portal, `{"mode":"system"}`)
+	}, http.StatusBadGateway, ""), nil)
+	_, err := a.SaveConnectorProposal(p.ID, nil)
+	if err == nil || !strings.Contains(err.Error(), "the change was not saved (the EFP Portal answered 502 Bad Gateway), but Confluence uses your own settings now and not your group's defaults: putting that back failed.") {
+		t.Fatalf("the save with no way back: %v", err)
+	}
+	if mode() != "custom" || len(waiting(a)) != 1 {
+		t.Fatalf("after the save with no way back: Confluence %q, %d wait", mode(), len(waiting(a)))
+	}
+}
+
+// portalSaid says whether the change the Portal was sent last has this body.
+func portalSaid(h *heldPortal, body string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.sent) > 0 && strings.HasSuffix(h.sent[len(h.sent)-1], " "+body)
+}
