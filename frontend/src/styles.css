@@ -711,6 +711,21 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .proposal .permission-tool { font-family: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proposal-prompt { font-family: inherit; max-height: 120px; }
 .proposal-files { color: var(--muted); font-family: var(--mono); font-size: 11.5px; margin: -4px 0 9px; overflow-wrap: anywhere; }
+/* A change to a connector the main assistant proposed: what changes, and the credentials the member types. */
+.conn-proposal-changes { margin: 2px 0 9px; font-size: 13px; }
+.conn-proposal-changes > div { margin: 2px 0; }
+.conn-proposal-card { font-weight: 600; }
+.conn-proposal-changes dl { margin: 4px 0 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; }
+.conn-proposal-changes dl > div { display: contents; }
+.conn-proposal-changes dt { color: var(--muted); }
+.conn-proposal-changes dd { margin: 0; overflow-wrap: anywhere; }
+.conn-proposal-was { color: var(--muted); text-decoration: line-through; }
+.conn-proposal-warn { display: flex; align-items: flex-start; gap: 6px; color: var(--warning, #b45309); font-size: 12.5px; margin: 0 0 9px; }
+.conn-proposal-warn svg { flex: none; margin-top: 2px; }
+.conn-proposal-ask { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 4px 12px; margin: 0 0 6px; font-size: 13px; }
+.conn-proposal-ask > span { color: var(--muted); }
+.conn-proposal-ask input { min-width: 0; }
+.conn-proposal-note .conn-test-result { margin: 0; }
 .proposal-hint { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; color: var(--muted); font-size: 12.5px; margin: -2px 0 9px; }
 /* The key that answers, shown while the card has the keys. */
 .key-hint { display: none; margin-left: 7px; padding: 0 5px; font-size: 10.5px; line-height: 15px; border-bottom-width: 1px; color: var(--muted); }

@@ -1,0 +1,1136 @@
+package desktop
+
+// efp connector: the member's main assistant sees their connectors, tries
+// them on this computer, and proposes a change to one, the way the member
+// asks for it ("my Jira moved to ...", "add the ops instance", "switch GitHub
+// off"). What it proposes changes nothing: it shows as a card in the main
+// conversation, and the member saves it there or turns it down. A credential
+// is never given in a command and never shown: the member types it on the
+// card, and it goes from the page to the Portal without being kept.
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"engineering-flow-platform-spark/internal/hosttools"
+	"engineering-flow-platform-spark/internal/portalapi"
+	"engineering-flow-platform-spark/internal/store"
+)
+
+const evConnectorProposals = "connectors:proposals" // the proposed changes, all of them, when one changed
+
+const connectorHelp = `efp connector: the member's connectors (Jira, Confluence, GitHub, AWS and the
+rest), which every one of their assistants reaches through its tools. You see
+them and try them, and you propose a change when the member asks for one.
+
+  efp connector list
+      the connectors: whether each is set up and switched on, and whose
+      settings it uses
+  efp connector show <connector>
+      its settings as the EFP Portal lays them out: each field by its name,
+      each card (an instance, an account) by its name. A credential shows as
+      stored or not, never as what it is.
+  efp connector test <connector> [<card>]
+      tries it on this computer with the settings last saved, the way a tool
+      reaches it, and says whether it signed in
+  efp connector propose <connector> [--card <name> | --add <name> | --remove <name>]
+                        [--ask <field>]... [<field>=<value>]...
+                        [--switch on|off] [--mode custom|system]
+      proposes one change. Nothing changes until the member saves it on the
+      card Spark shows in this conversation: tell them so in one sentence, and
+      do not propose it again.
+      <field>=<value>   a field by its name in show; true or false for a switch
+      --card <name>     the fields are those of this card
+      --add <name>      a new card of that name, with the fields given
+      --remove <name>   takes the card away
+      --ask <field>     a credential the member is to type on the card
+      --switch on|off   the connector's switch on this computer
+      --mode custom     the member's own settings from now on; system: their
+                        group's defaults again
+
+A password, a token or a key is never part of a command, not even when the
+member wrote it in the conversation: name its field with --ask and the member
+types it on the card. Tell them that what they wrote here stays in the
+conversation, so they may want to make a new one.
+A change is proposed only in a turn the member's own message began.`
+
+// connectorBuiltin is efp connector: the main assistant's alone.
+func (a *App) connectorBuiltin(agent string) hosttools.Builtin {
+	return hosttools.Builtin{
+		Command: hosttools.Command{
+			Name: "connector", ViaEntry: true,
+			About: "see and try the member's connectors (Jira, GitHub, AWS and the rest), and propose a change to one when they ask " +
+				"(an address, an account, a switch): they save it on a card, and type any password or token there, never here " +
+				"(`efp connector --help`)",
+		},
+		Off: func() bool { return !a.isMain(agent) },
+		Run: func(ctx context.Context, call hosttools.BuiltinCall) int {
+			if len(call.Args) == 0 || call.Args[0] == "help" || call.Args[0] == "--help" || call.Args[0] == "-h" {
+				_, _ = io.WriteString(call.Stdout, connectorHelp+"\n")
+				return 0
+			}
+			out, err := a.connectorCommand(ctx, agent, call.Args)
+			if out != "" {
+				_, _ = io.WriteString(call.Stdout, strings.TrimRight(out, "\n")+"\n")
+			}
+			if err != nil {
+				fmt.Fprintf(call.Stderr, "efp connector %s: %v\n", call.Args[0], err)
+				return 1
+			}
+			return 0
+		},
+	}
+}
+
+func (a *App) connectorCommand(ctx context.Context, agent string, args []string) (string, error) {
+	sub, rest := args[0], args[1:]
+	if !a.isMain(agent) {
+		return "", errors.New("only the member's main assistant sees and proposes changes to their connectors")
+	}
+	if st := a.toolbox().Status(); !st.SignedIn {
+		return "", errors.New("Spark is not signed in to the EFP Portal, so there are no connectors to see. The member signs in under Connectors in Spark")
+	}
+	ctx, cancel := context.WithTimeout(ctx, hosttools.TestTime()+time.Minute)
+	defer cancel()
+	switch sub {
+	case "list":
+		if len(rest) > 0 {
+			return "", errors.New("efp connector list takes nothing more; efp connector show <connector> has one")
+		}
+		return a.connectorsListed(agent), nil
+	case "show":
+		if len(rest) != 1 {
+			return "", errors.New("name one connector: efp connector show <connector> (efp connector list shows them)")
+		}
+		return a.connectorShown(ctx, agent, rest[0])
+	case "test":
+		if len(rest) < 1 || len(rest) > 2 {
+			return "", errors.New("name the connector, and a card of it if it has cards: efp connector test <connector> [<card>]")
+		}
+		return a.connectorTried(ctx, rest[0], strings.Join(rest[1:], ""))
+	case "propose":
+		p, err := parseScheduleArgs(rest, []string{"card", "add", "remove", "ask", "switch", "mode"}, nil)
+		if err != nil {
+			return "", fmt.Errorf("%w (a field is given as <field>=<value>, not as an option)", err)
+		}
+		return a.proposeConnector(ctx, agent, p)
+	}
+	return "", errors.New("there is no such command; efp connector --help lists them")
+}
+
+// formItem is one item of a connector's form as the Portal lays it out (its
+// DESKTOP_CONTRACT.md, section 13): a field, a note, or the cards of one kind.
+type formItem struct {
+	Kind        string       `json:"kind"`
+	Name        string       `json:"name"`
+	Label       string       `json:"label"`
+	Title       string       `json:"title"`
+	Options     []formOption `json:"options"`
+	ChoicesFrom string       `json:"choices_from"`
+	Min         *float64     `json:"min"`
+	Max         *float64     `json:"max"`
+	Value       any          `json:"value"`
+	Set         *bool        `json:"set"`
+	Fields      []formItem   `json:"fields"`
+	Rows        []formCard   `json:"rows"`
+}
+
+type formOption struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
+
+// formCard is one card: key matches it to what is stored, and set says which
+// of its credentials are.
+type formCard struct {
+	Key    map[string]any  `json:"key"`
+	Values map[string]any  `json:"values"`
+	Set    map[string]bool `json:"set"`
+}
+
+type connectorForm struct {
+	ID       string     `json:"id"`
+	Title    string     `json:"title"`
+	Mode     string     `json:"mode"`
+	Managed  bool       `json:"managed"`
+	Editable bool       `json:"editable"`
+	Group    string     `json:"group"`
+	Items    []formItem `json:"items"`
+}
+
+func (it formItem) isField() bool {
+	switch it.Kind {
+	case "toggle", "text", "secret", "number", "select", "multiselect":
+		return it.Name != ""
+	}
+	return false
+}
+
+func (c formCard) name() string { return strings.TrimSpace(valueText(c.Values["name"])) }
+
+// lists are the kinds of card the form has.
+func (f connectorForm) lists() []formItem {
+	var out []formItem
+	for _, it := range f.Items {
+		if it.Kind == "rows" {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+func fieldOf(fields []formItem, name string) (formItem, bool) {
+	for _, f := range fields {
+		if f.isField() && f.Name == name {
+			return f, true
+		}
+	}
+	return formItem{}, false
+}
+
+func fieldNames(fields []formItem) string {
+	var names []string
+	for _, f := range fields {
+		if f.isField() {
+			names = append(names, f.Name)
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
+// valueText is a field's value as the member reads it.
+func valueText(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case bool:
+		if x {
+			return "on"
+		}
+		return "off"
+	case string:
+		return x
+	case float64:
+		return strconv.FormatFloat(x, 'f', -1, 64)
+	case []any:
+		parts := make([]string, 0, len(x))
+		for _, one := range x {
+			parts = append(parts, valueText(one))
+		}
+		return strings.Join(parts, ", ")
+	case []string:
+		return strings.Join(x, ", ")
+	}
+	return fmt.Sprint(v)
+}
+
+// shownValue is valueText with a choice said by its label.
+func shownValue(f formItem, v any) string {
+	text := valueText(v)
+	if f.Kind == "select" {
+		for _, o := range f.Options {
+			if o.Value == text && strings.TrimSpace(o.Label) != "" {
+				return o.Label
+			}
+		}
+	}
+	return text
+}
+
+// readForm reads a connector's form from the Portal.
+func (a *App) readForm(ctx context.Context, id string) (connectorForm, error) {
+	raw, err := a.toolbox().Portal().ConnectorForm(ctx, id)
+	if errors.Is(err, portalapi.ErrNoConnectorForms) {
+		where := ""
+		if u := a.toolbox().Status().SettingsURL; u != "" {
+			where = " (" + u + ")"
+		}
+		return connectorForm{}, fmt.Errorf("Spark cannot show or change the settings of %s: the member changes it on the EFP Portal's Connectors page%s", id, where)
+	}
+	if err != nil {
+		return connectorForm{}, err
+	}
+	var form connectorForm
+	if err := json.Unmarshal(raw, &form); err != nil {
+		return connectorForm{}, fmt.Errorf("the EFP Portal's form for %s could not be read: %v", id, err)
+	}
+	if form.ID == "" {
+		form.ID = id
+	}
+	if form.Title == "" {
+		form.Title = id
+	}
+	return form, nil
+}
+
+// connectorNamed finds the member's connector by its id, or by its title.
+func (a *App) connectorNamed(name string) (hosttools.ConnectorStatus, error) {
+	name = strings.TrimSpace(name)
+	list := a.toolbox().Status().Connectors
+	for _, c := range list {
+		if c.ID == name {
+			return c, nil
+		}
+	}
+	for _, c := range list {
+		if strings.EqualFold(c.ID, name) || strings.EqualFold(c.Title, name) {
+			return c, nil
+		}
+	}
+	var ids []string
+	for _, c := range list {
+		ids = append(ids, c.ID)
+	}
+	return hosttools.ConnectorStatus{}, fmt.Errorf("the member has no connector %q; they are: %s", name, strings.Join(ids, ", "))
+}
+
+func whoseSettings(source string) string {
+	switch source {
+	case "member":
+		return "the member's own settings"
+	case "group":
+		return "their group's default settings"
+	case "platform":
+		return "the platform's default settings"
+	}
+	return ""
+}
+
+func connectorState(c hosttools.ConnectorStatus) string {
+	switch c.State {
+	case "ready":
+		return "ready"
+	case "off":
+		return "switched off on this computer"
+	case "not_set_up":
+		return "not set up"
+	case "downloading":
+		return "its tools are being downloaded"
+	case "failed":
+		return "its tools could not be fetched: " + c.Error
+	case "unavailable":
+		return "not available on this computer"
+	}
+	return c.State
+}
+
+// connectorsListed lists the member's connectors for the assistant.
+func (a *App) connectorsListed(agent string) string {
+	var b strings.Builder
+	for _, c := range a.toolbox().Status().Connectors {
+		fmt.Fprintf(&b, "%s  %s: %s", c.ID, c.Title, connectorState(c))
+		if whose := whoseSettings(c.Source); whose != "" && c.State != "not_set_up" {
+			fmt.Fprintf(&b, "; %s", whose)
+		}
+		b.WriteString("\n")
+	}
+	if b.Len() == 0 {
+		return "The EFP Portal offers the member no connectors."
+	}
+	b.WriteString(a.waitingProposals(agent, ""))
+	return b.String()
+}
+
+// waitingProposals says which changes still wait for the member.
+func (a *App) waitingProposals(agent, connector string) string {
+	var b strings.Builder
+	for _, p := range a.data().ConnectorProposals() {
+		if p.State != store.ProposalWaiting || p.Agent != agent || (connector != "" && p.Connector != connector) {
+			continue
+		}
+		fmt.Fprintf(&b, "Waiting for the member to save it on its card (%s): %s\n", p.ID, proposalWords(p))
+	}
+	return b.String()
+}
+
+// connectorShown is a connector's settings for the assistant: every field
+// with its value, every card, and no credential.
+func (a *App) connectorShown(ctx context.Context, agent, name string) (string, error) {
+	c, err := a.connectorNamed(name)
+	if err != nil {
+		return "", err
+	}
+	form, err := a.readForm(ctx, c.ID)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s (%s): %s", form.Title, c.ID, connectorState(c))
+	switch {
+	case form.Managed && form.Mode == "system":
+		fmt.Fprintf(&b, "; it follows the default settings of the member's group%s, which only --mode custom makes theirs to change", inGroup(form.Group))
+	case form.Managed:
+		b.WriteString("; the member's own settings (--mode system follows their group's defaults again)")
+	}
+	b.WriteString("\n")
+	line := func(indent string, f formItem, v any, set *bool) {
+		if f.Kind == "secret" {
+			state := "a credential, not said whether stored"
+			if set != nil {
+				state = map[bool]string{true: "a credential, stored", false: "a credential, not stored"}[*set]
+			}
+			fmt.Fprintf(&b, "%s%s: %s  (%s)\n", indent, f.Name, state, f.Label)
+			return
+		}
+		text := valueText(v)
+		if f.Kind == "toggle" {
+			text = map[bool]string{true: "true", false: "false"}[v == true]
+		}
+		fmt.Fprintf(&b, "%s%s = %s  (%s%s)\n", indent, f.Name, text, f.Label, choicesOf(f))
+	}
+	for _, it := range form.Items {
+		switch {
+		case it.isField():
+			line("  ", it, it.Value, it.Set)
+		case it.Kind == "rows":
+			fmt.Fprintf(&b, "  cards (%s), %d:\n", it.Title, len(it.Rows))
+			for _, card := range it.Rows {
+				fmt.Fprintf(&b, "    card %s\n", card.name())
+				for _, f := range it.Fields {
+					if !f.isField() {
+						continue
+					}
+					var set *bool
+					if v, ok := card.Set[f.Name]; ok {
+						set = &v
+					}
+					line("      ", f, card.Values[f.Name], set)
+				}
+			}
+			if len(it.Rows) == 0 {
+				fmt.Fprintf(&b, "    none; a card has the fields %s\n", fieldNames(it.Fields))
+			}
+		}
+	}
+	b.WriteString(a.waitingProposals(agent, c.ID))
+	return b.String(), nil
+}
+
+func inGroup(group string) string {
+	if group == "" {
+		return ""
+	}
+	return " (" + group + ")"
+}
+
+// choicesOf says what a choice can be.
+func choicesOf(f formItem) string {
+	if len(f.Options) == 0 {
+		return ""
+	}
+	var values []string
+	for _, o := range f.Options {
+		if o.Value == "" {
+			values = append(values, `""`)
+			continue
+		}
+		values = append(values, o.Value)
+	}
+	return "; one of " + strings.Join(values, ", ")
+}
+
+// connectorTried tries a connector on this computer: the card named, every
+// card when none is, or the connector as a whole.
+func (a *App) connectorTried(ctx context.Context, name, card string) (string, error) {
+	c, err := a.connectorNamed(name)
+	if err != nil {
+		return "", err
+	}
+	if c.Test == "" {
+		return "", fmt.Errorf("Spark has no test for %s: use it, and see whether it answers", c.ID)
+	}
+	say := func(what string, t hosttools.CardTest) string {
+		switch {
+		case t.OK && t.Anonymous:
+			return what + ": it answered, but as to a visitor who did not sign in"
+		case t.OK && t.Who != "":
+			return what + ": signed in as " + t.Who
+		case t.OK:
+			return what + ": signed in"
+		}
+		out := what + ": failed"
+		if t.Message != "" {
+			out += ": " + t.Message
+		}
+		if t.Hint != "" {
+			out += " (" + t.Hint + ")"
+		}
+		return out
+	}
+	if c.Test == hosttools.TestWhole {
+		if card != "" {
+			return "", fmt.Errorf("%s has no cards: efp connector test %s tries it", c.ID, c.ID)
+		}
+		t, err := a.toolbox().TestCard(ctx, c.ID, "")
+		if err != nil {
+			return "", err
+		}
+		return say(c.Title, t), nil
+	}
+	cards := []string{card}
+	if card == "" {
+		form, err := a.readForm(ctx, c.ID)
+		if err != nil {
+			return "", err
+		}
+		cards = nil
+		for _, it := range form.lists() {
+			if it.Name != c.Test {
+				continue
+			}
+			for _, row := range it.Rows {
+				if row.Values["enabled"] != false && row.name() != "" {
+					cards = append(cards, row.name())
+				}
+			}
+		}
+		if len(cards) == 0 {
+			return "", fmt.Errorf("%s has no card that is switched on", c.ID)
+		}
+		if len(cards) > 8 {
+			return "", fmt.Errorf("%s has %d cards: name the one to try (efp connector show %s lists them)", c.ID, len(cards), c.ID)
+		}
+	}
+	var b strings.Builder
+	for _, one := range cards {
+		t, err := a.toolbox().TestCard(ctx, c.ID, one)
+		if err != nil {
+			return b.String(), err
+		}
+		b.WriteString(say(c.Title+" "+one, t) + "\n")
+	}
+	return b.String(), nil
+}
+
+// errNotTheMembersChange refuses a proposal in a turn the member did not begin.
+var errNotTheMembersChange = errors.New("a change to a connector is proposed only when the member asks for it: this turn was begun by a message Spark sent " +
+	"(another assistant's reply, a schedule), not by the member's own. Nothing was proposed. Tell the member what was asked, " +
+	"and propose it when they say so themselves")
+
+// fieldValue reads what the assistant gave for a field: what is sent to the
+// Portal, and how the member reads it.
+func fieldValue(f formItem, text string, form connectorForm) (any, string, error) {
+	text = strings.TrimSpace(text)
+	switch f.Kind {
+	case "secret":
+		return nil, "", fmt.Errorf("%s is a credential, and a credential is never part of a command. Name it with --ask %s: the member types it on the card. "+
+			"If they wrote it in the conversation, tell them it stays in the conversation's record, so they may want to make a new one", f.Name, f.Name)
+	case "toggle":
+		switch strings.ToLower(text) {
+		case "true", "on", "yes", "1":
+			return true, "on", nil
+		case "false", "off", "no", "0":
+			return false, "off", nil
+		}
+		return nil, "", fmt.Errorf("%s is a switch: true or false", f.Name)
+	case "select":
+		options := f.Options
+		if f.ChoicesFrom != "" {
+			for _, it := range form.lists() {
+				if it.Name != f.ChoicesFrom {
+					continue
+				}
+				for _, row := range it.Rows {
+					if n := row.name(); n != "" {
+						options = append(options, formOption{Value: n, Label: n})
+					}
+				}
+			}
+		}
+		for _, o := range options {
+			if o.Value == text || (text != "" && strings.EqualFold(o.Label, text)) {
+				shown := o.Label
+				if strings.TrimSpace(shown) == "" {
+					shown = o.Value
+				}
+				return o.Value, shown, nil
+			}
+		}
+		return nil, "", fmt.Errorf("%s is a choice%s", f.Name, choicesOf(formItem{Options: options}))
+	case "multiselect":
+		picked := []string{}
+		for _, one := range strings.Split(text, ",") {
+			if one = strings.TrimSpace(one); one == "" {
+				continue
+			}
+			if !slices.ContainsFunc(f.Options, func(o formOption) bool { return o.Value == one }) {
+				return nil, "", fmt.Errorf("%s takes some of its choices, with commas between%s", f.Name, choicesOf(f))
+			}
+			if !slices.Contains(picked, one) {
+				picked = append(picked, one)
+			}
+		}
+		return picked, strings.Join(picked, ", "), nil
+	case "number":
+		if text == "" {
+			return "", "", nil
+		}
+		n, err := strconv.ParseFloat(text, 64)
+		if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
+			return nil, "", fmt.Errorf("%s is a number", f.Name)
+		}
+		if (f.Min != nil && n < *f.Min) || (f.Max != nil && n > *f.Max) {
+			return nil, "", fmt.Errorf("%s is a number%s", f.Name, between(f.Min, f.Max))
+		}
+		return text, text, nil
+	}
+	if len(text) > 2000 || strings.ContainsAny(text, "\r\n") {
+		return nil, "", fmt.Errorf("%s is one line of at most 2000 characters", f.Name)
+	}
+	if what := secretIn(text); what != "" {
+		return nil, "", fmt.Errorf("what was given for %s looks like %s, and a credential is never part of a command: the member types it in the "+
+			"connector's settings in Spark. Nothing was proposed", f.Name, what)
+	}
+	return text, text, nil
+}
+
+func between(low, high *float64) string {
+	switch {
+	case low != nil && high != nil:
+		return fmt.Sprintf(" from %s to %s", valueText(*low), valueText(*high))
+	case low != nil:
+		return fmt.Sprintf(" of at least %s", valueText(*low))
+	case high != nil:
+		return fmt.Sprintf(" of at most %s", valueText(*high))
+	}
+	return ""
+}
+
+// isAddress says whether a field holds where a connector's requests go.
+func isAddress(f formItem, value string) bool {
+	name := strings.ToLower(f.Name)
+	if strings.HasSuffix(name, "url") || strings.HasSuffix(name, "host") || strings.HasSuffix(name, "domain") || strings.HasSuffix(name, "endpoint") {
+		return true
+	}
+	u, err := url.Parse(strings.TrimSpace(value))
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+func newProposalID() string {
+	raw := make([]byte, 3)
+	_, _ = rand.Read(raw)
+	return "c" + hex.EncodeToString(raw)
+}
+
+// proposeConnector reads what the assistant proposes against the connector's
+// form as it is now, and keeps it for the member to answer.
+func (a *App) proposeConnector(ctx context.Context, agent string, args scheduleArgs) (string, error) {
+	if len(args.words) == 0 {
+		return "", errors.New("name the connector: efp connector propose <connector> ... (efp connector list shows them)")
+	}
+	if err := a.memberAsked(); err != nil {
+		return "", errNotTheMembersChange
+	}
+	c, err := a.connectorNamed(args.words[0])
+	if err != nil {
+		return "", err
+	}
+	main, _ := a.data().Agent(agent)
+	p := store.ConnectorProposal{
+		ID: newProposalID(), Agent: agent, Session: main.MainSession, Connector: c.ID, Title: c.Title, Made: time.Now(), State: store.ProposalWaiting,
+	}
+
+	if args.has("switch") {
+		switch want := strings.ToLower(args.one("switch")); {
+		case want != "on" && want != "off":
+			return "", errors.New("--switch takes on or off")
+		case (want == "on") != c.On:
+			p.Switch = want
+		}
+	}
+	mode := strings.ToLower(args.one("mode"))
+	if args.has("mode") && mode != "custom" && mode != "system" {
+		return "", errors.New("--mode takes custom (the member's own settings) or system (their group's defaults)")
+	}
+
+	// A change to the switch on this computer needs nothing of the form.
+	pairs := args.words[1:]
+	scoped := 0
+	for _, name := range []string{"card", "add", "remove"} {
+		if args.has(name) {
+			scoped++
+		}
+	}
+	if scoped > 1 {
+		return "", errors.New("one proposal is about one card: give one of --card, --add and --remove")
+	}
+	needsForm := len(pairs) > 0 || scoped > 0 || args.has("ask") || args.has("mode")
+	if needsForm {
+		form, err := a.readForm(ctx, c.ID)
+		if err != nil {
+			return "", err
+		}
+		p.Title = form.Title
+		if args.has("mode") {
+			switch {
+			case !form.Managed:
+				return "", fmt.Errorf("%s has no group defaults to follow: its settings are the member's own", c.ID)
+			case form.Mode != mode:
+				p.Mode = mode
+			}
+		}
+		custom := form.Editable || p.Mode == "custom"
+		if !custom && (len(pairs) > 0 || scoped > 0 || args.has("ask")) {
+			return "", fmt.Errorf("%s follows the default settings of the member's group%s, which are not theirs to change. With --mode custom in the same "+
+				"proposal it becomes their own, starting from the group's values; ask the member whether they want that", c.ID, inGroup(form.Group))
+		}
+		if p.Mode == "system" && (len(pairs) > 0 || scoped > 0 || args.has("ask")) {
+			return "", errors.New("--mode system takes the group's settings as they are: no fields go with it")
+		}
+		if err := a.fillProposal(&p, form, args, pairs); err != nil {
+			return "", err
+		}
+	}
+	if p.Switch == "" && p.Mode == "" && p.CardDo == "" && len(p.Fields) == 0 && len(p.Asks) == 0 {
+		return "That is how " + c.Title + " is set already. Nothing was proposed; efp connector show " + c.ID + " has its settings.", nil
+	}
+	replaced, err := a.data().PutConnectorProposal(p)
+	if err != nil {
+		return "", err
+	}
+	a.emit(evConnectorProposals, a.ListConnectorProposals())
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "Proposed (%s): %s.\n", p.ID, proposalWords(p))
+	for _, old := range replaced {
+		fmt.Fprintf(&b, "It takes the place of %s, which still waited and is gone now (%s): one proposal is all that changes in a card, so give everything "+
+			"that is to change in one.\n", old.ID, proposalWords(old))
+	}
+	b.WriteString("Nothing has changed: the member saves it on the card Spark shows in this conversation, or turns it down there. ")
+	if len(p.Asks) > 0 {
+		b.WriteString("They type " + labels(p.Asks) + " on that card. ")
+	}
+	if p.KeepsSecret {
+		b.WriteString("The credential stored with it would be used with the new address; the card says so. ")
+	}
+	if p.Mode == "custom" {
+		b.WriteString("Saved, this connector's settings are the member's own from now on and no longer their group's defaults: say that as well. ")
+	}
+	b.WriteString("Tell them that in one sentence; do not propose it again.")
+	return b.String(), nil
+}
+
+// fillProposal reads the card and the fields of a proposal against the form.
+func (a *App) fillProposal(p *store.ConnectorProposal, form connectorForm, args scheduleArgs, pairs []string) error {
+	fields := form.Items
+	values := map[string]any{}
+	stored := map[string]bool{}
+	for _, it := range form.Items {
+		if it.isField() {
+			values[it.Name] = it.Value
+			stored[it.Name] = it.Set != nil && *it.Set
+		}
+	}
+	card := ""
+	for _, name := range []string{"card", "add", "remove"} {
+		if args.has(name) {
+			card = strings.TrimSpace(args.one(name))
+			if card == "" {
+				return fmt.Errorf("--%s takes the card's name", name)
+			}
+		}
+	}
+	if card != "" {
+		lists := form.lists()
+		if len(lists) == 0 {
+			return fmt.Errorf("%s has no cards: its fields are %s", form.ID, fieldNames(form.Items))
+		}
+		// The list is the form's one, or named before the card: <list>/<name>.
+		list := lists[0]
+		if before, after, ok := strings.Cut(card, "/"); ok && slices.ContainsFunc(lists, func(l formItem) bool { return l.Name == before }) {
+			list, card = lists[slices.IndexFunc(lists, func(l formItem) bool { return l.Name == before })], strings.TrimSpace(after)
+		}
+		found := -1
+		for _, l := range lists {
+			for i, row := range l.Rows {
+				if row.name() == card && (found < 0 || l.Name == list.Name) {
+					list, found = l, i
+				}
+			}
+		}
+		p.List, p.Card, fields = list.Name, card, list.Fields
+		values, stored = map[string]any{}, map[string]bool{}
+		switch {
+		case args.has("add"):
+			if found >= 0 {
+				return fmt.Errorf("%s has a card %s already: --card %s changes it", form.ID, card, card)
+			}
+			if len(card) > 200 || strings.ContainsAny(card, "\r\n") {
+				return errors.New("a card's name is one short line")
+			}
+			p.CardDo = "add"
+		case found < 0:
+			var names []string
+			for _, row := range list.Rows {
+				names = append(names, row.name())
+			}
+			if len(names) == 0 {
+				return fmt.Errorf("%s has no cards yet: --add %s makes one", form.ID, card)
+			}
+			return fmt.Errorf("%s has no card %s; its cards are: %s", form.ID, card, strings.Join(names, ", "))
+		default:
+			values = list.Rows[found].Values
+			stored = list.Rows[found].Set
+			if args.has("remove") {
+				if len(pairs) > 0 || args.has("ask") {
+					return errors.New("--remove takes the card away: no fields go with it")
+				}
+				p.CardDo = "remove"
+				return nil
+			}
+		}
+	}
+
+	seen := map[string]bool{}
+	for _, pair := range pairs {
+		name, text, ok := strings.Cut(pair, "=")
+		name = strings.TrimSpace(name)
+		if !ok || name == "" {
+			return fmt.Errorf("give each field as <field>=<value>: %q is not one. Text with spaces goes in quotes: name=\"two words\"", pair)
+		}
+		f, known := fieldOf(fields, name)
+		if !known {
+			if card == "" && len(form.lists()) > 0 {
+				return fmt.Errorf("%s has no field %s of its own; its fields are %s. A card's fields go with --card <name>", form.ID, name, fieldNames(fields))
+			}
+			return fmt.Errorf("there is no field %s here; the fields are %s", name, fieldNames(fields))
+		}
+		if seen[name] {
+			return fmt.Errorf("%s is given twice", name)
+		}
+		seen[name] = true
+		if p.CardDo == "add" && name == "name" {
+			// The name once more is nothing to refuse; another name is.
+			if strings.EqualFold(strings.TrimSpace(text), p.Card) {
+				continue
+			}
+			return errors.New("the new card's name is what --add names")
+		}
+		value, shown, err := fieldValue(f, text, form)
+		if err != nil {
+			return err
+		}
+		was := shownValue(f, values[name])
+		if f.Kind == "toggle" {
+			was = map[bool]string{true: "on", false: "off"}[values[name] == true]
+		}
+		if p.CardDo != "add" && was == shown {
+			continue // as it is already
+		}
+		p.Fields = append(p.Fields, store.ProposedField{Name: name, Label: f.Label, Kind: f.Kind, Was: was, To: shown, Value: value})
+	}
+
+	asked := map[string]bool{}
+	for _, name := range args.flags["ask"] {
+		name = strings.TrimSpace(name)
+		f, known := fieldOf(fields, name)
+		switch {
+		case !known:
+			return fmt.Errorf("there is no field %s here; the fields are %s", name, fieldNames(fields))
+		case f.Kind != "secret":
+			return fmt.Errorf("--ask is for a credential, and %s is not one: give it as %s=<value>", name, name)
+		case asked[name]:
+			continue
+		}
+		asked[name] = true
+		p.Asks = append(p.Asks, store.ProposedField{Name: name, Label: f.Label, Kind: f.Kind, Stored: stored[name]})
+	}
+	if p.CardDo == "add" {
+		// A new card's credentials are the member's to type, asked for or not.
+		for _, f := range fields {
+			if f.Kind == "secret" && !asked[f.Name] {
+				p.Asks = append(p.Asks, store.ProposedField{Name: f.Name, Label: f.Label, Kind: f.Kind})
+			}
+		}
+		return nil
+	}
+	// An address that changes while the credential stored with it stays.
+	for _, changed := range p.Fields {
+		f, _ := fieldOf(fields, changed.Name)
+		if changed.Kind != "text" || !isAddress(f, changed.To) {
+			continue
+		}
+		for _, f := range fields {
+			if f.Kind == "secret" && stored[f.Name] && !asked[f.Name] {
+				p.KeepsSecret = true
+			}
+		}
+	}
+	return nil
+}
+
+func labels(fields []store.ProposedField) string {
+	var out []string
+	for _, f := range fields {
+		out = append(out, f.Label)
+	}
+	return strings.Join(out, ", ")
+}
+
+// proposalWords says a proposed change in a sentence.
+func proposalWords(p store.ConnectorProposal) string {
+	var parts []string
+	if p.Mode == "custom" {
+		parts = append(parts, "the member's own settings in place of their group's defaults")
+	}
+	if p.Mode == "system" {
+		parts = append(parts, "their group's default settings in place of the member's own")
+	}
+	var changed []string
+	for _, f := range p.Fields {
+		if p.CardDo == "add" {
+			changed = append(changed, fmt.Sprintf("%s %s", f.Label, inQuotes(f.To)))
+			continue
+		}
+		changed = append(changed, fmt.Sprintf("%s from %s to %s", f.Label, inQuotes(f.Was), inQuotes(f.To)))
+	}
+	switch {
+	case p.CardDo == "add":
+		words := "a new card " + p.Card
+		if len(changed) > 0 {
+			words += " with " + strings.Join(changed, ", ")
+		}
+		parts = append(parts, words)
+	case p.CardDo == "remove":
+		parts = append(parts, "the card "+p.Card+" taken away")
+	case len(changed) > 0 && p.Card != "":
+		parts = append(parts, "in the card "+p.Card+", "+strings.Join(changed, ", "))
+	case len(changed) > 0:
+		parts = append(parts, strings.Join(changed, ", "))
+	}
+	if len(p.Asks) > 0 {
+		words := "a new " + labels(p.Asks) + " that the member types"
+		if p.Card != "" && p.CardDo == "" && len(changed) == 0 {
+			words = "in the card " + p.Card + ", " + words
+		}
+		parts = append(parts, words)
+	}
+	if p.Switch != "" {
+		parts = append(parts, "its switch on this computer turned "+p.Switch)
+	}
+	return p.Title + ": " + strings.Join(parts, "; ")
+}
+
+func inQuotes(text string) string {
+	if text == "" {
+		return "nothing"
+	}
+	return `"` + text + `"`
+}
+
+// ConnectorProposalView is a proposed change for the page.
+type ConnectorProposalView struct {
+	store.ConnectorProposal
+	// Test says how the connector is tried on this computer once the change
+	// is saved: "" not at all, "whole", or card by card (hosttools' Test).
+	Test string `json:"test"`
+}
+
+// ListConnectorProposals returns the changes the main assistant proposed,
+// answered or not, oldest first.
+func (a *App) ListConnectorProposals() []ConnectorProposalView {
+	tests := map[string]string{}
+	for _, c := range a.toolbox().Status().Connectors {
+		tests[c.ID] = c.Test
+	}
+	out := []ConnectorProposalView{}
+	for _, p := range a.data().ConnectorProposals() {
+		out = append(out, ConnectorProposalView{ConnectorProposal: p, Test: tests[p.Connector]})
+	}
+	return out
+}
+
+// DeclineConnectorProposal turns a proposed change down.
+func (a *App) DeclineConnectorProposal(id string) error {
+	_, ok, err := a.data().UpdateConnectorProposal(id, func(p *store.ConnectorProposal) bool {
+		if p.State != store.ProposalWaiting {
+			return false
+		}
+		p.State, p.Ended = store.ProposalDeclined, time.Now()
+		return true
+	})
+	if err == nil && !ok {
+		err = errors.New("that proposal is gone")
+	}
+	a.emit(evConnectorProposals, a.ListConnectorProposals())
+	return err
+}
+
+// SaveConnectorProposal carries a proposed change out, as the member saves
+// it on its card: typed are the credentials they typed there, by field name.
+// They go to the Portal with the change and are kept nowhere else.
+func (a *App) SaveConnectorProposal(id string, typed map[string]string) (ConnectorProposalView, error) {
+	p, ok := a.data().ConnectorProposal(id)
+	if !ok || p.State != store.ProposalWaiting {
+		return ConnectorProposalView{}, errors.New("that proposal is answered already, or gone")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	m := a.toolbox()
+	message := ""
+	if p.Mode != "" {
+		saved, err := m.SetConnectorMode(ctx, p.Connector, p.Mode)
+		if err != nil {
+			return ConnectorProposalView{}, err
+		}
+		message = saved.Message
+	}
+	if p.CardDo != "" || len(p.Fields) > 0 || len(p.Asks) > 0 {
+		form, err := a.readForm(ctx, p.Connector)
+		if err != nil {
+			return ConnectorProposalView{}, err
+		}
+		body, err := proposalBody(form, p, typed)
+		if err != nil {
+			return ConnectorProposalView{}, err
+		}
+		saved, err := m.SaveConnector(ctx, p.Connector, body)
+		if err != nil {
+			return ConnectorProposalView{}, err
+		}
+		if saved.Level == "error" {
+			return ConnectorProposalView{}, errors.New(saved.Message)
+		}
+		message = saved.Message
+	}
+	if p.Switch != "" {
+		if err := m.SetEnabled(p.Connector, p.Switch == "on"); err != nil {
+			return ConnectorProposalView{}, err
+		}
+	}
+	p, _, err := a.data().UpdateConnectorProposal(id, func(x *store.ConnectorProposal) bool {
+		x.State, x.Message, x.Ended = store.ProposalSaved, message, time.Now()
+		return true
+	})
+	a.emit(evConnectorProposals, a.ListConnectorProposals())
+	test := ""
+	for _, c := range m.Status().Connectors {
+		if c.ID == p.Connector {
+			test = c.Test
+		}
+	}
+	return ConnectorProposalView{ConnectorProposal: p, Test: test}, err
+}
+
+// proposalBody is what a save sends to the Portal: the form as it is now, as
+// the page would send it back, with the proposed change in it. A credential
+// left alone is left out, which keeps what is stored.
+func proposalBody(form connectorForm, p store.ConnectorProposal, typed map[string]string) (map[string]any, error) {
+	type card struct {
+		Key    map[string]any `json:"key"`
+		Values map[string]any `json:"values"`
+	}
+	// sent leaves out the credentials that are blank where the Portal said
+	// whether one is stored: a blank one sent to a Portal that does not say
+	// is how the member empties it, so those go back as they came.
+	sent := func(fields []formItem, values map[string]any, said func(name string) bool) map[string]any {
+		out := map[string]any{}
+		for _, f := range fields {
+			if !f.isField() {
+				continue
+			}
+			v, has := values[f.Name]
+			if !has {
+				continue
+			}
+			if f.Kind == "secret" && valueText(v) == "" && said(f.Name) {
+				continue
+			}
+			out[f.Name] = v
+		}
+		return out
+	}
+	change := func(fields []formItem, values map[string]any) error {
+		for _, f := range p.Fields {
+			if _, known := fieldOf(fields, f.Name); !known {
+				return fmt.Errorf("the connector's form no longer has the field %s: the proposal is out of date", f.Name)
+			}
+			values[f.Name] = f.Value
+			if f.Value == nil {
+				values[f.Name] = ""
+			}
+		}
+		for _, f := range p.Asks {
+			if text := typed[f.Name]; strings.TrimSpace(text) != "" {
+				values[f.Name] = text
+			}
+		}
+		return nil
+	}
+
+	values := map[string]any{}
+	stated := map[string]bool{}
+	for _, it := range form.Items {
+		if it.isField() {
+			values[it.Name] = it.Value
+			stated[it.Name] = it.Set != nil
+		}
+	}
+	rows := map[string][]card{}
+	for _, list := range form.lists() {
+		cards := []card{}
+		for _, row := range list.Rows {
+			cards = append(cards, card{Key: row.Key, Values: sent(list.Fields, row.Values, func(name string) bool { _, ok := row.Set[name]; return ok })})
+		}
+		rows[list.Name] = cards
+	}
+
+	if p.Card == "" {
+		if err := change(form.Items, values); err != nil {
+			return nil, err
+		}
+	} else {
+		at := slices.IndexFunc(form.lists(), func(l formItem) bool { return l.Name == p.List })
+		if at < 0 {
+			return nil, fmt.Errorf("the connector's form no longer has the cards %s: the proposal is out of date", p.List)
+		}
+		list := form.lists()[at]
+		found := slices.IndexFunc(list.Rows, func(c formCard) bool { return c.name() == p.Card })
+		switch {
+		case p.CardDo == "add":
+			if found >= 0 {
+				return nil, fmt.Errorf("there is a card %s now: the proposal is out of date", p.Card)
+			}
+			fresh := map[string]any{}
+			for _, f := range list.Fields {
+				switch {
+				case !f.isField() || f.Kind == "secret":
+				case f.Kind == "toggle":
+					fresh[f.Name] = f.Name == "enabled"
+				case f.Kind == "multiselect":
+					fresh[f.Name] = []string{}
+				default:
+					fresh[f.Name] = ""
+				}
+			}
+			fresh["name"] = p.Card
+			if err := change(list.Fields, fresh); err != nil {
+				return nil, err
+			}
+			rows[list.Name] = append(rows[list.Name], card{Key: map[string]any{}, Values: fresh})
+		case found < 0:
+			return nil, fmt.Errorf("the card %s is no longer there: the proposal is out of date", p.Card)
+		case p.CardDo == "remove":
+			rows[list.Name] = slices.Delete(rows[list.Name], found, found+1)
+		default:
+			if err := change(list.Fields, rows[list.Name][found].Values); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return map[string]any{
+		"values": sent(form.Items, values, func(name string) bool { return stated[name] }),
+		"rows":   rows,
+	}, nil
+}

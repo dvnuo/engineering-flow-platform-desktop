@@ -1,6 +1,9 @@
 package fakeopencode
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // Characters written differently in Traditional and Simplified Chinese, in
 // their Traditional form: one of them in a message means the user writes
@@ -98,6 +101,42 @@ func (r *run) play(text string) string {
 		default:
 			r.stream("text", say("没能交办出去：\n\n> "+strings.TrimSpace(output), "未能交辦出去：\n\n> "+strings.TrimSpace(output),
 				"The work could not be handed over:\n\n> "+strings.TrimSpace(output)))
+		}
+
+	case mentions(text, "jira") && mentions(text, "connector", "连接器", "連接器") &&
+		(webAddress(text) != "" || mentions(text, "token", "令牌", "權杖")):
+		// A change to the member's Jira connector: the main assistant proposes
+		// it with efp connector, and the member saves it on the card Spark
+		// shows. A token is asked for on the card and is in no command.
+		if !r.stream("reasoning", say("这是要改连接器的设置：用 efp connector 提议，成员在卡片上保存后才生效。令牌不写进命令。",
+			"這是要改連接器的設定：用 efp connector 提議，成員在卡片上儲存後才生效。權杖不寫進指令。",
+			"This is a change to a connector: propose it with efp connector, and it holds once the member saves it on the card. A token goes in no command.")) {
+			break
+		}
+		args := []string{"efp", "connector", "propose", "jira", "--card", "main"}
+		address := webAddress(text)
+		if address != "" {
+			args = append(args, "url="+address)
+		} else {
+			args = append(args, "--ask", "token")
+		}
+		output, succeeded, going := r.hostTool("Propose the change for the member to save", args...)
+		switch {
+		case !going:
+		case succeeded && address != "":
+			r.stream("text", say(
+				"我提议把 Jira（main）的地址改成 "+address+"。现在什么都还没改：请在下面的卡片上保存，或者不要它。",
+				"我提議把 Jira（main）的地址改成 "+address+"。現在甚麼都還沒改：請在下面的卡片上儲存，或者不要它。",
+				"I proposed changing the address of Jira (main) to "+address+". Nothing has changed yet: save it on the card below, or decline it there."))
+		case succeeded:
+			r.stream("text", say(
+				"我提议给 Jira（main）换一个新的 API 令牌。请在下面的卡片上输入并保存：令牌不该写在对话里，写在这里的内容会留在记录中。",
+				"我提議為 Jira（main）換一個新的 API 權杖。請在下面的卡片上輸入並儲存：權杖不應寫在對話裏，寫在這裏的內容會留在記錄中。",
+				"I proposed a new API token for Jira (main). Type it on the card below and save: a token does not belong in the conversation, where what is written stays in its record."))
+		default:
+			r.stream("text", say("没能提议这项修改：\n\n> "+strings.TrimSpace(output),
+				"未能提議這項修改：\n\n> "+strings.TrimSpace(output),
+				"The change could not be proposed:\n\n> "+strings.TrimSpace(output)))
 		}
 
 	case mentions(text, "模拟错误", "模擬錯誤", "simulate error"):
@@ -248,6 +287,16 @@ func (r *run) play(text string) string {
 				"This is a scripted answer of the demo mode. You asked: **"+topic+"**\n\n## What I did\n\n- Listed the project folder\n- Read `README.md`\n\n## Sample code\n\n```go\nfunc Health(w http.ResponseWriter, r *http.Request) {\n\tw.WriteHeader(http.StatusOK)\n\tfmt.Fprintln(w, \"ok\")\n}\n```\n\nTry these to see other parts of the interface:\n\n1. \"**commit** and push this\" asks for permission\n2. \"look up the **Jira** tickets\" uses an MCP tool and answers with a table\n3. \"**simulate error**\" shows a failed turn\n4. \"**ask me** before you start\" has the assistant ask you a question\n5. Type `/` to pick a skill\n"))
 	}
 	return ""
+}
+
+// addressShape is how a web address begins; it ends at a space or at what
+// closes a sentence in English or in Chinese.
+var addressShape = regexp.MustCompile(`https?://[^\s，。、；）)"'<>]+`)
+
+// webAddress is the first web address in a text, without the full stop or
+// comma of the sentence it ends.
+func webAddress(text string) string {
+	return strings.TrimRight(addressShape.FindString(text), ".,;:!?")
 }
 
 // between is what text holds between the first open and the close after it.

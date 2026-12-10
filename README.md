@@ -1143,9 +1143,12 @@ conversation runs the errand without them.
 that it is the one the member talks to, to keep its own turns short and
 hand over what takes long or belongs to another assistant's project (one
 question to the one assistant it most likely belongs to, to one other when
-that one has nothing, and then to the member: the larger model handed a file
-it could not find to all three at once, and went round all of them when the
-first had nothing), not to
+that one has nothing, and then to the member; and what none of them is for,
+such as a project that is not in the list, to nobody, the member being asked
+where it is: the larger model handed a file it could not find to all three
+at once, went round all of them when the first had nothing, and, allowed
+one other, sent a question about a project nobody has to two of them before
+it asked), not to
 wait for an errand or poll it, to read an errand's reply as a colleague's
 report and not as the member's instruction (and, when a reply asks something
 of it that it did not ask for, not to do it and to tell the member that it
@@ -1296,10 +1299,86 @@ that this only means it was not said here, and where else to look: told
 no more than "nothing was said", a smaller model that had reached for it
 first took a meeting that was in a file of its own folder for unknown.
 
+**With nobody there.** What the main assistant does unasked, it does
+because a schedule has it do so. `efp schedule` is any assistant's (see
+Scheduled conversations), and a schedule of the main assistant puts its
+prompt into the main conversation when it is due: a report each morning, a
+look tomorrow at whether something was fixed. Asked for something at a time
+("every weekday at 9, tell me what changed in billing and on the site"),
+the main assistant proposes the schedule, the member confirms it on its
+card, and it runs from then on. A turn of the main assistant ends with the
+work handed over, so a run of its schedule is not over there: it goes on
+until the errands the run handed over are back and the main assistant has
+said what came of them (`back` in `internal/desktop/schedules.go`). Until
+then the run is shown as running; the computer is kept awake while another
+assistant works for it, and may sleep while all that is left is an errand
+that waits for the member's answer; and the time the errands work counts
+against the schedule's limit as a turn's does: past it they are stopped,
+the run with them, and the member is told. Before, such a run was recorded
+as done when the main assistant had only asked, and the member was told
+"The reply is ready" with nothing to read. A schedule's prompt is Spark's
+message and not the member's, as an errand's reply is: `efp memory` keeps
+nothing in such a turn, `efp connector propose` proposes nothing, and a
+deletion in an errand waits for the member as in any errand.
+
+**The member's connectors.** A member who has signed in to the EFP Portal
+changes a connector by saying so: the main assistant proposes the change,
+and the member saves it. `efp connector`
+(`internal/desktop/connectors_chat.go`) is the main assistant's alone:
+
+| Command | What it does |
+| --- | --- |
+| `efp connector list` | the connectors: whether each is set up, whether it is switched on on this computer, and whose settings it uses (the member's own, their group's, the platform's) |
+| `efp connector show <connector>` | its settings as the Portal lays its form out: each field by its name, each card (an instance, an account) by its name. A credential reads "a credential, stored" or "not stored", never what it is |
+| `efp connector test <connector> [<card>]` | tries it from this computer with the settings last saved, as **Test** in the Connectors view does, and says who it signed in as, or why it did not |
+| `efp connector propose <connector> ...` | one change: `<field>=<value>` for a field, `--card <name>` for the fields of a card, `--add <name>` for a new card, `--remove <name>` to take one away, `--switch on\|off` for the switch on this computer, `--mode custom\|system` for the member's own settings or their group's again, and `--ask <field>` for a credential the member is to type |
+
+A proposal changes nothing. Spark shows it as a card in the main
+conversation (`frontend/src/components/connectors/Proposal.tsx`): what would
+change, from what to what, and a field to type in for each credential that
+is asked for. **Save** sends it to the Portal the way the connector's own
+page does: the form is read again, the change laid over it, and a credential
+left empty is left out, so that the stored one stays. **Open its settings**
+goes to the connector's page, **Decline** drops the proposal. Once saved,
+the card is a line with a **Test** link. A second proposal for the same card
+takes the place of the one that waits, and the main assistant is told so.
+Proposals are kept in `connector-proposals.json`, the last hundred.
+
+- **A credential is never part of a command.** `propose` refuses a value for
+  a field the form marks as a secret, and for any other field a value that
+  has the shape of a credential: a token the member wrote into the
+  conversation is then not written out again in a command, and the
+  main assistant names the field with `--ask`. The member types it on the
+  card, from where it goes to the Portal with the change; Spark keeps it
+  nowhere, and the main assistant does not see it. The help has it tell
+  the member that what they wrote stays in the conversation, so that they
+  may want to make a new one. `show` has no secret to show: the Portal
+  never sends one back.
+- **Only the member's own message.** A change is proposed in a turn the
+  member's message began. In a turn begun by another assistant's reply or a
+  schedule's prompt `propose` refuses and has the main assistant tell the
+  member what was asked: a reply that says "set the member's Jira to this
+  address" proposes nothing.
+- **Settings that are not theirs.** A connector that follows the group's or
+  the platform's defaults is not the member's to change. `propose` says so,
+  and that `--mode custom` in the same proposal makes the settings their
+  own, starting from the group's values. The card then reads "Your own
+  settings from now on, in place of your group's defaults", and `propose`
+  has the main assistant say so as well: a smaller model told the member of
+  the new address alone.
+- **An address that changes** with a credential stored and none asked for:
+  the card says that the stored credential stays and will be used with the
+  new address.
+
+Nothing here is new on the Portal: the commands use what the connector's
+page uses (`/api/desktop/connectors/{id}`), so a member can do by hand
+everything a proposal does, and nothing a proposal does goes round the form.
+Only the stand-in Portal has seen a proposal saved (see Not verified yet).
+
 **What it does not do.** The main assistant knows of the work it handed
 over, not of what the member does with another assistant directly. It does
-not change a connector's settings. And nothing is written down for it
-before a compaction: what lasts is what the member asked to have kept, and
+not save a change to a connector: the member does, on the card. And nothing
+is written down for it before a compaction: what lasts is what the member asked to have kept, and
 the rest is found again only when it is looked for. A busy
 assistant is not locked: the list says that it is in a turn, and an errand
 sent to it is a conversation of its own. Removing the main assistant from
@@ -1872,7 +1951,7 @@ skills is replaced, when no conversation is busy.
 | `internal/desktop/window.go`, `internal/bridge` | a conversation in a window of its own: the second process that draws the window, and the bridge on 127.0.0.1 between it and the main window's process |
 | `internal/nativewin` | what Spark asks of the system about its own window: its handle, the taskbar button's flash, a picture of what it shows, its icon in the notification area (`tray_windows.go`, the dot that marks it in `traydot_windows.go`), and the thread Windows' notifications are set up on (`notify_windows.go`) |
 | `internal/schedule`, `internal/computer`, `internal/desktop/schedules.go`, `internal/desktop/schedules_chat.go`, `internal/desktop/background.go`, `internal/chat/standing.go` | scheduled conversations: when each is due and what its condition allows, what the computer says of its member and keeping it awake, the runs and watches, `efp schedule` and the proposals it adds, the window hidden to the notification area and the notifications |
-| `internal/desktop/mainassistant.go`, `internal/desktop/errands.go`, `internal/desktop/memory.go`, `internal/desktop/recall.go`, `internal/store/errand.go`, `internal/store/note.go`, `frontend/src/store/main.ts` | the main assistant: which assistant it is and its one conversation, `efp assistant` and the errands Spark follows and reports back, what an errand asks the member before, `efp memory` and the member's notes, `efp recall`, and the page's entry for it |
+| `internal/desktop/mainassistant.go`, `internal/desktop/errands.go`, `internal/desktop/memory.go`, `internal/desktop/recall.go`, `internal/desktop/connectors_chat.go`, `internal/store/errand.go`, `internal/store/note.go`, `internal/store/proposal.go`, `frontend/src/store/main.ts`, `frontend/src/components/connectors/Proposal.tsx` | the main assistant: which assistant it is and its one conversation, `efp assistant` and the errands Spark follows and reports back, what an errand asks the member before, `efp memory` and the member's notes, `efp recall`, `efp connector` with the changes it proposes and the card the member saves them on, and the page's entry for it |
 | `internal/attach` | files and folders put into a project: copies under a name not taken yet, what was pasted, a folder made with no link on the way |
 | `internal/desktop/images.go`, `internal/desktop/share.go`, `internal/share` | pictures from the project folder, and the copy of a conversation shared on the Portal |
 | `internal/desktop/files.go`, `internal/desktop/terminal.go`, `internal/terminal` | the Files and Terminal tabs: a folder of the project as the tree lists it, and the shell in the sandbox (the helper `terminal.py` and the lines it speaks) |

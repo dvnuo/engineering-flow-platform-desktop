@@ -22,7 +22,7 @@
 
 import type {
   AgentChoice, AgentView, Api, AppCard, AppDraft, AppList, AppOpening, AppRelease, AppTask, AppVisibility, Attachment,
-  ConnectorForm, Environment, Errand, FormField, FormItem, FormRows, FormValue, MainView, ManagedApp, ManagedView, McpServer, Message, Note, Part,
+  ConnectorForm, ConnectorProposal, Environment, Errand, FormField, FormItem, FormRows, FormValue, MainView, ManagedApp, ManagedView, McpServer, Message, Note, Part,
   Permission, Published, PublishReady, PublishStep, QuestionRequest, SearchHit, SearchResult, Session,
   Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState, WindowTarget,
 } from '../api';
@@ -509,6 +509,22 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
           ? `我把这件事交给了 **${to}**（交办 ${errand.id}）。它做完后，结果会回到这个对话里。`
           : `I handed this to **${to}** (errand ${errand.id}). Its result comes back into this conversation when it is done.`);
       }
+    }
+  } else if (lead && /jira/i.test(text) && /(https?:\/\/[^\s，。)）]+)|token|令牌/i.test(text)) {
+    // A change to a connector: efp connector proposes it, and the member saves it on the card under this turn.
+    // A token the member wrote is in no command: its field is asked for, and they type it on the card.
+    const address = (/https?:\/\/[^\s，。)）]+/.exec(text)?.[0] ?? '').replace(/[.,;:]+$/, '');
+    await stream('reasoning', zh ? '这是改连接器的设置：先看它现在是什么，再用 efp connector propose 提议，成员在卡片上保存。令牌不能写进命令。' : 'This changes a connector: look at how it is set, then propose with efp connector, which the member saves on its card. A token is never part of a command.');
+    const card = String(mockForms.jira?.own.rows.jira?.[0]?.values.name ?? 'main');
+    await tool('bash', 'efp connector show jira', `Jira (jira): ready; the member's own settings\n  jira_enabled = true  (Enabled)\n  cards (Instance), 1:\n    card ${card}\n      url = ${String(mockForms.jira?.own.rows.jira?.[0]?.values.url ?? '')}  (URL)\n      token: a credential, stored  (API token)\n`);
+    const proposed = proposeJiraInDemo(agent, sessionId, address);
+    await tool('bash', address ? `efp connector propose jira --card ${card} url=${address}` : `efp connector propose jira --card ${card} --ask token`,
+      `Proposed (${proposed?.id ?? ''}): Jira: in the card ${card}, ${address ? `URL to "${address}"` : 'a new API token that the member types'}.\n`
+      + 'Nothing has changed: the member saves it on the card Spark shows in this conversation, or turns it down there. Tell them that in one sentence; do not propose it again.\n');
+    if (!c.stop) {
+      await stream('text', address
+        ? (zh ? `我提议把 Jira（${card}）的地址改成 ${address}。还没有改：请在下面的卡片上保存。已保存的令牌会用于新地址。` : `I proposed changing the address of Jira (${card}) to ${address}. Nothing has changed yet: save it on the card below. The stored token would be used with the new address.`)
+        : (zh ? `我提议给 Jira（${card}）换一个新的 API Token。请在下面的卡片上输入并保存：令牌不要写在对话里，写在这里的会留在对话记录中。` : `I proposed a new API token for Jira (${card}). Type it on the card below and save: a token does not belong in the conversation, where what is written stays in its record.`));
     }
   } else if (/每天|每日|every (morning|day)/i.test(text) && !/由定时任务|由定時任務|sent by the schedule/i.test(text)) {
     // Something to do every day: efp schedule proposes it, and the card under this turn confirms it.
@@ -1008,6 +1024,30 @@ async function publishMock(draftId: string, visibility: AppVisibility | ''): Pro
 
 // --- a connector's settings, changed from the app: the forms the Portal lays out ---
 
+// The changes the main assistant proposed (efp connector propose): each waits
+// for the member on its card in the main conversation.
+let proposals: ConnectorProposal[] = [];
+
+/** A change to the first Jira card, as the main assistant proposes one: a new address, or a new token to type. */
+function proposeJiraInDemo(agent: string, session: string, address: string): ConnectorProposal | null {
+  const card = mockForms.jira?.own.rows.jira?.[0];
+  if (!card) return null;
+  const name = String(card.values.name ?? '');
+  const p: ConnectorProposal = {
+    id: id('c'), agent, session, connector: 'jira', title: 'Jira', made: new Date().toISOString(), list: 'jira', card: name,
+    state: 'proposed', test: 'jira',
+  };
+  if (address) {
+    p.fields = [{ name: 'url', label: 'URL', kind: 'text', was: String(card.values.url ?? ''), to: address }];
+    p.keepsSecret = String(card.values.token ?? '').trim() !== '';
+  } else {
+    p.asks = [{ name: 'token', label: 'API Token', kind: 'secret', was: '', to: '', stored: String(card.values.token ?? '').trim() !== '' }];
+  }
+  proposals = [...proposals.filter((o) => !(o.state === 'proposed' && o.connector === 'jira' && o.card === name)), p];
+  emit('connectors:proposals', proposals);
+  return p;
+}
+
 function describeMock(id: string): ConnectorForm {
   const f = mockForms[id];
   const shown = f.managed && f.mode === 'system' ? f.group : f.own;
@@ -1170,6 +1210,28 @@ const mock: Api = {
     f.mode = mode;
     mockConnectorChanged(id);
     return { level: 'success', message: 'Done.', connector: describeMock(id) };
+  },
+  async ListConnectorProposals() { return proposals; },
+  async SaveConnectorProposal(proposal, typed) {
+    await sleep(700);
+    const p = proposals.find((o) => o.id === proposal);
+    if (!p || p.state !== 'proposed') throw 'that proposal is answered already, or gone';
+    const f = mockForms[p.connector];
+    const card = (f?.own.rows[p.list ?? ''] ?? []).find((c) => String(c.values.name ?? '') === p.card);
+    if (!f || !card) throw `the card ${p.card} is no longer there: the proposal is out of date`;
+    for (const x of p.fields ?? []) card.values[x.name] = x.to;
+    // What the member typed on the card: kept by the Portal, and nowhere in the proposal.
+    for (const x of p.asks ?? []) if ((typed[x.name] ?? '').trim()) card.values[x.name] = typed[x.name];
+    card.key = { name: String(card.values.name ?? ''), url: String(card.values.url ?? '') };
+    mockConnectorChanged(p.connector);
+    const saved: ConnectorProposal = { ...p, state: 'saved', message: 'Saved.', ended: new Date().toISOString() };
+    proposals = proposals.map((o) => (o.id === proposal ? saved : o));
+    emit('connectors:proposals', proposals);
+    return saved;
+  },
+  async DeclineConnectorProposal(proposal) {
+    proposals = proposals.map((o) => (o.id === proposal && o.state === 'proposed' ? { ...o, state: 'declined', ended: new Date().toISOString() } : o));
+    emit('connectors:proposals', proposals);
   },
   async TestConnectorCard(id, instance) {
     await sleep(900);

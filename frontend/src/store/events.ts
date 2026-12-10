@@ -1,7 +1,7 @@
 // What the Go side tells the page, and where each event goes.
 
 import {
-  on, type AgentChoice, type AgentStatus, type AgentView, type BrowserProfile, type BrowserState, type ChatError, type Errand, type KitStatus, type Note,
+  on, type AgentChoice, type AgentStatus, type AgentView, type BrowserProfile, type BrowserState, type ChatError, type ConnectorProposal, type Errand, type KitStatus, type Note,
   type MainView, type MessageUpdate, type PermissionRequest, type PermissionResolved, type PublishStep, type QuestionAsked,
   type QuestionResolved, type ScheduledAppView, type ScheduleList, type SearchIndexed, type SessionStatus, type SessionUpdate, type ToolsStatus,
   type Transcript, type UpdateState, type WindowsOpen,
@@ -9,7 +9,7 @@ import {
 import { choose, onAgentStatus } from './agents';
 import { onPublishStep } from './apps';
 import { applyTranscript, onIndexed, onMessage, onStatus, putSession } from './chats';
-import { putTools } from './connectors';
+import { putProposals, putTools } from './connectors';
 import { agentOf, chatOf, set, state, updateChat } from './core';
 import { onMain, putErrands, putNotes } from './main';
 import { dropFromOrder } from './order';
@@ -81,6 +81,7 @@ export function wire() {
   on<QuestionResolved>('chat:question-resolved', onQuestionResolved);
   on<KitStatus>('agent:kit', onKit);
   on<ToolsStatus>('tools:status', putTools);
+  on<ConnectorProposal[]>('connectors:proposals', putProposals);
   on<UpdateState>('update:state', onUpdate);
   on<WindowsOpen>('windows:changed', onWindows);
   on<PublishStep>('apps:publish', onPublishStep);

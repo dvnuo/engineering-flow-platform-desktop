@@ -75,6 +75,53 @@ export interface CardTest {
   hint?: string;
 }
 
+/** One field of a connector's form in a change the main assistant proposed. */
+export interface ProposedField {
+  name: string;
+  /** As the Portal's form names it. */
+  label: string;
+  kind: FormField['kind'];
+  /** How the field reads before and after. A credential has neither. */
+  was: string;
+  to: string;
+  /** A credential is stored now. */
+  stored?: boolean;
+}
+
+/**
+ * A change to a connector that the main assistant proposed from the conversation
+ * (efp connector propose): nothing changes until the member saves it on its card.
+ * It is about the connector's own fields, or about one card of it.
+ */
+export interface ConnectorProposal {
+  id: string;
+  agent: string;
+  /** The conversation it was proposed in. */
+  session: string;
+  connector: string;
+  title: string;
+  made: string;
+  /** Whose settings the connector uses from now on. */
+  mode?: 'custom' | 'system';
+  /** The connector's switch on this computer. */
+  switch?: 'on' | 'off';
+  list?: string;
+  /** The card's name; none for the connector's own fields. */
+  card?: string;
+  cardDo?: 'add' | 'remove';
+  fields?: ProposedField[];
+  /** The credentials the member types on the card: they are in no command and in no conversation. */
+  asks?: ProposedField[];
+  /** An address changes and the credential stored with it stays. */
+  keepsSecret?: boolean;
+  state: 'proposed' | 'saved' | 'declined';
+  /** What the Portal said of the save. */
+  message?: string;
+  ended?: string;
+  /** How the connector is tried on this computer: not at all (''), 'whole', or card by card. */
+  test: string;
+}
+
 export interface McpServer {
   name: string;
   /** connected, disabled, failed, needs_auth or needs_client_registration. */
