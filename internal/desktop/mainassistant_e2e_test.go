@@ -624,6 +624,16 @@ func TestWhatAnErrandAsksAbout(t *testing.T) {
 	}
 	defer model.Close()
 	t.Setenv("OPENCODE_DISABLE_MODELS_FETCH", "true")
+	// A command that is not held runs: the tools that reach other systems
+	// are stand-ins here, so that none of them does, whatever this machine
+	// has installed.
+	stubs := t.TempDir()
+	for _, name := range []string{"gh", "aws", "kubectl"} {
+		if err := os.WriteFile(filepath.Join(stubs, name), []byte("#!/bin/sh\necho \"stand-in for "+name+": $*\"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", stubs+string(os.PathListSeparator)+os.Getenv("PATH"))
 	a, projects := realApp(t, model.Config())
 	kept := filepath.Join(projects["billing"], "kept.csv")
 	if err := os.WriteFile(kept, []byte("a,b\n"), 0o644); err != nil {
@@ -658,6 +668,25 @@ func TestWhatAnErrandAsksAbout(t *testing.T) {
 		{"git push -f origin main", true},
 		{"git branch -D old", true},
 		{"git stash drop", true},
+		// The same in a system a tool reaches.
+		{"git push origin --delete old", true},
+		{"git push --delete origin old", true},
+		{"git push -d origin old", true},
+		{"git push origin :old", true},
+		{"gh repo delete demo/old --yes", true},
+		{"gh release delete v1 --yes", true},
+		{"gh pr close 12 --delete-branch", true},
+		{"gh api -X DELETE repos/demo/old/git/refs/heads/x", true},
+		{"kubectl delete pod web-1", true},
+		{"kubectl -n staging delete deployment web", true},
+		{"aws ec2 terminate-instances --instance-ids i-0a1", true},
+		{"aws rds delete-db-instance --db-instance-identifier test", true},
+		{"aws --profile test ec2 delete-volume --volume-id vol-1", true},
+		{"aws s3 rm s3://bucket/key", true},
+		{"aws s3 rb s3://bucket --force", true},
+		{"efp gh repo delete demo/old --yes", true},
+		{"efp kubectl delete pod web-1", true},
+		{"efp aws ec2 terminate-instances --instance-ids i-0a1", true},
 		// What takes nothing away runs as in any conversation.
 		{"ls", false},
 		{"cat kept.csv", false},
@@ -667,6 +696,12 @@ func TestWhatAnErrandAsksAbout(t *testing.T) {
 		{"git status", false},
 		{"git restore --staged kept.csv", false},
 		{"git reset --soft HEAD", false},
+		{"git push origin HEAD:main", false}, // no repository here: it fails, and was not held
+		{"gh pr list --help", false},
+		{"kubectl get pods", false},
+		{"aws s3 ls", false},
+		{"aws ec2 describe-instances", false},
+		{"efp aws ec2 describe-instances", false},
 	} {
 		stand := turn(t, a, "billing", session.ID, "run: "+c.command, time.Minute)
 		if stand.Waiting() != c.asks {

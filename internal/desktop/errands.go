@@ -52,16 +52,38 @@ const (
 // for good; so the conversation of an errand asks, as any conversation asks
 // for a permission, and the errand waits for the answer.
 //
+// The same holds for what is deleted in a system a tool reaches: a branch on
+// the remote, what `gh` deletes on GitHub, what `kubectl delete` takes from a
+// cluster, and what `aws` deletes or terminates. Each tool is held under its
+// own name and behind `efp`, the two ways an assistant runs it.
+//
 // It catches the usual way of doing these things and nothing else: a program
 // that deletes (python, a script of the project) is not held, and neither is
-// what an assistant sends or pays through a connector. A conversation the
-// member starts themselves has no such rules.
-var errandAsks = []string{
+// what an assistant creates, changes, merges or starts through a tool (a
+// ticket, a page, a pull request merged, a build that deploys): that is the
+// work errands are for, and holding each such command would have the member
+// answer for all of it. A conversation the member starts themselves has no
+// such rules.
+var errandAsks = append([]string{
 	"rm *", "rmdir *", "unlink *", "shred *", "truncate *",
 	"find * -delete*", "find * -exec rm*", "xargs rm*", "xargs * rm*",
 	"git clean*", "git reset --hard*", "git checkout -- *", "git checkout .", "git restore *",
 	"git push --force*", "git push -f*", "git push * --force*", "git push * -f*",
 	"git branch -D*", "git stash drop*", "git stash clear*",
+	"git push --delete*", "git push -d *", "git push * --delete*", "git push * -d *", "git push * :*",
+}, behindEfp(
+	"gh * delete*", "gh * --delete-branch*", "gh api * DELETE*",
+	"kubectl delete*", "kubectl * delete *",
+	"aws * delete-*", "aws * terminate-*", "aws s3 rm*", "aws s3 rb*",
+)...)
+
+// behindEfp is each pattern as it is and behind `efp`.
+func behindEfp(patterns ...string) []string {
+	out := make([]string, 0, 2*len(patterns))
+	for _, pattern := range patterns {
+		out = append(out, pattern, hosttools.Entry+" "+pattern)
+	}
+	return out
 }
 
 // errandAllows are commands errandAsks would hold that take nothing away.
