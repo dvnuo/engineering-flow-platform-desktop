@@ -967,6 +967,11 @@ func (a *App) ListConnectorProposals() []ConnectorProposalView {
 
 // DeclineConnectorProposal turns a proposed change down.
 func (a *App) DeclineConnectorProposal(id string) error {
+	release, claimed := a.answerProposal(id)
+	if !claimed {
+		return errProposalAnswering
+	}
+	defer release()
 	_, ok, err := a.data().UpdateConnectorProposal(id, func(p *store.ConnectorProposal) bool {
 		if p.State != store.ProposalWaiting {
 			return false
@@ -985,6 +990,11 @@ func (a *App) DeclineConnectorProposal(id string) error {
 // it on its card: typed are the credentials they typed there, by field name.
 // They go to the Portal with the change and are kept nowhere else.
 func (a *App) SaveConnectorProposal(id string, typed map[string]string) (ConnectorProposalView, error) {
+	release, claimed := a.answerProposal(id)
+	if !claimed {
+		return ConnectorProposalView{}, errProposalAnswering
+	}
+	defer release()
 	p, ok := a.data().ConnectorProposal(id)
 	if !ok || p.State != store.ProposalWaiting {
 		return ConnectorProposalView{}, errors.New("that proposal is answered already, or gone")

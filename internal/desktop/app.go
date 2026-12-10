@@ -44,6 +44,7 @@ type App struct {
 	demoGitHubAPI string             // and the stand-in GitHub its apps are published to
 
 	publishing map[string]bool // the apps being published now, by draft (under mu); see appmake.go
+	answering  sync.Map        // the proposed changes to a connector being saved or declined now, by id; see connectors_answer.go
 
 	update    *selfupdate.Updater // the app's own builds; see update.go
 	tooOldFor string              // the Portal that refused this version, once it was looked into
