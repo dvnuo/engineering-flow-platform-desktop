@@ -1120,8 +1120,9 @@ function ErrandWaits({ errand }: { errand: Errand }) {
       </div>
       <div className="permission-text">{t('errandWaitsFor', { title: errand.title })}</div>
       {chat.permissions.map((p) => (
-        <div key={p.id} className="errand-ask">
-          <pre className="permission-detail">{p.detail || p.patterns.join('\n')}</pre>
+        <div key={p.id} className="errand-ask" data-permission={p.id}>
+          <div className="errand-ask-tool"><span className="permission-tool">{p.tool}</span></div>
+          <PermissionAsked permission={p} />
           <div className="permission-actions">
             <button type="button" className="btn primary" disabled={!!sent} onClick={() => answer(p.id, 'once')}>{t('permOnce')}</button>
             <button type="button" className="btn ghost" disabled={!!sent} onClick={() => answer(p.id, 'reject')}>{t('permReject')}</button>
@@ -1136,11 +1137,19 @@ function ErrandWaits({ errand }: { errand: Errand }) {
   );
 }
 
+/** What a permission asks for: the change it would make, or else the command or the file. */
+function PermissionAsked({ permission }: { permission: Permission }) {
+  const detail = permission.detail || permission.patterns.join('\n');
+  if (permission.diff) {
+    return <div className="permission-diff"><DiffView text={permission.diff} title={permission.detail || permission.patterns.join(', ')} /></div>;
+  }
+  return detail ? <pre className="permission-detail">{detail}</pre> : null;
+}
+
 function PermissionCard({ permission }: { permission: Permission }) {
   const t = useT();
   const [sent, setSent] = useState('');
   const allow = useRef<HTMLButtonElement>(null);
-  const detail = permission.detail || permission.patterns.join('\n');
   const answer = (response: 'once' | 'always' | 'reject') => {
     setSent(response);
     void replyPermission(permission.id, response).finally(() => setSent(''));
@@ -1159,11 +1168,7 @@ function PermissionCard({ permission }: { permission: Permission }) {
         <span className="permission-tool">{permission.tool}</span>
       </div>
       <div className="permission-text">{t('permBody')}</div>
-      {permission.diff ? (
-        <div className="permission-diff"><DiffView text={permission.diff} title={permission.detail || permission.patterns.join(', ')} /></div>
-      ) : (
-        detail && <pre className="permission-detail">{detail}</pre>
-      )}
+      <PermissionAsked permission={permission} />
       <div
         className="permission-actions"
         // A press on a button leaves the keys where they are: the key shown in

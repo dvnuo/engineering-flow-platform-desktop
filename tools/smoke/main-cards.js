@@ -114,6 +114,26 @@
       expect(adds.length === 1 && adds[0][0] === '以后发票都寄到财务部' && !one('.note-write textarea'), 'notekeys: an Enter of its own keeps the note and closes the field',
         JSON.stringify({ calls: adds.map((a) => a[0]) }));
     },
+
+    // An errand that waits for a permission is answered from the main
+    // conversation: its card there shows what kind of request it is and the
+    // change itself, as the errand's own conversation does, before Allow once.
+    async errandask() {
+      await until('the main assistant to connect', ready);
+      const answers = tap('ReplyPermission');
+      await say('Hand this over: change the port');
+      const ask = await until('the errand to ask before it changes a file', () => one('.thread .errand-waits .errand-ask'), 60000);
+      await until('its change to be read', () => ask.querySelector('.permission-diff, .permission-detail'));
+      const diff = ask.querySelector('.permission-diff');
+      const seen = JSON.stringify({ tool: ask.querySelector('.permission-tool')?.textContent ?? '', diff: !!diff, text: ask.textContent.slice(0, 160) });
+      expect(ask.querySelector('.permission-tool')?.textContent === 'edit', 'errandask: the card says it is an edit', seen);
+      expect(!!diff && /9090/.test(diff.textContent) && /8080/.test(diff.textContent) && /config\.go/.test(diff.textContent), 'errandask: the card shows the change, from 8080 to 9090, and its file', seen);
+      const buttons = [...ask.querySelectorAll('.permission-actions button')].map((b) => b.textContent.trim());
+      expect(JSON.stringify(buttons) === JSON.stringify([words('permOnce'), words('permReject')]), 'errandask: Allow once and Reject, as before', JSON.stringify(buttons));
+      ask.querySelector('.permission-actions .btn.primary').click();
+      await until('the card to go', () => !one('.thread .errand-waits'), 20000);
+      expect(answers.length === 1 && answers[0][2] === 'once', 'errandask: Allow once answers the errand\'s request once', JSON.stringify(answers));
+    },
   };
 
   const picked = window.mainChecks ?? Object.keys(checks);
