@@ -202,7 +202,7 @@ const FIND_ROOM = 46;
  * turns. A card comes once the turn that proposed it is over; from then on a
  * turn that begins (the member's next message, an errand's outcome, a
  * schedule's run) leaves it where it is, with what was typed in it and a save
- * on its way.
+ * on its way; Save and Decline wait for that turn to end.
  */
 const cardsShown = new Set<string>();
 
@@ -480,7 +480,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
           {!chat.busy && proposals.map((s) => (s.proposed ? <ProposalCard key={s.id} schedule={s} /> : <ScheduleNote key={s.id} schedule={s} />))}
           {/* And a change to a connector that it proposed here; its card, once shown, stays while a turn runs. */}
           {changes.map((c) => (c.state === 'proposed'
-            ? (!chat.busy || cardsShown.has(c.id)) && <ConnectorProposalCard key={c.id} proposal={c} />
+            ? (!chat.busy || cardsShown.has(c.id)) && <ConnectorProposalCard key={c.id} proposal={c} turn={chat.busy} />
             : !chat.busy && <ConnectorNote key={c.id} proposal={c} />))}
           {(chat.busy || shown.length > 0) && (
             <Presence chat={chat} lastPart={lastPart} agent={agent} quiet={writing} wentWrong={wentWrong} stopped={stopped} />

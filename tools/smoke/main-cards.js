@@ -197,6 +197,40 @@
         JSON.stringify(saves.map((a) => a[1])));
     },
 
+    // A card shown before a turn stays through it, but is answered once the
+    // turn is over: the turn may propose the same card again in its place
+    // (here the member's next message asks for another address), and a Save
+    // pressed meanwhile would carry out a change the main assistant is told is
+    // gone. The member presses Save and Decline all through the turn.
+    async cardanswer() {
+      await until('the main assistant to connect', ready);
+      await say('Change my Jira address to https://jira.a.example');
+      const first = (await until('the card of the change', () => one('.thread [data-connector-proposal]'))).getAttribute('data-connector-proposal');
+      const saves = tap('SaveConnectorProposal');
+      const declines = tap('DeclineConnectorProposal');
+      const seen = [];
+      const press = setInterval(() => {
+        const shown = chat()?.busy && one(`.thread [data-connector-proposal="${first}"]`);
+        if (!shown) return;
+        const save = shown.querySelector('[data-action="conn-proposal-save"]');
+        const decline = shown.querySelector('[data-action="conn-proposal-decline"]');
+        seen.push({ save: !save.disabled, decline: !decline.disabled });
+        save.click();
+        decline.click();
+      }, 20);
+      void store.send('Change my Jira address to https://jira.b.example instead');
+      await until('the turn to begin', () => chat().busy);
+      await until('the turn to end', idle);
+      clearInterval(press);
+      expect(seen.length > 0 && seen.every((x) => !x.save && !x.decline), 'cardanswer: while a turn runs, the card that stays offers neither Save nor Decline',
+        `${seen.length} looks, ${seen.filter((x) => x.save || x.decline).length} with one offered`);
+      expect(saves.length === 0 && declines.length === 0, 'cardanswer: nothing is saved or declined while the turn runs', JSON.stringify({ saves: saves.length, declines: declines.length }));
+      const next = await until('the card proposed in its place', () => one('.thread [data-connector-proposal]'), 10000).catch(() => null);
+      expect(!!next && next.getAttribute('data-connector-proposal') !== first && /jira\.b\.example/.test(next.textContent)
+        && !next.querySelector('[data-action="conn-proposal-save"]').disabled && !next.querySelector('[data-action="conn-proposal-decline"]').disabled,
+      'cardanswer: after the turn, the card proposed in its place can be saved or declined', next?.textContent.slice(0, 120));
+    },
+
     // The main conversation in a window of its own (a page loaded with
     // ?window=opencode-lor-work&title=Explain%20the%20retry%20middleware&lang=en,
     // whose conversation this check makes the main one): the card of a change

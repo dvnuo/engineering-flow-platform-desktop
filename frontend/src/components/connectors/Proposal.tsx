@@ -95,12 +95,18 @@ export function ConnectorNote({ proposal: p }: { proposal: ConnectorProposal }) 
   );
 }
 
-export function ConnectorProposalCard({ proposal: p }: { proposal: ConnectorProposal }) {
+/**
+ * A proposed change's card. turn: a turn runs in the conversation. The card
+ * stays through it and can be typed in, but is answered once it is over: the
+ * turn may propose the same card again, in place of this one.
+ */
+export function ConnectorProposalCard({ proposal: p, turn }: { proposal: ConnectorProposal; turn: boolean }) {
   const t = useT();
   const single = useStore((s) => s.single !== null);
   const [busy, setBusy] = useState('');
   const [typed, setTyped] = useState<Record<string, string>>({});
   const asks = p.asks ?? [];
+  const answerable = !busy && !turn;
   const act = async (what: string, run: () => Promise<unknown>) => {
     setBusy(what);
     await run();
@@ -130,7 +136,7 @@ export function ConnectorProposalCard({ proposal: p }: { proposal: ConnectorProp
       {asks.length > 0 && <div className="proposal-hint">{t('connProposalSecretAbout')}</div>}
       <div className="permission-actions">
         <button
-          type="button" className="btn primary" data-action="conn-proposal-save" disabled={!!busy}
+          type="button" className="btn primary" data-action="conn-proposal-save" disabled={!answerable}
           onClick={() => void act('save', () => saveProposal(p.id, typed))}
         >
           {t('connProposalSave')}
@@ -142,7 +148,7 @@ export function ConnectorProposalCard({ proposal: p }: { proposal: ConnectorProp
         )}
         {busy && <Spinner />}
         <span className="grow" />
-        <button type="button" className="btn ghost" data-action="conn-proposal-decline" disabled={!!busy} onClick={() => void act('decline', () => declineProposal(p.id))}>
+        <button type="button" className="btn ghost" data-action="conn-proposal-decline" disabled={!answerable} onClick={() => void act('decline', () => declineProposal(p.id))}>
           {t('proposalDecline')}
         </button>
       </div>
