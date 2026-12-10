@@ -173,7 +173,33 @@ func WriteCommands(folder string, commands []Command, notes ...string) error {
 			text += note + "\n"
 		}
 	}
-	return os.WriteFile(filepath.Join(folder, ToolsFile), []byte(text), 0o644)
+	return replaceFile(filepath.Join(folder, ToolsFile), []byte(text))
+}
+
+// replaceFile puts data in place of the file at path whole: the agent's
+// server reads the tools' file at any moment, and a file written in place is
+// empty or cut short while it is written. Where the system will not replace
+// a file that is open (Windows can refuse), it is written in place.
+func replaceFile(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return os.WriteFile(path, data, 0o644)
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Chmod(0o644)
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+		return os.WriteFile(path, data, 0o644)
+	}
+	return nil
 }
 
 func writeScript(path, text string) error {
