@@ -93,7 +93,9 @@ go tool wails build -ldflags "-X main.PortalURL=https://portal.example"
 
 The model a main assistant works with is named the same way
 (`-X main.MainModel=google-vertex/gemini-3.7-pro`, the pipeline's
-`DESKTOP_MAIN_MODEL`; see The main assistant, Its model).
+`DESKTOP_MAIN_MODEL`); a build that names none has GPT-6.1 Sol, and
+`-X main.MainModel=none` has the platform's default (see The main
+assistant, Its model).
 
 The frontend comes first because the app embeds `frontend\dist`. Behind a
 company proxy, point `GOPROXY` and npm's `registry` at it; every Go module,
@@ -1195,24 +1197,36 @@ does. OpenCode reads that file again on
 every turn, so the note comes and goes with the mark, without a restart.
 
 **Its model.** A main assistant works with a larger model than the
-platform's default, when the build says which that is: the pipeline's
-`DESKTOP_MAIN_MODEL` (`-X main.MainModel=...`; `MainModel` in
-`internal/desktop/mainmodel.go`) names a model as the model menu has it,
-`provider/model`, or several with commas between them, of which the first
-one the assistant's sandbox offers is taken, so that sandboxes of two
-generations each find theirs. While the member has picked no model for the
-main assistant, that one is its default: the menu's first entry ("Default
+platform's default: GPT-6.1 Sol (`DefaultMainModel` in
+`internal/desktop/mainmodel.go`), unless the build names another. The
+pipeline's `DESKTOP_MAIN_MODEL` (`-X main.MainModel=...`) names a model as
+the model menu has it, `provider/model`, or by the model alone
+(`gpt-6.1-sol`), which is that model from whichever provider the sandbox
+has it: the provider of the platform's default first, so that the main
+assistant stays with the account the others use, then the others in the
+menu's order. Several may be named with commas between them, of which the
+first one the assistant's sandbox offers is taken, so that sandboxes of two
+generations each find theirs; `none` names none, and a main assistant then
+has the platform's default as before. The default carries no provider
+because a sandbox may have the model from more than one: the platform
+serves it through GitHub Copilot (`github-copilot/gpt-6.1-sol` in the
+Portal's and the runtime's price lists), and a sandbox signed in elsewhere
+has it under another provider's name. While the member has picked no model
+for the main assistant, that one is its default: the menu's first entry ("Default
 for the main assistant"), what the member's messages go to, and what
 Spark's own messages into the main conversation go to (another assistant's
 reply, a schedule's prompt). A model the member picks for it is theirs as
 for any assistant, the platform's default among them, and an assistant that
 is the main one no longer has the platform's default again. The other
 assistants are not touched: an errand runs with the model of the assistant
-it goes to. With no model named, or none of the named ones on offer, a main
+it goes to. With `none` named, or none of the named ones on offer, a main
 assistant has the platform's default like any other; the demo mode names
-Gemini 3.7 Pro, the larger of its stand-in's two.
+Gemini 3.7 Pro, the larger of its stand-in's two. Both pipelines take the
+same words (`TestThePipelinesTakeWhatTheAppNames` reads their patterns),
+and the Mac build must be given what the Windows build is.
 
-The model is named and not worked out. OpenCode lists a price, a family and
+The model is named and not worked out, by the platform's people and in
+the default by this repository. OpenCode lists a price, a family and
 a date for each model (`GET /provider`, from models.dev), and none of them
 says which one a platform means by its larger model. In the list of
 OpenCode 1.19.6, the dearest of OpenAI's newest models (`gpt-5.5-pro`)
@@ -1224,7 +1238,11 @@ model OpenCode itself puts first for that provider is the one for images.
 The list is a catalogue's, the same with no account at all, so it does not
 say that the platform's account may use a model. A guess that is wrong
 would have every turn of the main conversation fail, or cost what nobody
-chose.
+chose. The default rests on the platform's word that its account serves
+GPT-6.1 Sol: where a sandbox lists the model and its account may not use
+it, the main conversation's turns fail until the member picks another model
+for it or the build names `none` (not tried on the platform's own account,
+see Not verified yet).
 
 **No subagents of its own.** OpenCode offers a model subagents (its `task`
 tool), which work in the assistant's own folder and hold up its turn. In
@@ -3716,6 +3734,11 @@ Not tried, in the order it matters:
   the connector's page sends; that a real Portal takes it, for each kind of
   connector, was not seen. Nor was a test with real tools: the stand-ins
   answer "signed in as Demo Member".
+- **The default model on the platform's own account.** That a sandbox of
+  the platform lists `gpt-6.1-sol` and that its account may use it was read
+  in the Portal's and the runtime's price lists, not seen: the tests name
+  models of the stand-in's menu, and the talks ran the model through a
+  ChatGPT sign-in, under another provider's name.
 - **More runs of every talk.** Three runs were had of the 19 talks that
   had not held once, of the two about a shell and of the twelve about the
   main assistant's own folder; the other talks ran once a round. A talk

@@ -55,9 +55,11 @@
 //                          names another in Settings, such as https://portal.example (default: none,
 //                          and the member types it)
 //   DESKTOP_MAIN_MODEL     the model a main assistant works with until the member picks another for
-//                          it, as the model menu names it, such as google-vertex/gemini-3.7-pro; several
-//                          with commas between them, and the first one a sandbox offers is taken
-//                          (default: none, and a main assistant has the platform's default)
+//                          it: as the model menu names it, such as google-vertex/gemini-3.7-pro, or
+//                          the model alone, such as gpt-6.1-sol, which is that model from whichever
+//                          provider a sandbox has it; several with commas between them, and the
+//                          first one a sandbox offers is taken; none for the platform's default
+//                          (default: gpt-6.1-sol, which the app itself names when this is not set)
 //   DESKTOP_GITHUB_CREDENTIAL
 //                          the id of the Jenkins credential, of the kind "Secret text", that holds a
 //                          GitHub token allowed to write this repository's releases (default: none,
@@ -96,7 +98,8 @@
 
 // The Portal's address and the main assistant's model are compiled in. Only
 // a plain web address and plain model ids are taken, so that nothing else can
-// ride on the command line.
+// ride on the command line. With no model set nothing is passed, and the app
+// names its own (desktop.DefaultMainModel).
 def linkFlags() {
   def flags = []
   def address = (env.DESKTOP_PORTAL_URL ?: '').trim()
@@ -108,8 +111,8 @@ def linkFlags() {
   }
   def model = (env.DESKTOP_MAIN_MODEL ?: '').replaceAll(/\s/, '')
   if (model) {
-    if (!(model ==~ /[A-Za-z0-9._@:-]+\/[A-Za-z0-9._@:\/-]+(,[A-Za-z0-9._@:-]+\/[A-Za-z0-9._@:\/-]+)*/)) {
-      error "DESKTOP_MAIN_MODEL is not a list of models, each provider/model: ${model}"
+    if (!(model ==~ /[A-Za-z0-9._@:-]+(\/[A-Za-z0-9._@:\/-]+)?(,[A-Za-z0-9._@:-]+(\/[A-Za-z0-9._@:\/-]+)?)*/)) {
+      error "DESKTOP_MAIN_MODEL is not a list of models, each provider/model or a model alone: ${model}"
     }
     flags << "-X main.MainModel=${model}"
   }

@@ -1,6 +1,10 @@
 package desktop
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,7 +13,8 @@ import (
 )
 
 func TestWhichOfTheNamedModelsASandboxOffers(t *testing.T) {
-	models := opencode.Models{Default: "p/small", Items: []opencode.Model{{ID: "p/small"}, {ID: "p/large"}, {ID: "q/large"}}}
+	models := opencode.Models{Default: "p/small", Items: []opencode.Model{
+		{ID: "o/large"}, {ID: "o/only"}, {ID: "p/small"}, {ID: "p/large"}, {ID: "q/large"}, {ID: "r/s/deep"}, {ID: "bare"}}}
 	for _, c := range []struct {
 		named []string
 		want  string
@@ -18,10 +23,100 @@ func TestWhichOfTheNamedModelsASandboxOffers(t *testing.T) {
 		{[]string{"p/large"}, "p/large"},
 		{[]string{"p/newer", "q/large", "p/large"}, "q/large"}, // the first there is, in the order they were named
 		{[]string{"p/newer"}, ""},
-		{[]string{"large"}, ""}, // an id is the provider and the model
+		// A model alone: whichever provider has it, the platform default's
+		// provider before one that comes earlier in the menu.
+		{[]string{"large"}, "p/large"},
+		{[]string{"only"}, "o/only"},
+		{[]string{"newer", "only"}, "o/only"},
+		{[]string{"newer"}, ""},
+		{[]string{"LARGE"}, "p/large"}, // as the sandbox spells it
+		{[]string{"P/Large"}, "p/large"},
+		{[]string{"q/newer", "large"}, "p/large"},
+		// The model is all that follows the provider: a part of it is no name for it.
+		{[]string{"deep"}, ""},
+		{[]string{"s/deep"}, ""},
+		{[]string{"r/s/deep"}, "r/s/deep"},
+		{[]string{"p"}, ""},    // a provider is no model
+		{[]string{"bare"}, ""}, // and an id without a provider names none
 	} {
 		if got := mainModelOf(models, c.named); got != c.want {
 			t.Errorf("of %q: %q, want %q", c.named, got, c.want)
+		}
+	}
+	// With no default to say which provider is the platform's: the menu's order.
+	models.Default = ""
+	if got := mainModelOf(models, []string{"large"}); got != "o/large" {
+		t.Errorf("with no default: %q", got)
+	}
+}
+
+// A build that names no model has GPT-6.1 Sol, and "none" is how a build
+// says that a main assistant has the platform's default.
+func TestWhatABuildNamesForTheMainAssistant(t *testing.T) {
+	for build, want := range map[string]string{
+		"":                             "gpt-6.1-sol",
+		"  ":                           "gpt-6.1-sol",
+		"none":                         "",
+		" None ":                       "",
+		"google-vertex/gemini-3.7-pro": "google-vertex/gemini-3.7-pro",
+		"a/b,c":                        "a/b,c",
+	} {
+		if got := namedMainModel(build); got != want {
+			t.Errorf("a build that names %q: %q, want %q", build, got, want)
+		}
+	}
+	if DefaultMainModel != "gpt-6.1-sol" {
+		t.Errorf("the default is %q", DefaultMainModel)
+	}
+	// The platform serves it through GitHub Copilot, and a sandbox that has
+	// it from two providers gives the main assistant the platform's.
+	const copilot, other = "github-copilot/gpt-6.1-sol", "openai/gpt-6.1-sol"
+	menu := opencode.Models{Default: "github-copilot/gpt-6-luna", Items: []opencode.Model{{ID: other}, {ID: "github-copilot/gpt-6-luna"}, {ID: copilot}}}
+	if got := mainModelOf(menu, []string{DefaultMainModel}); got != copilot {
+		t.Errorf("the default in a sandbox of the platform's: %q", got)
+	}
+	menu.Default = "openai/gpt-6-luna"
+	if got := mainModelOf(menu, []string{DefaultMainModel}); got != other {
+		t.Errorf("the default in a sandbox whose default is another provider's: %q", got)
+	}
+	menu.Items = menu.Items[1:2]
+	if got := mainModelOf(menu, []string{DefaultMainModel}); got != "" {
+		t.Errorf("the default in a sandbox without it: %q", got)
+	}
+}
+
+// What the pipelines let through as DESKTOP_MAIN_MODEL is what the app
+// understands: the default itself, a model alone, "none", and nothing that
+// could ride on the linker's command line.
+func TestThePipelinesTakeWhatTheAppNames(t *testing.T) {
+	jenkins, err := os.ReadFile(filepath.Join("..", "..", "Jenkinsfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac, err := os.ReadFile(filepath.Join("..", "..", "tools", "mac", "release.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Jenkinsfile: if (!(model ==~ /<pattern>/)) {     release.sh: one='<pattern>'
+	groovy := regexp.MustCompile(`model ==~ /(.+)/\)\) \{`).FindSubmatch(jenkins)
+	one := regexp.MustCompile(`(?m)^  one='(.+)'$`).FindSubmatch(mac)
+	if groovy == nil || one == nil {
+		t.Fatalf("the pattern was not found: Jenkinsfile %v, release.sh %v", groovy != nil, one != nil)
+	}
+	patterns := map[string]*regexp.Regexp{
+		"Jenkinsfile": regexp.MustCompile(`^(?:` + strings.ReplaceAll(string(groovy[1]), `\/`, `/`) + `)$`),
+		"release.sh":  regexp.MustCompile(`^` + string(one[1]) + `(,` + string(one[1]) + `)*$`),
+	}
+	for name, pattern := range patterns {
+		for _, ok := range []string{DefaultMainModel, noMainModel, "github-copilot/gpt-6.1-sol", "google-vertex/gemini-3.7-pro,gpt-6.1-sol", "openrouter/openai/gpt-6.1-sol", "a/b@2026:x"} {
+			if !pattern.MatchString(ok) {
+				t.Errorf("%s refuses %q", name, ok)
+			}
+		}
+		for _, bad := range []string{"", "a b", "a/b -X main.PortalURL=x", `a/b"`, "a/b;c", "a/b,", ",a/b", "a/b$(c)", "/b", "a/"} {
+			if pattern.MatchString(bad) {
+				t.Errorf("%s takes %q", name, bad)
+			}
 		}
 	}
 }
@@ -86,6 +181,24 @@ func TestTheMainAssistantWorksWithTheModelNamedForIt(t *testing.T) {
 	}
 	if err := a.SetAgentModel("lead", ""); err != nil {
 		t.Fatal(err)
+	}
+
+	// A model alone is that model from whichever provider the sandbox has
+	// it: of the two that offer Gemini 3.7 Pro, the platform default's; and
+	// GPT-5.5, which only GitHub Copilot offers, from there.
+	MainModel = "gemini-3.7-pro"
+	if m := menu("lead"); m.Default != large || m.Platform != small {
+		t.Fatalf("a model alone: %q, platform %q", m.Default, m.Platform)
+	}
+	if got := sent(); got != large {
+		t.Fatalf("a model alone: Spark's own messages go to %q", got)
+	}
+	MainModel = "gpt-6.1-sol, gpt-5.5"
+	if m := menu("lead"); m.Default != "github-copilot/gpt-5.5" || m.Platform != small {
+		t.Fatalf("a model one provider has: %q, platform %q", m.Default, m.Platform)
+	}
+	if got := sent(); got != "github-copilot/gpt-5.5" {
+		t.Fatalf("a model one provider has: Spark's own messages go to %q", got)
 	}
 
 	// None of the named is offered: the platform's default.

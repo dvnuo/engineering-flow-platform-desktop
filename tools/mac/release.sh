@@ -17,9 +17,11 @@
 #                               the Windows build's (default: none, and the
 #                               member types it)
 #   DESKTOP_MAIN_MODEL          the model a main assistant works with until the
-#                               member picks another, provider/model, or several
-#                               with commas between them; the same as the
-#                               Windows build's (default: none)
+#                               member picks another: provider/model, or the
+#                               model alone, or several with commas between
+#                               them, or none; the same as the Windows build's
+#                               (default: gpt-6.1-sol, which the app names
+#                               itself when this is not set)
 #   DESKTOP_GOPROXY             a Go module proxy
 #   DESKTOP_NPM_REGISTRY        an npm registry
 #   DESKTOP_GITHUB_API_URL      the API of a GitHub other than github.com
@@ -90,9 +92,11 @@ fi
 
 model="$(printf '%s' "${DESKTOP_MAIN_MODEL:-}" | tr -d '[:space:]')"
 if [[ -n "$model" ]]; then
-  one='[A-Za-z0-9._@:-]+/[A-Za-z0-9._@:/-]+'
-  [[ "$model" =~ ^$one(,$one)*$ ]] || die "DESKTOP_MAIN_MODEL is not a list of models, each provider/model: $model"
+  one='[A-Za-z0-9._@:-]+(/[A-Za-z0-9._@:/-]+)?'
+  [[ "$model" =~ ^$one(,$one)*$ ]] || die "DESKTOP_MAIN_MODEL is not a list of models, each provider/model or a model alone: $model"
   note "The main assistant's model built in: $model"
+else
+  note "No model is named for the main assistant (DESKTOP_MAIN_MODEL): the app names its own, GPT-6.1 Sol. The Windows build must name none either."
 fi
 
 if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then

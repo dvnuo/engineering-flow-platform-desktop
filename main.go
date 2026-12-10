@@ -21,8 +21,10 @@ var assets embed.FS
 var PortalURL = ""
 
 // MainModel is the model a main assistant works with until the member picks
-// another for it (desktop.MainModel): a model's id, or several with commas
-// between them. The pipeline sets it:
+// another for it (desktop.MainModel): a model's id or its name without the
+// provider, or several with commas between them. Left empty it is GPT-6.1
+// Sol (desktop.DefaultMainModel); "none" is the platform's default. The
+// pipeline sets it:
 //
 //	-ldflags "-X main.MainModel=google-vertex/gemini-3.7-pro"
 var MainModel = ""
