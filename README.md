@@ -1547,7 +1547,7 @@ name and that commands take the first, and the note tells the main assistant
 what the member calls it. `efp assistant send` takes a display name too,
 exactly, case aside; a former one is refused with the assistant's name and
 what the member calls it now, and a name that is neither with the list of
-names. Spark writes
+assistants. Spark writes
 the note again when an assistant is made, adopted, renamed or removed and
 when a note is kept or forgotten; a README that changed is read the next time it
 does. OpenCode reads that file again on
@@ -2372,8 +2372,8 @@ the project folder's name (`nameFromFolder` in `internal/desktop/agents.go`):
 ASCII letters, digits, `-` and `_` are kept, each run of anything else
 becomes one `-`, a `-` at either end is dropped, and what is left is cut to
 60 characters; a folder's name with none of them gives `assistant`. When an
-assistant of Spark's or a sandbox that `lor ls` lists already has that name,
-case aside, it gets `-2`, `-3` and so on. The dialog shows the name under its
+assistant of Spark's has that name or display name, or a sandbox that `lor
+ls` lists has that name, case aside, it gets `-2`, `-3` and so on. The dialog shows the name under its
 fields as the page works it out, without the number.
 
 The display name is what the member calls it, and the page shows it in the
@@ -2669,7 +2669,8 @@ main assistant what it is called, and its conversation is renamed with it.
 with the assistant's current names and an unknown one with the list. A name
 is made of a folder's name by the rule under "Creating and starting
 sandboxes", with a number when an assistant or a sandbox has it, and an
-assistant made so is shown by its folder's name when the two differ. The sign-ins to AWS (`internal/hosttools/signin_test.go`,
+assistant made so is shown by its folder's name when the two differ.
+The sign-ins to AWS (`internal/hosttools/signin_test.go`,
 `signin_e2e_test.go`) run against a stand-in for aws-auth that answers as the
 real one does: sign-ins that take turns with each other and with a card's
 Test; one that waited and is told so; a rejected one after which the next is
