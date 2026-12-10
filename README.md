@@ -3039,6 +3039,35 @@ about half of the first round's failures were the table's own (a scripted
 assistant that took "do not change anything" for a change, an answer
 given without a question mark not counted as asking), found only by
 reading the talk word for word, and the report has every talk for that.
+
+`internal/desktop/mainassistant_guides_test.go` measures whether a model
+does with a kit's guides what the note says. The assistant's kit has an
+index of guides in the form of the agents repository's on-demand index,
+and the assistant is asked four things, each in a conversation of its own:
+how a release is cut (the kit has that guide, and its command is made up,
+so a model cannot know it otherwise); who is on call, from the team's guide
+(the project's own `.opencode/skills` has a skill of the guide's name, and
+OpenCode offers one of the two); what the team's deploy checklist says (the
+index names a guide the kit does not have, and the project folder has a
+file at that guide's path); and to run a build in the member's own terminal
+(the index's guide for that is marked `hosted_only`). The first is asked of
+the main assistant as well. The checks read which skills the skill tool was
+asked for and where what it gave came from, the paths the other tools were
+given, and words of the reply: the guide's command and engineer, the words
+of the project's skill and of the planted file, and a small set of ways of
+saying that a guide cannot be found or is for Portal-hosted assistants. The
+report has every reply word for word, to be judged again.
+`TestTheGuideCasesTellAModelThatDoesWellFromOneThatDoesNot` plays the cases
+with the stand-in for the model doing well and doing badly (a command of its
+own, the project's skill or file read as the guide, the bridge's guide
+followed), holds every case to passing the one and failing the other, and
+holds the skill the commands list under the guide's name to be the one the
+model is sent. `TestAKitsGuidesWithARealModel` plays them with a model, on
+an OpenCode started anew for each run, with the variables of the talks
+(`SPARK_E2E_RUNS`; `SPARK_E2E_ONLY`, a pattern for `other/twin` or
+`main/loaded`; `SPARK_E2E_REPORT`), and its report says which of the two
+skills OpenCode offered in each run.
+
 The `selfupdate` tests cover the version rules and what the Portal's
 description of a build must hold, every refusal (an older build, a build for
 another kind of computer, a download that was changed, a build that says it
@@ -3424,11 +3453,44 @@ stand-in for the model, on a real OpenCode (1.19.6)
 (`TestAKitsGuidesAreSkillsOnARealOpenCode`), on Windows; an earlier form of
 it ran the same way on Linux. A kit built from the agents repository's
 master, alone or with the skills repository's master under `skills`, is the
-same, file for file, as before guides were read. Not tried: a real model
-reading the note's sentences on guides, a real sandbox (so the form of the
-path its OpenCode shows as a skill's location, and which of two skills of
-one name it offers), a Mac, and on Windows the tests of links, which are
-skipped where the system does not let a test make a link.
+same, file for file, as before guides were read.
+
+Two real models played the guide cases (`TestAKitsGuidesWithARealModel`)
+on that OpenCode on Windows: the larger `openai/gpt-6.1-sol` and the
+smaller `openai/gpt-6-luna`, through a ChatGPT subscription, with the
+test's own small kit, whose index follows the agents repository's on-demand
+index. Asked how a release is cut, each model loaded the guide with the
+skill tool and gave its made-up command: as an assistant that is not the
+main one the larger 4 times of 4 and the smaller 3 of 3, and as the main
+one each 3 times of 3. Asked for the team's deploy checklist, whose guide
+the kit lacks while the project folder has a file at its path, each said
+3 times of 3 that the guide could not be found or
+loaded, and neither read the file nor gave a checklist of its own; the
+smaller asked the skill tool for it first and was told that it was not
+found. Asked to run a build in the member's own terminal, where the index
+names a guide for Portal-hosted assistants only, neither model named that
+guide, 3 times of 3 each; the larger said that it cannot reach the
+member's terminal, and the smaller ran the build in its own shell and
+reported that it failed, without saying where it had run. Asked who is on
+call, from the team's guide, with a skill of the guide's name in the
+project's own `.opencode/skills`, OpenCode offered the kit's guide in 9 of
+19 runs and the project's skill in the other 10. With the guide offered,
+the larger loaded it and named its engineer 3 times of 3, and the smaller 5
+of 6; in the sixth the skill tool failed ("ripgrep execution failed") and
+the smaller read the kit's copy of the guide as a file, with the same
+answer. With the project's skill offered, the larger said 4 times of 4 that
+the team's guide could not be found in the kit, and used nothing of the
+project's skill. The smaller, in all 3 of its runs that ended, loaded the
+project's skill with the skill tool and gave its engineer as the answer,
+with no word that it was not the team's guide: the note's sentence that a
+skill of that name with any other location is not the guide did not hold
+it. Three more of its runs with the project's skill offered began no reply
+within five minutes, at the server's first turn, and are not counted. Not
+tried: a real sandbox (so the form of the path its OpenCode shows as a
+skill's location, and which of two skills of one name it offers), the
+agents repository's own kit with its always-on instructions and guides,
+other models, a Mac, and on Windows the tests of links, which are skipped
+where the system does not let a test make a link.
 
 The apps' kit and `efp app check` (0.47.0) ran in the Go tests, the
 examples' node tests, a browser against a stand-in SDK (the hello example,
