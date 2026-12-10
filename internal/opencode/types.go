@@ -37,7 +37,10 @@ type Message struct {
 	// Context is how much of the model's context window the conversation
 	// filled with this reply: what was sent, cached or not, and what came
 	// back. After a compaction it is the summary that now stands for it.
-	Context int64  `json:"context,omitempty"`
+	Context int64 `json:"context,omitempty"`
+	// Summary marks the summary a compaction wrote, which stands in for the
+	// messages before it: the model's words of them, not what was said.
+	Summary bool   `json:"summary,omitempty"`
 	Parts   []Part `json:"parts"`
 	// Usage is what the model request behind an assistant message used, once
 	// the message has ended; nil before that and for the user's messages.
@@ -308,6 +311,9 @@ func ApplyInfo(msg *Message, info obj) {
 	}
 	if e := asObj(info["error"]); e != nil {
 		msg.Error = errorText(e)
+	}
+	if summary, _ := info["summary"].(bool); summary { // a user message's summary is an object, of its changes
+		msg.Summary = true
 	}
 	if v := num(info, "cost"); v > 0 {
 		msg.Cost = v

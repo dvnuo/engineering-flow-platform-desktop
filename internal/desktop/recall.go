@@ -191,8 +191,8 @@ func recallable(messages []opencode.Message) []recalled {
 			break
 		}
 		text := chat.Said(m)
-		if text == "" {
-			continue
+		if text == "" || m.Summary {
+			continue // a compaction's summary is the model's words of what was said, not what was
 		}
 		who := "you"
 		if m.Role == "user" {
