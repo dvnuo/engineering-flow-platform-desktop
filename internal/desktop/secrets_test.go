@@ -58,6 +58,13 @@ func TestWhatLooksLikeACredential(t *testing.T) {
 		"Password for https://jira.example.com: Hunter2!",
 		"The token for https://ci.example.com/api is abc123def456",
 		"Password for jx: hunter2!",
+		// A year-like PIN with no word after it, or a word that reads on.
+		"PIN: 2026",
+		"The side door PIN is 2014 for now",
+		"门禁密码是 2019，别外传",
+		"门禁密码 2580",
+		"VPN 密码 Summer2026!",
+		"Authorization: Bearer abcdEFGHijklMNOPqrst",
 		// Written before its name.
 		"Use hunter2 as the deploy password",
 		"Use hunter2 as the password for staging.",
@@ -186,6 +193,14 @@ func TestWhatLooksLikeACredential(t *testing.T) {
 		"Sign-in page: /auth/v2/login",
 		"Login help is in docs/login-2026.md",
 		"Login latency target: p50 / p99<300ms",
+		"Node version pin: v20.11.1",
+		"Pin: v1.2.3 until the bug is fixed",
+		"Password: 2026 rotation plan",
+		"Passwords - 2026 audit",
+		"PIN: 2026 rollout",
+		"Auth: Basic AuthenticationHandler for the admin API",
+		"We use Bearer JwtBearerDefaults.AuthenticationScheme",
+		"We moved from Basic SingleSignOn to OAuth.",
 		"登录页面在 /auth/v2/login",
 		"登录 SSO / Okta 都可以",
 		"账号申请流程见 docs/account-2026.md",
@@ -220,6 +235,12 @@ func TestWhatLooksLikeACredential(t *testing.T) {
 		"令牌是2026年签发的",
 		"密码要求：8位以上，含大小写",
 		"PIN码是6位数字",
+		"密码是2026年改的",
+		"门禁密码是2026年新换的",
+		"密码 2026 年起每季度更换",
+		"VPN 密码 2026 年起每季度更换",
+		"重置密码 SOP_v2 在 wiki 上",
+		"密码 checklist-2026 在共享盘",
 	}
 	// Refused on purpose, as the README says: a long run of letters and
 	// digits mixed cannot be told from a key.

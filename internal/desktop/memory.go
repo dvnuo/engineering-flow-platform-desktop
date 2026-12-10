@@ -313,7 +313,11 @@ var (
 	// before small letters ("$ecret123"), as written.
 	notAValue = regexp.MustCompile(`^(?:(?i:\d+-(?:character|char|digit|letter|word|symbol|day|week|month|year|hour|minute|second)s?)|` +
 		`(?:19|20)\d\d[-./]\d{1,2}(?:[-./]\d{1,2})?|\d{1,2}[./]\d{1,2}[./](?:19|20)?\d\d|(?:19|20)\d\d-(?:19|20)?\d\d|` +
-		`\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Z_][A-Z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%)$`)
+		`[vV]\d+(?:\.\d+)+|\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Z_][A-Z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%)$`)
+	// What follows a year: "Password: 2026 rotation plan", "密码 2026 年起".
+	yearThen = regexp.MustCompile(`^[\s,]*(年|月|[A-Za-z]+)`)
+	// A name after Bearer or Basic: "Bearer JwtBearerDefaults.AuthenticationScheme".
+	schemeName = regexp.MustCompile(`^[A-Z]?[a-z]+([A-Z][a-z]+)*(\.[A-Z]?[a-z]+([A-Z][a-z]+)*)*$`)
 	// A name in words: InvoiceServiceImplementationFactory2.
 	camelName = regexp.MustCompile(`^([a-z]{3,})?([A-Z][a-z]{2,}|[0-9]+)+$`)
 	camelWord = regexp.MustCompile(`[A-Z][a-z]{2,}`)
@@ -332,30 +336,31 @@ func secretIn(text string) string {
 		}
 	}
 	for _, m := range secretScheme.FindAllStringSubmatch(text, -1) {
-		if v := m[1]; strings.ContainsAny(v, "0123456789") || mixedCase(v) {
+		if v := m[1]; strings.ContainsAny(v, "0123456789") || mixedCase(v) && !schemeName.MatchString(strings.TrimRight(v, ".")) {
 			return "a token"
 		}
 	}
 	// Named so, and not a plain word: "the password is rotated monthly" is a note.
-	for _, m := range secretNamed.FindAllStringSubmatch(text, -1) {
-		if secretValue(m[len(m)-1], m[1]) {
+	for _, at := range secretNamed.FindAllStringSubmatchIndex(text, -1) {
+		v := len(at) - 2
+		if secretValue(text[at[v]:at[v+1]], text[at[2]:at[3]], text[at[v+1]:]) {
 			return "a password or a key"
 		}
 	}
-	for _, m := range secretNamedSpaced.FindAllStringSubmatch(text, -1) {
-		if secretValue(m[2], m[1]) {
+	for _, at := range secretNamedSpaced.FindAllStringSubmatchIndex(text, -1) {
+		if v := text[at[4]:at[5]]; spacedValue(v) && secretValue(v, text[at[2]:at[3]], text[at[5]:]) {
 			return "a password or a key"
 		}
 	}
 	for _, re := range secretBefore {
 		for _, m := range re.FindAllStringSubmatch(text, -1) {
-			if secretValue(m[1], m[2]) {
+			if secretValue(m[1], m[2], "") {
 				return "a password or a key"
 			}
 		}
 	}
 	for _, m := range secretLogin.FindAllStringSubmatch(text, -1) {
-		if v := m[1]; len(v) >= 6 && secretValue(v, "password") {
+		if v := m[1]; len(v) >= 6 && secretValue(v, "password", "") {
 			return "a password or a key"
 		}
 	}
@@ -369,9 +374,12 @@ func secretIn(text string) string {
 
 // secretValue says whether what follows a credential's name is a value and
 // not a word: it has a digit or a mark ("hunter2", "P@ssw0rd"), and is not
-// a length, a date or where the value is kept (notAValue). Four digits or
-// five are a PIN after a password's name, and a year after a token's.
-func secretValue(v, name string) bool {
+// a length, a date, a version or where the value is kept (notAValue). Four
+// digits or five are a PIN after a password's name, and a year after a
+// token's, or after any name when a word, 年 or 月 follows (after is what
+// follows the value): "Password: 2026 rotation plan", "PIN: 2026 rollout".
+// "PIN: 2014 for the side door" is a PIN.
+func secretValue(v, name, after string) bool {
 	v = strings.TrimRight(v, ".,;:!?)」』”'\"，。；：！？")
 	if !strings.ContainsAny(v, "0123456789!@#$%^&*_+=~") || notAValue.MatchString(v) {
 		return false
@@ -385,7 +393,31 @@ func secretValue(v, name string) bool {
 			return false
 		}
 	}
+	if m := yearThen.FindStringSubmatch(after); m != nil && len(v) == 4 && (strings.HasPrefix(v, "19") || strings.HasPrefix(v, "20")) {
+		switch strings.ToLower(m[1]) {
+		case "for", "on", "at", "to", "in", "of", "is", "was", "and", "or", "please", "now":
+		default:
+			return false
+		}
+	}
 	return len(v) >= 4 && strings.Trim(v, "0123456789") == ""
+}
+
+// spacedValue says whether what follows a Chinese name with a space alone is
+// a value rather than the name of a document: digits alone ("支付密码
+// 482193"), a mark, or a piece of four characters or more that mixes letters
+// and digits ("VPN 密码 Tr0ub4dor3"). "重置密码 SOP_v2 在 wiki 上" and "密码
+// checklist-2026 在共享盘" are notes.
+func spacedValue(v string) bool {
+	if strings.Trim(v, "0123456789") == "" || strings.ContainsAny(v, "!@#$%^&*+=~") {
+		return true
+	}
+	for _, piece := range strings.FieldsFunc(v, func(r rune) bool { return r == '-' || r == '_' || r == '.' || r == '/' }) {
+		if len(piece) >= 4 && strings.ContainsAny(piece, "0123456789") && strings.ContainsAny(strings.ToLower(piece), "abcdefghijklmnopqrstuvwxyz") {
+			return true
+		}
+	}
+	return false
 }
 
 // keyRun says whether a long run of letters, digits and marks is a key. A
