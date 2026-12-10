@@ -42,6 +42,15 @@ func TestWhatLooksLikeACredential(t *testing.T) {
 		"Jira login: jx / hunter2",
 		"The passwords are: Summer2026, Winter2026",
 		"tokens are: abc123def",
+		// Digits with marks between, and a $ before small letters, as written:
+		// not a date, a length or a variable's name.
+		"The alarm password is 2580-1397",
+		"WiFi password: 8765.4321",
+		"PIN: 12-34-56",
+		"密码是 1234-5678",
+		"my password is $ecret123",
+		"password: $uperman99",
+		"The safe password is 7-eleven",
 		// Written before its name.
 		"Use hunter2 as the deploy password",
 		"Use hunter2 as the password for staging.",
@@ -149,6 +158,10 @@ func TestWhatLooksLikeACredential(t *testing.T) {
 		"password reset link: https://example.com/reset?id=42",
 		"token=${CI_TOKEN}",
 		"password: $DB_PASSWORD",
+		"password=%DB_PASS%",
+		"Token: 2026-12-31 expiry",
+		"Password: 31/12/2026 is when it expires",
+		"The passphrase is 4-word minimum",
 		"Login with SSO / Okta",
 		"Sign-in page: /auth/v2/login",
 		"Basic authentication with LDAP2 directory",

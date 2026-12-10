@@ -300,9 +300,13 @@ var (
 	commitBefore = regexp.MustCompile(`(?i)\b(commit|sha(1|256|512)?|revision|rev|checksum|hash|digest)(\s+(id|hash))?(\s+(is|was))?\s*[:#=]?\s*$`)
 	commitID     = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 	// Not a value: a length or a period ("16-character", "90-day"), a date
-	// or a range ("2026-2027"), or where the value is kept ("$DB_PASSWORD",
-	// "${CI_TOKEN}", "%TOKEN%").
-	notAValue = regexp.MustCompile(`^(\d+-[a-z]+|\d+([-./:]\d+)+|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%[A-Za-z_][A-Za-z0-9_]*%)$`)
+	// or a range of years ("2026-12-10", "2026-2027"), or where the value is
+	// kept ("$DB_PASSWORD", "${CI_TOKEN}", "%TOKEN%"). Other digits with
+	// marks between ("2580-1397", "8765.4321") are a value, and so is a $
+	// before small letters ("$ecret123"), as written.
+	notAValue = regexp.MustCompile(`^(?:(?i:\d+-(?:character|char|digit|letter|word|symbol|day|week|month|year|hour|minute|second)s?)|` +
+		`(?:19|20)\d\d[-./]\d{1,2}(?:[-./]\d{1,2})?|\d{1,2}[./]\d{1,2}[./](?:19|20)?\d\d|(?:19|20)\d\d-(?:19|20)?\d\d|` +
+		`\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Z_][A-Z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%)$`)
 	// A name in words: InvoiceServiceImplementationFactory2.
 	camelName = regexp.MustCompile(`^([a-z]{3,})?([A-Z][a-z]{2,}|[0-9]+)+$`)
 	camelWord = regexp.MustCompile(`[A-Z][a-z]{2,}`)
@@ -362,7 +366,7 @@ func secretIn(text string) string {
 // five are a PIN after a password's name, and a year after a token's.
 func secretValue(v, name string) bool {
 	v = strings.TrimRight(v, ".,;:!?)」』”'\"，。；：！？")
-	if !strings.ContainsAny(v, "0123456789!@#$%^&*_+=~") || notAValue.MatchString(strings.ToLower(v)) {
+	if !strings.ContainsAny(v, "0123456789!@#$%^&*_+=~") || notAValue.MatchString(v) {
 		return false
 	}
 	if len(v) >= 6 {
