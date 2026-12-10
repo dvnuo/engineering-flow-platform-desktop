@@ -255,11 +255,12 @@ func TestACredentialIsNeverPartOfACommand(t *testing.T) {
 	}
 
 	// A credential that is stored: asked for anew, and the member may leave it.
+	// Left, it would be used with the new address, which the card is to say.
 	if _, errs, code := runConnector(t, a, "propose", "jira", "--card", "ops", "--ask", "token", "url=https://ops2.demo.example"); code != 0 {
 		t.Fatal(errs)
 	}
 	p = waiting(a)[0]
-	if len(p.Asks) != 1 || !p.Asks[0].Stored || p.KeepsSecret {
+	if len(p.Asks) != 1 || !p.Asks[0].Stored || !p.KeepsSecret {
 		t.Fatalf("the proposal that asks for the token again: %+v", p)
 	}
 	if _, err := a.SaveConnectorProposal(p.ID, map[string]string{"token": "  "}); err != nil {
