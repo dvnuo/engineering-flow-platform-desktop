@@ -149,8 +149,12 @@ func (a *App) checkWorkspace(workspace string) (string, error) {
 
 // caselessFolders says whether this system takes two names that differ only
 // in case for one folder. Windows and macOS do, as they are set up when they
-// come.
-const caselessFolders = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+// come. A test puts the rule of another system in its place.
+var caselessFolders = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+
+// statPath asks the system what is at a path. A test answers in its place
+// that nothing is there: a test cannot unplug a drive.
+var statPath = os.Stat
 
 // existingPart splits a path at the deepest part of it that exists: that part
 // as the system has it, and what the path says below it. When nothing of the
@@ -158,7 +162,7 @@ const caselessFolders = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
 func existingPart(path string) (found os.FileInfo, rest string) {
 	path = filepath.Clean(path)
 	for {
-		if info, err := os.Stat(path); err == nil {
+		if info, err := statPath(path); err == nil {
 			return info, rest
 		}
 		parent := filepath.Dir(path)
@@ -182,6 +186,13 @@ func sameFolder(a, b string, caseless bool) bool {
 	if restA != restB && !(caseless && strings.EqualFold(restA, restB)) {
 		return false
 	}
+	// Nothing of a path is there when its drive is not plugged in or its
+	// share cannot be reached, which is so on Windows only: elsewhere the
+	// root is always there. Two such paths were compared whole just now and
+	// are one folder. No folder can be made on such a drive, and no sandbox
+	// added over a folder that is not there, so this decides two things
+	// only: New agent says which assistant has the folder, not what the
+	// system says of the drive, and offers no command for it.
 	if foundA == nil || foundB == nil {
 		return foundA == nil && foundB == nil
 	}
