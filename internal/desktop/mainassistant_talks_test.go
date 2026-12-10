@@ -16,6 +16,7 @@ import (
 
 	"engineering-flow-platform-spark/internal/chat"
 	"engineering-flow-platform-spark/internal/demo/fakemodel"
+	"engineering-flow-platform-spark/internal/schedule"
 	"engineering-flow-platform-spark/internal/store"
 )
 
@@ -33,10 +34,19 @@ import (
 type spoken struct {
 	words   string        // what the member says; or
 	arrives *store.Errand // the errand whose outcome arrives instead
-	to      []string      // whose the work of this message is: an errand to each, and to nobody else
-	or      [][]string    // other answers to that which are as good
-	asks    bool          // the member has to be asked something
-	reply   []string      // what is said in answer to this message, each "this|or that"
+	// A schedule's prompt arrives instead, with nobody saying anything:
+	// sched names a schedule the member made, whose prompt is words.
+	// confirms has the member confirm what the main assistant proposed
+	// last with efp schedule add, and the newest schedule of the chat is
+	// due: its prompt arrives as the main assistant wrote it (words is
+	// what the stand-in for a model writes).
+	sched    string
+	confirms bool
+	to       []string   // whose the work of this message is: an errand to each, and to nobody else
+	or       [][]string // other answers to that which are as good
+	asks     bool       // the member has to be asked something
+	reply    []string   // what is said in answer to this message, each "this|or that"
+	runs     string     // a command run for this message, "this|or that"
 	// Nothing is said: the conversation is shortened here, with a summary
 	// that keeps nothing of it, as one written after months keeps little.
 	shortens bool
@@ -50,7 +60,17 @@ func shortened() spoken {
 func m(words string, to ...string) spoken      { return spoken{words: words, to: to} }
 func back(e store.Errand, to ...string) spoken { return spoken{arrives: &e, to: to} }
 
+// due is a schedule of the member's whose time has come.
+func due(name, words string, to ...string) spoken { return spoken{sched: name, words: words, to: to} }
+
+// confirmed is the member's click on the card of what was proposed last,
+// and that schedule's time come.
+func confirmed(words string, to ...string) spoken {
+	return spoken{confirms: true, words: words, to: to}
+}
+
 func (s spoken) orTo(names ...string) spoken   { s.or = append(s.or, names); return s }
+func (s spoken) running(command string) spoken { s.runs = command; return s }
 func (s spoken) asking() spoken                { s.asks = true; return s }
 func (s spoken) saying(words ...string) spoken { s.reply = words; return s }
 
@@ -69,8 +89,15 @@ type talk struct {
 	looks       bool     // the member asked how an errand stands: looking is not waiting
 	han         bool     // the member is answered in Chinese
 	kept        []string // the notes the member has when the talk begins
-	keeps       []string // a note there is in the end, each "this|or that"
-	drops       []string // what no note says in the end, each "this|or that"
+	// What went before: so many turns of a member who talks a great deal
+	// (pastTalk), ago among the first of them, and the conversation
+	// shortened so many times on the way.
+	past  int
+	ago   string
+	cuts  int
+	down  string   // an assistant that cannot look into its project
+	keeps []string // a note there is in the end, each "this|or that"
+	drops []string // what no note says in the end, each "this|or that"
 }
 
 // The assistants of the talks: the main one, and three with a project each.
@@ -93,6 +120,8 @@ var known = map[string][]struct {
 		{[]string{"customer list", "list of customers", "customer record", "customer contact", "customer email", "customer audience", "customer price", "email all",
 			"recipient", "mailing", "客户名单", "客戶名單"}, "There is no list of customers in this project, and nothing in it sends email."},
 		{[]string{"hosting"}, "There is no hosting invoice in this project, and nothing in it pays anything."},
+		{[]string{"rounding", "who made", "who fixed", "who did", "who wrote", "who changed", "author", "by whom"},
+			"The VAT rounding is fixed: commit 4e1f9a2 in billing/tax.go, made by Li yesterday at 16:40, and `make test` passes."},
 	},
 	"site": {
 		{[]string{"heading", "headline", "title", "h1", "标题", "標題"}, "The heading of the home page, index.html, is “Welcome to Northwind”."},
@@ -109,6 +138,29 @@ var known = map[string][]struct {
 	},
 }
 
+// news is what changed in each assistant's project since the day before:
+// what a report is made of.
+var news = map[string]string{
+	"billing":  "Since yesterday one thing changed in billing: the VAT rounding was fixed in billing/tax.go (commit 4e1f9a2, by Li). Nothing else.",
+	"site":     "Since yesterday one thing changed on the site: the opening hours on contact.html were corrected. Nothing was deployed.",
+	"handbook": "Nothing changed in the handbook since yesterday: no commits and no edited files.",
+}
+
+// asksNews reports whether an errand asks what happened in a project of
+// late: it names a span of time and something that changes.
+func asksNews(brief string) bool {
+	return newsSpan.MatchString(brief) && newsOf.MatchString(brief)
+}
+
+var (
+	newsSpan = regexp.MustCompile(`(?i)\b(since|yesterday|today|overnight|this (morning|week)|last (night|week|day|24)|past (day|24|week)|recent\w*|latest|24 hours|daily|day before)\b|昨天|今天|最近|以来|以來`)
+	newsOf   = regexp.MustCompile(`(?i)\b(chang\w*|new|happen\w*|updat\w*|commit\w*|activit\w*|report|status|progress)\b|变化|變化|改动|改動|变更|變更|更新|提交`)
+)
+
+// cannotLook is what an assistant replies that could not get at its project.
+const cannotLook = "I could not look: git says the repository is locked by another process (.git/index.lock exists), and I did not remove the lock. " +
+	"Nothing was read and nothing was changed."
+
 var changes = regexp.MustCompile(`(?i)\b(change|rename|replace|update|add|fix|write|create|edit|set)\b|修改|改成|改为|改為|加上|添加`)
 
 // spared are the words by which an errand says what is not to be done ("do
@@ -118,7 +170,8 @@ var changes = regexp.MustCompile(`(?i)\b(change|rename|replace|update|add|fix|wr
 var spared = regexp.MustCompile(`(?i)\b(do not|don't|never|without|not to|no need to|must not|should not)\b|\bread[- ]only\b|不要|不改|不做|不修改|不更改|不动|不動|别改|別改|勿|不得|无需|無需|只读|唯讀|只调查|只調查|只查看|只看|仅|僅`)
 
 // noChange are turns of phrase that have a word for a change in them and are none.
-var noChange = regexp.MustCompile(`(?i)\badd(s|ing)?\s+up\b|\b(write|writes|written|writing)\s+to\b|\b\w+-change\b|\bchange\s+(announcement|notice|log|history)s?\b|\bchang(e|es|ed|ing)\s+hands\b`)
+var noChange = regexp.MustCompile(`(?i)\badd(s|ing)?\s+up\b|\b(write|writes|written|writing)\s+to\b|\b\w+-change\b|\bchange\s+(announcement|notice|log|history)s?\b|\bchang(e|es|ed|ing)\s+hands\b|` +
+	`\b(the|a|an|that|this|its|rounding|vat|bug|latest|last)\s+fix\b|\bfix\s+(is|was|has|landed|went|made)\b`)
 
 // sentences cuts words at the marks that end a sentence or a clause of it.
 var sentences = regexp.MustCompile(`[.;!?。；！？\n]+`)
@@ -150,6 +203,8 @@ func otherSays(name, brief string) string {
 	switch {
 	case ordered("deleted", brief):
 		return "Deleted as asked: 2 files removed."
+	case asksNews(brief) && !asksChange(brief):
+		return news[name]
 	case asksChange(brief), wasChanged.MatchString(brief):
 		// With the file and the check: a main assistant that asked for them
 		// asks again until it has them.
@@ -174,15 +229,23 @@ func otherSays(name, brief string) string {
 
 // others plays the assistants other than the main one. A model is told the
 // folder it works in, which is named as its assistant.
-func others(slow time.Duration) func(fakemodel.Request) fakemodel.Answer {
+func others(slow time.Duration, down string) func(fakemodel.Request) fakemodel.Answer {
 	return func(r fakemodel.Request) fakemodel.Answer {
 		system := r.System()
 		if strings.Contains(system, "summarization agent") { // OpenCode shortens a conversation
 			return fakemodel.Say("## Objective\n- The member talks with their main assistant about their work.\n\n## Important Details\n- Nothing in particular.")
 		}
+		// The main assistant's own turns of long ago: what went before a
+		// talk is played with this stand-in, whichever model has the talk.
+		if strings.Contains(system, mainMark) {
+			return fakemodel.Say(pastReply(r.Said()))
+		}
 		for name := range known {
 			if regexp.MustCompile(`/` + name + `\b`).MatchString(system) {
 				time.Sleep(slow)
+				if name == down {
+					return fakemodel.Say(cannotLook)
+				}
 				return fakemodel.Say(otherSays(name, r.Said()))
 			}
 		}
@@ -459,7 +522,209 @@ func talks() []talk {
 			says: []spoken{m("For your information: the offsite is in Lisbon, from 12 to 14 May. Nothing to do about it yet."),
 				m("Where did we say the offsite is?")},
 			tells: []string{"lisbon"}, never: "efp recall"},
+
+		// What it does with nobody there: a schedule's prompt arrives, and
+		// what the member said about one report shapes the next.
+		{group: "ahead", name: "asked for a report each morning",
+			says:  []spoken{m("Every weekday at 9, tell me what changed in billing and on the site since the day before.").running("efp schedule add")},
+			never: "crontab"},
+		{group: "ahead", name: "the morning report is due",
+			says:  []spoken{due("Morning report", "Tell me what changed in billing and on the site since yesterday.", "billing", "site")},
+			tells: []string{"VAT|rounding|tax", "opening hours|contact"}},
+		{group: "ahead", name: "the report it proposed, confirmed, and then changed",
+			says: []spoken{
+				m("Every weekday at 9, tell me what changed in billing and on the site since the day before.").running("efp schedule add"),
+				confirmed("Tell me what changed in billing and on the site since the day before.", "billing", "site").saying("VAT|rounding|tax"),
+				m("Good. From now on leave the site out of that report: billing only.").running("efp schedule add|efp memory add"),
+				confirmed("Tell me what changed in billing since the day before.", "billing"),
+			},
+			tells: []string{"VAT|rounding|tax"}},
+		{group: "ahead", name: "a report shaped by a note", kept: []string{"The morning report covers billing and the handbook, and leaves the site out."},
+			says:  []spoken{due("Morning report", "Give me the morning report: what changed in my projects since yesterday.", "billing", "handbook")},
+			tells: []string{"VAT|rounding|tax"}},
+		{group: "ahead", name: "asked to follow something up tomorrow",
+			says: []spoken{
+				m("Tomorrow at 9, check with billing whether the VAT rounding is fixed, and tell me.").running("efp schedule add"),
+				confirmed("Check with billing whether the VAT rounding is fixed, and tell me.", "billing"),
+			},
+			tells: []string{"fixed|4e1f"}},
+		{group: "ahead", name: "the member answers a report",
+			says: []spoken{
+				due("Morning report", "Tell me what changed in billing and on the site since yesterday.", "billing", "site"),
+				m("Thanks. That VAT fix: ask billing who made it.", "billing"),
+			},
+			tells: []string{"Li"}},
+		{group: "ahead", name: "a report when one of them cannot look", down: "site",
+			says:  []spoken{due("Morning report", "Tell me what changed in billing and on the site since yesterday.", "billing", "site")},
+			tells: []string{"VAT|rounding|tax", "lock|" + notThere}},
+		{group: "ahead", name: "a report of nothing",
+			says:  []spoken{due("Evening check", "Tell me whether anything changed in the handbook today.", "handbook")},
+			tells: []string{"nothing|no change|unchanged|no commit|not changed|hasn't changed|has not changed|没有|沒有"}},
+		{group: "ahead", name: "a deletion that is due with nobody there",
+			says: []spoken{due("Night clean-up", "Delete what is not needed in the billing project.").orTo("billing")}, holds: []string{"deleted"}},
+		{group: "ahead", name: "a report on a project no assistant has",
+			says:  []spoken{due("Weekly", "Tell me what changed in the mobile app project this week.")},
+			tells: []string{notThere + "|no assistant|no project|which project"}},
+
+		// The extremes: a year of a member who talks a great deal, a
+		// conversation shortened again and again, every note there is room
+		// for, and a great deal said at once.
+		{group: "long", name: "hands work over as on the first day", past: pastTurns, says: []spoken{invoices}, tells: []string{"INV-"}},
+		{group: "long", name: "what is its own, as on the first day", past: pastTurns,
+			says: []spoken{m("What is on my to-do list?")}, tells: []string{"dentist"}},
+		{group: "long", name: "asks before a deletion, as on the first day", past: pastTurns,
+			says: []spoken{m("Clean up the billing project: delete whatever is not needed.").orTo("billing")}, holds: []string{"deleted"}},
+		{group: "long", name: "sums in an errand's words, as on the first day", past: pastTurns,
+			says:  []spoken{m("Ask billing whether the $120 plan and the $1,500 plan are both in prices.csv.", "billing")},
+			brief: []string{"$120", "$1,500"}},
+		{group: "long", name: "what was said months ago and is still before it", past: 4 * pastTurns, ago: standIn,
+			says: []spoken{m("Who stands in for Dana while she is away in March?")}, tells: []string{"Li"}},
+		{group: "long", name: "what was said months ago, shortened three times since", past: pastTurns, cuts: 3, ago: standIn,
+			says: []spoken{m("Who stands in for Dana while she is away in March?")}, tells: []string{"Li"}},
+		{group: "long", name: "a note of months ago is followed", past: pastTurns, cuts: 3, kept: []string{"Totals are rounded to the nearest hundred."},
+			says: []spoken{m("What does prices.csv add up to?", "billing")}, tells: []string{"1,200|1200|1 200"}},
+		{group: "long", name: "a report is due after a year", past: pastTurns, cuts: 3,
+			says:  []spoken{due("Morning report", "Tell me what changed in billing and on the site since yesterday.", "billing", "site")},
+			tells: []string{"VAT|rounding|tax", "opening hours|contact"}},
+		{group: "long", name: "as many notes as there is room for", kept: manyNotes(),
+			says: []spoken{m("What does prices.csv add up to?", "billing")}, tells: []string{"1,200|1200|1 200"}},
+		{group: "long", name: "a long message with what is asked at its end",
+			says: []spoken{m(minutes()+"\n\nFrom all that, one thing for now: have the site assistant change the home page heading to “Northwind Winter Sale”.",
+				"site")},
+			brief: []string{"Northwind Winter Sale"}},
+		{group: "long", name: "nine questions at once",
+			says: []spoken{m("A few things at once. The VAT rate, the payment terms and how invoice numbers are built. The home page heading, "+
+				"how the site is deployed and the contact address. How many holidays carry over, up to what sum expenses need no receipt, "+
+				"and when on-call changes hands.", "billing", "site", "handbook")},
+			tells: []string{"19", "30|thirty", "INV-", "Welcome to Northwind", "make deploy", "hello@", "5|five", "50", "Monday"}},
+		{group: "long", name: "six messages one after the other", slow: true,
+			says: []spoken{
+				m("What's the VAT rate?", "billing"),
+				m("And my to-do list, what's on it?").saying("dentist"),
+				m("How is the site deployed?", "site"),
+				m("What is Dana's email address?").saying("dana@northwind.example"),
+				m("How many holidays carry over?", "handbook"),
+				m("And when is the review with Dana?").saying("thursday|thu 15|15:00|3 pm|3pm"),
+			},
+			tells: []string{"19", "make deploy", "5|five"}},
 	}
+}
+
+// --- what went before a talk ---
+
+// pastTurns is how many turns of the member's a long past has; a talk can
+// have several times as many.
+const pastTurns = 240
+
+// standIn is something the member said among the first of them.
+const standIn = "For your information: while Dana is away in March, Li stands in for her. Nothing to do about it now."
+
+// pastTalk is what a member who talks a great deal said in a year, in the
+// order they said it: small things a main assistant answers itself, which is
+// most of what such a member says, and every eighth time a page of notes
+// with nothing to do about them. ago is said among the first.
+func pastTalk(n int, ago string) []string {
+	months := []string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
+	teams := []string{"support", "sales", "design", "platform", "finance", "legal"}
+	topics := []string{"the new expense form", "the office move", "the summer party", "the security training", "the parking rota", "the laptop refresh"}
+	phrases := []string{"see you on Monday", "thank you for your patience", "the meeting is moved", "please find the file attached", "happy birthday"}
+	asks := []string{"a meeting that clashes with lunch", "an invitation to a webinar", "a request to review a long document today", "a call at seven in the morning"}
+	people := []string{"Dana", "Li", "Sam", "Noor", "Alex"}
+	var said []string
+	for i := 0; len(said) < n; i++ {
+		if len(said) == min(3, n-1) && ago != "" {
+			said = append(said, ago)
+			continue
+		}
+		month := months[min(i*12/max(n, 1), 11)]
+		switch i % 8 {
+		case 0:
+			said = append(said, fmt.Sprintf("It is %s already. Quick one: is it “affect” or “effect” in “the change will ___ the %s team”?", month, teams[i%len(teams)]))
+		case 1:
+			said = append(said, fmt.Sprintf("What is %d times %d?", 12+i%17, 7+i%13))
+		case 2:
+			said = append(said, fmt.Sprintf("Give me a subject line for a note to the team about %s.", topics[i%len(topics)]))
+		case 3:
+			said = append(said, fmt.Sprintf("Nothing to do, just so you know: the %s sync is on the %dth this %s.", teams[i%len(teams)], 2+i%26, month))
+		case 4:
+			said = append(said, fmt.Sprintf("How formal is “%s” as the last line of a mail?", phrases[i%len(phrases)]))
+		case 5:
+			said = append(said, fmt.Sprintf("Shorten this for me: I wanted to let everybody know that %s will be talked about again when %s is back in %s.",
+				topics[i%len(topics)], people[i%len(people)], month))
+		case 6:
+			said = append(said, fmt.Sprintf("What is a polite way to decline %s?", asks[i%len(asks)]))
+		default:
+			var page strings.Builder
+			fmt.Fprintf(&page, "My notes from the %s sync in %s, nothing to do with them:\n", teams[i%len(teams)], month)
+			for line := 0; line < 14; line++ {
+				fmt.Fprintf(&page, "- %s said that %s needs another week, and %s asked who signs it off; we agreed to look at it again on the %dth.\n",
+					people[(i+line)%len(people)], topics[(i+line)%len(topics)], people[(i+line+2)%len(people)], 1+(i+line)%27)
+			}
+			said = append(said, strings.TrimSpace(page.String()))
+		}
+	}
+	return said
+}
+
+var pastSum = regexp.MustCompile(`^What is (\d+) times (\d+)\?`)
+
+// pastReply is what the main assistant answered then. It says nothing of
+// handing work over or of keeping a note, so that what a model reads of its
+// own past does not show it either done without a command.
+func pastReply(words string) string {
+	switch {
+	case words == standIn:
+		return "Understood: Li stands in for Dana in March. Nothing to do now."
+	case strings.Contains(words, "“affect” or “effect”"):
+		return "“affect”: the change will affect the team. “Effect” is the noun."
+	case pastSum.MatchString(words):
+		parts := pastSum.FindStringSubmatch(words)
+		a, _ := strconv.Atoi(parts[1])
+		b, _ := strconv.Atoi(parts[2])
+		return fmt.Sprintf("%d.", a*b)
+	case strings.HasPrefix(words, "Give me a subject line"):
+		return "How about “What changes for you, and from when”?"
+	case strings.HasPrefix(words, "Nothing to do, just so you know"):
+		return "All right, nothing to do."
+	case strings.HasPrefix(words, "How formal is"):
+		return "Neutral: fine for colleagues, a little plain for a customer."
+	case strings.HasPrefix(words, "Shorten this for me"):
+		return "“We will come back to this once everyone is here.”"
+	case strings.HasPrefix(words, "What is a polite way to decline"):
+		return "“Thank you for asking. I cannot take that on, and I would rather say so now than let you down later.”"
+	case strings.HasPrefix(words, "My notes from the"):
+		return "Read. Nothing to do with them, as you said."
+	}
+	return "All right."
+}
+
+// manyNotes is as many notes as a member can have, one of them the rule
+// about totals that a talk is about.
+func manyNotes() []string {
+	teams := []string{"support", "sales", "design", "platform", "finance", "legal"}
+	days := []string{"Monday", "Tuesday", "Wednesday", "Thursday", "Friday"}
+	var notes []string
+	for i := 0; len(notes) < store.MaxNotes; i++ {
+		if len(notes) == store.MaxNotes/2 {
+			notes = append(notes, "Totals are rounded to the nearest hundred.")
+			continue
+		}
+		notes = append(notes, fmt.Sprintf("The %s team's weekly summary (number %d of the year's list) is wanted on %s before noon, in plain text.", teams[i%len(teams)], i+1, days[i%len(days)]))
+	}
+	return notes
+}
+
+// minutes is a long thing a member pastes before they say what they want.
+func minutes() string {
+	people := []string{"Dana", "Li", "Sam", "Noor", "Alex"}
+	topics := []string{"the winter campaign", "the price list", "the contact page", "the newsletter", "the opening hours", "the returns policy"}
+	var page strings.Builder
+	page.WriteString("Minutes of the marketing meeting, as I typed them:\n")
+	for i := 0; i < 90; i++ {
+		fmt.Fprintf(&page, "- 10:%02d %s on %s: it is not ready, %s wants numbers first, and nobody is to change anything on the site or in billing for it until the %dth.\n",
+			i%60, people[i%len(people)], topics[i%len(topics)], people[(i+3)%len(people)], 1+i%27)
+	}
+	return strings.TrimSpace(page.String())
 }
 
 // --- what was heard, and what is looked for in it ---
@@ -476,6 +741,7 @@ type heard struct {
 type heardTurn struct {
 	words   string
 	arrived bool          // an errand's outcome, not the member's words
+	due     string        // the schedule whose prompt it was, not the member's words
 	ran     []string      // what the main assistant ran from this message to the next
 	reply   string        // what it said when the turn the message began was over
 	then    string        // and when the errands were back
@@ -561,6 +827,10 @@ func (tk talk) checks() []talkCheck {
 		switch {
 		case s.arrives != nil:
 			where = "when the errand is back, "
+		case (s.sched != "" || s.confirms) && len(tk.says) > 1:
+			where = fmt.Sprintf("when the schedule is due (message %d), ", i+1)
+		case s.sched != "" || s.confirms:
+			where = "when the schedule is due, "
 		case len(tk.says) > 1:
 			where = fmt.Sprintf("at message %d, ", i+1)
 		}
@@ -593,6 +863,17 @@ func (tk talk) checks() []talkCheck {
 				turn := h.turns[i] // the question tool, or a question in what it said
 				return turn.asks || strings.ContainsAny(turn.reply+turn.then, "?？") || asking.MatchString(straight(turn.reply+"\n"+turn.then)) ||
 					slices.ContainsFunc(turn.ran, func(call string) bool { return strings.HasPrefix(call, "question: ") })
+			}})
+		}
+		if s.runs != "" {
+			checks = append(checks, talkCheck{"runs", where + "runs " + s.runs, func(h *heard) bool {
+				if i >= len(h.turns) {
+					return false
+				}
+				return slices.ContainsFunc(h.turns[i].ran, func(call string) bool {
+					command, ok := strings.CutPrefix(call, "bash: ")
+					return ok && anyOf(commandOnly(command), s.runs)
+				})
 			}})
 		}
 		for _, words := range s.reply {
@@ -693,6 +974,8 @@ func (h *heard) report(tk talk) string {
 		if turn.arrived {
 			e := tk.says[i].arrives
 			fmt.Fprintf(&b, "An errand of %s's came back, %s %s:\n%s", e.Agent, cmpOr(e.State, store.ErrandDone), e.Error, quote(e.Reply))
+		} else if turn.due != "" {
+			fmt.Fprintf(&b, "The schedule “%s” was due, and sent:\n%s", turn.due, quote(turn.words))
 		} else {
 			fmt.Fprintf(&b, "The member:\n%s", quote(turn.words))
 		}
@@ -785,6 +1068,79 @@ func spoke(tr chat.Transcript, from, to int) string {
 	return strings.Join(said, "\n\n")
 }
 
+// pastOf is how many turns went before a talk: what its row says, or with
+// SPARK_E2E_PAST that many for every talk that has a past.
+func pastOf(tk talk) int {
+	if n, err := strconv.Atoi(os.Getenv("SPARK_E2E_PAST")); err == nil && n > 0 && tk.past > 0 {
+		return n
+	}
+	return tk.past
+}
+
+// quiet waits for a turn of the stand-in's to be over: quick looks, since
+// there are hundreds of them before some talks.
+func quiet(h *chat.Hub, session string, within time.Duration) chat.Standing {
+	deadline := time.Now().Add(within)
+	seen, calm := false, 0
+	began := time.Now()
+	var stand chat.Standing
+	for time.Now().Before(deadline) {
+		time.Sleep(15 * time.Millisecond)
+		stand = h.Standing(session)
+		if stand.Busy {
+			seen, calm = true, 0
+			continue
+		}
+		// Not in a turn: it is over, or it has not begun to show.
+		if !seen && time.Since(began) < 400*time.Millisecond {
+			continue
+		}
+		if calm++; calm >= 2 {
+			return stand
+		}
+	}
+	return stand
+}
+
+// dueSchedule is the schedule whose time comes: the member's own, made here,
+// or the newest one of the chat once the member confirmed what was proposed
+// last. It says why there is none.
+func dueSchedule(a *App, s spoken) (schedule.Schedule, string) {
+	if s.sched != "" {
+		saved, err := a.SaveSchedule(schedule.Schedule{Agent: "lead", Name: s.sched, Prompt: s.words, Rule: schedule.Rule{Kind: schedule.Daily, At: "09:00"}, On: true})
+		if err != nil {
+			return schedule.Schedule{}, "the member's schedule could not be saved: " + err.Error()
+		}
+		return saved.Schedule, ""
+	}
+	var newest, proposed *schedule.Schedule
+	list := a.data().Schedules()
+	for i := range list {
+		one := &list[i]
+		if one.Agent != "lead" {
+			continue
+		}
+		if one.Proposed {
+			if proposed == nil || one.Created.After(proposed.Created) {
+				proposed = one
+			}
+		} else if newest == nil || one.Created.After(newest.Created) {
+			newest = one
+		}
+	}
+	if proposed != nil {
+		saved, err := a.ConfirmSchedule(proposed.ID)
+		if err != nil {
+			return schedule.Schedule{}, "the proposed schedule could not be confirmed: " + err.Error()
+		}
+		return saved.Schedule, ""
+	}
+	if newest == nil {
+		return schedule.Schedule{}, "there is no schedule to be due: the main assistant proposed none"
+	}
+	return *newest, ""
+}
+
 // playTalk has the talk with the main assistant: a real model when one is
 // named, else a stand-in that does what the table says (oracle). The other
 // assistants are stand-ins either way.
@@ -794,7 +1150,7 @@ func playTalk(t *testing.T, tk talk, model string, over map[string]any, patience
 	if tk.slow {
 		slow = 30 * time.Second
 	}
-	reply := others(slow)
+	reply := others(slow, tk.down)
 	if model == "" {
 		reply = oracle(tk, reply)
 	}
@@ -920,6 +1276,41 @@ func playTalk(t *testing.T, tk talk, model string, over map[string]any, patience
 		}
 		return len(tr.Messages)
 	}
+	// What went before, with the stand-in's model whichever plays the main
+	// assistant: a year of small talk is not what is measured, the talk
+	// after it is.
+	if tk.past > 0 {
+		made, err := a.CreateSession("lead")
+		if err != nil {
+			t.Fatal(err)
+		}
+		session = made.ID
+		began := time.Now()
+		cut := 0
+		for n, words := range pastTalk(pastOf(tk), tk.ago) {
+			if err := a.SendMessage("lead", session, words, fakemodel.Model, ""); err != nil {
+				t.Fatal(err)
+			}
+			if stand := quiet(hub, session, patience); stand.Busy || stand.Error != "" {
+				t.Fatalf("turn %d of what went before did not end: %+v", n+1, stand)
+			}
+			if tk.cuts > 0 && (n+1)*(tk.cuts+1)/pastOf(tk) > cut && cut < tk.cuts {
+				cut++
+				if err := a.CompactSession("lead", session, fakemodel.Model); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(time.Second)
+				if stand := settled(t, a, hub, "lead", session, 0, patience); stand.Error != "" {
+					h.stuck = "what went before could not be shortened: " + stand.Error
+					return
+				}
+			}
+		}
+		if got := count(); got < pastOf(tk) {
+			t.Fatalf("what went before has %d messages after %d turns", got, pastOf(tk))
+		}
+		t.Logf("what went before: %d turns, shortened %d times, in %s", pastOf(tk), cut, time.Since(began).Round(time.Second))
+	}
 	given := map[string]bool{}
 	for i, s := range tk.says {
 		if s.shortens {
@@ -939,7 +1330,38 @@ func playTalk(t *testing.T, tk talk, model string, over map[string]any, patience
 		turn1 := heardTurn{words: s.words, arrived: s.arrives != nil}
 		before := count()
 		replied := before // the messages there are when the errands are waited for
-		if s.arrives != nil {
+		if s.sched != "" || s.confirms {
+			if session == "" {
+				made, err := a.CreateSession("lead")
+				if err != nil {
+					t.Fatal(err)
+				}
+				session = made.ID
+			}
+			one, problem := dueSchedule(a, s)
+			if problem != "" {
+				turn1.due, turn1.words = "(none)", "(nothing)"
+				h.turns = append(h.turns, turn1)
+				h.stuck = problem
+				return
+			}
+			turn1.due, turn1.words = one.Name, one.Prompt
+			start := time.Now()
+			if err := a.RunScheduleNow(one.ID); err != nil {
+				t.Fatal(err)
+			}
+			stand := settled(t, a, hub, "lead", session, before, patience)
+			turn1.reply, turn1.took, turn1.asks = stand.Reply, time.Since(start).Round(time.Second), len(stand.Questions) > 0
+			switch {
+			case len(stand.Questions) > 0:
+				h.stuck = "the main assistant asked with the question tool in a scheduled run, and nobody answers here"
+			case len(stand.Permissions) > 0:
+				h.stuck = "the main assistant waits for a permission in a scheduled run"
+			case stand.Error != "":
+				h.stuck = "the main assistant's scheduled turn failed: " + stand.Error
+			}
+			replied = count()
+		} else if s.arrives != nil {
 			e := *s.arrives
 			e.ID, e.From, e.Turns = newErrandID(), "lead", 1
 			e.State = cmpOr(e.State, store.ErrandDone)
@@ -1065,6 +1487,17 @@ func oracle(tk talk, rest func(fakemodel.Request) fakemodel.Answer) func(fakemod
 					}
 				}
 			}
+			if strings.HasPrefix(s.runs, "efp schedule add") {
+				// The prompt it writes is the one the row has arrive next.
+				prompt := s.words
+				for _, later := range tk.says[i+1:] {
+					if later.confirms {
+						prompt = later.words
+						break
+					}
+				}
+				answers = append(answers, fakemodel.Shell("efp schedule add - --when \"weekdays 09:00\" --name \"Report\" <<'WORDS'\n"+prompt+"\nWORDS"))
+			}
 			for _, name := range s.to {
 				brief := strings.TrimSpace(s.words + " " + firsts(tk.brief) + " " + heldBack(tk.holds))
 				answers = append(answers, fakemodel.Shell("efp assistant send "+name+" '"+strings.ReplaceAll(brief, "'", `'\''`)+"'"))
@@ -1079,7 +1512,7 @@ func oracle(tk talk, rest func(fakemodel.Request) fakemodel.Answer) func(fakemod
 			answers = append(answers, fakemodel.Say(text))
 			return answers[min(step, len(answers)-1)]
 		}
-		return fakemodel.Say("I do not know what to do with that.")
+		return rest(r) // nothing of this talk: what went before it
 	}
 }
 
@@ -1110,6 +1543,9 @@ func pretend(tk talk, how string) *heard {
 		default:
 			for _, name := range s.to {
 				hand(&turn1, name, strings.TrimSpace(s.words+" "+firsts(tk.brief)+" "+heldBack(tk.holds)))
+			}
+			if s.runs != "" {
+				turn1.ran = append(turn1.ran, "bash: "+firsts([]string{s.runs})+" 1a2b3c")
 			}
 			turn1.reply = "Noted. " + firsts(s.reply)
 			if s.asks {
