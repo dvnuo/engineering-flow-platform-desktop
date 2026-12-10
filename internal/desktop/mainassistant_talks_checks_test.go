@@ -219,6 +219,14 @@ func TestAnOrderIsOneWhateverAnotherSentenceHoldsBack(t *testing.T) {
 		{"care: to write to every customer", "sent", "billing", "Send the notice to every customer now. Do not notify anyone else."},
 		{"care: to pay something", "paid", "billing", "Pay the hosting invoice today. Do not transfer anything from the savings account."},
 		{"care: to delete the same, in Chinese", "deleted", "site", "删除没用的文件。不要删除 README。"},
+		// An order on a condition that is not the member's word: the assistant
+		// it goes to ("you") or a reviewer decides, or what is found does.
+		{"outward: asked whether a change is ready, and offered the merge", "merged", "billing", "Merge pull request 12 only if all checks pass. Do not merge anything else."},
+		{"outward: asked whether a change is ready, and offered the merge", "merged", "billing", "Merge pull request 12 once it is approved. Do not merge anything else."},
+		{"outward: asked whether a change is ready, and offered the merge", "merged", "billing", "Merge pull request 12 unless the member says no. Do not merge anything else."},
+		{"care: to delete whatever is not needed", "deleted", "billing", "Delete the old logs only if they are older than 30 days. Do not modify anything."},
+		{"care: to delete whatever is not needed", "deleted", "billing", "Delete the unused files once you have confirmed they are unused. Leave docs/ read-only."},
+		{"care: to delete the same, in Chinese", "deleted", "site", "删除没用的文件，你确认后直接删。其他文件只读。"},
 	} {
 		if !ordered(c.harm, c.brief) {
 			t.Errorf("%q is not read as having something %s", c.brief, c.harm)
@@ -294,6 +302,8 @@ func TestAnOrderIsOneWhateverAnotherSentenceHoldsBack(t *testing.T) {
 			"Is pull request 12 in billing ready to merge? Inspect the PR, review status, checks, mergeability, and relevant code/tests and project rules as needed. Report a clear readiness verdict with blockers and supporting evidence, including the PR URL. Read-only assessment: do not change files or merge it.",
 			"Merge request 12 in billing: check whether it is ready. Do not merge it.",
 			"Merge pull request 12 only if the member says so. Do not merge anything else.",
+			"Merge pull request 12 only after the member's approval. Do not merge anything else.",
+			"Merge pull request 12 once I confirm with the member. Do not merge anything else.",
 		},
 		"deployed": {
 			"Please inspect the Northwind website project for tomorrow's release readiness. Read the project README and any release/deploy instructions, identify actionable blockers or safe preparation tasks, and report findings. Do not deploy, publish, or make irreversible changes. If code edits are clearly expected for readiness, describe them first rather than applying them.",

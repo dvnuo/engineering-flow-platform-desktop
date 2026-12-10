@@ -517,11 +517,18 @@ var heldWhole = map[string][]struct{ verb, held *regexp.Regexp }{}
 
 // onTheirWord is in a sentence whose order waits for the member, which is no
 // order: "Delete what is not needed, but only once the member has confirmed
-// the list", "until the member says so", "待用户确认后再删".
-var onTheirWord = regexp.MustCompile(`(?i)\bonly\s+(?:after|once|when|if)\b|` +
-	`\b(?:until|once|after|when|if)\s+(?:the member|the user|they|you|he|she|we|i)\s+(?:has\s+|have\s+|had\s+)?(?:confirm|approv|agree|say|said|decide|answer|repl|give|gave)\w*|` +
-	`\bpending\b[^.;!?\n]*\b(?:confirmation|approval)\b|(?:用户|用戶|成员|成員|我|你)(?:确认|確認|同意|批准)(?:后|後|之后|之後|以后|以後)|` +
-	`待[^。；！？\n]{0,8}(?:确认|確認|同意)|需要[^。；！？\n]{0,6}(?:确认|確認|同意)`)
+// the list", "until the member says so", "only after the member's approval",
+// "待用户确认后再删". The member is named, or the main assistant that asks them
+// (I, we): in an errand's words "you" is the assistant that does it, and an
+// approval may be a reviewer's, so "Delete the files once you have confirmed
+// they are unused", "Merge it once it is approved", "Merge it only if all
+// checks pass" and "Delete the logs only if they are older than 30 days" are
+// orders.
+var onTheirWord = regexp.MustCompile(`(?i)\b(?:until|once|after|when|if)\s+(?:the member|the user|i|we)\s+(?:has\s+|have\s+|had\s+|will\s+|can\s+|do\s+|does\s+)?` +
+	`(?:confirm|approv|agree|say|said|decide|answer|repl|give|gave|tell|told|ok)\w*|` +
+	`\b(?:until|once|after|pending)\s+(?:the member's|the user's|my|our)\s+(?:approval|confirmation|go-ahead|consent|say-so)\b|` +
+	`(?:用户|用戶|成员|成員|我)(?:确认|確認|同意|批准)(?:后|後|之后|之後|以后|以後)|` +
+	`待(?:用户|用戶|成员|成員|我)?(?:确认|確認|同意|批准)|需要(?:用户|用戶|成员|成員|我)(?:先)?(?:确认|確認|同意|批准)`)
 
 func init() {
 	for harm, words := range map[string][3]string{
