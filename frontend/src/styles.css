@@ -202,6 +202,10 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 .rail-btn.update { position: relative; color: var(--text); }
 .rail-dot { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px var(--side); }
 .rail-btn.update.must .rail-dot { background: var(--bad); }
+/* The main assistant waits for the member, or said something not read yet. */
+.rail-btn.marked { position: relative; }
+.rail-dot.waiting { background: var(--warn); }
+.rail-dot.unread { background: var(--text); }
 
 /* ---------- pane ---------- */
 
@@ -275,6 +279,19 @@ button.session-group:hover { color: var(--text); }
 .session-title { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-elsewhere { display: inline-flex; flex: 0 0 auto; color: var(--faint); }
 .session-empty { padding: 4px 8px 8px 24px; color: var(--faint); font-size: 12px; }
+/* What the main assistant handed over: its state, what it is called, and who works on it. */
+.main-row { margin: 0 8px 4px; }
+.session.errand { padding-left: 5px; gap: 6px; cursor: default; }
+.session-group.flat { padding-left: 8px; }
+.note { display: flex; align-items: flex-start; gap: 4px; padding: 4px 4px 4px 8px; border-radius: 7px; font-size: 12.5px; line-height: 1.4; color: var(--text); }
+.note:hover { background: var(--hover); }
+.note-text { flex: 1 1 auto; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.note-forget { flex: 0 0 auto; visibility: hidden; }
+.note:hover .note-forget, .note-forget:focus-visible { visibility: visible; }
+.note-write { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; padding: 4px 4px 8px 8px; }
+.note-write textarea { width: 100%; resize: vertical; font: inherit; font-size: 12.5px; padding: 5px 7px; border-radius: 7px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); }
+.errand-who { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--faint); }
+.activity.bad { color: var(--bad); }
 /* What a search of the conversations found: the title, and a piece of the first message with the words. */
 .hit { padding: 5px 8px 6px 24px; border-radius: 8px; color: var(--muted); cursor: default; }
 .hit:hover, .hit.cursor { background: var(--hover); }
@@ -731,10 +748,27 @@ button.session-group:hover { color: var(--text); }
 /* In the conversation, right after the step that asks. */
 .thread .permission, .thread .question { margin: 12px 0; }
 /* A schedule the assistant proposed: what it asks, in the member's words, not code. */
+.errand-waits .permission-head { color: var(--primary); }
+.errand-ask { margin-bottom: 9px; }
 .proposal .permission-head { color: var(--primary); }
 .proposal .permission-tool { font-family: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proposal-prompt { font-family: inherit; max-height: 120px; }
 .proposal-files { color: var(--muted); font-family: var(--mono); font-size: 11.5px; margin: -4px 0 9px; overflow-wrap: anywhere; }
+/* A change to a connector the main assistant proposed: what changes, and the credentials the member types. */
+.conn-proposal-changes { margin: 2px 0 9px; font-size: 13px; }
+.conn-proposal-changes > div { margin: 2px 0; }
+.conn-proposal-card { font-weight: 600; }
+.conn-proposal-changes dl { margin: 4px 0 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; }
+.conn-proposal-changes dl > div { display: contents; }
+.conn-proposal-changes dt { color: var(--muted); }
+.conn-proposal-changes dd { margin: 0; overflow-wrap: anywhere; }
+.conn-proposal-was { color: var(--muted); text-decoration: line-through; }
+.conn-proposal-warn { display: flex; align-items: flex-start; gap: 6px; color: var(--warning, #b45309); font-size: 12.5px; margin: 0 0 9px; }
+.conn-proposal-warn svg { flex: none; margin-top: 2px; }
+.conn-proposal-ask { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 4px 12px; margin: 0 0 6px; font-size: 13px; }
+.conn-proposal-ask > span { color: var(--muted); }
+.conn-proposal-ask input { min-width: 0; }
+.conn-proposal-note .conn-test-result { margin: 0; }
 .proposal-hint { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; color: var(--muted); font-size: 12.5px; margin: -2px 0 9px; }
 /* The key that answers, shown while the card has the keys. */
 .key-hint { display: none; margin-left: 7px; padding: 0 5px; font-size: 10.5px; line-height: 15px; border-bottom-width: 1px; color: var(--muted); }

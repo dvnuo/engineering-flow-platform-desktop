@@ -79,8 +79,11 @@ func (a *App) workspaceRoot() string {
 	if a.main.Settings().Demo {
 		return filepath.Join(a.demoDir(), "workspace")
 	}
-	return projectsRoot(platform.Name())
+	return projectsRootOf(platform.Name())
 }
+
+// projectsRootOf is projectsRoot; a test puts a folder of its own in its place.
+var projectsRootOf = projectsRoot
 
 // projectsRoot is the folder Lorica shares project folders from on a system;
 // empty when a Mac's home folder is not known, and then any folder goes.

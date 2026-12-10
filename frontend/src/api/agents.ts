@@ -21,6 +21,47 @@ export interface AgentView {
   state: ConnState;
   detail: string;
   fields: Record<string, string>;
+  /** The member's main assistant: it has one conversation, and hands work to the others. */
+  main: boolean;
+  /** That conversation; empty until its first message, and for every other assistant. */
+  mainSession: string;
+}
+
+/** The main assistant, as main:changed tells of it; the name is empty when there is none. */
+export interface MainView {
+  name: string;
+  session: string;
+}
+
+/** Something the member asked their main assistant to keep: a preference or a convention, in a sentence. */
+export interface Note {
+  id: string;
+  text: string;
+  made: string;
+  /** Who wrote it down: the main assistant when asked, or the member in Spark. */
+  by: 'assistant' | 'member';
+}
+
+export type ErrandState = 'starting' | 'working' | 'waiting' | 'done' | 'failed' | 'stopped';
+
+/** A piece of work the main assistant handed to another assistant: a conversation of that assistant's. */
+export interface Errand {
+  id: string;
+  /** The main assistant that handed it over. */
+  from: string;
+  /** The assistant that works on it, and its conversation there; the conversation is empty until it is made. */
+  agent: string;
+  session: string;
+  title: string;
+  started: string;
+  /** When work was last sent into it. */
+  sent: string;
+  turns: number;
+  state: ErrandState;
+  error?: string;
+  ended?: string;
+  /** The main assistant was given the outcome. */
+  told: boolean;
 }
 
 export interface AgentList {
@@ -55,8 +96,11 @@ export interface Model {
 }
 
 export interface Models {
+  /** The model a message goes to when none is picked: the platform's, or the main assistant's own. */
   default: string;
   items: Model[];
+  /** The platform's default, when the default is the main assistant's own and another. */
+  platform?: string;
 }
 
 export interface Command {

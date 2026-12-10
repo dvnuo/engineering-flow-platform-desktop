@@ -16,6 +16,12 @@
 #   DESKTOP_PORTAL_URL          the EFP Portal built into the app; the same as
 #                               the Windows build's (default: none, and the
 #                               member types it)
+#   DESKTOP_MAIN_MODEL          the model a main assistant works with until the
+#                               member picks another: provider/model, or the
+#                               model alone, or several with commas between
+#                               them, or none; the same as the Windows build's
+#                               (default: gpt-6.1-sol, which the app names
+#                               itself when this is not set)
 #   DESKTOP_GOPROXY             a Go module proxy
 #   DESKTOP_NPM_REGISTRY        an npm registry
 #   DESKTOP_GITHUB_API_URL      the API of a GitHub other than github.com
@@ -84,6 +90,15 @@ else
   note "No EFP Portal is built in (DESKTOP_PORTAL_URL): a member types it. The Windows build must have none either."
 fi
 
+model="$(printf '%s' "${DESKTOP_MAIN_MODEL:-}" | tr -d '[:space:]')"
+if [[ -n "$model" ]]; then
+  one='[A-Za-z0-9._@:-]+(/[A-Za-z0-9._@:/-]+)?'
+  [[ "$model" =~ ^$one(,$one)*$ ]] || die "DESKTOP_MAIN_MODEL is not a list of models, each provider/model or a model alone: $model"
+  note "The main assistant's model built in: $model"
+else
+  note "No model is named for the main assistant (DESKTOP_MAIN_MODEL): the app names its own, GPT-6.1 Sol. The Windows build must name none either."
+fi
+
 if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
   if [[ $publish -eq 1 ]]; then
     die "the checkout has changes that are not committed: a published build is made from a commit"
@@ -131,8 +146,11 @@ else
 fi
 
 say "Package"
-if [[ -n "$portal" ]]; then
-  go tool wails build -clean -s -m -nosyncgomod -skipbindings -trimpath -nocolour -platform "darwin/arm64" -ldflags "-X main.PortalURL=$portal"
+link=()
+[[ -n "$portal" ]] && link+=("-X main.PortalURL=$portal")
+[[ -n "$model" ]] && link+=("-X main.MainModel=$model")
+if [[ ${#link[@]} -gt 0 ]]; then
+  go tool wails build -clean -s -m -nosyncgomod -skipbindings -trimpath -nocolour -platform "darwin/arm64" -ldflags "${link[*]}"
 else
   go tool wails build -clean -s -m -nosyncgomod -skipbindings -trimpath -nocolour -platform "darwin/arm64"
 fi

@@ -98,6 +98,11 @@ export function moveDraftHistory(from: string, to: string) {
   if (history) { draftHistory.set(to, history); draftHistory.delete(from); }
 }
 
+/** Forgets the steps of a draft that is no more. */
+export function dropDraftHistory(key: string) {
+  draftHistory.delete(key);
+}
+
 /** Adds files to what is being written in a conversation. */
 function addFiles(key: string, files: Attachment[]) {
   const draft = state.drafts[key] ?? emptyDraft;

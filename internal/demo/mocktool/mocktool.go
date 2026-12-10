@@ -58,6 +58,49 @@ func handed() obj {
 	return out
 }
 
+// asksHelp says whether a call asks what the tool can do: --help or -h
+// anywhere, the word help first, or no word at all.
+func asksHelp(args, words []string) bool {
+	for _, a := range args {
+		if a == "--help" || a == "-h" {
+			return true
+		}
+	}
+	return len(words) == 0 || words[0] == "help"
+}
+
+// helps is what a stand-in answers when asked what it can do, after the
+// real tool's own help: the commands a talk or the demo has use for.
+var helps = map[string]string{
+	"jira": `Jira from the command line. Every command prints one JSON envelope with --json:
+{"ok": true, "data": ...} or {"ok": false, "error": {"code", "message", "hint"}}.
+
+Usage:
+  jira [command]
+
+Available Commands:
+  auth         Check the sign-in: jira auth test
+  myself       The account this tool is signed in with (the connector's, which may be shared)
+  issue        Issues: get, search, create, update, transition, assign, delete
+  project      Projects and their versions
+  zephyr       Zephyr test cycles and executions
+  attachment   Download an attachment
+  version      The tool's version
+
+Examples:
+  jira issue get PROJ-123 --json
+  jira issue search --jql "project = PROJ ORDER BY updated DESC" --json
+  jira issue search --jql 'assignee = "jdoe" AND resolution = Unresolved' --limit 20 --json
+
+Flags:
+      --instance string   the Jira to use, by its name (default: the connector's first)
+      --json              print JSON
+  -h, --help              help for jira
+
+Use "jira [command] --help" for more about a command.
+`,
+}
+
 // Main answers one call of the tool called name and returns the exit code.
 func Main(name string, args []string, stdout, stderr io.Writer) int {
 	words := []string{}
@@ -85,6 +128,13 @@ func Main(name string, args []string, stdout, stderr io.Writer) int {
 	fail := func(code, message string) int {
 		out, _ := json.MarshalIndent(obj{"ok": false, "error": obj{"code": code, "message": message}}, "", "  ")
 		fmt.Fprintln(stdout, string(out))
+		return 0
+	}
+	// Asked what it can do, a tool says so and does nothing: a model that
+	// reads `jira --help` to learn the search command must not be handed
+	// three issues as if it had searched.
+	if text, ok := helps[name]; ok && asksHelp(args, words) {
+		fmt.Fprint(stdout, text)
 		return 0
 	}
 	if code, ok := evidence(name, args, has, say, fail); ok {
@@ -121,6 +171,10 @@ func Main(name string, args []string, stdout, stderr io.Writer) int {
 	case name == "jira" && has("issue", "get") && len(words) > 2:
 		return say(obj{"key": words[2], "summary": "Login page times out behind the proxy", "status": "In Progress",
 			"assignee": "Demo Member", "priority": "High", "updated": "2026-12-03T09:12:00+08:00"})
+	case name == "jira" && has("myself"):
+		// Whose the credential is, as Jira says it: not issues, which a
+		// model took for the member's own.
+		return say(obj{"name": "demo", "key": "demo", "displayName": "Demo Member", "emailAddress": "demo.member@demo.example", "active": true})
 	case name == "jira":
 		return say(obj{"total": 3, "issues": []obj{
 			{"key": "DEMO-128", "summary": "Login page times out behind the proxy", "status": "In Progress"},

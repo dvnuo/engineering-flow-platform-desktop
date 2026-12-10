@@ -1,13 +1,13 @@
 // How the page reaches the Go side: the methods it calls and the events it hears.
 
-import type { AgentKitView, AgentList, AgentView, Command, Models } from './agents';
+import type { AgentKitView, AgentList, AgentView, Command, Errand, MainView, Models, Note } from './agents';
 import type { Environment, Settings, UpdateState, WindowTarget } from './app';
 import type {
   AppAnswer, AppDraft, AppGrant, AppList, AppOpening, AppVisibility, ManagedApp, ManagedView, Published, PublishReady,
 } from './apps';
 import type { BrowserBox, BrowserLogin, BrowserLoginInput, BrowserProfile, BrowserState } from './browser';
 import type { Attachment, SearchResult, Session, SessionList, Transcript } from './chat';
-import type { CardTest, ConnectorBody, ConnectorForm, ConnectorSaved, McpServer, ToolsStatus } from './connectors';
+import type { CardTest, ConnectorBody, ConnectorForm, ConnectorProposal, ConnectorSaved, McpServer, ToolsStatus } from './connectors';
 import type { KitChoice, StarterAsk, StarterList, StarterSource } from './kit';
 import type { AppiumStatus, LocalReport, MobileAnswer, MobileItem, MobilePlatform, MobileProvider, MobileStatus } from './mobile';
 import type { FileList, Preview, TerminalView } from './panel';
@@ -41,6 +41,18 @@ export interface Api {
   SetAgentModel(name: string, model: string): Promise<void>;
   /** An OpenCode variant name, or empty for the model's default. */
   SetAgentEffort(name: string, effort: string): Promise<void>;
+  /**
+   * Makes an assistant the main one, and no other; an empty name leaves none. session is the conversation of its
+   * that goes on as its one; empty for one made with its first message.
+   */
+  SetMainAssistant(name: string, session: string): Promise<MainView>;
+  /** What the main assistant handed to the others, the latest first. */
+  ListErrands(): Promise<Errand[]>;
+  /** What the member asked their main assistant to keep, oldest first. */
+  ListNotes(): Promise<Note[]>;
+  /** Keeps a note the member wrote; what looks like a credential is refused. */
+  AddNote(text: string): Promise<Note>;
+  ForgetNote(id: string): Promise<void>;
   ListSessions(agent: string): Promise<SessionList>;
   CreateSession(agent: string): Promise<Session>;
   RenameSession(agent: string, id: string, title: string): Promise<void>;
@@ -74,6 +86,11 @@ export interface Api {
   SetConnectorMode(id: string, mode: 'custom' | 'system'): Promise<ConnectorSaved>;
   /** Tries one instance card on this computer with the connector's own tool and the saved settings. */
   TestConnectorCard(id: string, instance: string): Promise<CardTest>;
+  /** The changes to connectors the main assistant proposed, answered or not, oldest first. */
+  ListConnectorProposals(): Promise<ConnectorProposal[]>;
+  /** Carries a proposed change out; typed are the credentials the member typed on its card, by field name. */
+  SaveConnectorProposal(id: string, typed: Record<string, string>): Promise<ConnectorProposal>;
+  DeclineConnectorProposal(id: string): Promise<void>;
   /** The Spark apps the member may open; needs the sign-in. */
   AppList(): Promise<AppList>;
   /** An app's icon as a data: address; "" for none. */

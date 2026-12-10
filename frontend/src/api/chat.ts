@@ -18,8 +18,11 @@ export interface SessionList {
 
 export interface Part {
   id: string;
-  /** "skill" is the skill a user's message called: title is its name, text what was sent of it. */
-  type: 'text' | 'reasoning' | 'tool' | 'file' | 'skill' | string;
+  /**
+   * "skill" is the skill a user's message called: title is its name, text what was sent of it. "note" is what Spark
+   * sent with a message of its own: title is what it is called, text what it says.
+   */
+  type: 'text' | 'reasoning' | 'tool' | 'file' | 'skill' | 'note' | string;
   text?: string;
   tool?: string;
   status?: string;
@@ -76,6 +79,8 @@ export interface Permission {
   /** The change to a file the agent asks to make, when it says. */
   diff?: string;
   callId?: string;
+  /** An answer holds for this request alone: "always" is not offered (an errand's conversation). */
+  once?: boolean;
 }
 
 export interface QuestionOption {

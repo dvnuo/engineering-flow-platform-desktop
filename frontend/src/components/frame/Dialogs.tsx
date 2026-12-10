@@ -3,8 +3,8 @@ import { api, errorText, type AppGrant, type KitChoice, type Settings } from '..
 import { isMac } from '../../platform';
 import { MAX_CHAT_ZOOM, MIN_CHAT_ZOOM, resetChatLook, setChatLook, useChatLook, zoomChat } from '../../chatlook';
 import {
-  addAgent, allowApp, checkForUpdate, forgetApp, deleteSession, installUpdate, openDialog, removeAgent, removeSchedule, saveSettings, sessionTitle,
-  updating, useStore, useT, type Dialog,
+  addAgent, allowApp, checkForUpdate, forgetApp, deleteSession, installUpdate, mainOf, openDialog, removeAgent, removeSchedule, saveSettings, sessionTitle,
+  setMainAssistant, updating, useStore, useT, type Dialog,
 } from '../../store';
 import { builtIns } from '../../commands';
 import { langForTag, languages } from '../../i18n';
@@ -24,6 +24,7 @@ export function DialogHost() {
     case 'new-agent': return <NewAgent />;
     case 'adopt': return <Adopt dialog={dialog} />;
     case 'remove-agent': return <RemoveAgent dialog={dialog} />;
+    case 'main-assistant': return dialog.leave ? <LeaveMain name={dialog.name} /> : <MakeMain name={dialog.name} />;
     case 'kit': return <KitDialog dialog={dialog} />;
     case 'delete-session': return <DeleteSession dialog={dialog} />;
     case 'remove-schedule': return <RemoveSchedule dialog={dialog} />;
@@ -313,6 +314,80 @@ function RemoveAgent({ dialog }: { dialog: Extract<Dialog, { kind: 'remove-agent
           </label>
         </div>
       )}
+    </Modal>
+  );
+}
+
+/**
+ * Makes an assistant the main one: says what that changes, and asks which
+ * conversation goes on as its one when one of its conversations is open.
+ */
+function MakeMain({ name }: { name: string }) {
+  const t = useT();
+  // The conversation of this assistant the window shows, if it does: it can be the one that goes on.
+  const open = useStore((s) => (s.agent === name && s.session ? s.sessions[name]?.list.find((x) => x.id === s.session) : undefined));
+  const before = useStore((s) => mainOf(s)?.name ?? '');
+  const [keep, setKeep] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    if (await setMainAssistant(name, keep && open ? open.id : '')) close();
+    else setBusy(false);
+  };
+  return (
+    <Modal
+      title={t('mainMakeTitle', { name })} onClose={close} busy={busy}
+      footer={
+        <>
+          <span className="grow" />
+          <button type="button" className="btn" onClick={close} disabled={busy}>{t('cancel')}</button>
+          <button type="button" className="btn primary" data-action="main-confirm" onClick={() => void run()} disabled={busy} data-autofocus>
+            {busy ? <Spinner /> : null} {t('mainMakeConfirm')}
+          </button>
+        </>
+      }
+    >
+      <p className="lead">{t('mainMakeOne')}</p>
+      <p className="lead">{t('mainMakeWork')}</p>
+      <p className="lead">{t('mainMakeKept')}</p>
+      {before && before !== name && <p className="lead">{t('mainMakeReplaces', { name: before })}</p>}
+      {open && (
+        <div className="choices">
+          <label className="choice">
+            <input type="radio" name="main-start" checked={!keep} onChange={() => setKeep(false)} disabled={busy} />
+            <span>{t('mainStartNew')}</span>
+          </label>
+          <label className="choice">
+            <input type="radio" name="main-start" checked={keep} onChange={() => setKeep(true)} disabled={busy} />
+            <span>{t('mainStartOpen', { title: sessionTitle(open, t('untitled')) })}</span>
+          </label>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+/** The main assistant becomes an assistant like the others again. */
+function LeaveMain({ name }: { name: string }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    if (await setMainAssistant('')) close();
+    else setBusy(false);
+  };
+  return (
+    <Modal
+      title={t('mainLeaveTitle', { name })} onClose={close} busy={busy}
+      footer={
+        <>
+          <span className="grow" />
+          <button type="button" className="btn" onClick={close} disabled={busy} data-autofocus>{t('cancel')}</button>
+          <button type="button" className="btn primary" data-action="main-leave-confirm" onClick={() => void run()} disabled={busy}>{t('mainLeaveConfirm')}</button>
+        </>
+      }
+    >
+      <p className="lead">{t('mainLeaveBody')}</p>
     </Modal>
   );
 }

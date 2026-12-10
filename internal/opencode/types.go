@@ -67,9 +67,10 @@ type Usage struct {
 	Failed     bool // ended with an error; a request the user stopped did not fail
 }
 
-// Part is a piece of a message: text, reasoning, a tool call, a file, or
-// the skill a user's message called ("skill": Title is its name, Text what
-// was sent of it).
+// Part is a piece of a message: text, reasoning, a tool call, a file, the
+// skill a user's message called ("skill": Title is its name, Text what was
+// sent of it), or what Spark sent with a message of its own ("note": Title
+// is what it is called, Text what it says).
 type Part struct {
 	ID      string `json:"id"`
 	Type    string `json:"type"`
@@ -118,6 +119,10 @@ type Permission struct {
 	// Diff is the change to a file the agent asks to make, when it says.
 	Diff   string `json:"diff,omitempty"`
 	CallID string `json:"callId,omitempty"`
+	// Once says an answer to this request holds for the request alone, so
+	// "always" is not offered. OpenCode does not say this; Spark does, for the
+	// conversations it names (chat.Hub.Once).
+	Once bool `json:"once,omitempty"`
 }
 
 // Question is one thing the agent asks the user through OpenCode's question
@@ -351,6 +356,12 @@ func ParsePart(p obj) (part Part, ok bool) {
 			// folded under the message, not as what the user wrote.
 			if name := str(asObj(p["metadata"]), SkillMeta); name != "" && kind == "text" {
 				part.Type, part.Title, part.Text = "skill", name, truncate(str(p, "text"), maxSkill)
+				return part, true
+			}
+			// What Spark sent with a message of its own (NoteParts): folded
+			// under the message as well, under what it is called.
+			if title := str(asObj(p["metadata"]), NoteMeta); title != "" && kind == "text" {
+				part.Type, part.Title, part.Text = "note", title, truncate(str(p, "text"), maxSkill)
 				return part, true
 			}
 			return part, false

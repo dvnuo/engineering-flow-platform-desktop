@@ -70,6 +70,10 @@ export async function redoChat() {
 export async function forkChat(before = '', draft?: Draft) {
   const open = openConversation();
   if (!open) return;
+  if (agentOf(state, open.agent)?.main) {
+    toast(t('mainOneChat')); // a copy would be a second conversation with the main assistant
+    return;
+  }
   try {
     await ensureReady(open.agent);
     const copy = await api.ForkSession(open.agent, open.session, before);

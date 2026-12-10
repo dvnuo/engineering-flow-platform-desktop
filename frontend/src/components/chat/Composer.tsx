@@ -130,10 +130,16 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
     }
   }, [seed]);
 
+  // A conversation that opens gives the box the keys, unless what the
+  // assistant waits for has them: Escape there says no, here it stops the turn.
   useEffect(() => {
     const el = area.current;
-    el?.focus();
-    el?.setSelectionRange(el.value.length, el.value.length);
+    if (!el) return;
+    const card = document.activeElement?.closest('.permission, .question') ? (document.activeElement as HTMLElement) : null;
+    if (!card) el.focus();
+    // The caret is after what is written either way: what is typed while the card has the keys lands there.
+    el.setSelectionRange(el.value.length, el.value.length);
+    if (card && document.activeElement !== card) card.focus({ preventScroll: true });
   }, []);
 
   useLayoutEffect(() => {
@@ -160,7 +166,8 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
 
   // Everything "/" can call: the app's own commands, then what the server lists.
   const entries = useMemo(() => {
-    const own: Entry[] = builtIns.filter((c) => !(c.mainOnly && single)).map((c) => ({
+    // Typed all the same, a command that would make another conversation says why it does not.
+    const own: Entry[] = builtIns.filter((c) => !(c.mainOnly && single) && !(c.another && agent.main)).map((c) => ({
       name: c.name, about: t(c.about), takes: c.takes ? t(c.takes) : '', group: 'slashCommands', also: c.aliases ?? [], own: c,
     }));
     const taken = new Set(builtIns.flatMap((c) => [c.name, ...(c.aliases ?? [])]));
@@ -168,7 +175,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
       .filter((c) => !taken.has(c.name.toLowerCase()))
       .map((c) => ({ name: c.name, about: c.description, takes: '', group: groupOf(c.source), also: [] }));
     return [...own, ...served];
-  }, [commands, lang, single]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [commands, lang, single, agent.main]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The menu shows while the box holds only "/" and part of a name.
   const typed = /^\/([\w.:-]*)$/.exec(text);
@@ -241,11 +248,12 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
     else void send(asSent(written.text, written.quotes, written.pastes), attached);
   };
 
-  // What the user said last in this conversation, without its files.
+  // What the user said last in this conversation, without its files. A
+  // message Spark sent (an errand's outcome) is not theirs to write again.
   const lastSaid = () => {
     for (let i = chat.messages.length - 1; i >= 0; i--) {
       const m = chat.messages[i];
-      if (m.role !== 'user') continue;
+      if (m.role !== 'user' || m.parts.some((p) => p.type === 'note')) continue;
       const said = m.parts.filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n');
       return asTyped(splitAttachments(said).body, commands).again; // includes artifact content for recall
     }
@@ -403,7 +411,8 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
     modelLabel = using?.name ?? t('defaultModel');
     if (using) modelTitle = `${t('modelMenu')}: ${using.name} · ${using.providerName}`;
     menu.push({
-      label: fallback?.name ?? t('defaultModel'), hint: fallback ? `${t('modelDefault')} · ${fallback.providerName}` : undefined, name: 'model-default',
+      label: fallback?.name ?? t('defaultModel'),
+      hint: fallback ? `${t(models.platform ? 'modelMainDefault' : 'modelDefault')} · ${fallback.providerName}` : undefined, name: 'model-default',
       checked: !current || current === fallback, onSelect: () => void setModel(agent.name, ''),
     });
     // Under the provider's name, as two providers may offer models of one name.

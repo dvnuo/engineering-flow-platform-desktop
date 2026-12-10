@@ -113,6 +113,7 @@ type Manager struct {
 	jobs      map[string]*job    // connector -> its download
 	failed    map[string]string  // connector -> why its download failed
 	helpers   map[string]*holder // connector -> what its tool left running (mobile-auto)
+	signIns   *signIns           // the AWS sign-ins made with the connector's settings as they are (signin.go)
 	problem   string
 	outdated  bool // the Portal refused this version of the app; the tools wait for the update
 	checked   time.Time
@@ -774,6 +775,8 @@ func (m *Manager) Lookup(tool string) (Launch, error) {
 				if err := m.mobileAutoLocked(c, &launch); err != nil {
 					return Launch{}, err
 				}
+			case awsAuthTool:
+				launch.SignIns = m.signInsLocked(c)
 			}
 			if m.Stand != "" {
 				launch.Path = m.Stand

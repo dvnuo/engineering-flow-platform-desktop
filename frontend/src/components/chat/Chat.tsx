@@ -1,13 +1,14 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent } from 'react';
-import { api, type AgentView, type Attachment, type Command, type Message, type Part, type Permission, type QuestionRequest, type Session } from '../../api';
+import { api, type AgentView, type Attachment, type Command, type Errand, type Message, type Part, type Permission, type QuestionRequest, type Session } from '../../api';
 import {
-  abort, againOf, agentOf, asSent, asTyped, asWritten, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, openDialog, openWindow, redoChat, rejectQuestion,
+  abort, againOf, agentOf, asSent, asTyped, asWritten, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, loadTranscript, mainShown,
+  openDialog, openErrand, openWindow, redoChat, rejectQuestion,
   replyPermission, replyQuestion, resend, resendFrom, sessionTitle, shownMessages, splitAttachments, togglePanel, useStore, useT, type Chat,
   type Pending,
 } from '../../store';
 import {
   IconAlert, IconArrowDown, IconCheck, IconChevron, IconCopy, IconEdit, IconFiles, IconFolder, IconFork, IconHelp, IconPlus, IconRefresh, IconShare,
-  IconShield, IconGlobe, IconGrid, IconPhone, IconTerminal, IconWindow,
+  IconShield, IconGlobe, IconGrid, IconPhone, IconSparkles, IconTerminal, IconWindow,
 } from '../../icons';
 import { Mark, type MarkState } from '../../brand';
 import { isMac } from '../../platform';
@@ -27,6 +28,7 @@ import { previewClick } from '../panel/Preview';
 import { stateLabel } from '../agents/Sidebar';
 import { DiffView, Markdown, Reasoning, TodoCard, ToolRow, useToolLabel, WorkGroup } from './Tools';
 import { ProposalCard, ScheduleNote, useProposals } from '../schedules/Proposal';
+import { ConnectorNote, ConnectorProposalCard, useConnectorProposals } from '../connectors/Proposal';
 
 export function ChatView() {
   const t = useT();
@@ -46,7 +48,8 @@ export function ChatView() {
     );
   }
   const current = sessions?.list.find((s) => s.id === session);
-  const title = current ? sessionTitle(current, t('untitled')) : session ? '' : t('newChat');
+  // The main assistant has one conversation, which is never a new one beside others.
+  const title = current ? sessionTitle(current, t('untitled')) : session ? '' : t(agent.main ? 'mainAssistant' : 'newChat');
   const empty = chat.messages.length === 0 && chat.pending.length === 0;
   const fresh = !session && empty;
 
@@ -61,6 +64,7 @@ export function ChatView() {
                 <div className="home-mark"><Mark size={48} state={agent.state === 'starting' ? 'thinking' : agent.state === 'stopped' ? 'sleep' : 'idle'} /></div>
                 <h1>{t('greeting')}</h1>
                 {starters.welcome && <Welcome agent={agent.name} text={starters.welcome} />}
+                {agent.main && <p className="home-sub">{t('mainGreeting')}</p>}
                 <p className="home-sub">{t('greetingSub', { agent: agent.name, folder: agent.workspace })}</p>
                 <Composer key={`${agentName}\n`} agent={agent} chat={chat} session="" />
                 <Starters key={agentName} agent={agent} cards={starters.cards} />
@@ -276,7 +280,15 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   // What the agent waits for is brought into view, from where the view is
   // going: the message held at the top, while one is.
   const proposals = useProposals(agent.name, useStore((s) => s.session));
-  const waiting = [...chat.permissions.map((p) => p.id), ...chat.questions.map((q) => q.id), ...proposals.filter((s) => s.proposed).map((s) => s.id)].join(' ');
+  const changes = useConnectorProposals(agent.name, useStore((s) => s.session));
+  // In the main assistant's conversation, the errands of its that wait for the member are asked about here too.
+  const main = useStore(mainShown) === agent.name;
+  const errands = useStore((s) => s.errands);
+  const errandsWaiting = main ? errands.filter((e) => e.from === agent.name && e.state === 'waiting' && e.session) : [];
+  const waiting = [
+    ...chat.permissions.map((p) => p.id), ...chat.questions.map((q) => q.id), ...proposals.filter((s) => s.proposed).map((s) => s.id),
+    ...errandsWaiting.map((e) => e.id), ...changes.filter((c) => c.state === 'proposed').map((c) => c.id),
+  ].join(' ');
   useLayoutEffect(() => {
     const el = scroller.current;
     const card = el?.querySelector<HTMLElement>('.question, .permission');
@@ -434,7 +446,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
               <TurnView
                 key={turn.key} user={turn.user} replies={turn.replies} live={chat.busy && latest}
                 again={latest && !chat.busy && editable && chat.pending.length === 0} editable={editable}
-                forkAt={editable ? after(turn.replies[turn.replies.length - 1]) : null}
+                forkAt={editable && !agent.main ? after(turn.replies[turn.replies.length - 1]) : null}
               />
             );
           })}
@@ -451,8 +463,11 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
           {/* What the agent waits for comes right after the step that asks it. */}
           {chat.questions.map((q) => <QuestionCard key={q.id} request={q} />)}
           {chat.permissions.map((p) => <PermissionCard key={p.id} permission={p} />)}
+          {errandsWaiting.map((e) => <ErrandWaits key={e.id} errand={e} />)}
           {/* A schedule the assistant proposed here waits for the member too, once the turn is over. */}
           {!chat.busy && proposals.map((s) => (s.proposed ? <ProposalCard key={s.id} schedule={s} /> : <ScheduleNote key={s.id} schedule={s} />))}
+          {/* And a change to a connector that it proposed here. */}
+          {!chat.busy && changes.map((c) => (c.state === 'proposed' ? <ConnectorProposalCard key={c.id} proposal={c} /> : <ConnectorNote key={c.id} proposal={c} />))}
           {(chat.busy || shown.length > 0) && (
             <Presence chat={chat} lastPart={lastPart} agent={agent} quiet={writing} wentWrong={wentWrong} stopped={stopped} />
           )}
@@ -628,6 +643,8 @@ const noCommands: Command[] = [];
 function UserMessage({ message, editable }: { message: Message; editable: boolean }) {
   const t = useT();
   const agent = useStore((s) => s.agent);
+  // A copy would be a second conversation with the main assistant.
+  const main = useStore((s) => agentOf(s, s.agent)?.main === true);
   const commands = useStore((s) => s.commands[agent]) ?? noCommands;
   const [editing, setEditing] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -637,6 +654,9 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
   // The skill the message called, sent with it unseen; or a command OpenCode
   // ran, whose message is the command's whole text: either shows folded.
   const skill = message.parts.find((p) => p.type === 'skill');
+  // What Spark sent with a message of its own, such as what an assistant replied to work handed to it: folded as well.
+  const note = message.parts.find((p) => p.type === 'note');
+  const [noteOpen, setNoteOpen] = useState(false);
   // again is what to copy, change and send again: the command as typed, when it can be told.
   const { ran, typed, again } = skill ? { ran: undefined, typed: body, again: body } : asTyped(body, commands);
   // What was quoted and pasted beside the words shows beside them, not among them.
@@ -674,6 +694,19 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
           )}
         </div>
       )}
+      {note && (
+        <div className={`msg-skill${noteOpen ? ' open' : ''}`} data-note={note.title}>
+          <button type="button" className="msg-skill-head" aria-expanded={noteOpen} data-action="message-note" onClick={() => setNoteOpen(!noteOpen)}>
+            <IconChevron size={12} />
+            <span>{note.title}</span>
+          </button>
+          {noteOpen && (
+            <div className="msg-skill-text">
+              <Markdown text={note.text ?? ''} streaming={false} />
+            </div>
+          )}
+        </div>
+      )}
       <div className="msg-actions">
         <button
           type="button" className="icon-btn sm" title={t('copy')}
@@ -685,12 +718,13 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
           {copied ? <IconCheck size={15} /> : <IconCopy size={15} />}
         </button>
         {/* Files the message carries itself could not go with it again. */}
-        {editable && own.length === 0 && (
+        {/* Nor is a message Spark sent the member's to write again. */}
+        {editable && own.length === 0 && !note && (
           <button type="button" className="icon-btn sm" title={t('editMessage')} data-action="message-edit" onClick={() => setEditing(true)}>
             <IconEdit size={15} />
           </button>
         )}
-        {editable && (
+        {editable && !main && !note && (
           <button
             type="button" className="icon-btn sm" title={t('forkMessage')} data-action="message-fork"
             onClick={() => { const parsed = asWritten(again); void forkChat(message.id, { text: parsed.text, files, quotes: mergeQuotes(parsed.quotes), pastes: parsed.pastes }); }}
@@ -1057,6 +1091,48 @@ function cardKeys(e: KeyEvent<HTMLElement>, escape: () => void) {
   document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus({ preventScroll: true });
 }
 
+/**
+ * An errand that waits for the member, shown in the main assistant's
+ * conversation: the member talks there, and the assistant that asks is in a
+ * conversation of its own. A permission it asks for is answered here; a
+ * question of its own is answered in its conversation, one click away.
+ */
+function ErrandWaits({ errand }: { errand: Errand }) {
+  const t = useT();
+  const chat = useStore((s) => chatOf(s, errand.agent, errand.session));
+  const [sent, setSent] = useState('');
+  // What it asks is in its conversation: read, when this window has not yet.
+  useEffect(() => {
+    if (!chat.loaded) void loadTranscript(errand.agent, errand.session);
+  }, [errand.agent, errand.session, chat.loaded]);
+  const answer = (id: string, response: 'once' | 'reject') => {
+    setSent(id);
+    void replyPermission(id, response, errand).finally(() => setSent(''));
+  };
+  return (
+    <div className="permission errand-waits" role="group" aria-label={t('errandWaits', { name: errand.agent })} data-errand={errand.id}>
+      <div className="permission-head">
+        <IconSparkles size={16} />
+        <b>{t('errandWaits', { name: errand.agent })}</b>
+      </div>
+      <div className="permission-text">{t('errandWaitsFor', { title: errand.title })}</div>
+      {chat.permissions.map((p) => (
+        <div key={p.id} className="errand-ask">
+          <pre className="permission-detail">{p.detail || p.patterns.join('\n')}</pre>
+          <div className="permission-actions">
+            <button type="button" className="btn primary" disabled={!!sent} onClick={() => answer(p.id, 'once')}>{t('permOnce')}</button>
+            <button type="button" className="btn ghost" disabled={!!sent} onClick={() => answer(p.id, 'reject')}>{t('permReject')}</button>
+          </div>
+        </div>
+      ))}
+      {chat.questions.length > 0 && <div className="permission-text">{t('errandWaitsAsks')}</div>}
+      <div className="permission-actions">
+        <button type="button" className="btn" onClick={() => openErrand(errand)}>{t('errandWaitsOpen')}</button>
+      </div>
+    </div>
+  );
+}
+
 function PermissionCard({ permission }: { permission: Permission }) {
   const t = useT();
   const [sent, setSent] = useState('');
@@ -1085,11 +1161,19 @@ function PermissionCard({ permission }: { permission: Permission }) {
       ) : (
         detail && <pre className="permission-detail">{detail}</pre>
       )}
-      <div className="permission-actions">
+      <div
+        className="permission-actions"
+        // A press on a button leaves the keys where they are: the key shown in
+        // the button that has them takes room, and a button that got them at
+        // the press would move from under the pointer before the click.
+        onMouseDown={(e) => { if ((e.target as HTMLElement).closest('button')) e.preventDefault(); }}
+      >
         <button ref={allow} type="button" className="btn primary" disabled={!!sent} onClick={() => answer('once')}>
           {t('permOnce')}<kbd className="key-hint enter">Enter</kbd>
         </button>
-        <button type="button" className="btn" disabled={!!sent} onClick={() => answer('always')}>{t('permAlways')}</button>
+        {!permission.once && (
+          <button type="button" className="btn" disabled={!!sent} title={t('permAlwaysHint')} onClick={() => answer('always')}>{t('permAlways')}</button>
+        )}
         <span className="grow" />
         <button type="button" className="btn ghost" disabled={!!sent} onClick={() => answer('reject')}>
           {t('permReject')}<kbd className="key-hint esc">Esc</kbd>

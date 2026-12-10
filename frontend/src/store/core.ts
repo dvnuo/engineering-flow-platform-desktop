@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import {
   errorText, windowShows, type AgentKitView, type AgentView, type AppCard, type AppDraft, type AppList, type AppOpening,
-  type Attachment, type BrowserProfile, type BrowserState, type Command, type Environment, type McpServer, type Message, type MobileItem, type MobileRecording, type MobileReplay, type Models,
+  type Attachment, type BrowserProfile, type BrowserState, type Command, type ConnectorProposal, type Environment, type Errand, type McpServer, type Note, type Message, type MobileItem, type MobileRecording, type MobileReplay, type Models,
   type Permission, type Preview, type Published, type PublishStep, type QuestionRequest, type ScheduledAppView, type ScheduleList,
   type Session, type ToolsStatus, type UpdateState, type WindowTarget,
 } from '../api';
@@ -17,6 +17,18 @@ export interface Pending {
   text: string;
   afterId: string; // the newest message at the time of sending
   error: string;
+  /** Handed to the assistant: until then no message that comes is this one. */
+  sent?: boolean;
+  /** Messages that came and stand for others on their way: never this one. */
+  others?: string[];
+  /**
+   * A message with the same words failed after a message was taken for it,
+   * which may have been this one's: this one has failed with these words if
+   * the turn ends before its own comes.
+   */
+  doubt?: string;
+  /** Its send has answered: the assistant has it, and a turn runs for it. */
+  kept?: boolean;
 }
 
 /** A message written while a turn runs, which waits for the turn to end. */
@@ -59,6 +71,7 @@ export type Dialog =
   | { kind: 'new-agent' }
   | { kind: 'adopt'; name: string; fields: Record<string, string> }
   | { kind: 'remove-agent'; name: string; sandbox: string }
+  | { kind: 'main-assistant'; name: string; leave?: true }
   | { kind: 'kit'; name: string }
   | { kind: 'delete-session'; agent: string; session: Session }
   | { kind: 'settings' }
@@ -121,6 +134,9 @@ export interface State {
   dark: boolean;
   agents: AgentView[];
   agentsError: string;
+  errands: Errand[]; // what the main assistant handed to the others, the latest first
+  notes: Note[]; // what the member asked the main assistant to keep, oldest first
+  proposals: ConnectorProposal[]; // the changes to connectors the main assistant proposed, oldest first
   agent: string; // the selected agent
   session: string; // the open conversation; '' is a new one not created yet
   sessions: Record<string, SessionsOf>;
@@ -290,7 +306,7 @@ export const noListing = { data: null, loading: false, error: '' };
 
 export let state: State = {
   booted: false, env: null, lang: systemLang(), dark: false,
-  agents: [], agentsError: '', agent: '', session: '',
+  agents: [], agentsError: '', errands: [], notes: [], proposals: [], agent: '', session: '',
   sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, tools: null, toolsBusy: '', update: null,
   kits: {}, apps: noListing, running: null, opening: '', icons: {}, making: [], publish: null, schedules: noListing, appRuns: [],
   view: 'agents', connector: '', app: '', schedule: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,

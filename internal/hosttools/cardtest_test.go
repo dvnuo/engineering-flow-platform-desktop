@@ -163,6 +163,7 @@ func TestBrowserStackWithoutAnAccountHasNoTest(t *testing.T) {
 
 // A test that signs in (an AWS account's) writes files the next one would
 // write too: the second waits its turn, and says so when it waited too long.
+// The turn may be another test's or an assistant's sign-in, and it says both.
 func TestSignInTestsRunOneAtATime(t *testing.T) {
 	d := newDesk(t)
 	d.signIn()
@@ -171,7 +172,7 @@ func TestSignInTestsRunOneAtATime(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	got, err := d.m.TestCard(ctx, "aws", "dev")
 	cancel()
-	if err != nil || got.OK || !strings.Contains(got.Message, "still signing in") {
+	if err != nil || got.OK || got.Message != "Another test, or an assistant, was still signing in. Try this one again." {
 		t.Errorf("while another signs in: %+v %v", got, err)
 	}
 	// One that does not sign in does not wait.

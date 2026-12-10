@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -672,5 +673,213 @@ func TestWorksWithoutLiveEvents(t *testing.T) {
 	tr, _ := f.hub.Transcript(s.ID)
 	if len(tr.Messages) != 2 || !strings.Contains(text(tr.Messages[1]), "Pushed") || tr.Busy {
 		t.Fatalf("transcript: busy=%v %+v", tr.Busy, tr.Messages)
+	}
+}
+
+// A conversation can be started with permission rules of its own. A server
+// that refuses them gives a plain conversation, and the caller is told.
+func TestConversationWithRules(t *testing.T) {
+	rules := []opencode.Rule{{Permission: "bash", Pattern: "rm *", Action: "ask"}}
+	f := setup(t)
+	s, kept, err := f.hub.CreateSessionWith(rules)
+	if err != nil || s.ID == "" || !kept {
+		t.Fatalf("CreateSessionWith: %+v, kept %v, %v", s, kept, err)
+	}
+	if has, known := f.hub.Has(s.ID); !known || !has {
+		t.Errorf("the hub does not know the conversation it made")
+	}
+
+	old := setup(t, "MOCKLOR_NO_RULES=1")
+	s, kept, err = old.hub.CreateSessionWith(rules)
+	if err != nil || s.ID == "" || kept {
+		t.Fatalf("on a server that refuses rules: %+v, kept %v, %v", s, kept, err)
+	}
+	if err := old.hub.Send(s.ID, "hello there", "", ""); err != nil {
+		t.Errorf("the plain conversation takes no message: %v", err)
+	}
+}
+
+// What Spark sends for a scheduled run starts a turn of its own or is not
+// sent: while a turn runs, and while the conversation waits for the member,
+// it is refused with nothing changed. And the conversation keeps whose word
+// each message was, so a run knows the turns that are its own.
+func TestAMessageThatStartsATurnOfItsOwn(t *testing.T) {
+	f := setup(t)
+	s, err := f.hub.CreateSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := f.hub.Standing(s.ID); st.By != "" || st.Shared {
+		t.Fatalf("a conversation nothing was sent into stands at %+v", st)
+	}
+	// Two of them at once: one begins the turn, the other is refused.
+	from := f.rec.count()
+	errs := make(chan error, 2)
+	for _, by := range []string{"run:1", "run:2"} {
+		go func() { errs <- f.hub.SendFor(by, true, s.ID, "hello there", "", "") }()
+	}
+	first, second := <-errs, <-errs
+	if (first == nil) == (second == nil) || (first != nil && !errors.Is(first, ErrInTurn)) || (second != nil && !errors.Is(second, ErrInTurn)) {
+		t.Fatalf("two messages that each start a turn, sent at once: %v and %v", first, second)
+	}
+	st := f.hub.Standing(s.ID)
+	if !st.Busy || st.Shared || (st.By != "run:1" && st.By != "run:2") {
+		t.Fatalf("the turn one of them began stands at %+v", st)
+	}
+	own := st.By
+	f.rec.wait(t, from, "the reply to start", func(name string, payload any) bool {
+		u, ok := payload.(MessageUpdate)
+		return ok && u.Message.Role == "assistant" && len(u.Message.Parts) > 0
+	})
+	// While it runs another is refused, and the turn is still the first one's alone.
+	if err := f.hub.SendFor("run:3", true, s.ID, "and me", "", ""); !errors.Is(err, ErrInTurn) {
+		t.Fatalf("a message that starts a turn of its own, sent into one that runs: %v", err)
+	}
+	if st := f.hub.Standing(s.ID); !st.At(own) {
+		t.Fatalf("after a message that was refused the turn stands at %+v", st)
+	}
+	// What comes at the same word joins it, and it stays that word's alone.
+	if err := f.hub.SendNote(own, s.ID, "A reply", "It is back.", "All went well.", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if st := f.hub.Standing(s.ID); !st.At(own) {
+		t.Fatalf("after a message at the same word the turn stands at %+v", st)
+	}
+	// The member speaks into it: the last word is theirs, and the turn is nobody's alone.
+	if err := f.hub.Send(s.ID, "and keep it short", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if st := f.hub.Standing(s.ID); st.By != "" || !st.Shared || st.At(own) || st.At("") {
+		t.Fatalf("after the member spoke into it the turn stands at %+v", st)
+	}
+	f.rec.wait(t, from, "the turn to end", idle(s.ID))
+	tr, err := f.hub.Transcript(s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hello := 0
+	for _, m := range tr.Messages {
+		if m.Role != "user" {
+			continue
+		}
+		if strings.Contains(text(m), "and me") {
+			t.Errorf("a message that was refused is in the conversation: %q", text(m))
+		}
+		if strings.Contains(text(m), "hello there") {
+			hello++
+		}
+	}
+	if hello != 1 {
+		t.Errorf("of two messages sent at once %d are in the conversation", hello)
+	}
+
+	// The turn over, the next one is at one word again.
+	from = f.rec.count()
+	if err := f.hub.SendFor("run:3", true, s.ID, "hello again", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if st := f.hub.Standing(s.ID); !st.At("run:3") {
+		t.Fatalf("a new turn stands at %+v", st)
+	}
+	f.rec.wait(t, from, "the turn to end", idle(s.ID))
+
+	// A conversation that waits for the member takes none either.
+	from = f.rec.count()
+	if err := f.hub.Send(s.ID, "please push this", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := f.rec.wait(t, from, "a permission request", func(name string, _ any) bool { return name == EvPermission })
+	if err := f.hub.SendFor("run:4", true, s.ID, "is it done?", "", ""); !errors.Is(err, ErrInTurn) {
+		t.Fatalf("sent into a conversation that waits for the member: %v", err)
+	}
+	if st := f.hub.Standing(s.ID); !st.At("") || len(st.Permissions) != 1 {
+		t.Fatalf("the member's turn stands at %+v", st)
+	}
+	if err := f.hub.ReplyPermission(payload.(PermissionRequest).Permission.ID, "once"); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.wait(t, from, "the turn to end", idle(s.ID))
+}
+
+// When the model side pushes back, OpenCode asks the model again by itself
+// and says why, and when. Whoever follows the conversation reads that off how
+// it stands, from the first try that failed until something of a reply
+// arrives or the turn ends, and no longer: a turn that is late is not one
+// that hangs.
+func TestStandingSaysTheModelIsBeingRetried(t *testing.T) {
+	// At this pace the stand-in's model is retried for long enough to be looked at.
+	f := setup(t, "MOCKLOR_PACE_MS=20")
+	s, err := f.hub.CreateSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	retried := func(name string, payload any) bool {
+		st, ok := payload.(SessionStatus)
+		return name == EvStatus && ok && st.SessionID == s.ID && st.Retry != ""
+	}
+	from, began := f.rec.count(), time.Now()
+	if err := f.hub.Send(s.ID, "simulate retry", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	payload, next := f.rec.wait(t, from, "the model to be retried", retried)
+	why := payload.(SessionStatus).Retry
+	st := f.hub.Standing(s.ID)
+	if !st.Busy || st.Retry != why || why != "Provider is overloaded" {
+		t.Fatalf("while the model is retried (%q) the conversation stands at %+v", why, st)
+	}
+	// OpenCode says when it makes the call again: the stand-in's is about a second away.
+	if wait := st.RetryNext.Sub(began); wait <= 0 || wait > time.Minute {
+		t.Fatalf("the model call is made again at %v, %v after the turn began", st.RetryNext, wait)
+	}
+	// The call is made again: the turn is busy, as in any call, and the page
+	// is told so. Nothing of a reply has come, so the conversation still
+	// stands as one whose model is retried: one look between two tries does
+	// not take it for a turn that works.
+	_, next = f.rec.wait(t, next, "the call to be made again", func(name string, payload any) bool {
+		st, ok := payload.(SessionStatus)
+		return name == EvStatus && ok && st.SessionID == s.ID && st.Busy && st.Retry == ""
+	})
+	if st := f.hub.Standing(s.ID); !st.Busy || st.Retry != why {
+		t.Fatalf("while the model call is made again the conversation stands at %+v", st)
+	}
+	// The model answers at last: the turn goes on, and nothing is retried any more.
+	f.rec.wait(t, next, "the model's answer", func(name string, payload any) bool {
+		u, ok := payload.(MessageUpdate)
+		return ok && u.SessionID == s.ID && u.Message.Role == "assistant" && text(u.Message) != ""
+	})
+	if st := f.hub.Standing(s.ID); st.Retry != "" {
+		t.Fatalf("with the turn going on again the conversation stands at %+v", st)
+	}
+	f.rec.wait(t, next, "the turn to end", idle(s.ID))
+	if st := f.hub.Standing(s.ID); st.Busy || st.Retry != "" || st.Error != "" || !strings.Contains(st.Reply, "third retry") {
+		t.Fatalf("after a turn whose model was retried the conversation stands at %+v", st)
+	}
+
+	// A turn stopped while its model is retried takes the retry with it. Its
+	// end is looked for after its own retry: a turn ends with two events,
+	// and the second of the turn before may come after this one was sent.
+	from = f.rec.count()
+	if err := f.hub.Send(s.ID, "simulate retry", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	_, next = f.rec.wait(t, from, "the model to be retried again", retried)
+	// A message that joins the turn meanwhile is the member's, and no sign
+	// that the model answers: the conversation stands as retried still.
+	if err := f.hub.Send(s.ID, "and keep it short", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.wait(t, next, "the message that joins the turn to be kept", func(name string, payload any) bool {
+		u, ok := payload.(MessageUpdate)
+		return ok && u.SessionID == s.ID && u.Message.Role == "user" && text(u.Message) == "and keep it short"
+	})
+	if st := f.hub.Standing(s.ID); !st.Busy || st.Retry != why {
+		t.Fatalf("with a message that joined a turn whose model is retried the conversation stands at %+v", st)
+	}
+	if err := f.hub.Abort(s.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.wait(t, next, "the stopped turn to end", idle(s.ID))
+	if st := f.hub.Standing(s.ID); st.Busy || st.Retry != "" {
+		t.Fatalf("after a turn stopped while its model was retried the conversation stands at %+v", st)
 	}
 }

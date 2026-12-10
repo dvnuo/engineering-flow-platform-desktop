@@ -23,6 +23,9 @@ func (x appAssistants) List(context.Context) ([]apps.AssistantInfo, error) {
 	a := x.a
 	out := []apps.AssistantInfo{}
 	for _, agent := range a.data().Agents() {
+		if agent.Main {
+			continue // the main assistant has one conversation, and it is the member's
+		}
 		a.mu.Lock()
 		h := a.hubs[agent.Name]
 		a.mu.Unlock()
@@ -35,8 +38,8 @@ func (x appAssistants) List(context.Context) ([]apps.AssistantInfo, error) {
 func (x appAssistants) HandOff(ctx context.Context, h apps.HandOff) (string, error) {
 	a := x.a
 	info, ok := a.data().Agent(h.Assistant)
-	if !ok {
-		return "", fmt.Errorf("the member has no assistant named %q", h.Assistant)
+	if !ok || info.Main {
+		return "", fmt.Errorf("the member has no assistant named %q for an app's work", h.Assistant)
 	}
 	hub, err := a.hub(h.Assistant)
 	if err != nil {

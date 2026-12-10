@@ -29,6 +29,9 @@ type Build struct {
 	Page fs.FS
 	// PortalURL is the Portal the pipeline named; may be empty.
 	PortalURL string
+	// MainModel is the model the pipeline named for a main assistant: empty
+	// for the one every build names (DefaultMainModel), "none" for none.
+	MainModel string
 }
 
 // assets is the built page, for the main window and a conversation's own.
@@ -40,6 +43,7 @@ var assets fs.FS
 func Main(b Build) int {
 	assets = b.Page
 	PortalURL = b.PortalURL
+	MainModel = namedMainModel(b.MainModel)
 	// Asked which version it is, the app answers and ends: a build that was
 	// just downloaded is asked before it replaces the running one. Started by
 	// the build it replaces, it goes on once that one has ended, since only

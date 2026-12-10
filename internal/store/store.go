@@ -63,6 +63,16 @@ type Agent struct {
 	McpOff []string `json:"mcpOff,omitempty"`
 	// Kit is where its instructions and skills come from.
 	Kit KitChoice `json:"kit"`
+	// Main marks the member's main assistant: the one they talk to in one
+	// conversation, which hands work to the others (errand.go). At most one
+	// agent has it.
+	Main bool `json:"main,omitempty"`
+	// MainSession is the main assistant's one conversation; empty until its
+	// first message.
+	MainSession string `json:"mainSession,omitempty"`
+	// MainRuled is the conversation Spark gave the main assistant's rules,
+	// from which they are taken again when it is that no longer.
+	MainRuled string `json:"mainRuled,omitempty"`
 }
 
 // Store reads and writes JSON files under one folder.
