@@ -241,6 +241,35 @@ func TestAnErrandLeftUnderWayIsFollowedInTheNextRun(t *testing.T) {
 	}
 }
 
+// An errand left under way by an assistant that is no longer the main one
+// has nobody to hear of it: its assistant is not started for it, as before.
+// Nor is anything started for a member with no main assistant.
+func TestAnErrandLeftByAFormerMainAssistantStartsNothing(t *testing.T) {
+	a, _, _ := mainApp(t)
+	if err := a.data().PutAgent(store.Agent{Name: "other", Workspace: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := a.data().PutErrand(store.Errand{ID: "past01", From: "lead", Agent: "hand", Title: "Invoice numbers", Session: "ses_x",
+		State: store.ErrandWorking, Started: now, Sent: now, Turns: 1, Told: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, main := range []string{"", "other"} {
+		if main != "" {
+			if _, err := a.SetMainAssistant(main, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		time.Sleep(3 * followEvery)
+		a.mu.Lock()
+		h := a.hubs["hand"]
+		a.mu.Unlock()
+		if e, _ := a.data().Errand("past01"); e.State != store.ErrandWorking || h != nil {
+			t.Fatalf("with %q the main assistant, an errand of a former one: %+v, its assistant started %v", main, e, h != nil)
+		}
+	}
+}
+
 // An errand left under way whose assistant does not start again fails with
 // the reason, and the main assistant is told.
 func TestAnErrandLeftUnderWayWhoseAssistantDoesNotStartFails(t *testing.T) {

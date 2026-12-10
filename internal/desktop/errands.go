@@ -912,11 +912,11 @@ func (a *App) watchErrands(ctx context.Context) {
 
 // checkErrands looks at each errand that is not over, or not told of yet:
 // how its conversation stands, and whether the main assistant can be given
-// the outcome now. The assistant of an errand that an earlier run of Spark
-// left under way is started once, as it is when work is handed to it;
-// otherwise one that is not running is not started for an errand: what it
-// was doing is found when it is connected again. An outcome waits for the
-// main assistant to run.
+// the outcome now. The assistant of an errand of the main assistant's that
+// an earlier run of Spark left under way is started once, as it is when work
+// is handed to it; otherwise one that is not running is not started for an
+// errand: what it was doing is found when it is connected again. An outcome
+// waits for the main assistant to run.
 func (a *App) checkErrands() {
 	a.errandMu.Lock()
 	defer a.errandMu.Unlock()
@@ -971,11 +971,15 @@ func (a *App) followErrand(st *store.Store, e store.Errand) bool {
 	}
 	// Spark ended while it was under way, or switched its assistants (the
 	// demo mode, another lor) and back: nothing else starts its assistant,
-	// and the turn may have ended meanwhile, or been cut off.
+	// and the turn may have ended meanwhile, or been cut off. Only for the
+	// main assistant's own: one that is no longer the main one has nobody
+	// to hear of its errands.
 	if !a.follows(e.ID) {
-		a.followed(e.ID)
-		go a.wakeErrand(st, e, a.runGen.Load())
-		return false
+		if main, ok := st.Main(); ok && main.Name == e.From {
+			a.followed(e.ID)
+			go a.wakeErrand(st, e, a.runGen.Load())
+			return false
+		}
 	}
 	a.mu.Lock()
 	h := a.hubs[e.Agent]
