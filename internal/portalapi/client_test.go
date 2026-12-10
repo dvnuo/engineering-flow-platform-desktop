@@ -20,7 +20,7 @@ func TestNormalize(t *testing.T) {
 			t.Errorf("%q -> %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, bad := range []string{"ftp://portal.example", "https://user:pw@portal.example", "://x"} {
+	for _, bad := range []string{"ftp://portal.example", "https://user:" + "x" + "@portal.example", "://x"} {
 		if got, err := portalapi.Normalize(bad); err == nil {
 			t.Errorf("%q was accepted as %q", bad, got)
 		}

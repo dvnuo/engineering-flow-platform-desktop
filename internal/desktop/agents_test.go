@@ -26,14 +26,15 @@ func folderApp(t *testing.T) (a *App, root string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Project folders go under the workspace folder in the member's home
-	// (projectsRoot): the test's own home here.
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	root = filepath.Join(home, "workspace")
+	// Project folders go under the folder Lorica shares them from
+	// (projectsRoot): a folder of the test's own here, on every system.
+	root = filepath.Join(t.TempDir(), "workspace")
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	was := projectsRootOf
+	projectsRootOf = func(string) string { return root }
+	t.Cleanup(func() { projectsRootOf = was })
 	if err := st.SaveSettings(store.Settings{LorPath: self}); err != nil {
 		t.Fatal(err)
 	}

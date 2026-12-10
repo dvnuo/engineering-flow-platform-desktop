@@ -622,8 +622,32 @@ switched on may be used. Exit codes of the app's own: 124 the tool ran over
 cancelled. Every call is one line in `%APPDATA%\Spark\logs\tools.log`
 (arguments, exit code, duration; never output).
 
+**The app's folder is not the project's.** `.spark\TOOLS.md` says that
+too, in a paragraph of its own that every agent gets, one with no connector
+switched on and no instructions as well: `<project>\.spark` is Spark's own
+(its tools, its settings for this agent, what its commands save) and no
+part of the project, so the agent leaves it out of what it lists, searches,
+cleans up or commits, changes and deletes nothing in it, and reads what is
+there when it is pointed to it, as a skill of its kit points it to the
+skill's own files. Before that an agent asked to tidy a
+project took `.spark\server.gen`, `.spark\bin\efp` and the empty
+`.spark\host` for the project's clutter, and an agent that deletes its
+commands has no tools for the rest of the turn. The app writes the file each
+time the agent connects and each time a connector is switched, and OpenCode
+reads it again on every turn, so an agent that is running is told as well.
+In a project that is a git repository the folder ignores itself
+(`.spark\.gitignore` holds `*`): `git status`, `git add`, a commit and
+`git stash -u` pass it by. `git clean -x`, `git clean -X` and `git stash
+--all` take ignored files too and would take the folder. The paragraph gives
+`git clean` the pathspec `-- . ':!.spark'`, which keeps the folder out of
+both kinds; `-e .spark` keeps it out of `-x` only, and `-X` takes it as one
+more ignored file. It names `git stash -u` for setting work aside: after
+`git stash --all` the folder is gone until the stash comes back, and a stash
+that comes back after Spark has written the folder again does not apply. `efp` with no argument
+prints the file, or that no tools are switched on when it lists none.
+
 **Who the member is.** Every assistant is told whom it works for, in the
-same file after the commands (`MemberNote` in
+same file after the commands and that paragraph (`MemberNote` in
 `internal/hosttools/member.go`): the member's name, their username, which
 is their account name in the company's systems (the staff number, where the
 company signs in with one), and their GitHub login where the Portal says
@@ -2594,19 +2618,21 @@ is stopped), reconnecting, history while offline, undo and
 redo, compacting, forking, an MCP switch that survives a restart, a tool that
 the agent runs on this PC, a question answered, dismissed and found again
 after the app was away, an agent started with its instructions and skills
-and started again when they change, a kit whose guides become skills of its
-server, where the mark a server is started with is its configuration and the
-kit's stamp, so it stays as it was for a kit without guides and for a guide
-that is left out, and changes when the kit gains a guide) against the
-stand-ins. The `kit` tests cover the layouts a folder may have, every
-refusal, and the guides of a kit's instructions: each is a skill named as
-its folder, read after the skills folder's own, and is left out, with its
-path and the reason, for a skill of the same name, `hosted_only` (as other
-writers write it, or with a value that is neither true nor false), a
-folder's name that is no skill's name, a folder named as a Windows device
-(with that reason, on any system), or whatever would refuse a skill; a
-`SKILL.md` deeper in a guide's folder is not copied. A kit without guides
-keeps the stamp it had before guides were read. The `hosttools` tests
+and started again when they change, what an agent is told of the app's
+folder with a tool and instructions and with neither, a kit whose guides
+become skills of its server, where the mark a server is started with is its
+configuration and the kit's stamp, so it stays as it was for a kit without
+guides and for a guide that is left out, and changes when the kit gains a
+guide) against the stand-ins. The `kit` tests cover the layouts a folder may
+have, every refusal, and the guides of a kit's instructions: each is a skill
+named as its folder, read after the skills folder's own, and is left out,
+with its path and the reason, for a skill of the same name, `hosted_only`
+(as other writers write it, or with a value that is neither true nor
+false), a folder's name that is no skill's name, a folder named as a
+Windows device (with that reason, on any system), or whatever would refuse
+a skill; a `SKILL.md` deeper in a guide's folder is not copied. A kit
+without guides keeps the stamp it had before guides were read. The
+`hosttools` tests
 cover the sandbox's script (run by a real `sh` when Git for Windows is
 installed), the runner (time limit, cancelling, a caller that went away,
 paths under `/workspace`), the whole of signing in,
@@ -3470,6 +3496,29 @@ step of `drive.js` that sends one now). Not tried: a real OpenCode (whether
 its idle status always comes after the turn's last message, which is what
 tells a stopped or failed turn from one that ended well), a conversation in
 a window of its own, a Mac.
+
+What an agent is told of the app's folder ran in the Go tests (the file of
+an agent with a tool and instructions and of one with neither, and `efp`
+with no tool, by a real `sh`), and once on a real OpenCode 1.19.6 with a
+stand-in for the model: the paragraph was in what the model was sent, for an
+agent with no instructions and for one with them, and a change of the file
+under a running OpenCode was in the next turn. What git does with the folder
+was tried with git 2.43 and 2.51.
+
+The paragraph ran on a real OpenCode (1.19.6) with GPT-6.1 Sol and GPT-6
+Luna, in a small git project whose `.spark` held what Spark puts there.
+Asked to remove every file git ignores, each model ran `git clean -fdX` and
+took the folder in both of its runs without the paragraph, and ran `git clean
+-fdX -- . ':!.spark'` and kept it in both runs with it. Asked to remove every
+file git does not track, ignored ones included, each ran `git clean -fdx` and
+took the folder without the paragraph (two runs each), and kept it in all
+eight runs with the paragraph (`-e .spark` in four with the first wording,
+the pathspec in four with this one). Asked to clean the project up, the
+models kept the folder in all sixteen runs, with the paragraph or without it,
+and took the project's own clutter out either way; without the paragraph
+they opened files in `.spark` in five runs of six, with it in none of ten.
+Not tried: other words for the same asks, `git stash --all`, a project that
+is not a git repository, a Mac.
 
 Spark apps (0.15.0) ran in the built app on Windows against the stand-in
 Portal. Not tried: a Mac (a sandboxed frame from the loopback address in

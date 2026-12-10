@@ -59,6 +59,9 @@ type App struct {
 	errandStarts map[string]bool // the errands being sent now, by id (under errandMu)
 	errandRead   map[string]bool // the errands whose conversation was read once to see how it stands (under errandMu)
 
+	savingMu sync.Mutex
+	saving   map[string]bool // the proposed changes to a connector being saved now, by id (under savingMu); see connectors_chat.go
+
 	appsMu    sync.Mutex
 	apps      *appHost            // Spark apps, once one was listed or opened; see apps.go
 	localApps map[string]localApp // apps opened from a folder, by id (under apps.mu)
