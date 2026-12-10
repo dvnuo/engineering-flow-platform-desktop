@@ -17,7 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -302,13 +301,28 @@ func (a *App) roster(main string) string {
 // for the roster: its heading, and the first line of prose under it. A heading
 // alone ("Billing service") seldom says what is in the project, and which
 // assistant a question belongs to is read off these words.
+//
+// The README is the sandbox's to write, as all of the project is: it is read
+// only when it is a file of the project. A link that leads out of the project
+// would put the first line of any file of the member's (a token, a password)
+// before the main assistant, and a pipe would hold up the roster and the note
+// for as long as nobody writes to it. The project folder is opened as a root,
+// so a link put in place of the README after it was looked at does not lead
+// out of the project either.
 func projectAbout(workspace string) string {
 	for _, name := range []string{"README.md", "readme.md", "README", "README.txt"} {
-		f, err := os.Open(filepath.Join(workspace, name))
+		root, rel, ok := realInside(workspace, filepath.Join(workspace, name))
+		if !ok {
+			continue
+		}
+		f, info, err := attach.Open(root, rel)
 		if err != nil {
 			continue
 		}
-		data, _ := io.ReadAll(io.LimitReader(f, 4<<10))
+		var data []byte
+		if info.Mode().IsRegular() {
+			data, _ = io.ReadAll(io.LimitReader(f, 4<<10))
+		}
 		f.Close()
 		if about := aboutOf(string(data)); about != "" {
 			return about
