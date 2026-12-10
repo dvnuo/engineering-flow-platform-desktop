@@ -26,8 +26,16 @@ func folderApp(t *testing.T) (a *App, root string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root = t.TempDir()
-	if err := st.SaveSettings(store.Settings{LorPath: self, WorkspaceRoot: root}); err != nil {
+	// Project folders go under the folder Lorica shares them from
+	// (projectsRoot): a folder of the test's own here, on every system.
+	root = filepath.Join(t.TempDir(), "workspace")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	was := projectsRootOf
+	projectsRootOf = func(string) string { return root }
+	t.Cleanup(func() { projectsRootOf = was })
+	if err := st.SaveSettings(store.Settings{LorPath: self}); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(mockEnv, "1") // what this test starts as lor is the stand-in

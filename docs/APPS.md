@@ -317,6 +317,8 @@ do.
   page to show something (`--gone`: until it is gone).
 - `efp app shot` takes a picture of the app as it is on the member's screen
   and saves it in `/workspace/.spark/shots/`; read the file to look at it.
+  A GitHub Copilot model sees no pictures: on one, run `inspect-image` on
+  the file instead, when that tool is offered.
   It works while the member has the conversation in front of them, and not
   yet on a Mac.
 

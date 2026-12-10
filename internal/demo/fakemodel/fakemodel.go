@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -91,10 +92,17 @@ func (r Request) Since() []Message {
 // does beside a conversation's first turn, not for a reply.
 func (r Request) ForTitle() bool { return strings.Contains(r.System(), "title generator") }
 
-// Answer is what the model says: words, calls of tools, or both.
+// Answer is what the model says: words, calls of tools, or both. Or the
+// service pushes back instead: Busy is the status it answers with (429 for
+// a limit that was reached, 529 for an overload), Why what it says of it,
+// and After the time it asks to be left alone for (its retry-after header).
 type Answer struct {
 	Text  string
 	Calls []Call
+
+	Busy  int
+	Why   string
+	After time.Duration
 }
 
 // Say answers with words.
@@ -103,6 +111,13 @@ func Say(text string) Answer { return Answer{Text: text} }
 // Run answers with one call of a tool.
 func Run(tool string, args map[string]any) Answer {
 	return Answer{Calls: []Call{{Name: tool, Args: args}}}
+}
+
+// PushBack answers as a service does that is asked too much: a limit that
+// was reached, to be tried again after so long. OpenCode makes the call
+// again by itself.
+func PushBack(why string, after time.Duration) Answer {
+	return Answer{Busy: http.StatusTooManyRequests, Why: why, After: after}
 }
 
 // Shell answers with a command for OpenCode's shell tool.
@@ -187,6 +202,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if answer.Busy != 0 {
+		if answer.After > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int(answer.After/time.Second)))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(answer.Busy)
+		data, _ := json.Marshal(map[string]any{"error": map[string]any{
+			"message": answer.Why, "type": "rate_limit_error", "code": "rate_limit_exceeded",
+		}})
+		_, _ = w.Write(data)
+		return
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	chunk := func(fields map[string]any) {

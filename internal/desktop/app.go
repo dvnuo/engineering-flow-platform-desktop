@@ -62,6 +62,9 @@ type App struct {
 	// runGen each was taken up in (under errandMu).
 	errandLive map[string]int64
 
+	savingMu sync.Mutex
+	saving   map[string]bool // the proposed changes to a connector being saved now, by id (under savingMu); see connectors_chat.go
+
 	appsMu    sync.Mutex
 	apps      *appHost            // Spark apps, once one was listed or opened; see apps.go
 	localApps map[string]localApp // apps opened from a folder, by id (under apps.mu)

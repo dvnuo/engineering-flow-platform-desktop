@@ -3,7 +3,6 @@
 
 export interface Settings {
   lorPath: string;
-  workspaceRoot: string;
   demo: boolean;
   language: string;
   theme: string;

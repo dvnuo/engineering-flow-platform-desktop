@@ -22,12 +22,13 @@
 
 import type {
   AgentChoice, AgentView, Api, AppCard, AppDraft, AppList, AppOpening, AppRelease, AppTask, AppVisibility, Attachment,
-  ConnectorForm, ConnectorProposal, Environment, Errand, FormField, FormItem, FormRows, FormValue, MainView, ManagedApp, ManagedView, McpServer, Message, Note, Part,
+  ConnectorForm, ConnectorProposal, Environment, Errand, ErrandMark, FormField, FormItem, FormRows, FormValue, MainView, ManagedApp, ManagedView, McpServer, Message, Note, Part,
   Permission, Published, PublishReady, PublishStep, QuestionRequest, SearchHit, SearchResult, Session,
   Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState, WindowTarget,
 } from '../api';
 import { demoFolder, demoPicture, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './files';
 import { demoTerminals } from './terminal';
+import { isMac } from '../platform';
 import { demoBrowser } from './browser';
 import { demoMobile } from './mobile';
 import { demoSchedules, proposeInDemo, scheduledCall } from './schedules';
@@ -40,7 +41,7 @@ import { samplePage, trialPage } from './pages';
 
 export let settings: Settings = {
   lorPath: query.get('lor') === 'missing' ? '' : lorAt,
-  workspaceRoot: 'C:\\workspace', demo: false, language: query.get('lang') ?? '', theme: query.get('theme') ?? '',
+  demo: false, language: query.get('lang') ?? '', theme: query.get('theme') ?? '',
   portalUrl: '', noBrowser: false, noPhones: false, startAtSignIn: false, onClose: '',
 };
 
@@ -49,7 +50,8 @@ let appVersion = '0.31.1';
 const environment = (): Environment => ({
   version: appVersion, settings, portalDefault: query.get('portal') === 'none' ? '' : 'https://portal.demo.example', lorPath: settings.demo ? 'demo' : settings.lorPath,
   lorVersion: settings.lorPath || settings.demo ? 'lor 0.28.0 (mock)' : '', lorError: settings.lorPath || settings.demo ? '' : 'lor was not found',
-  workspaceRoot: settings.demo ? 'C:\\Users\\me\\AppData\\Roaming\\Spark\\demo\\workspace' : settings.workspaceRoot,
+  workspaceRoot: settings.demo ? (isMac ? '/Users/me/Library/Application Support/Spark/demo/workspace' : 'C:\\Users\\me\\AppData\\Roaming\\Spark\\demo\\workspace')
+    : isMac ? '/Users/me/workspace' : 'C:\\workspace',
   browser: query.get('browser') !== 'none', signIn: true,
 });
 
@@ -113,6 +115,11 @@ function seed() {
   make('opencode-lor-work', 'Explain the retry middleware', 26 * 3600 * 1000, 'What does the retry middleware do?',
     'It wraps the handler and retries **idempotent** requests up to three times with exponential backoff.\n\n1. `GET`, `HEAD` and `PUT` are retried\n2. `POST` is passed through once\n\nSee [the RFC](https://www.rfc-editor.org/rfc/rfc9110) for which methods are idempotent.');
   make('opencode-lor-work', '整理上周的构建失败', 5 * day, '上周构建失败了几次？', '一共 **4 次**，其中 3 次是同一个不稳定的测试。');
+  // A month of a nightly check's conversations: a list long enough to fold, and to show only part of.
+  for (let n = 8; n < 38; n++) {
+    const on = new Date(Date.now() - n * day);
+    make('opencode-lor-work', `夜间构建检查 ${on.getMonth() + 1}月${on.getDate()}日`, n * day, '看一下昨晚的构建结果。', n % 6 ? '全部通过。' : '有 **1 个**测试失败：`TestRetryBackoff` 超时。');
+  }
   make('opencode-billing-service', '账单导出漏掉最后一小时', 9 * day, '夜间导出为什么漏掉最后一小时？', '导出任务用的是本地时间，查询条件却按 UTC 截断。');
 
   // Conversations of several turns, with words worth searching for.
@@ -251,8 +258,8 @@ const commands = [
   { name: 'write-tests', description: '给指定的代码写单元测试', source: 'skill' },
 ].map((c) => ({ ...c, ...leadOf(templates[c.name]) }));
 
-/** What Spark sends with a message of its own, by the message's text: what it is called, and what it says. */
-const carriedWith = new Map<string, { title: string; text: string }>();
+/** What Spark sends with a message of its own, by the message's text: what it is called, what it says, and the errand it tells of. */
+const carriedWith = new Map<string, { title?: string; text?: string; errand?: ErrandMark }>();
 
 /**
  * A user's message as it comes back: a skill goes with what was typed, in a
@@ -262,7 +269,10 @@ const carriedWith = new Map<string, { title: string; text: string }>();
 function userParts(text: string): Part[] {
   // A message of Spark's own carries what goes with it in a part the conversation folds away.
   const carried = carriedWith.get(text);
-  if (carried) return [{ id: id('prt'), type: 'text', text }, { id: id('prt'), type: 'note', ...carried }];
+  if (carried) {
+    const shown: Part = { id: id('prt'), type: 'text', text, errand: carried.errand };
+    return carried.text ? [shown, { id: id('prt'), type: 'note', title: carried.title, text: carried.text }] : [shown];
+  }
   const m = /^\/([\w.:-]+)(?:\s+([\s\S]*))?$/.exec(text.trim());
   const c = m ? commands.find((x) => x.name === m[1]) : undefined;
   if (!m || !c) return [{ id: id('prt'), type: 'text', text }];
@@ -396,7 +406,8 @@ function handOver(main: string, to: string, title: string, brief: string): Erran
     if (!lead || lead.state !== 'ready') return;
     // One line of what came of it; what the assistant said goes folded under it.
     const told = `Errand ${errand.id} “${title}” ${c.stop ? `was stopped before ${to} had finished.` : `is done: ${to} has replied.`}\n\n(Sent by Spark for the assistant “${to}”.)`;
-    if (reply) carriedWith.set(told, { title: `What ${to} replied`, text: reply });
+    const mark: ErrandMark = { id: errand.id, agent: to, title, state: c.stop ? 'stopped' : 'done' };
+    carriedWith.set(told, reply ? { title: `What ${to} replied`, text: reply, errand: mark } : { errand: mark });
     void mock.SendMessage(main, mainConversation(main).session.id, told, '', '');
   })();
   return errand;
@@ -504,15 +515,20 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
     } else if (others.length === 0) {
       await stream('text', zh ? '现在没有其他助手可以交办。可以先在“助手”里新建一个。' : 'There is no other assistant to hand this to. Add one under Assistants first.');
     } else {
-      const to = others[0].name;
+      // "Each" of them gets it, one errand each; otherwise the first.
+      const every = /每个|每個|各个|各個|\b(each|every|all)\b/i.test(text);
       const title = text.replace(/\s+/g, ' ').slice(0, 40);
-      const errand = handOver(agent, to, title, text);
-      await tool('bash', `efp assistant send ${to} "${title}"`,
-        `Handed to ${to} as errand ${errand.id} "${title}". Spark sends its reply into your conversation when the work is done: do not wait for it, poll it or sleep.\n`);
+      const handed: string[] = [];
+      for (const other of every ? others : others.slice(0, 1)) {
+        const errand = handOver(agent, other.name, title, text);
+        handed.push(`**${other.name}**（${errand.id}）`);
+        await tool('bash', `efp assistant send ${other.name} "${title}"`,
+          `Handed to ${other.name} as errand ${errand.id} "${title}". Spark sends its reply into your conversation when the work is done: do not wait for it, poll it or sleep.\n`);
+      }
       if (!c.stop) {
         await stream('text', zh
-          ? `我把这件事交给了 **${to}**（交办 ${errand.id}）。它做完后，结果会回到这个对话里。`
-          : `I handed this to **${to}** (errand ${errand.id}). Its result comes back into this conversation when it is done.`);
+          ? `我把这件事交给了 ${handed.join('、')}。它们做完后，结果会回到这个对话里。`
+          : `I handed this to ${handed.join(', ')}. The results come back into this conversation when they are done.`);
       }
     }
   } else if (lead && /jira/i.test(text) && /(https?:\/\/[^\s，。)）]+)|token|令牌/i.test(text)) {
@@ -547,6 +563,11 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
         ? '我提议了一个定时任务：工作日每天早上 8 点后你第一次用电脑时，在这个对话里汇总昨天的 Confluence 和 Jira。请在下面的卡片上确认，它才会开始。'
         : "I proposed a schedule: on weekdays, the first time you are at the computer after 08:00, I sum up yesterday's Confluence and Jira here. Confirm it on the card below and it starts.");
     }
+  } else if (/copilot.*(截图|screenshot)|(截图|screenshot).*copilot/i.test(text)) {
+    // GitHub Copilot turning down a conversation that holds a picture (internal/chat/pictures.go).
+    await tool('read', 'shots/now.png', 'Image read successfully');
+    reply.error = 'Vision has been disabled for your enterprise, organization or user.';
+    emit('chat:error', { agent, sessionId, message: reply.error });
   } else if (/模拟错误|simulate error/i.test(text)) {
     await stream('reasoning', '用户想看出错时的样子。');
     reply.error = '模型服务返回 503：上游暂时不可用（预设的错误）。';
@@ -1279,7 +1300,12 @@ const mock: Api = {
     return environment();
   },
   async PickLor() { return lorAt; },
-  async PickFolder(_title, start) { return `${start || 'C:\\workspace'}\\picked-project`; },
+  async PickFolder(_title, start) {
+    // ?pick=outside picks a folder outside the projects folder.
+    if (query.get('pick') === 'outside') return isMac ? '/Users/me/Documents/elsewhere' : 'D:\\elsewhere';
+    const sep = start.includes('/') ? '/' : '\\';
+    return `${start || 'C:\\workspace'}${sep}picked-project`;
+  },
   async ListAgents() { return { agents, error: '' }; },
   async CreateCommand(name, workspace) { return `lor run opencode -w ${workspace} --name ${name}`; },
   async CreateAgent(name, workspace, kit) {

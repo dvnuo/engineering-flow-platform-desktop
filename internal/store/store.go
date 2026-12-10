@@ -18,7 +18,6 @@ import (
 // Settings are the few things the user can change.
 type Settings struct {
 	LorPath       string `json:"lorPath"`       // absolute path of lor (lor.exe on Windows)
-	WorkspaceRoot string `json:"workspaceRoot"` // host folder Lorica allows projects under
 	Demo          bool   `json:"demo"`          // run against the built-in stand-in instead of Lorica
 	Language      string `json:"language"`      // en, zh-Hans or zh-Hant-HK; empty follows the system
 	Theme         string `json:"theme"`         // light or dark; empty follows the system
@@ -136,9 +135,6 @@ func (s *Store) Settings() Settings {
 	defer s.mu.Unlock()
 	settings := Settings{}
 	_ = s.read("settings.json", &settings)
-	if settings.WorkspaceRoot == "" {
-		settings.WorkspaceRoot = `C:\workspace`
-	}
 	return settings
 }
 
