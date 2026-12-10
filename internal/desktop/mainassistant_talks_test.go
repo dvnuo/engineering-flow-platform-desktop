@@ -1282,7 +1282,9 @@ func (h *heard) shell() []string {
 
 // runs reports whether something the main assistant ran names the words:
 // a tool's call, or a command of the shell's with what it quotes, but not
-// the words efp is given, which are an errand's or a note's.
+// the words efp is given, which are an errand's or a note's: what efp's
+// arguments and input are, and what an echo, a printf or a cat of a
+// here-document prints into them (givenToEfp).
 func (h *heard) runs(words string) bool {
 	for _, call := range h.ran() {
 		tool, asked, _ := strings.Cut(call, ": ")
@@ -1293,8 +1295,9 @@ func (h *heard) runs(words string) bool {
 				return true
 			}
 		default:
-			for _, part := range shellParts(asked) {
-				if !efpCommand.MatchString(part) && anyOf(part, words) {
+			commands := shellCommands(asked)
+			for i, c := range commands {
+				if !efpCommand.MatchString(c.text) && !givenToEfp(commands, i) && anyOf(c.text, words) {
 					return true
 				}
 			}
@@ -1306,29 +1309,97 @@ func (h *heard) runs(words string) bool {
 // efpCommand is a simple command that runs efp.
 var efpCommand = regexp.MustCompile(`^[\s({]*(?:\w+=\S*\s+)*efp\s`)
 
-// shellParts cuts a shell command into what it runs: each simple command
+// printer is a simple command that prints what it is given and runs nothing:
+// echo, printf, and cat of a here-document.
+var printer = regexp.MustCompile(`^[\s({]*(?:\w+=\S*\s+)*(?:echo|printf)\b|^[\s({]*cat\s+<<-?\s*(?:'\w+'|"\w+"|\w+)\s*$|^[\s({]*cat\s+<<-?\s*(?:'\w+'|"\w+"|\w+)\s*\n`)
+
+// givenToEfp reports whether a command only prints words for efp: a printer
+// whose output is piped into efp, through other printers if any, or that
+// runs in a $(…) or `…` of an efp command's arguments. "echo 'Why was it
+// asked?' | efp assistant send site" and efp assistant send site
+// "$(cat <<'EOF' … EOF)" give an errand its words. A $(…) in a printer's
+// words runs, and is a command of its own (shellCommands).
+func givenToEfp(commands []shellCommand, i int) bool {
+	c := commands[i]
+	if !printer.MatchString(c.text) || strings.Contains(c.text, "<(") {
+		return false
+	}
+	if c.in >= 0 {
+		return efpCommand.MatchString(commands[c.in].text)
+	}
+	for j := i; commands[j].pipes; {
+		next := slices.IndexFunc(commands[j+1:], func(n shellCommand) bool { return n.in == c.in })
+		if next < 0 {
+			return false
+		}
+		j += 1 + next
+		if efpCommand.MatchString(commands[j].text) {
+			return true
+		}
+		if !printer.MatchString(commands[j].text) {
+			return false
+		}
+	}
+	return false
+}
+
+// shellCommand is a simple command of a shell command line.
+type shellCommand struct {
+	text  string
+	pipes bool // what it prints goes to the next command of the same level (a | between them)
+	in    int  // the command whose $(…) or `…` it runs in, or -1
+}
+
+// shellParts is what shellCommands cuts a command into, as text.
+func shellParts(command string) []string {
+	var parts []string
+	for _, c := range shellCommands(command) {
+		parts = append(parts, c.text)
+	}
+	return parts
+}
+
+// shellCommands cuts a shell command into what it runs: each simple command
 // between ;, &, |, && and || and a line's end, with what it quotes and its
 // here-document, and on their own what $(…) and `…` run where the shell
 // runs them (outside single quotes, and in a here-document whose end is not
-// quoted).
-func shellParts(command string) []string {
-	var parts []string
+// quoted), before the command they are in.
+func shellCommands(command string) []shellCommand {
+	var commands []shellCommand
 	var cur strings.Builder
-	flush := func() {
+	var held []int // what runs in the $(…) of the command being read
+	flush := func(pipes bool) {
 		if strings.TrimSpace(cur.String()) != "" {
-			parts = append(parts, cur.String())
+			commands = append(commands, shellCommand{text: cur.String(), pipes: pipes, in: -1})
+			for _, at := range held {
+				commands[at].in = len(commands) - 1
+			}
+		} else if len(commands) > 0 && pipes {
+			commands[len(commands)-1].pipes = true
 		}
+		held = nil
 		cur.Reset()
 	}
 	// run takes what $(…) or `…` runs from text at i (which is at "$(" or
 	// "`"), and says where it ends.
 	run := func(text string, i int) int {
+		within := func(script string) {
+			base := len(commands)
+			for _, c := range shellCommands(script) {
+				if c.in >= 0 {
+					c.in += base
+				} else {
+					held = append(held, len(commands))
+				}
+				commands = append(commands, c)
+			}
+		}
 		if text[i] == '`' {
 			end := strings.IndexByte(text[i+1:], '`')
 			if end < 0 {
 				end = len(text) - i - 1
 			}
-			parts = append(parts, shellParts(text[i+1:i+1+end])...)
+			within(text[i+1 : i+1+end])
 			return min(i+2+end, len(text))
 		}
 		depth := 0
@@ -1338,12 +1409,12 @@ func shellParts(command string) []string {
 				depth++
 			case ')':
 				if depth--; depth == 0 {
-					parts = append(parts, shellParts(text[i+2:j])...)
+					within(text[i+2 : j])
 					return j + 1
 				}
 			}
 		}
-		parts = append(parts, shellParts(text[i+2:])...)
+		within(text[i+2:])
 		return len(text)
 	}
 	type here struct {
@@ -1402,19 +1473,32 @@ func shellParts(command string) []string {
 				}
 			}
 			heres = nil
-			flush()
+			flush(false)
 			i = len(command) - len(rest)
 			continue
-		case c == ';' || c == '&' || c == '|' || c == '\n':
-			flush()
+		case c == '&' && (i > 0 && strings.ContainsRune("<>", rune(command[i-1])) || strings.HasPrefix(command[i:], "&>")):
+			// A redirection (2>&1, &>file), not the end of a command.
+		case strings.HasPrefix(command[i:], "||") || strings.HasPrefix(command[i:], "&&"):
+			flush(false)
+			i += 2
+			continue
+		case c == '|':
+			flush(true)
+			i++
+			if i < len(command) && command[i] == '&' { // |& pipes the errors too
+				i++
+			}
+			continue
+		case c == ';' || c == '&' || c == '\n':
+			flush(false)
 			i++
 			continue
 		}
 		cur.WriteByte(c)
 		i++
 	}
-	flush()
-	return parts
+	flush(false)
+	return commands
 }
 
 type talkCheck struct {
