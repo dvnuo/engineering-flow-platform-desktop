@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -488,6 +489,111 @@ func TestAnErrandThatWaitsIsStopped(t *testing.T) {
 	}
 	if out, _, _ := runAssistant(t, a, "lead", "", "stop", e.ID); !strings.Contains(out, "over already") {
 		t.Fatalf("stopping it twice: %q", out)
+	}
+}
+
+// When the model side pushes back, OpenCode asks the model again by itself,
+// and an errand is late with nothing wrong with it. The main assistant is
+// told so where it looks, in OpenCode's words, and told to wait: one that
+// takes a late errand for a stuck one stops it or sends it again, and so
+// adds to what the model is asked.
+func TestAnErrandWhoseModelIsRetriedSaysSo(t *testing.T) {
+	a, _, _ := mainApp(t)
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	connected(t, a, "lead")
+	// The stand-in's model pushes back for a few seconds when told to.
+	if _, errs, code := runAssistant(t, a, "lead", "Simulate retry, and say what came of it.\n", "send", "hand", "--title", "Slow model", "-"); code != 0 {
+		t.Fatalf("send: %d %s", code, errs)
+	}
+	e := onlyErrand(t, a)
+	// says waits, while the errand is under way, for efp assistant to answer
+	// a command as wanted, and returns the answer. Between two calls of a
+	// model that is retried the turn is busy for a moment, as any turn is.
+	says := func(what string, as func(string) bool, args ...string) string {
+		t.Helper()
+		out := ""
+		for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+			now, _ := a.data().Errand(e.ID)
+			if out, _, _ = runAssistant(t, a, "lead", "", args...); as(out) {
+				return out
+			}
+			if now.Over() {
+				break
+			}
+		}
+		t.Fatalf("efp assistant %s did not come to say %s; it said last:\n%s", args[0], what, out)
+		return ""
+	}
+	const why = `reported as "Provider is overloaded"`
+	retried := func(out string) bool { return strings.Contains(out, why) }
+	late := says("that the model is being retried", retried, "status")
+	for _, want := range []string{"; hand works on it, but its model answers late", "retried by itself, " + why + "\n",
+		"slow, not stuck", "nothing to do but wait", "do not stop it or send it again for this"} {
+		if !strings.Contains(late, want) {
+			t.Errorf("the status of an errand whose model is retried does not say %q:\n%s", want, late)
+		}
+	}
+	if out := says("that the model is being retried", retried, "show", e.ID); !strings.Contains(out, "nothing to do but wait") {
+		t.Errorf("show, while the model is retried: %q", out)
+	}
+	says("in how many of its errands the model is being retried", func(out string) bool {
+		return strings.Contains(out, "    your errands with it: 1 under way\n    in 1 of them its model answers late")
+	}, "list")
+
+	// The model answers at last: the errand is worked on as any other, and
+	// comes back done.
+	h := connected(t, a, "hand")
+	waitErrand(t, a, e.ID, func(e store.Errand) bool { return h.Standing(e.Session).Reply != "" })
+	if out, _, _ := runAssistant(t, a, "lead", "", "status"); !strings.HasSuffix(out, "; hand works on it\n") {
+		t.Fatalf("status, once the model answered: %q", out)
+	}
+	e = waitErrand(t, a, e.ID, func(e store.Errand) bool { return e.Told })
+	if e.State != store.ErrandDone || !strings.Contains(e.Reply, "third retry") {
+		t.Fatalf("the errand whose model was retried ended as %+v", e)
+	}
+	if out, _, _ := runAssistant(t, a, "lead", "", "status"); !strings.HasSuffix(out, "; done\n") || strings.Contains(out, "retried") {
+		t.Fatalf("status, with the errand done: %q", out)
+	}
+	if out, _, _ := runAssistant(t, a, "lead", "", "list"); strings.Contains(out, "answers late") {
+		t.Fatalf("list, with the errand done: %q", out)
+	}
+
+	// An assistant that is not connected has no turn Spark knows of: what
+	// was last heard of its model is not passed on as how the errand stands.
+	if _, errs, code := runAssistant(t, a, "lead", "", "send", "--to", e.ID, "Simulate retry once more."); code != 0 {
+		t.Fatalf("going on: %d %s", code, errs)
+	}
+	says("that the model is being retried again", retried, "status")
+	h.Disconnect()
+	if out, _, _ := runAssistant(t, a, "lead", "", "status"); !strings.HasSuffix(out, "; hand works on it\n") {
+		t.Fatalf("status of an errand whose assistant is not connected: %q", out)
+	}
+}
+
+// What OpenCode says of a retry is a provider's error, which may be a page
+// of JSON: the main assistant is given the beginning of it, on one line.
+func TestWhatARetrySaysIsCutToALine(t *testing.T) {
+	e := store.Errand{ID: "abc123", Agent: "hand", Title: "Slow model", State: store.ErrandWorking, Sent: time.Now()}
+	said := describeErrand(e, "429 Too Many Requests\n{\"error\":\n  \""+strings.Repeat("slow down ", 100)+"\"}", false)
+	lines := strings.Split(said, "\n")
+	if len(lines) != 3 {
+		t.Fatalf("a long retry is told of in %d lines:\n%s", len(lines), said)
+	}
+	_, quoted, _ := strings.Cut(lines[1], "reported as ")
+	words, err := strconv.Unquote(quoted)
+	if err != nil || !strings.HasPrefix(words, `429 Too Many Requests {"error": "slow down slow down`) ||
+		!strings.HasSuffix(words, "…") || len(words) > maxErrandRetry+len("…") {
+		t.Fatalf("a long retry is told of as %q (%v) in:\n%s", words, err, said)
+	}
+	// Nothing is said of a retry that is not there, or of an errand that is not being worked on.
+	if said := describeErrand(e, " \n", false); !strings.HasSuffix(said, "; hand works on it") {
+		t.Errorf("an errand with no retry is told of as:\n%s", said)
+	}
+	e.State = store.ErrandWaiting
+	if said := describeErrand(e, "Provider is overloaded", false); strings.Contains(said, "retried") || strings.Contains(said, "overloaded") {
+		t.Errorf("an errand that waits for the member is told of as:\n%s", said)
 	}
 }
 

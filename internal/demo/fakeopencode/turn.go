@@ -32,6 +32,30 @@ func (r *run) pause(n int) bool {
 	}
 }
 
+// retry stands for a model that pushes back (a rate limit, an overload), as
+// OpenCode reports it: a call that failed says that it is being retried,
+// why and when; the turn waits, and is busy again while the call is made
+// once more. The last of them goes through. false means the turn was
+// stopped.
+func (r *run) retry(message string, attempts int) bool {
+	status := func(status obj) {
+		r.s.mu.Lock()
+		r.s.publish("session.status", obj{"sessionID": r.sessionID, "status": status})
+		r.s.mu.Unlock()
+	}
+	for attempt := 1; attempt <= attempts; attempt++ {
+		status(obj{"type": "retry", "attempt": attempt, "message": message, "next": time.Now().Add(40 * r.s.Pace).UnixMilli()})
+		if !r.pause(40) {
+			return false
+		}
+		status(obj{"type": "busy"})
+		if !r.pause(4) { // the call takes a moment to fail again, or to answer
+			return false
+		}
+	}
+	return true
+}
+
 func (r *run) addPart(part obj) obj {
 	r.s.mu.Lock()
 	part["id"] = r.s.id("prt")

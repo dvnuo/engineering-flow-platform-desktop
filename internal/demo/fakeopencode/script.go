@@ -147,6 +147,17 @@ func (r *run) play(text string) string {
 			"模型服務傳回 503：上游暫時無法使用（這是示範模式裏預設的錯誤）。",
 			"The model service answered 503: upstream unavailable (a scripted error of the demo mode).")
 
+	case mentions(text, "模拟重试", "模擬重試", "simulate retry"):
+		// A model that pushes back: OpenCode asks it again by itself and says
+		// so meanwhile, and the turn goes on when the model answers.
+		_ = r.stream("reasoning", say("用户想看模型服务繁忙、自动重试时的样子。", "用戶想看看模型服務繁忙、自動重試時的樣子。",
+			"The user wants to see a model service that pushes back and is retried.")) &&
+			r.retry("Provider is overloaded", 3) &&
+			r.stream("text", say(
+				"模型服务刚才繁忙，自动重试了 3 次才答复，这一轮照常做完了。\n\n> 这是演示模式里预设的重试；真实的助手遇到限流或过载时，也是这样自己重试，不用你做什么。\n",
+				"模型服務剛才繁忙，自動重試了 3 次才回覆，這一輪照常完成了。\n\n> 這是示範模式裏預設的重試；真實的助手遇到限流或過載時，也是這樣自行重試，不用你做甚麼。\n",
+				"The model service pushed back just now and answered at the third retry; the turn went on as usual.\n\n> This is a scripted retry of the demo mode; a real assistant is retried the same way when its model is rate limited or overloaded, with nothing for you to do.\n"))
+
 	case strings.HasPrefix(strings.TrimSpace(text), "/"):
 		name := strings.Fields(strings.TrimPrefix(strings.TrimSpace(text), "/"))[0]
 		_ = r.stream("reasoning", say("这是一个技能调用，先读技能说明再动手。", "這是使用技能的要求，先讀技能說明再動手。",

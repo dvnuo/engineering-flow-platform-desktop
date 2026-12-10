@@ -43,6 +43,9 @@ const (
 	// maxErrandsGoing is how many errands may be under way at once: each is a
 	// model at work in a sandbox on this computer.
 	maxErrandsGoing = 8
+	// maxErrandRetry is how much the main assistant is given of what OpenCode
+	// says of a model call it retries: a provider's error may be a whole page.
+	maxErrandRetry = 200
 )
 
 // errandAsks are the shell commands an errand's assistant does not run before
@@ -200,7 +203,7 @@ func (a *App) assistantCommand(agent string, c hosttools.BuiltinCall) (string, e
 			return "", err
 		}
 		if sub == "show" {
-			return describeErrand(e, true), nil
+			return describeErrand(e, a.errandRetry(e), true), nil
 		}
 		return a.stopErrand(e)
 	case "fetch":
@@ -228,10 +231,13 @@ func (a *App) ownErrand(agent, id string) (store.Errand, error) {
 // roster lists the other assistants, for the main one to pick from.
 func (a *App) roster(main string) string {
 	st := a.data()
-	going := map[string]int{}
+	going, late := map[string]int{}, map[string]int{}
 	for _, e := range st.Errands() {
 		if e.From == main && !e.Over() {
 			going[e.Agent]++
+			if a.errandRetry(e) != "" {
+				late[e.Agent]++
+			}
 		}
 	}
 	var b strings.Builder
@@ -276,6 +282,9 @@ func (a *App) roster(main string) string {
 		}
 		if n := going[agent.Name]; n > 0 {
 			fmt.Fprintf(&b, "    your errands with it: %d under way\n", n)
+		}
+		if n := late[agent.Name]; n > 0 {
+			fmt.Fprintf(&b, "    in %d of them its model answers late and the call to it is being retried by itself: slow, not stuck (efp assistant status says more)\n", n)
 		}
 	}
 	if b.Len() == 0 {
@@ -738,7 +747,7 @@ func (a *App) errandStatus(main string) string {
 		if b.Len() > 0 {
 			b.WriteString("\n")
 		}
-		b.WriteString(describeErrand(e, false))
+		b.WriteString(describeErrand(e, a.errandRetry(e), false))
 	}
 	return b.String()
 }
@@ -764,15 +773,50 @@ func (a *App) ownErrands(main string) []store.Errand {
 	return list
 }
 
-// describeErrand says how an errand stands, for the main assistant.
-func describeErrand(e store.Errand, whole bool) string {
+// errandRetry is why the model of an errand under way is being asked again,
+// in OpenCode's words; empty when it is not. The model side pushed back (a
+// rate limit, an overload) and OpenCode retries by itself: the errand is
+// late, and a main assistant that is not told so takes it for stuck, and
+// stops it or sends it again, which adds to what the model is asked. It is
+// read from the conversation when asked for and is not a state of the
+// errand: it comes and goes within a turn, and what was written down of it
+// would be old by the time it is read. An assistant that is not connected
+// has none: nothing is known of its turn.
+func (a *App) errandRetry(e store.Errand) string {
+	if e.State != store.ErrandWorking {
+		return ""
+	}
+	a.mu.Lock()
+	h := a.hubs[e.Agent]
+	a.mu.Unlock()
+	if h == nil {
+		return ""
+	}
+	stand := h.Standing(e.Session)
+	if !stand.Connected || !stand.Busy {
+		return ""
+	}
+	return strings.TrimSpace(stand.Retry)
+}
+
+// describeErrand says how an errand stands, for the main assistant. retry is
+// why its model is being asked again now (errandRetry), empty when it is not.
+func describeErrand(e store.Errand, retry string, whole bool) string {
 	var b strings.Builder
-	state := e.State
+	state, advice := e.State, ""
 	switch e.State {
 	case store.ErrandStarting:
 		state = "on its way to " + e.Agent
 	case store.ErrandWorking:
 		state = e.Agent + " works on it"
+		// The words are OpenCode's, or the model service's that it passes on:
+		// on one line and in quotes, so that they read as a report and not
+		// as Spark's.
+		if retry = cutText(strings.Join(strings.Fields(retry), " "), maxErrandRetry); retry != "" {
+			state += fmt.Sprintf(", but its model answers late: the call to it is being retried by itself, reported as %q", retry)
+			advice = "The errand is slow, not stuck, and nothing of it is lost. There is nothing to do but wait: " +
+				"do not stop it or send it again for this, which only adds to what the model is asked."
+		}
 	case store.ErrandWaiting:
 		state = e.Agent + " waits for the member to answer what it asked"
 	case store.ErrandDone:
@@ -784,6 +828,9 @@ func describeErrand(e store.Errand, whole bool) string {
 	}
 	fmt.Fprintf(&b, "%s  %s\n", e.ID, e.Title)
 	fmt.Fprintf(&b, "    handed to %s %s; %s\n", e.Agent, e.Sent.In(schedule.Zone).Format("2006-01-02 15:04"), state)
+	if advice != "" {
+		fmt.Fprintf(&b, "    %s\n", advice)
+	}
 	if whole && e.Reply != "" {
 		fmt.Fprintf(&b, "    reply:\n%s\n", indent(e.Reply, "      "))
 	}

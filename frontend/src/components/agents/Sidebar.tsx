@@ -185,6 +185,26 @@ function ErrandMark({ state }: { state: Errand['state'] }) {
 }
 
 /**
+ * A piece of work handed over, as a row of the list. While the model of the
+ * assistant that works on it is being retried, the row says so in the words
+ * its conversation shows: the work is late, not stuck.
+ */
+function ErrandRow({ e }: { e: Errand }) {
+  const t = useT();
+  const retry = useStore((s) => (e.state === 'working' && s.chats[chatKey(e.agent, e.session)]?.retry) || '');
+  return (
+    <div
+      className="session errand" data-errand={e.id} data-state={e.state} onClick={() => openErrand(e)}
+      title={`${e.title}\n${e.agent} · ${retry ? t('retrying', { reason: retry }) : t(errandLabel[e.state])}${e.error ? `\n${e.error}` : ''}`}
+    >
+      <ErrandMark state={e.state} />
+      <span className="session-title">{e.title}</span>
+      <span className="errand-who">{e.agent}</span>
+    </div>
+  );
+}
+
+/**
  * The list column while the main assistant's conversation is open: the
  * assistant, the search of what was said in its conversation, and what it
  * handed to the other assistants. A piece of work handed over is a
@@ -274,16 +294,7 @@ function MainPane({ name }: { name: string }) {
     { label: t('removeAgent'), icon: <IconTrash size={16} />, danger: true,
       onSelect: () => openDialog({ kind: 'remove-agent', name, sandbox: agent.sandbox }) },
   ];
-  const row = (e: Errand) => (
-    <div
-      key={e.id} className="session errand" data-errand={e.id} data-state={e.state} onClick={() => openErrand(e)}
-      title={`${e.title}\n${e.agent} · ${t(errandLabel[e.state])}${e.error ? `\n${e.error}` : ''}`}
-    >
-      <ErrandMark state={e.state} />
-      <span className="session-title">{e.title}</span>
-      <span className="errand-who">{e.agent}</span>
-    </div>
-  );
+  const row = (e: Errand) => <ErrandRow key={e.id} e={e} />;
   return (
     <aside className="pane" data-pane="main">
       <div className="pane-head">

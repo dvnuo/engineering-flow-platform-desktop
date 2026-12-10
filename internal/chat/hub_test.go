@@ -800,3 +800,55 @@ func TestAMessageThatStartsATurnOfItsOwn(t *testing.T) {
 	}
 	f.rec.wait(t, from, "the turn to end", idle(s.ID))
 }
+
+// When the model side pushes back, OpenCode asks the model again by itself
+// and says why. Whoever follows the conversation reads that off how it
+// stands, for as long as it lasts and no longer: a turn that is late is not
+// one that hangs.
+func TestStandingSaysTheModelIsBeingRetried(t *testing.T) {
+	// At this pace the stand-in's model is retried for long enough to be looked at.
+	f := setup(t, "MOCKLOR_PACE_MS=20")
+	s, err := f.hub.CreateSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	retried := func(name string, payload any) bool {
+		st, ok := payload.(SessionStatus)
+		return name == EvStatus && ok && st.SessionID == s.ID && st.Retry != ""
+	}
+	from := f.rec.count()
+	if err := f.hub.Send(s.ID, "simulate retry", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	payload, next := f.rec.wait(t, from, "the model to be retried", retried)
+	why := payload.(SessionStatus).Retry
+	if st := f.hub.Standing(s.ID); !st.Busy || st.Retry != why || why != "Provider is overloaded" {
+		t.Fatalf("while the model is retried (%q) the conversation stands at %+v", why, st)
+	}
+	// The model answers at last: the turn goes on, and nothing is retried any more.
+	f.rec.wait(t, next, "the model's answer", func(name string, payload any) bool {
+		u, ok := payload.(MessageUpdate)
+		return ok && u.SessionID == s.ID && u.Message.Role == "assistant" && text(u.Message) != ""
+	})
+	if st := f.hub.Standing(s.ID); st.Retry != "" {
+		t.Fatalf("with the turn going on again the conversation stands at %+v", st)
+	}
+	f.rec.wait(t, next, "the turn to end", idle(s.ID))
+	if st := f.hub.Standing(s.ID); st.Busy || st.Retry != "" || st.Error != "" || !strings.Contains(st.Reply, "third retry") {
+		t.Fatalf("after a turn whose model was retried the conversation stands at %+v", st)
+	}
+
+	// A turn stopped while its model is retried takes the retry with it.
+	from = f.rec.count()
+	if err := f.hub.Send(s.ID, "simulate retry", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.wait(t, from, "the model to be retried again", retried)
+	if err := f.hub.Abort(s.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.wait(t, from, "the stopped turn to end", idle(s.ID))
+	if st := f.hub.Standing(s.ID); st.Busy || st.Retry != "" {
+		t.Fatalf("after a turn stopped while its model was retried the conversation stands at %+v", st)
+	}
+}
