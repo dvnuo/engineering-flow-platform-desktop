@@ -38,6 +38,10 @@ type Errand struct {
 	// Told says the main assistant was given the outcome, or has no need of
 	// it (it stopped the errand itself).
 	Told bool `json:"told"`
+	// Run is the scheduled run whose turn last sent work into it; empty when
+	// the turn was the member's. That run waits for the errand and stops it
+	// at its limit, and no other does.
+	Run string `json:"run,omitempty"`
 }
 
 // Over says the errand's turn has ended, one way or another.

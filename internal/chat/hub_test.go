@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -696,4 +697,106 @@ func TestConversationWithRules(t *testing.T) {
 	if err := old.hub.Send(s.ID, "hello there", "", ""); err != nil {
 		t.Errorf("the plain conversation takes no message: %v", err)
 	}
+}
+
+// What Spark sends for a scheduled run starts a turn of its own or is not
+// sent: while a turn runs, and while the conversation waits for the member,
+// it is refused with nothing changed. And the conversation keeps whose word
+// each message was, so a run knows the turns that are its own.
+func TestAMessageThatStartsATurnOfItsOwn(t *testing.T) {
+	f := setup(t)
+	s, err := f.hub.CreateSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := f.hub.Standing(s.ID); st.By != "" || st.Shared {
+		t.Fatalf("a conversation nothing was sent into stands at %+v", st)
+	}
+	// Two of them at once: one begins the turn, the other is refused.
+	from := f.rec.count()
+	errs := make(chan error, 2)
+	for _, by := range []string{"run:1", "run:2"} {
+		go func() { errs <- f.hub.SendFor(by, true, s.ID, "hello there", "", "") }()
+	}
+	first, second := <-errs, <-errs
+	if (first == nil) == (second == nil) || (first != nil && !errors.Is(first, ErrInTurn)) || (second != nil && !errors.Is(second, ErrInTurn)) {
+		t.Fatalf("two messages that each start a turn, sent at once: %v and %v", first, second)
+	}
+	st := f.hub.Standing(s.ID)
+	if !st.Busy || st.Shared || (st.By != "run:1" && st.By != "run:2") {
+		t.Fatalf("the turn one of them began stands at %+v", st)
+	}
+	own := st.By
+	f.rec.wait(t, from, "the reply to start", func(name string, payload any) bool {
+		u, ok := payload.(MessageUpdate)
+		return ok && u.Message.Role == "assistant" && len(u.Message.Parts) > 0
+	})
+	// While it runs another is refused, and the turn is still the first one's alone.
+	if err := f.hub.SendFor("run:3", true, s.ID, "and me", "", ""); !errors.Is(err, ErrInTurn) {
+		t.Fatalf("a message that starts a turn of its own, sent into one that runs: %v", err)
+	}
+	if st := f.hub.Standing(s.ID); !st.At(own) {
+		t.Fatalf("after a message that was refused the turn stands at %+v", st)
+	}
+	// What comes at the same word joins it, and it stays that word's alone.
+	if err := f.hub.SendNote(own, s.ID, "A reply", "It is back.", "All went well.", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if st := f.hub.Standing(s.ID); !st.At(own) {
+		t.Fatalf("after a message at the same word the turn stands at %+v", st)
+	}
+	// The member speaks into it: the last word is theirs, and the turn is nobody's alone.
+	if err := f.hub.Send(s.ID, "and keep it short", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if st := f.hub.Standing(s.ID); st.By != "" || !st.Shared || st.At(own) || st.At("") {
+		t.Fatalf("after the member spoke into it the turn stands at %+v", st)
+	}
+	f.rec.wait(t, from, "the turn to end", idle(s.ID))
+	tr, err := f.hub.Transcript(s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hello := 0
+	for _, m := range tr.Messages {
+		if m.Role != "user" {
+			continue
+		}
+		if strings.Contains(text(m), "and me") {
+			t.Errorf("a message that was refused is in the conversation: %q", text(m))
+		}
+		if strings.Contains(text(m), "hello there") {
+			hello++
+		}
+	}
+	if hello != 1 {
+		t.Errorf("of two messages sent at once %d are in the conversation", hello)
+	}
+
+	// The turn over, the next one is at one word again.
+	from = f.rec.count()
+	if err := f.hub.SendFor("run:3", true, s.ID, "hello again", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if st := f.hub.Standing(s.ID); !st.At("run:3") {
+		t.Fatalf("a new turn stands at %+v", st)
+	}
+	f.rec.wait(t, from, "the turn to end", idle(s.ID))
+
+	// A conversation that waits for the member takes none either.
+	from = f.rec.count()
+	if err := f.hub.Send(s.ID, "please push this", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := f.rec.wait(t, from, "a permission request", func(name string, _ any) bool { return name == EvPermission })
+	if err := f.hub.SendFor("run:4", true, s.ID, "is it done?", "", ""); !errors.Is(err, ErrInTurn) {
+		t.Fatalf("sent into a conversation that waits for the member: %v", err)
+	}
+	if st := f.hub.Standing(s.ID); !st.At("") || len(st.Permissions) != 1 {
+		t.Fatalf("the member's turn stands at %+v", st)
+	}
+	if err := f.hub.ReplyPermission(payload.(PermissionRequest).Permission.ID, "once"); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.wait(t, from, "the turn to end", idle(s.ID))
 }

@@ -490,6 +490,9 @@ func (a *App) sendErrand(main string, c hosttools.BuiltinCall, p scheduleArgs) (
 		e = store.Errand{ID: newErrandID(), From: main, Agent: target, Title: title, Started: now}
 	}
 	e.State, e.Error, e.Reply, e.Ended, e.Told, e.Sent = store.ErrandStarting, "", "", time.Time{}, false, now
+	// The scheduled run this turn belongs to waits for the errand, and stops
+	// it at its limit; no other run does.
+	e.Run = a.runOfTurn()
 	e.Turns++
 	a.errandMu.Lock()
 	if a.errandStarts == nil {
@@ -582,7 +585,15 @@ func (a *App) startErrand(st *store.Store, e store.Errand, info store.Agent, pro
 	if !ok || now.State != store.ErrandStarting {
 		return // stopped before it was sent
 	}
-	if err := h.Send(session, prompt, info.Model, info.Effort); err != nil {
+	// The brief begins a turn of its own. An errand that goes on does so in
+	// a conversation the member can open and talk in: while a turn of theirs
+	// runs there, or waits for them, more work is not put into it.
+	err = h.SendFor(byMain, true, session, prompt, info.Model, info.Effort)
+	if errors.Is(err, chat.ErrInTurn) {
+		err = fmt.Errorf("the conversation of this errand is in a turn that is not yours: the member is talking to %s there. "+
+			"Nothing was sent. Send it again when that turn is over, or hand the work over anew", e.Agent)
+	}
+	if err != nil {
 		fail(err)
 		return
 	}
@@ -916,8 +927,13 @@ func (a *App) tellMain(st *store.Store, e store.Errand) bool {
 	if e.State == store.ErrandStopped {
 		reply = strings.TrimSpace(w.errandStoppedBy + "\n\n" + reply)
 	}
-	a.mainTold.Store(true) // what the turn does now is at another assistant's word
-	if err := h.SendNote(session.ID, fmt.Sprintf(w.errandReplyTitle, e.Agent), shown.String(), reply, a.modelFor(main), main.Effort); err != nil {
+	// What the turn does now is at another assistant's word, and belongs to
+	// the scheduled run that handed the errand over, if one did.
+	by := byErrand
+	if e.Run != "" {
+		by = byRun(e.Run)
+	}
+	if err := h.SendNote(by, session.ID, fmt.Sprintf(w.errandReplyTitle, e.Agent), shown.String(), reply, a.modelFor(main), main.Effort); err != nil {
 		return false
 	}
 	return told()

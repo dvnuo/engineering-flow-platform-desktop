@@ -994,7 +994,16 @@ saying which schedule sent it and when, in the member's language; it waits
 conversation*) while that conversation is busy or waits for the member,
 letting the computer sleep meanwhile and sending nothing if the schedule is
 removed or switched off; a conversation the member deleted makes the runs
-start their own from then on.
+start their own from then on. The prompt begins a turn of its own or is not
+sent: the look at the conversation and the message are one step
+(`chat.Hub.SendFor`, `chat.ErrInTurn`), so the member's message that comes
+in between, or the prompt of another schedule due in the same minute, has
+its turn first and the run waits for it to end. A watch's later checks wait
+the same way, for as long as to the check after them at most; one that
+cannot get in is left out and the watch looks again at the next. And the
+run refuses what a turn asks (**Asks: refuse**), and stops it at the limit,
+only while the turn is its own: once the member has spoken into it, what it
+asks waits for them, and the limit ends the run, not the turn.
 
 **When**: once at a date and time, every day, weekdays, some days of the
 week, every few hours from a time of day, the first use each day, or a cron
@@ -1477,6 +1486,44 @@ Nothing here is new on the Portal: the commands use what the connector's
 page uses (`/api/desktop/connectors/{id}`), so a member can do by hand
 everything a proposal does, and nothing a proposal does goes round the form.
 Only the stand-in Portal has seen a proposal saved (see Not verified yet).
+
+**Whose turn it is.** The main assistant has no authority over the other
+assistants' work, and needs none: nothing the assistants collide over goes
+through it. The member's own turns with an assistant and its scheduled runs
+reach the same folder, connectors and conversations without it, so what
+keeps them apart is in Spark, where they meet. The hub keeps, for each
+conversation, at whose word its last message was sent
+(`chat.Standing.By`): the member's own, a scheduled run's, an errand's
+outcome, or the main assistant's brief; and whether the turn that runs is
+at one word alone (`Shared`: the member spoke into a run's turn, or an
+errand's outcome arrived in theirs). Four things hang on it.
+
+- *A note and a change to a connector* are for turns at the member's word
+  (above); the last message counts.
+- *A scheduled run's messages start turns of their own* (see **Replies
+  in**), in the main assistant's one conversation as in any other.
+- *A run knows its own errands.* An errand is written down with the run
+  whose turn handed it over (`store.Errand.Run`; an outcome that comes back
+  carries the run's word, so what that turn hands over is the run's too). A
+  run of the main assistant waits for those, counts their work against its
+  limit and stops them there. What the member has the main assistant hand
+  over meanwhile, in the same conversation, is theirs: before, a run took
+  every errand begun since its start for its own, waited for the member's,
+  and at its limit stopped them without a word of it reaching the
+  conversation. An errand handed over in a turn that is not one run's alone
+  belongs to no run.
+- *An errand goes on in a turn of its own.* `efp assistant send --to` puts
+  more work into the errand's conversation, which the member can open and
+  talk in. While a turn of theirs runs or waits there, nothing is sent:
+  the errand fails with the reason, and the main assistant sends it again
+  later or hands the work over anew.
+
+What this leaves: the last message counts, so an errand's outcome that
+arrives in the member's turn has a note refused until they ask again; a
+run whose turn the member spoke into is recorded as stopped at its limit
+while the turn goes on; and a run of the main assistant ends, as done,
+when its own errands are back, though a turn it shared may have handed
+over more.
 
 **What it does not do.** The main assistant knows of the work it handed
 over, not of what the member does with another assistant directly. It does
@@ -2252,7 +2299,7 @@ through `efp memory` and from the page, written into the main assistant's
 `TOOLS.md` and taken out again, only the main assistant's; and what is
 refused: a credential in each of its shapes, from the assistant and from the
 member (and that plain sentences about passwords and tokens are not taken
-for one), a note in a turn Spark began, one that is too long, one more than
+for one), one that is too long, one more than
 are kept. A conversation made with rules of its own, and one whose OpenCode
 does not take them (`TestConversationWithRules`); which conversation has
 the main assistant's rule as the mark moves between assistants
@@ -2269,7 +2316,7 @@ the member saves it, and then is on the Portal with the stored credential
 kept, the typed one stored and the other cards as they were; a card added
 and one taken away; a second proposal taking the place of the one that
 waits; a proposal declined; a credential refused as a value, by its field
-and by its shape; a proposal refused in a turn Spark began; what a proposal
+and by its shape; what a proposal
 may be (every refusal, a choice by its label, a number within its limits,
 the group's settings made the member's own); and the demo's assistant
 proposing from its shell. Who the member is
@@ -2287,7 +2334,28 @@ sandbox offers it, for the member's own messages as for Spark's, and the
 member's pick before it. A run of the main assistant's schedule
 (`internal/desktop/mainschedule_test.go`): over when its errands are back,
 waiting with an errand that asks the member, stopped with them past the
-limit. `fakeopencode` answers
+limit. Whose turn it is (`internal/chat/hub_test.go`,
+`internal/desktop/turns_test.go`): of two messages that each start a turn,
+sent at once, one begins it and the other is refused, as is one sent into
+a turn that runs or waits for the member, and the conversation keeps whose
+word each message was; after an errand's outcome the main assistant keeps
+and forgets no note and proposes no change, and does again once the member
+has spoken; two schedules of one conversation each get a turn; the
+member's message that comes between a run's look at the conversation and
+its prompt has its turn first (a hook, `foundQuiet`, puts it there); a run
+of the main assistant ends with its own errand back while one the member
+handed over meanwhile still waits for them, untouched; a watch's check
+that comes due while the member's turn waits for their answer is left out,
+the question still there, and the next one goes when the turn is over (the
+checks five seconds apart, `checkUnit`); a run told to refuse what its turn
+asks lets a request wait once the member has spoken into the turn, and the
+turn goes to its end past the run's limit; and an errand that is to go on
+while the member's turn waits in its conversation fails with the reason
+and goes on when sent again. Each was run with its fix undone and failed:
+the run's messages joining a turn, a watch's check sent without waiting, a
+run that gives up when a turn began first, a run counting every errand of
+the main assistant, a run that owns every turn it follows, and every turn
+taken for the member's. `fakeopencode` answers
 as Spark believes OpenCode does; `node tools/e2e/opencode.mjs <path to
 opencode>` asks a real one, with a stand-in for the model that records what
 it is sent (no model, no key): that a file of the instructions changed

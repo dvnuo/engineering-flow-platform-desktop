@@ -283,6 +283,8 @@ type session struct {
 	retry    string
 	touched  time.Time // the last event or local action
 	turn     int       // counts the user's messages, so a late check cannot end a newer turn
+	by       string    // whose word the last message sent here was (Standing.By)
+	shared   bool      // the turn is not at one word alone (Standing.Shared)
 	fetching bool
 	dirty    bool
 	loaded   bool // memory holds the whole conversation, not only what arrived as events
@@ -985,6 +987,9 @@ func (h *Hub) bringUp(ctx context.Context) error {
 		for id := range busy {
 			if _, top := h.tops[id]; top {
 				s := h.sess(id)
+				if !s.busy {
+					s.shared = true // a turn nobody began from here
+				}
 				s.busy, s.touched = true, time.Now()
 			}
 		}
@@ -1276,6 +1281,9 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 		}
 		s := h.sess(d.SessionID)
 		changed := s.busy != d.Busy || s.retry != d.Retry
+		if d.Busy && !s.busy {
+			s.shared = true // a turn nobody began from here
+		}
 		s.busy, s.retry, s.touched = d.Busy, d.Retry, now
 		h.mu.Unlock()
 		if changed {
@@ -1776,12 +1784,30 @@ func (h *Hub) settle(sessionID string, turn int) {
 	}
 }
 
-// begin marks a session busy for a message the user just sent. running says
-// it was busy already: the message joins the turn that runs.
-func (h *Hub) begin(sessionID string) (turn int, running bool) {
+// ErrInTurn refuses a message that was to start a turn of its own: a turn
+// runs in the conversation, or it waits for the member.
+var ErrInTurn = errors.New("the conversation is in a turn")
+
+// begin marks a session busy for a message that is being sent, at the word
+// of by (Standing.By). running says it was busy already: the message joins
+// the turn that runs. One that has to start a turn of its own (alone) is
+// refused then, and where the conversation waits for the member, with
+// nothing changed: checking and marking are one step, so of two such
+// messages sent at once only one begins a turn.
+func (h *Hub) begin(sessionID, by string, alone bool) (turn int, running bool, err error) {
 	h.mu.Lock()
 	s := h.sess(sessionID)
 	running = s.busy
+	if alone && (running || h.waitsLocked(sessionID)) {
+		h.mu.Unlock()
+		return 0, running, ErrInTurn
+	}
+	if !running {
+		s.shared = false
+	} else if s.by != by {
+		s.shared = true
+	}
+	s.by = by
 	s.turn++
 	turn = s.turn
 	s.busy, s.retry, s.touched = true, "", time.Now()
@@ -1789,7 +1815,23 @@ func (h *Hub) begin(sessionID string) (turn int, running bool) {
 	if !running {
 		h.emit(EvStatus, SessionStatus{Agent: h.name, SessionID: sessionID, Busy: true})
 	}
-	return turn, running
+	return turn, running, nil
+}
+
+// waitsLocked says a request or a question shown in the conversation waits
+// for an answer. The caller holds h.mu.
+func (h *Hub) waitsLocked(sessionID string) bool {
+	for _, p := range h.permissions {
+		if p.root == sessionID {
+			return true
+		}
+	}
+	for _, q := range h.questions {
+		if q.root == sessionID {
+			return true
+		}
+	}
+	return false
 }
 
 // --- what the UI asks for ---
@@ -1927,6 +1969,15 @@ func (h *Hub) Transcript(sessionID string) (Transcript, error) {
 // it with (empty for the defaults). A message that starts with the name of a
 // slash command runs that command, which is how an EFP skill is called.
 func (h *Hub) Send(sessionID, text, model, variant string) error {
+	return h.SendFor("", false, sessionID, text, model, variant)
+}
+
+// SendFor is Send for a message Spark sends: by says at whose word (a
+// scheduled run's, an errand's outcome; Standing.By), "" being the member's
+// own. alone has the message start a turn of its own: while a turn runs in
+// the conversation, or it waits for the member, nothing is sent and the
+// answer is ErrInTurn.
+func (h *Hub) SendFor(by string, alone bool, sessionID, text, model, variant string) error {
 	ctx, cancel, err := h.request()
 	if err != nil {
 		return err
@@ -1941,34 +1992,37 @@ func (h *Hub) Send(sessionID, text, model, variant string) error {
 		// the way for the other commands, and for a skill that runs a shell
 		// command as it is used, which only OpenCode's call does.
 		if c.Source != "skill" || c.Template == "" || opencode.RunsShell(c.Template) {
-			h.inBackground(sessionID, func(run context.Context) error {
+			return h.inBackground(sessionID, by, alone, func(run context.Context) error {
 				return h.oc.Command(run, sessionID, c.Name, args, model, variant)
 			})
-			return nil
 		}
 		parts = opencode.SkillParts(c.Name, c.Template, args, strings.TrimSpace(text))
 	}
-	return h.prompt(ctx, sessionID, parts, model, variant)
+	return h.prompt(ctx, sessionID, by, alone, parts, model, variant)
 }
 
 // SendNote posts a message Spark sends that carries somebody's words: shown
 // is the message, and body goes with it for the model to read, folded under
 // the message in the conversation, under title (opencode.NoteParts). It is
-// never read as a slash command.
-func (h *Hub) SendNote(sessionID, title, shown, body, model, variant string) error {
+// never read as a slash command. by says at whose word it is sent, as for
+// SendFor; it joins a turn that runs.
+func (h *Hub) SendNote(by, sessionID, title, shown, body, model, variant string) error {
 	ctx, cancel, err := h.request()
 	if err != nil {
 		return err
 	}
 	defer cancel()
-	return h.prompt(ctx, sessionID, opencode.NoteParts(title, shown, body), model, variant)
+	return h.prompt(ctx, sessionID, by, false, opencode.NoteParts(title, shown, body), model, variant)
 }
 
 // prompt sends a message's parts. A message sent while a turn runs joins it:
 // OpenCode keeps it at once and the agent reads it when it has finished the
 // step it is on.
-func (h *Hub) prompt(ctx context.Context, sessionID string, parts []map[string]any, model, variant string) error {
-	turn, running := h.begin(sessionID)
+func (h *Hub) prompt(ctx context.Context, sessionID, by string, alone bool, parts []map[string]any, model, variant string) error {
+	turn, running, err := h.begin(sessionID, by, alone)
+	if err != nil {
+		return err
+	}
 	if err := h.oc.PromptParts(ctx, sessionID, parts, model, variant); err != nil {
 		if !running {
 			h.settle(sessionID, turn)
@@ -2017,12 +2071,16 @@ func (h *Hub) commandList(ctx context.Context) []opencode.Command {
 
 // inBackground marks a session busy and runs a call that lasts a whole turn (a
 // slash command, a compaction) without holding up the caller.
-func (h *Hub) inBackground(sessionID string, call func(context.Context) error) {
-	turn, _ := h.begin(sessionID)
+func (h *Hub) inBackground(sessionID, by string, alone bool, call func(context.Context) error) error {
+	turn, _, err := h.begin(sessionID, by, alone)
+	if err != nil {
+		return err
+	}
 	h.mu.Lock()
 	conn := h.ctx
 	h.mu.Unlock()
 	go h.runTurn(conn, sessionID, turn, call)
+	return nil
 }
 
 // runTurn waits for such a call; the reply itself arrives through the event
@@ -2062,10 +2120,9 @@ func (h *Hub) Compact(sessionID, model string) error {
 	if model == "" {
 		return errors.New("no model to write the summary with")
 	}
-	h.inBackground(sessionID, func(run context.Context) error {
+	return h.inBackground(sessionID, "", false, func(run context.Context) error {
 		return h.oc.Summarize(run, sessionID, model)
 	})
-	return nil
 }
 
 // Errors of Undo and Redo the UI words itself.

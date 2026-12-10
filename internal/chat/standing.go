@@ -20,7 +20,19 @@ type Standing struct {
 	Stopped bool
 	// Reply is the text of the last reply.
 	Reply string
+	// By is whose word the last message sent into the conversation was: ""
+	// the member's own, anything else what Spark sent it for (SendFor,
+	// SendNote). A conversation nothing was sent into since Spark started
+	// stands at the member's word.
+	By string
+	// Shared says the turn that runs, or the last one, is not at one word
+	// alone: messages at different words went into it, or it began without
+	// a message from here.
+	Shared bool
 }
+
+// At says the conversation's turn is at this word and no other.
+func (s Standing) At(by string) bool { return s.By == by && !s.Shared }
 
 // Waiting says the conversation waits for the member.
 func (s Standing) Waiting() bool { return len(s.Permissions) > 0 || len(s.Questions) > 0 }
@@ -100,7 +112,7 @@ func (h *Hub) Standing(sessionID string) Standing {
 	defer h.mu.Unlock()
 	st := Standing{Connected: h.state == StateReady}
 	if s := h.sessions[sessionID]; s != nil {
-		st.Busy = s.busy
+		st.Busy, st.By, st.Shared = s.busy, s.by, s.shared
 		// The last reply after the member's last message: none when that
 		// message has none yet.
 		for i := len(s.order) - 1; i >= 0; i-- {

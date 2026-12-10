@@ -376,14 +376,7 @@ func TestWhatAProposalMayBe(t *testing.T) {
 	if !on {
 		t.Error("GitHub is not switched on")
 	}
-
-	// In a turn Spark began (an errand's reply, a schedule), nothing is proposed.
-	a.mainTold.Store(true)
-	refused("only when the member asks", "jira", "--card", "main", "url=https://elsewhere.example")
-	a.mainTold.Store(false)
-	if len(waiting(a)) != 0 {
-		t.Errorf("proposed at another's word: %+v", waiting(a))
-	}
+	// In a turn Spark began (an errand's reply, a schedule), nothing is proposed: turns_test.go.
 }
 
 // The demo's main assistant proposes a change when the member asks for one:

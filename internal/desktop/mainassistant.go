@@ -40,6 +40,49 @@ func (a *App) isMain(name string) bool {
 	return ok && agent.Main
 }
 
+// At whose word Spark sends a message into a conversation
+// (chat.Standing.By); the member's own message has none.
+const (
+	byErrand = "errand" // the outcome of an errand no scheduled run handed over
+	byMain   = "main"   // the main assistant's brief, in the conversation of an errand
+)
+
+// byRun is the word of a scheduled run: its prompt, and the outcome of each
+// errand it handed over.
+func byRun(id string) string { return "run:" + id }
+
+// mainStanding reads how the main assistant's one conversation stands;
+// false when there is none, or its assistant was not started.
+func (a *App) mainStanding() (chat.Standing, bool) {
+	agent, ok := a.data().Main()
+	if !ok || agent.MainSession == "" {
+		return chat.Standing{}, false
+	}
+	a.mu.Lock()
+	h := a.hubs[agent.Name]
+	a.mu.Unlock()
+	if h == nil {
+		return chat.Standing{}, false
+	}
+	return h.Standing(agent.MainSession), true
+}
+
+// runOfTurn names the scheduled run the main assistant's turn belongs to:
+// one that began with the run's prompt or with the outcome of an errand of
+// the run, and that no message at another word went into. "" for every
+// other turn: the member's own, and one the member spoke into.
+func (a *App) runOfTurn() string {
+	stand, ok := a.mainStanding()
+	if !ok || stand.Shared {
+		return ""
+	}
+	id, _ := strings.CutPrefix(stand.By, "run:")
+	if id == stand.By {
+		return ""
+	}
+	return id
+}
+
 // SetMainAssistant makes an assistant the main one, and no other; an empty
 // name leaves none. session is the conversation of that assistant that is its
 // one from now on: empty for one made with its first message. Its other

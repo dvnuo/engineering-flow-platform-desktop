@@ -150,8 +150,10 @@ var errNotTheMember = errors.New("a note is kept or forgotten only when the memb
 //
 // It is the last message that counts: an errand's reply that arrives while
 // the member's turn runs has the note refused, and the member asks again.
+// The hub keeps whose word each message it sent was (chat.Standing.By), the
+// member's own being the one sent with no word.
 func (a *App) memberAsked() error {
-	if a.mainTold.Load() {
+	if stand, ok := a.mainStanding(); ok && stand.By != "" {
 		return errNotTheMember
 	}
 	return nil
