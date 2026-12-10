@@ -415,18 +415,19 @@ func cutText(text string, max int) string {
 	return text[:cut] + "…"
 }
 
-// realInside is path with every link followed, when that is still inside
-// root with its links followed: what the sandbox wrote in its project may
-// lead anywhere on this computer. It gives the two as a copy takes them: the
-// project folder, and the path below it. The sandbox may change what is there
-// right after this looked, so the copy does not rest on it: it opens the
-// project folder as a root, which no path leaves (attach.Across).
+// realInside is path with every link and junction followed, when that is
+// still inside root with its links followed: what the sandbox wrote in its
+// project may lead anywhere on this computer. It gives the two as a copy
+// takes them: the project folder, and the path below it. The sandbox may
+// change what is there right after this looked, so the copy does not rest on
+// it: it opens the project folder as a root, which no path leaves
+// (attach.Across).
 func realInside(root, path string) (realRoot, rel string, ok bool) {
-	realRoot, err := filepath.EvalSymlinks(root)
+	realRoot, err := followLinks(root)
 	if err != nil {
 		return "", "", false
 	}
-	real, err := filepath.EvalSymlinks(path)
+	real, err := followLinks(path)
 	if err != nil {
 		return "", "", false
 	}
