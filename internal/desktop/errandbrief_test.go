@@ -62,3 +62,19 @@ func onlyNew(t *testing.T, a *App, old string) string {
 	t.Fatal("no new errand")
 	return ""
 }
+
+// A blank argument says nothing: what is on standard input is what to do,
+// and the refusal for two answers is not given for it.
+func TestABlankArgumentBesideStandardInputIsNone(t *testing.T) {
+	a, _, _ := mainApp(t)
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, code := runAssistant(t, a, "lead", "Count the receipts of May.\n", "send", "hand", " "); code != 0 {
+		t.Fatalf("a blank argument and words on standard input: %d %q", code, errs)
+	}
+	e := onlyNew(t, a, "")
+	if !strings.HasPrefix(said(t, a, "hand", waitErrand(t, a, e, func(e store.Errand) bool { return e.Session != "" }).Session), "Count the receipts of May.") {
+		t.Errorf("the words on standard input were not sent as what to do")
+	}
+}
