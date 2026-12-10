@@ -24,8 +24,13 @@ export interface Api {
   PickLor(): Promise<string>;
   PickFolder(title: string, start: string): Promise<string>;
   ListAgents(): Promise<AgentList>;
+  /** An empty name is made of the folder's, as CreateAgent makes it. */
   CreateCommand(name: string, workspace: string): Promise<string>;
-  CreateAgent(name: string, workspace: string, kit: KitChoice): Promise<AgentView>;
+  /**
+   * An empty name is made of the folder's name (free of the names of assistants and sandboxes); title is the display
+   * name, and left empty it is the folder's name when that differs from the name made of it.
+   */
+  CreateAgent(name: string, workspace: string, title: string, kit: KitChoice): Promise<AgentView>;
   /** Why a source of instructions and skills cannot be used for a new agent; empty when it can. */
   CheckAgentKit(kit: KitChoice): Promise<string>;
   AgentKit(name: string): Promise<AgentKitView>;
@@ -41,6 +46,8 @@ export interface Api {
   SetAgentModel(name: string, model: string): Promise<void>;
   /** An OpenCode variant name, or empty for the model's default. */
   SetAgentEffort(name: string, effort: string): Promise<void>;
+  /** What the member calls the assistant, shown in place of its name; empty shows the name again. The name does not change. */
+  SetAgentTitle(name: string, title: string): Promise<AgentView>;
   /**
    * Makes an assistant the main one, and no other; an empty name leaves none. session is the conversation of its
    * that goes on as its one; empty for one made with its first message.

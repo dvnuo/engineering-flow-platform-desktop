@@ -3,9 +3,10 @@ import { api, errorText, type AppGrant, type KitChoice, type Settings } from '..
 import { isMac } from '../../platform';
 import { MAX_CHAT_ZOOM, MIN_CHAT_ZOOM, resetChatLook, setChatLook, useChatLook, zoomChat } from '../../chatlook';
 import {
-  addAgent, allowApp, checkForUpdate, forgetApp, deleteSession, installUpdate, mainOf, openDialog, removeAgent, removeSchedule, saveSettings, sessionTitle,
-  setMainAssistant, updating, useStore, useT, type Dialog,
+  addAgent, agentOf, allowApp, checkForUpdate, forgetApp, deleteSession, installUpdate, mainOf, openDialog, removeAgent, removeSchedule, saveSettings, sessionTitle,
+  setAgentTitle, setMainAssistant, shownOf, updating, useStore, useT, type Dialog,
 } from '../../store';
+import { checkTitle, fixedName, nameFromFolder, shownName } from '../../names';
 import { builtIns } from '../../commands';
 import { langForTag, languages } from '../../i18n';
 import { IconAlert, IconCheck, IconChevron, IconCopy } from '../../icons';
@@ -24,6 +25,7 @@ export function DialogHost() {
     case 'new-agent': return <NewAgent />;
     case 'adopt': return <Adopt dialog={dialog} />;
     case 'remove-agent': return <RemoveAgent dialog={dialog} />;
+    case 'rename-agent': return <RenameAgent name={dialog.name} />;
     case 'main-assistant': return dialog.leave ? <LeaveMain name={dialog.name} /> : <MakeMain name={dialog.name} />;
     case 'kit': return <KitDialog dialog={dialog} />;
     case 'delete-session': return <DeleteSession dialog={dialog} />;
@@ -71,11 +73,6 @@ function baseName(path: string) {
   return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
 }
 
-function suggestName(folder: string) {
-  const base = baseName(folder).replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
-  return base ? `opencode-${base}`.slice(0, 64) : '';
-}
-
 function NewAgent() {
   const t = useT();
   const env = useStore((s) => s.env)!;
@@ -88,17 +85,21 @@ function NewAgent() {
   // The root itself is no name yet.
   const typed = root && isFull(sub) ? under(root, sub) ?? (under(root, sub.trim() + '/x') === 'x' ? '' : null) : sub;
   const folder = typed === null ? '' : joinPath(root, typed);
-  const [name, setName] = useState('');
-  const [nameEdited, setNameEdited] = useState(false);
+  // The member names it as they like; Spark names it after the folder.
+  const [title, setTitle] = useState('');
+  const agents = useStore((s) => s.agents);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [command, setCommand] = useState('');
   const [copied, setCopied] = useState(false);
   const [kit, setKit] = useState<KitChoice>(noKit);
   const [kitProblem, setKitProblem] = useState('');
-  const shownName = nameEdited ? name : typed?.trim() ? suggestName(folder) : '';
+  const folderName = typed?.trim() ? baseName(folder) : '';
+  // What Spark will call it, as the Go side works it out; it adds a number when that is taken.
+  const fixed = folderName ? nameFromFolder(folderName) : '';
+  const titled = checkTitle(agents.filter((a) => a.managed), fixed, title);
   const subValid = typed !== null && typed.trim() !== '' && !typed.split(/[\\/]/).some((part) => part.trim() === '..') && (!!root || typed.trim().length > 3);
-  const valid = /^[A-Za-z0-9_-]{1,64}$/.test(shownName) && baseName(folder) !== '' && subValid && kitValid(kit);
+  const valid = folderName !== '' && subValid && kitValid(kit) && !('error' in titled);
 
   const browse = async () => {
     try {
@@ -127,13 +128,13 @@ function NewAgent() {
         setBusy(false);
         return;
       }
-      const view = await api.CreateAgent(shownName, folder.trim(), choice);
+      const view = await api.CreateAgent('', folder.trim(), title.trim(), choice);
       await addAgent(view);
       close();
     } catch (e) {
       setError(errorText(e));
       try {
-        setCommand(await api.CreateCommand(shownName, folder.trim()));
+        setCommand(await api.CreateCommand('', folder.trim()));
       } catch {
         // The hint is optional.
       }
@@ -178,15 +179,10 @@ function NewAgent() {
         </small>
       </label>
       <label className="field">
-        <span>{t('agentName')}</span>
-        <input
-          value={shownName} disabled={busy} spellCheck={false} maxLength={64}
-          onChange={(e) => {
-            setName(e.target.value);
-            setNameEdited(true);
-          }}
-        />
-        <small>{t('agentNameHint')}</small>
+        <span>{t('agentTitleOptional')}</span>
+        <input value={title} disabled={busy} spellCheck={false} placeholder={folderName} data-field="agent-title" onChange={(e) => setTitle(e.target.value)} />
+        {'error' in titled && <small><span className="bad">{titled.error}</span></small>}
+        {fixed && <small data-fixed-name={fixed}>{t('agentFixedNew', { name: fixed })}</small>}
       </label>
       <KitPicker
         value={kit} disabled={busy} problem={kitProblem}
@@ -280,6 +276,7 @@ function Adopt({ dialog }: { dialog: Extract<Dialog, { kind: 'adopt' }> }) {
 
 function RemoveAgent({ dialog }: { dialog: Extract<Dialog, { kind: 'remove-agent' }> }) {
   const t = useT();
+  const agent = useStore((s) => agentOf(s, dialog.name));
   const exists = dialog.sandbox !== 'missing';
   const [wipe, setWipe] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -290,7 +287,7 @@ function RemoveAgent({ dialog }: { dialog: Extract<Dialog, { kind: 'remove-agent
   };
   return (
     <Modal
-      title={t('removeTitle', { name: dialog.name })} onClose={close} busy={busy}
+      title={t('removeTitle', { name: agent ? shownName(agent) : dialog.name })} onClose={close} busy={busy}
       footer={
         <>
           <span className="grow" />
@@ -301,6 +298,7 @@ function RemoveAgent({ dialog }: { dialog: Extract<Dialog, { kind: 'remove-agent
         </>
       }
     >
+      {agent && fixedName(agent) && <p className="lead" data-fixed-name>{t('agentFixedIs', { name: dialog.name })}</p>}
       <p className="lead">{t('removeIntro')}</p>
       {exists && (
         <div className="choices">
@@ -327,6 +325,8 @@ function MakeMain({ name }: { name: string }) {
   // The conversation of this assistant the window shows, if it does: it can be the one that goes on.
   const open = useStore((s) => (s.agent === name && s.session ? s.sessions[name]?.list.find((x) => x.id === s.session) : undefined));
   const before = useStore((s) => mainOf(s)?.name ?? '');
+  const shown = useStore((s) => shownOf(s, name));
+  const beforeShown = useStore((s) => shownOf(s, before));
   const [keep, setKeep] = useState(false);
   const [busy, setBusy] = useState(false);
   const run = async () => {
@@ -336,7 +336,7 @@ function MakeMain({ name }: { name: string }) {
   };
   return (
     <Modal
-      title={t('mainMakeTitle', { name })} onClose={close} busy={busy}
+      title={t('mainMakeTitle', { name: shown })} onClose={close} busy={busy}
       footer={
         <>
           <span className="grow" />
@@ -350,7 +350,7 @@ function MakeMain({ name }: { name: string }) {
       <p className="lead">{t('mainMakeOne')}</p>
       <p className="lead">{t('mainMakeWork')}</p>
       <p className="lead">{t('mainMakeKept')}</p>
-      {before && before !== name && <p className="lead">{t('mainMakeReplaces', { name: before })}</p>}
+      {before && before !== name && <p className="lead">{t('mainMakeReplaces', { name: beforeShown })}</p>}
       {open && (
         <div className="choices">
           <label className="choice">
@@ -370,6 +370,7 @@ function MakeMain({ name }: { name: string }) {
 /** The main assistant becomes an assistant like the others again. */
 function LeaveMain({ name }: { name: string }) {
   const t = useT();
+  const shown = useStore((s) => shownOf(s, name));
   const [busy, setBusy] = useState(false);
   const run = async () => {
     setBusy(true);
@@ -378,7 +379,7 @@ function LeaveMain({ name }: { name: string }) {
   };
   return (
     <Modal
-      title={t('mainLeaveTitle', { name })} onClose={close} busy={busy}
+      title={t('mainLeaveTitle', { name: shown })} onClose={close} busy={busy}
       footer={
         <>
           <span className="grow" />
@@ -388,6 +389,60 @@ function LeaveMain({ name }: { name: string }) {
       }
     >
       <p className="lead">{t('mainLeaveBody')}</p>
+    </Modal>
+  );
+}
+
+/**
+ * Gives an assistant a display name: what the member calls it, shown in place
+ * of its name. The name stays; cleared, the field shows it again.
+ */
+function RenameAgent({ name }: { name: string }) {
+  const t = useT();
+  const agent = useStore((s) => agentOf(s, name));
+  const [title, setTitle] = useState(agent?.title ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const save = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    const problem = await setAgentTitle(name, title);
+    if (!problem) {
+      close();
+      return;
+    }
+    setError(problem);
+    setBusy(false);
+  };
+  return (
+    <Modal
+      title={t('renameAgentTitle', { name: agent ? shownName(agent) : name })} onClose={close} busy={busy}
+      footer={
+        <>
+          <span className="grow" />
+          <button type="button" className="btn" onClick={close} disabled={busy}>{t('cancel')}</button>
+          <button type="button" className="btn primary" data-action="rename-agent-save" onClick={() => void save()} disabled={busy}>
+            {busy ? <Spinner /> : null} {t('save')}
+          </button>
+        </>
+      }
+    >
+      <label className="field">
+        <span>{t('agentTitle')}</span>
+        <input
+          value={title} placeholder={name} disabled={busy} spellCheck={false} data-field="agent-title" data-autofocus
+          onChange={(e) => {
+            setTitle(e.target.value);
+            setError('');
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) void save();
+          }}
+        />
+        {error && <small data-error><span className="bad">{error}</span></small>}
+        <small data-fixed-name={name}>{t('agentFixedKept', { name })}</small>
+      </label>
     </Modal>
   );
 }

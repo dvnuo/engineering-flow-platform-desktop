@@ -36,6 +36,7 @@ import { emit, handlers, id, lorAt, none, query, sleep, type Handler } from './c
 import { mockForms } from './forms';
 import { splitPastes } from '../pastedText';
 import { splitQuotes } from '../quotes';
+import { checkTitle, nameFromFolder, shownName } from '../names';
 import { assistantTypes, checkKit, kitStatus, kitView, mockList, mockSources } from './kit';
 import { samplePage, trialPage } from './pages';
 
@@ -58,9 +59,9 @@ const environment = (): Environment => ({
 const notMain = { main: false, mainSession: '' };
 
 export let agents: AgentView[] = query.get('empty') ? [] : [
-  { name: 'opencode-lor-work', workspace: 'C:\\workspace\\lor-work', model: '', effort: '', kit: { kind: 'folder', folder: 'C:\\workspace\\team-kit' }, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {}, ...notMain, main: query.get('main') === '1' },
-  { name: 'opencode-billing-service', workspace: 'C:\\workspace\\billing-service', model: '', effort: '', kit: none, managed: true, sandbox: 'stopped', state: 'stopped', detail: '', fields: {}, ...notMain },
-  { name: 'scratch-sandbox', workspace: '', model: '', effort: '', kit: none, managed: false, sandbox: 'stopped', state: 'stopped', detail: '', fields: { workspace: 'C:\\workspace\\scratch' }, ...notMain },
+  { name: 'opencode-lor-work', title: '', workspace: 'C:\\workspace\\lor-work', model: '', effort: '', kit: { kind: 'folder', folder: 'C:\\workspace\\team-kit' }, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {}, ...notMain, main: query.get('main') === '1' },
+  { name: 'opencode-billing-service', title: '', workspace: 'C:\\workspace\\billing-service', model: '', effort: '', kit: none, managed: true, sandbox: 'stopped', state: 'stopped', detail: '', fields: {}, ...notMain },
+  { name: 'scratch-sandbox', title: '', workspace: '', model: '', effort: '', kit: none, managed: false, sandbox: 'stopped', state: 'stopped', detail: '', fields: { workspace: 'C:\\workspace\\scratch' }, ...notMain },
 ];
 
 interface Conversation {
@@ -883,7 +884,7 @@ function appCall(method: string, params: Record<string, unknown>): unknown {
     case 'spark.browser.reload': return { tab: Number(params.tab) || 1, profile: 'shared', url: 'https://example.com/', title: 'Demo page', loading: false, window: false };
     case 'spark.browser.window': case 'spark.browser.close': return {};
     case 'spark.browser.command': return { output: `Did: efp browser ${((params.args as string[]) ?? []).join(' ')}` };
-    case 'spark.assistant.list': return { assistants: [{ id: 'opencode-lor-work', name: 'opencode-lor-work', connected: true }] };
+    case 'spark.assistant.list': return { assistants: [{ id: 'opencode-lor-work', name: shownName(agents[0] ?? { name: 'opencode-lor-work' }), connected: true }] };
     case 'spark.assistant.start': return { assistant: String(params.assistant), conversation: `ses_app_${++appSessions}` };
     case 'spark.assistant.reply': return { busy: false, waiting: false, text: 'The refresh waits on instance i-0abc: its health check fails.' };
   }
@@ -1298,12 +1299,23 @@ const mock: Api = {
     return `${start || 'C:\\workspace'}${sep}picked-project`;
   },
   async ListAgents() { return { agents, error: '' }; },
-  async CreateCommand(name, workspace) { return `lor run opencode -w ${workspace} --name ${name}`; },
-  async CreateAgent(name, workspace, kit) {
+  async CreateCommand(name, workspace) { return `lor run opencode -w ${workspace} --name ${name || nameForFolder(workspace)}`; },
+  async CreateAgent(name, workspace, title, kit) {
     const choice = checkKit(kit);
+    // As the Go side: a name made of the folder's when none is given, and the folder's name shown when it differs.
+    const folder = workspace.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
+    const made = !name.trim();
+    name = made ? nameForFolder(workspace) : name.trim();
+    const checked = checkTitle(agents.filter((a) => a.managed), name, title);
+    if ('error' in checked) throw checked.error;
+    let shown = checked.title;
+    if (!shown && made && folder !== name) {
+      const auto = checkTitle(agents.filter((a) => a.managed), name, folder);
+      if ('title' in auto) shown = auto.title;
+    }
     await sleep(1800);
     if (/fail/.test(name)) throw 'lor run: exit status 1: this command needs an interactive terminal';
-    const view: AgentView = { name, workspace, model: '', effort: '', kit: choice, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {}, ...notMain };
+    const view: AgentView = { name, title: shown, workspace, model: '', effort: '', kit: choice, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {}, ...notMain };
     agents = [...agents, view];
     void startAgent(name);
     return view;
@@ -1503,6 +1515,15 @@ const mock: Api = {
   },
   async SetAgentModel(name, model) { setChoice({ name, model }); },
   async SetAgentEffort(name, effort) { setChoice({ name, effort: effort.trim() }); },
+  async SetAgentTitle(name, title) {
+    await sleep(200);
+    const agent = agents.find((a) => a.name === name && a.managed);
+    if (!agent) throw `no assistant named "${name}"`;
+    const checked = checkTitle(agents.filter((a) => a.managed), name, title);
+    if ('error' in checked) throw checked.error;
+    setChoice({ name, title: checked.title });
+    return agents.find((a) => a.name === name)!;
+  },
   async ListSessions(agent) {
     const lead = agents.find((a) => a.name === agent);
     const list = [...conversations(agent).values()].map((c) => c.session).sort((a, b) => b.updated - a.updated)
@@ -1859,15 +1880,25 @@ const mock: Api = {
   }),
 };
 
-// A model or thinking level picked is told to every page, as the app's main
+// A model, thinking level or display name picked is told to every page, as the app's main
 // process tells the main window and the windows of one conversation. Here the
 // windows are browser tabs, each with a demo of its own, so a picked choice
 // also goes to the other tabs.
 const choices = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('efp-demo-agent-choice');
 
+/** The name the Go side makes of a folder's name, with a number when it is taken (nameFromFolder). */
+function nameForFolder(workspace: string): string {
+  const base = nameFromFolder(workspace.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '');
+  const taken = new Set(agents.flatMap((a) => [a.name, a.title]).filter(Boolean).map((n) => n.toLowerCase()));
+  let name = base;
+  for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base}-${n}`;
+  return name;
+}
+
 function keepChoice(c: AgentChoice) {
   agents = agents.map((a) => (a.name === c.name ? {
     ...a, ...(c.model !== undefined ? { model: c.model } : {}), ...(c.effort !== undefined ? { effort: c.effort } : {}),
+    ...(c.title !== undefined ? { title: c.title } : {}),
   } : a));
   emit('agent:choice', c);
 }
