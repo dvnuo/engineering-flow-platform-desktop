@@ -3,7 +3,7 @@ import type { Message } from '../../api';
 import type { ErrandEvent } from '../../errandEvents';
 import { IconAlert, IconCheck, IconChevron, IconStop } from '../../icons';
 import { useStore, useT } from '../../store';
-import { shown } from '../schedules/when';
+import { shown, zone } from '../schedules/when';
 import { Markdown } from './Tools';
 
 /**
@@ -24,13 +24,16 @@ export function ErrandEventRow({ message, event }: { message: Message; event: Er
     : state === 'failed'
       ? t(mark.error ? 'errandEventFailed' : 'errandEventFailedPlain', vars)
       : t(state === 'stopped' ? 'errandEventStopped' : 'errandEventDone', vars);
-  const at = message.created ? shown(lang, new Date(message.created).toISOString(), false) : '';
+  // The conversation goes on for days: an outcome of another day says which.
+  const day = (at: number) => new Date(at).toLocaleDateString('en-CA', { timeZone: zone });
+  const at = message.created ? shown(lang, new Date(message.created).toISOString(), day(message.created) !== day(Date.now())) : '';
   const Icon = state === 'failed' ? IconAlert : state === 'stopped' ? IconStop : IconCheck;
   return (
     <div className={`msg event event-${state}${open ? ' open' : ''}`} data-msg={message.id} data-errand={mark?.id ?? ''}>
       <button
-        type="button" className="event-head" aria-expanded={event.reply ? open : undefined} disabled={!event.reply}
-        data-action="errand-reply" onClick={() => setOpen(!open)}
+        // Not disabled when nothing is folded under it: a disabled button shows no tooltip, and the tooltip is the whole line.
+        type="button" className="event-head" aria-expanded={event.reply ? open : undefined} aria-disabled={!event.reply}
+        data-action="errand-reply" onClick={() => event.reply && setOpen(!open)}
       >
         <span className="event-chevron">{event.reply && <IconChevron size={12} />}</span>
         <span className="event-icon"><Icon size={14} /></span>

@@ -459,8 +459,8 @@ button.session-group:hover { color: var(--text); }
 .msg.event { margin: 6px 0; line-height: 1.5; }
 .event-run-head + .msg.event, .msg.event + .msg.event { margin-top: 0; }
 .event-head { display: flex; align-items: center; gap: 6px; width: 100%; border: none; background: none; padding: 4px 6px; border-radius: 8px; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
-.event-head:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-.event-head:disabled { cursor: default; }
+.event-head:hover:not([aria-disabled='true']) { background: var(--hover); color: var(--text); }
+.event-head[aria-disabled='true'] { cursor: default; }
 .event-chevron { display: inline-flex; width: 12px; flex: none; }
 .event-chevron svg { transition: transform 0.12s; }
 .msg.event.open .event-chevron svg { transform: rotate(90deg); }
@@ -469,7 +469,7 @@ button.session-group:hover { color: var(--text); }
 .msg.event.event-stopped .event-icon { color: var(--faint); }
 .event-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Why an errand failed is read whole: nothing is folded under it. */
-.msg.event.event-failed .event-text { white-space: normal; overflow-wrap: anywhere; }
+.msg.event.event-failed .event-text { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
 .msg.event.event-failed .event-head { align-items: flex-start; }
 .msg.event.event-failed :is(.event-icon, .event-time) { margin-top: 2px; }
 .event-time { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
