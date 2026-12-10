@@ -79,13 +79,13 @@ func holdsFolder(outer, inner string, caseless bool) bool {
 	}
 }
 
-// realPath is path with the links of the part of it that exists followed,
-// and the rest as it is written.
+// realPath is path with the links and junctions of the part of it that
+// exists followed, and the rest as it is written.
 func realPath(path string) string {
 	path = filepath.Clean(path)
 	rest := ""
 	for {
-		if real, err := filepath.EvalSymlinks(path); err == nil {
+		if real, err := followLinks(path); err == nil {
 			return filepath.Join(real, rest)
 		}
 		parent := filepath.Dir(path)

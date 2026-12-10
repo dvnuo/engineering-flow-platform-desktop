@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -74,17 +73,18 @@ func TestTheMainAssistantsCommandsAreOffWhileAnotherFolderHoldsItsOwn(t *testing
 		t.Fatal(err)
 	}
 
-	links := runtime.GOOS != "windows"
+	// Links to folders: symbolic links, or junctions on Windows.
 	alias, elsewhere := filepath.Join(root, "alias"), filepath.Join(root, "elsewhere")
-	if links {
-		if err := os.Symlink(team, alias); err != nil {
-			t.Fatal(err)
-		}
-		writeFiles(t, elsewhere, map[string]string{"todo.md": "x"})
-		writeFiles(t, team, map[string]string{"shared/x": "x"})
-		if err := os.Symlink(filepath.Join(team, "shared"), filepath.Join(elsewhere, chat.FolderName)); err != nil {
-			t.Fatal(err)
-		}
+	inner, host := filepath.Join(root, "inner"), filepath.Join(root, "host")
+	writeFiles(t, elsewhere, map[string]string{"todo.md": "x"})
+	writeFiles(t, team, map[string]string{"shared/x": "x"})
+	writeFiles(t, notes, map[string]string{chat.FolderName + "/host/x": "x"})
+	links := folderLink(t, team, alias) &&
+		folderLink(t, filepath.Join(team, "shared"), filepath.Join(elsewhere, chat.FolderName)) &&
+		folderLink(t, notes, inner) &&
+		folderLink(t, filepath.Join(notes, chat.FolderName, "host"), host)
+	if !links {
+		t.Log("this computer makes no links here")
 	}
 	type setup struct{ lead, hand, how string }
 	off := []setup{
@@ -102,6 +102,11 @@ func TestTheMainAssistantsCommandsAreOffWhileAnotherFolderHoldsItsOwn(t *testing
 			setup{filepath.Join(alias, "notes"), filepath.Join(team, "notes"), "is yours too"},
 			// The main assistant's .spark is a link into the other's folder.
 			setup{elsewhere, team, "holds your .spark folder"},
+			// The main one's by a link to a folder below the other's.
+			setup{inner, team, "holds yours"},
+			setup{filepath.Join(inner, "deeper"), team, "holds yours"},
+			// The other's by a link into the main one's .spark folder.
+			setup{notes, host, "lies in your .spark folder"},
 		)
 	}
 	for _, s := range off {
