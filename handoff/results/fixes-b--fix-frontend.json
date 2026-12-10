@@ -1,0 +1,132 @@
+{
+ "worktree": "/tmp/claude-0/s/257449811208/scratchpad/fix/frontend",
+ "commits": [
+  {
+   "sha": "bcaf112a8679dfa779c6eebcddef23e43ff79fd6",
+   "subject": "Page: no Regenerate under the reply to a message Spark sent"
+  },
+  {
+   "sha": "f2d98c44b377ca08693b9b03d96d0a6f177a73dd",
+   "subject": "Page: the Enter that takes an input method's candidate keeps no note"
+  },
+  {
+   "sha": "3bb458bf8c7d39a3e4d6fff47655804b08029fe8",
+   "subject": "Page: an errand's permission in the main conversation shows its kind and the change"
+  },
+  {
+   "sha": "551c8cab6feae64d9749231e86bf958e807bc222",
+   "subject": "Page: a connector's card stays while a turn runs, with what was typed in it"
+  },
+  {
+   "sha": "c854b15ac063cd1289c88981cf9a49017d56ff3d",
+   "subject": "Page: the main conversation in a window of its own shows its cards and its errands"
+  },
+  {
+   "sha": "3a1120a7d331278d004fb93ddaace1a54ee7c04d",
+   "subject": "Page: a saved change to a connector is a line until the conversation's next message"
+  },
+  {
+   "sha": "59e7f34124913847db1f33c24e48e00daeb010e5",
+   "subject": "Page: a saved change's Test tries the card as the change left it"
+  },
+  {
+   "sha": "d84dd874dc254ba89fcb6bb07aba1378c47bd5ab",
+   "subject": "Page: Save on a connector's card says a Portal's warning as the connector's page does"
+  },
+  {
+   "sha": "30100669c2df6a8f755fd39fd4aef7eb44efb257",
+   "subject": "A proposed change to a connector is saved or declined once at a time"
+  },
+  {
+   "sha": "0bac5aba4609cf8e791dcb94033634e6b3363786",
+   "subject": "Page: an errand's permission with no kind given shows no empty mark"
+  }
+ ],
+ "findings": [
+  {
+   "id": 16,
+   "status": "fixed",
+   "what": "Real at e40c961. In the main conversation, Reply offered Regenerate under the reply to Spark's own message (an errand's outcome, which carries a note part). Regenerate took that message back and sent its one shown line again as the member's message, without the reply folded under it. Edit was already not offered. Fix, in frontend/src/components/chat/Chat.tsx Reply: `const sendable = !!user && !user.parts.some((p) => p.type === 'file' || p.type === 'note');`. The button shows only when `again && sendable`, and regenerate() returns early otherwise. The file-part rule is the one that was already there. Only errands.go:1043 (Hub.SendNote) sends note parts, so other assistants are unaffected. Tried to break it: a message Spark sends with no note part (a schedule's prompt) still offers Regenerate and Edit. A mark from Go would be needed for that, so it is an owner question. /undo of Spark's message is not covered.",
+   "test": "tools/smoke/main-cards.js, check `regenerate`, in Chromium against the page's stand-in (`?main=1&lang=en`). It hands work over, waits for the outcome and the reply to it, and looks under that reply. New page: 4 PASS, DONE, 0 console errors.",
+   "failsWithoutFix": "On the page of e40c961 (same stand-in): \"FAIL regenerate: not offered under the reply to a message Spark sent | seen: regenerate\" / \"FAILED 1\""
+  },
+  {
+   "id": 21,
+   "status": "fixed",
+   "what": "Real at e40c961. Sidebar.tsx Notes(): on a Mac (WebKit), the Enter that confirms an input method's candidate comes with isComposing false and keyCode 229. That Enter kept the half-written note and closed the field, and the IME's Escape closed the field too. Fix: the first line of onKeyDown is now `if (e.nativeEvent.isComposing || e.keyCode === 229) return;`. Only the main assistant's notes field is changed. The conversation rename field (Sidebar ~662) and Starters.tsx:432 have the same gap. Both are older than the main assistant, so I left them and listed it as an owner question.",
+   "test": "tools/smoke/main-cards.js, check `notekeys`. It sends composition events and the keyCode-229 Enter and Escape a Mac sends, then a plain Enter. New page: 3 PASS, DONE.",
+   "failsWithoutFix": "\"FAIL notekeys: the Enter that takes a candidate keeps no note and leaves the field as it was | seen: {\"calls\":[\"以后发票都寄到\"],\"field\":\"closed\"}\" / \"FAIL notekeys: the Escape that closes a candidate list leaves the field open\" / \"FAIL notekeys: Illegal invocation\" (that last is a knock-on failure, because the field was already closed) / \"FAILED 3\""
+  },
+  {
+   "id": 20,
+   "status": "fixed",
+   "what": "Real at e40c961. The main conversation's card for a waiting errand (ErrandWaits) showed each permission as the bare pattern, such as a file path, with Allow once and Reject. It did not show the kind (bash or edit) or the diff of an edit. Fix in Chat.tsx: a PermissionAsked component (the change as a DiffView when there is a diff, otherwise the detail or the patterns). PermissionCard now uses it with the same output, and ErrandWaits uses it too, with a `.errand-ask-tool` pill for the kind (styles.css: `.errand-ask-tool { margin-bottom: 6px; }`). Tried to break it: a permission with no tool name drew an empty pill, which follow-up commit 0bac5ab fixed (`{p.tool && ...}`). That follow-up fixes my own change, not e40c961, and has no check of its own. A screenshot of the new card is at /tmp/claude-0/s/257449811208/scratchpad/fix/frontend-browser/errand-new.png (old page: errand-old.png).",
+   "test": "tools/smoke/main-cards.js, check `errandask` (an errand asks to edit config.go, 8080 to 9090). New page: 4 PASS, DONE.",
+   "failsWithoutFix": "\"FAIL errandask: the card says it is an edit | seen: {\"tool\":\"\",\"diff\":false,\"text\":\"/workspace/src/config.goAllow onceReject\"}\" / \"FAIL errandask: the card shows the change, from 8080 to 9090, and its file | seen: {\"tool\":\"\",\"diff\":false,\"text\":\"/workspace/src/config.goAllow onceReject\"}\" / \"FAILED 2\""
+  },
+  {
+   "id": 19,
+   "status": "fixed",
+   "what": "Real at e40c961. Thread rendered a connector's card only while `!chat.busy`, so any turn (the member's next message, an errand's outcome, a schedule's run) unmounted it. The token being typed was lost, and the card's busy state went with it, so Save could be pressed again while a save was still on its way. Page fix in Chat.tsx: a module-level `cardsShown` set records a proposed card once it has been shown with no turn running. Such a card stays mounted while later turns run. A card proposed during the running turn still waits until that turn ends. Go half, because the page alone cannot stop a second save from another window or after the page remounts: internal/desktop/connectors_answer.go `answerProposal(id)` (a sync.Map claim, field `answering` in app.go). DeclineConnectorProposal and SaveConnectorProposal start with it and return errProposalAnswering while another save or decline of the same id runs. Its text, \"that proposal is being saved or declined already\", reaches the member only as a toast and is English only, like its neighbour \"that proposal is answered already, or gone\". Tried to break it: navigating away and back during a save loses the card's busy state, and the Go claim then refuses the second press with that toast. A proposal replaced mid-turn makes its card go, which is correct.",
+   "test": "Page: tools/smoke/main-cards.js, check `cardturn` (6 PASS on the new page). Go: TestAProposalIsSavedOnceWhileItsSaveIsWithThePortal in internal/desktop/connectors_answer_test.go (new file; a gated stand-in Portal holds the save).",
+   "failsWithoutFix": "Page, e40c961: \"FAIL cardturn: while a turn runs the card stays, with what was typed | seen: {\"card\":false,\"same\":false}\" / \"FAIL cardturn: after the turn the card is the one it was, with what was typed | seen: {\"card\":true,\"same\":false,\"typed\":\"\"}\" / \"FAIL cardturn: while a turn runs, Save is off for the save on its way | seen: {\"save\":false}\" / \"FAIL cardturn: after the turn, Save is still off for the save on its way | seen: {\"save\":true,\"disabled\":false}\" / \"FAIL cardturn: one save, with the token typed before the turns | seen: [{},{}]\" / \"FAILED 5\". Go, with answerProposal made to always grant: \"connectors_answer_test.go:115: a second save went to the Portal while the first was there: PUT /api/desktop/connectors/jira\", \":120: a decline while the save is with the Portal: <nil>\", \":129: the change went to the Portal 2 times\" (FAIL). With the fix: PASS (0.02s)."
+  },
+  {
+   "id": 18,
+   "status": "fixed",
+   "what": "Real at e40c961. In a window of one conversation, boot.ts skipped loadErrands and loadProposals, and putErrands and putProposals dropped their events. So the main conversation in its own window showed no connector card and no waiting errand. Fix: boot.ts loads errands and proposals in every window (notes, schedules and app runs stay main-window only). main.ts loadErrands and putErrands and connectors.ts loadProposals and putProposals no longer skip single windows. putProposals toasts only in the main window. openErrand in a single window opens the errand's conversation in a window of its own (openWindow) instead of replacing this one. Proposal.tsx hides \"Open its settings\" in a single window, because the connectors' pages are in the main window. Non-main windows now also call ListErrands and ListConnectorProposals at start and keep the lists, but render nothing from them: a single window has no Sidebar, and the cards and the errand strip render only in the main conversation.",
+   "test": "tools/smoke/main-cards.js, check `window`, run at `?window=opencode-lor-work&title=Explain%20the%20retry%20middleware&lang=en` (6 PASS on the new page).",
+   "failsWithoutFix": "\"FAIL window: the card of the change is in the window | seen: {\"proposals\":[\"proposed\"],\"cards\":0}\" / \"FAIL window: the card does not offer the connectors' page, which is in the main window\" / \"FAIL window: saved there, the card is a line\" / \"FAIL window: the errand that waits for a permission is asked about in the window | seen: [\"waiting\"]\" / \"FAILED 4\""
+  },
+  {
+   "id": 22,
+   "status": "fixed",
+   "what": "Real at e40c961. useConnectorProposals kept every non-declined proposal, so every saved change stayed as a line under the newest reply for the life of the main conversation, and each new save added another. Fix in store/connectors.ts: a `savedAfter` map records, when a proposal turns saved in this page (in saveProposal or putProposals), the id of its conversation's last message. `savedShown(p, messages)` keeps the line until a user message with a larger id arrives. Message ids are compared rather than times, to avoid clock skew between the desktop and the sandbox. Proposal.tsx keeps only proposed changes plus saved ones that are still shown. Consequences: a save that ends mid-turn shows its line after the turn, and a line is not shown again after a reload or restart (owner question).",
+   "test": "tools/smoke/main-cards.js, check `savedline` (3 PASS on the new page).",
+   "failsWithoutFix": "\"FAIL savedline: the line goes with the next message | seen: Saved on the Portal: Jira · mainOpen its settings\" / \"FAIL savedline: the next change saved is one line, not two | seen: Saved on the Portal: Jira · mainOpen its settings / Saved on the Portal: Jira · mainOpen its settings\" / \"FAILED 2\""
+  },
+  {
+   "id": 5,
+   "status": "fixed",
+   "what": "Real at e40c961. ConnectorNote's Test used p.card, the card's name at proposal time. After a rename it tested a name that no longer exists, and it offered Test for a card the change switched off or left with no url. Fix in Proposal.tsx: name = the `name` field's new value, or else p.card. The line shows that name, Test uses it, and testable also requires that the change did not set enabled to off or empty the url. The stand-in (mock/index.ts) gained a scripted rename and switch-off proposal, and its Jira save writes toggles as booleans. Tried to break it: an empty url and enabled=off are handled. A name the Portal changes itself on save (a repeated name) is not handled.",
+   "test": "tools/smoke/main-cards.js, check `savedtest`, at `?main=1&lang=en&portal=in` (4 PASS on the new page).",
+   "failsWithoutFix": "\"FAIL savedtest: the line names the card by its new name | seen: Saved on the Portal: Jira · mainTestOpen its settings\" / \"FAIL savedtest: Test signs in with the renamed card | seen: No jira instance is named main.Run jira auth list --json to see the instances.\" / \"FAIL savedtest: a card the change switched off is not offered a Test | seen: Saved on the Portal: Jira · primaryTestOpen its settings\" / \"FAILED 3\""
+  },
+  {
+   "id": 17,
+   "status": "fixed",
+   "what": "The page's half of finding 2. At e40c961, saveProposal always toasted \"Saved on the Portal\". Fix in store/connectors.ts: no level or success gives connSaved, and warning or error gives the existing connSavedWarn text with the Portal's message, as an error toast. This is what ConnectorForm.tsx does, and connSavedWarn exists in en, zh-Hans and zh-Hant-HK, so there is no new text. api/connectors.ts ConnectorProposal gains `level?: 'success' | 'warning' | 'error'`. With e40c961's Go there is no level, so the page behaves as before, and a Portal 'error' still arrives as a failure. The visible effect needs fix/connectors' Go (store.ConnectorProposal.Level). `git merge-tree` of fix/frontend with fix/connectors is clean. On that merged tree, `npx tsc --noEmit` exits 0 and `go test ./internal/desktop -run 'TestAProposalIsSavedOnceWhileItsSaveIsWithThePortal|Proposal'` gives ok (1.759s). The stand-in's saved proposal carries level 'success'.",
+   "test": "tools/smoke/main-cards.js, check `savelevel` (the stand-in's save is tapped to answer warning, error and success; 3 PASS on the new page).",
+   "failsWithoutFix": "\"FAIL savelevel: a save the Portal answered \"warning\" says so | seen: toast info: Saved on the Portal\" / \"FAIL savelevel: a save the Portal answered \"error\" says so | seen: toast info: Saved on the Portal\" / \"FAILED 2\""
+  }
+ ],
+ "readme": "Do not edit README.md. For each place, the sentence there now and the text to put:\n\n(a) README.md ~1332-1338, under \"The main assistant\", the errands paragraph.\nNOW: \"While an errand waits, the main assistant's conversation shows it above the place to write: which assistant waits and for which errand, and each permission it asks for with what the command or the file is, **Allow once** and **Reject**, so that the member answers without leaving the conversation they are in. A link opens the errand's conversation, which is where a question the assistant asks with choices is answered.\"\nPUT: \"While an errand waits, the main assistant's conversation shows it above the place to write: which assistant waits and for which errand, and each permission it asks for with its kind (bash, edit) and what the command or the file is, or the change itself when it is a change to a file, **Allow once** and **Reject**, so that the member answers without leaving the conversation they are in. A link opens the errand's conversation, which is where a question the assistant asks with choices is answered. The main conversation in a window of its own shows the same; there the link opens the errand's conversation in a window of its own.\"\n\n(b) README.md ~1636-1645, the proposal paragraph.\nNOW: \"A proposal changes nothing. Spark shows it as a card in the main conversation (`frontend/src/components/connectors/Proposal.tsx`): what would change, from what to what, and a field to type in for each credential that is asked for. **Save** sends it to the Portal the way the connector's own page does: the form is read again, the change laid over it, and a credential left empty is left out, so that the stored one stays. **Open its settings** goes to the connector's page, **Decline** drops the proposal. Once saved, the card is a line with a **Test** link. A second proposal for the same card takes the place of the one that waits, and the main assistant is told so.\"\nPUT: \"A proposal changes nothing. Spark shows it as a card in the main conversation (`frontend/src/components/connectors/Proposal.tsx`), also when that conversation is in a window of its own, once the turn that proposed it is over; a later turn leaves the card as it is, with what was typed in it. The card shows what would change, from what to what, and a field to type in for each credential that is asked for. **Save** sends it to the Portal the way the connector's own page does: the form is read again, the change laid over it, and a credential left empty is left out, so that the stored one stays. It says what the Portal answered as that page does: a warning or an error in handing the change to the assistants on the Portal is said with the Portal's words. A proposal is saved or declined once at a time: another Save or Decline of it meanwhile, from a second window, is refused. **Open its settings** goes to the connector's page, in the main window only; **Decline** drops the proposal. Once saved, the card is a line with a **Test** link. Test tries the card by the name the change gave it, and is not offered for a card the change switched off or left with no address. The line goes with the conversation's next message and is not shown again once the page is loaded anew. A second proposal for the same card takes the place of the one that waits, and the main assistant is told so.\"\n(The warning-or-error sentence holds once fix/connectors' Go, which returns `level`, is merged.)\n\n(b2) README.md ~1676.\nNOW: \"Only the stand-in Portal has seen a proposal saved (see Not verified yet).\"\nPUT: \"Only the stand-in Portal has seen a proposal saved, and a warning or an error answered to a save only as the stand-in's (see Not verified yet).\"\n\n(c) README.md ~1283-1285, errand outcome.\nNOW: \"..., with what the assistant said folded under it, for the main assistant to read and to tell the member of.\"\nPUT, after that sentence: \"The message is Spark's: it is not offered to be changed, and the reply to it is not written again.\"\n\n(d) README.md ~296-297, \"The messages.\"\nNOW: \"The last reply can be written again.\"\nPUT: \"The last reply can be written again, unless it answers a message Spark sent with an errand's outcome.\"\n\n(e) Tests, after the paragraph that ends \"...what 0.49.0 wrote into the box, and a quote that was typed left among the words.\" (~3000), a new paragraph:\n\"`tools/smoke/main-cards.js` checks the main assistant's conversation in the same stand-in, loaded the same way (`npm run dev`, `?main=1&lang=en`, then `await import('/@fs/<the repository>/tools/smoke/main-cards.js')`). Its checks: no Regenerate under the reply to a message Spark sent (regenerate); the Enter or Escape an input method takes keeps no note (notekeys); an errand's permission shows its kind and the change (errandask); a connector's card stays through a turn with what was typed, and a save on its way stays one save (cardturn); a saved change is a line until the next message (savedline); Save says a Portal's warning or error (savelevel); with `&portal=in`, Test tries the renamed card and is not offered for one switched off (savedtest); and, at `?window=opencode-lor-work&title=Explain%20the%20retry%20middleware&lang=en`, the main conversation in a window of its own shows its card and its waiting errand (window). Setting `window.mainChecks = ['cardturn']` before it runs selects checks; each is best run on a page of its own. It ends with DONE or FAILED and the number that failed, in the console and in the page's title.\"\n\n(f) \"Not verified yet\", the main assistant paragraph (~4062), after \"...with the OpenCode they are meant for.\":\n\"The main conversation in a window of its own ran only as the stand-in's window (a browser tab with `?window=`), not as the built app's second window over the bridge. The Enter an input method takes was tried with the events a browser sends, not with a Mac's input method.\"",
+ "modelFacing": [],
+ "touchesOriginalWay": [
+  "PermissionCard (every conversation, any assistant) now renders what is asked through the new PermissionAsked component; the markup and output are the same as before.",
+  "Every window of one conversation, main or not, now calls ListErrands and ListConnectorProposals at start (forwarded to the main window over the bridge) and keeps the errands and connectors:proposals events (store/boot.ts, main.ts, connectors.ts). Nothing is shown from them unless the window shows the main conversation: such windows have no Sidebar, the cards and the errand strip render only in the main conversation, and putProposals toasts only in the main window.",
+  "Go: SaveConnectorProposal and DeclineConnectorProposal (internal/desktop/connectors_chat.go) refuse a second call for the same proposal id while one runs, with \"that proposal is being saved or declined already\". Proposals come only from the main assistant.",
+  "Regenerate now also excludes messages with a note part. Only Hub.SendNote (internal/desktop/errands.go:1043, an errand's outcome into the main conversation) sends one, so other assistants are unaffected. The file-part rule was already there.",
+  "The page's stand-in (frontend/src/mock/index.ts): the Jira save writes toggles as booleans, the saved proposal carries level 'success', and there is a new scripted rename or switch-off proposal (proposeJiraInDemo takes a 4th parameter)."
+ ],
+ "ownerQuestions": [
+  "The conversation rename field (Sidebar.tsx ~662) and Starters.tsx:432 have the same Mac IME Enter gap as the notes field. Both are older than the main assistant, so I left them. Should they get the same guard?",
+  "A message Spark sends without a note part (for example a schedule's prompt) still offers Edit and Regenerate. Telling those apart needs a mark from Go on the message. Should Go add one?",
+  "In a window of one conversation, \"Open its settings\" is now hidden, because the connectors' pages are in the main window. Should it instead open the main window's connector page through a new bridge call?",
+  "Declining a proposal that is already answered returns nil, and the page marks it declined locally (unchanged since e40c961). Should Go return an error instead?",
+  "A saved change's line shows only in a page that saw the save, and not after a reload or restart. Should the save's moment be kept on the proposal instead?",
+  "The new Go refusal \"that proposal is being saved or declined already\" is English only, like its neighbour \"that proposal is answered already, or gone\"; Go errors reach the card untranslated. Should they be translated?",
+  "The commits carry the trailer the task named (Co-Authored-By: Claude Fable 5.2). A later session notice named Claude Opus 5.5 for commits from then on, and I made no commit after it. Should the trailers be rewritten?"
+ ],
+ "notVerified": [
+  "The built app with a real second window over the Wails bridge: only the stand-in's `?window=` browser tab was used.",
+  "A real Mac/WebKit input method: the check sends the composition events and keyCode-229 Enter and Escape that WebKit sends.",
+  "A real Portal answering warning or error to a save: only the stand-in, tapped.",
+  "Finding 17 end to end with fix/connectors' Go returning `level`: only tsc and the Go proposal tests on the merged tree, not the page in a browser against that Go.",
+  "The saved-line behaviour across a reload in the real app.",
+  "Follow-up 0bac5ab (no empty pill for a permission with no kind) has no check of its own.",
+  "The fixes did not run against the real OpenCode binary: the page checks used the page's stand-in, and the Go test used a gated stand-in Portal."
+ ],
+ "rerun": [],
+ "suite": "$ go test ./internal/desktop -count=1\nok  \tengineering-flow-platform-spark/internal/desktop\t343.832s\nexit 0\n(Only Go package touched: internal/desktop.)\n\n$ go vet ./internal/desktop\n(no output) vet exit 0\n\n$ gofmt -l internal/desktop/app.go internal/desktop/connectors_chat.go internal/desktop/connectors_answer.go internal/desktop/connectors_answer_test.go\ninternal/desktop/app.go\n(The same at e40c961: `gofmt -l` on e40c961's app.go lists it. `gofmt -d` shows only lines 92-100, the quitting/closeQ/... comment alignment, not my one added line. The other three files are clean.)\n\n$ cd frontend && npx tsc --noEmit\ntsc exit 0\n$ npx vite build\n✓ built in 2.54s (with the existing notice that chunks are larger than 1200 kB)\n\nMerged with fix/connectors (git merge-tree, archived to /tmp/claude-0/s/257449811208/scratchpad/fix/frontend-browser/merged-connectors): go test ./internal/desktop -run 'TestAProposalIsSavedOnceWhileItsSaveIsWithThePortal|Proposal' -count=1 -> ok 1.759s; npx tsc --noEmit -> exit 0. git merge-tree with fix/connectors, errand-files, errand-life, memory-recall, schedules, talks and whose-turn: all clean.\n\nBrowser, Playwright Chromium, tools/smoke/main-cards.js (8 checks, each on a fresh page):\nnew page (port 5291): every check PASS, DONE, \"console errors and warnings: 0\" (/tmp/claude-0/s/257449811208/scratchpad/fix/frontend-browser/all-new.out)\ne40c961 page with the same stand-in (port 5292): regenerate FAILED 1, notekeys FAILED 3, errandask FAILED 2, cardturn FAILED 5, savedline FAILED 2, savelevel FAILED 2, savedtest FAILED 3, window FAILED 4 (/tmp/claude-0/s/257449811208/scratchpad/fix/frontend-browser/all-old.out)\n\nRegression, the other agent's perm1.js (G1 G1r G2en G2hans G2hant / G4 G4r G6 / B1a B1b B2 B3a B3b / K1 K1r K2) and main7.js (H1 H3 / H2en H2hans H2hant / I1 I2 I3 J K) on my page: 162 PASS lines and 3 failures (each printed twice): \"FAIL H2en|H2hans|H2hant: no console error or warning | [window error event] ResizeObserver loop completed with undelivered notifications.\" The same group on the e40c961 page: \"=== 15 passed, 3 failed ===\" with the same three ResizeObserver lines, so these failures were already there before my changes and come from the check resizing the window.\n\nMy vite servers (pids 14358, 16334) and their launching shell are stopped, and ports 5291 and 5292 are free."
+}

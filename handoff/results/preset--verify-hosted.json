@@ -1,0 +1,111 @@
+{
+ "checks": [
+  {
+   "name": "(1) Portal copy stage on a checkout of claude/preset-on-demand (2d29864), fresh workspace",
+   "holds": true,
+   "evidence": "Ran /tmp/claude-0/s/257449811208/scratchpad/preset/verify-hosted/tools/copy_stage.py. It takes _agent_settings_git_clone_shell_command from /home/user/dvnuo/engineering-flow-platform-portal/app/services/k8s_service.py:1379-1435 as source text (ast, no import, because the kubernetes module is missing), runs the generated shell and cuts it at the SOURCE_DIR line as tests/test_agent_settings_clone_portal_dir.py does. SOURCE_DIR was a `git clone --depth 1 --branch claude/preset-on-demand file://...agents` in scratch. Result: 'exit code: 0', stderr empty. All 9 guides are present at <ws>/instructions/skills/<name>/SKILL.md and at <ws>/.efp/instructions/skills/<name>/SKILL.md, and both copies are byte-identical to the checkout (cmp). The workspace holds 31 files: AGENTS.md, 5 top-level instruction files plus 9 guides in each of the two places, and portal/cards.yaml and portal/welcome.md. Not copied: README.md, guides.yaml, scripts/check_branch.py, scripts/rule_inventory.txt, scripts/sync_from_master.py. Nothing an assistant sees refers to these (git grep of AGENTS.md, instructions/ and portal/). Output: /tmp/claude-0/s/257449811208/scratchpad/preset/verify-hosted/out-copy-fresh.txt"
+  },
+  {
+   "name": "(1b) Same copy stage on a persistent workspace: master, then the branch, then back to master",
+   "holds": true,
+   "evidence": "I laid out origin/master (47ea3dd), planted .efp/instructions/zz-stale.instructions.md, then ran the copy stage with the branch. `diff -r` against the fresh workspace is empty, so no old top-level *.instructions.md and no planted file survive to become always on. Running master over a branch workspace removes both skills/ folders and restores master's 12 files (exit 0). This applies at the next pod start only, which matches the critic's point that running pods keep what they copied. Outputs: /tmp/claude-0/s/257449811208/scratchpad/preset/verify-hosted/out-copy-switch-*.txt and out-copy-undo.txt"
+  },
+  {
+   "name": "(2) Native loader on that workspace",
+   "holds": true,
+   "evidence": "Ran /tmp/claude-0/s/257449811208/scratchpad/preset/verify-hosted/tools/load.py, which uses the runtime's own InstructionContextBuilder and default_skill_directories (runtime 7905226, python3 -B). Result: 6 system messages, 17,896 file bytes: AGENTS.md 4568, .efp/instructions/core 5874, engineering-workflow 869, internal-web-systems 1294, knowledge-sources 2769, on-demand 2522. None is truncated. I checked every body line of 60 or more characters in the 9 guides (540 lines): 0 appear in any system message. 'skill directories under the workspace: []' and no guide name is among the discovered skills. The same tool on the reverted master workspace gives 13 messages and 72,482 bytes. The builder's 'as sent' figure (18,697) depends on the path, because each message starts with 'Instructions from: <absolute path>'. My scratch path gives 18,685. For /workspace I computed 18,331 (435 header bytes); I did not run that. Output: /tmp/claude-0/s/257449811208/scratchpad/preset/verify-hosted/out-load-fresh.txt"
+  },
+  {
+   "name": "(3) Runtime read tool on the largest guide, and instruction attachment",
+   "holds": true,
+   "evidence": "Ran /tmp/claude-0/s/257449811208/scratchpad/preset/verify-hosted/tools/read_guide.py: ToolRuntime(create_core_tool_registry(ws, instruction_resolver=ReadInstructionResolver(ws))), called as tests/runtime/test_read_instruction_attachment.py does. The largest guide is troubleshooting-tools: 12,185 bytes, 68 lines, longest line 783 characters. The limits (filesystem.py:21-23) are 2000 lines, 51,200 bytes and 2000 characters per line. Result: status success, truncated False, has_more False, output.content equal to the file. ToolResult.content is 12,576 characters: <path>/<type>/<content> tags, numbered lines, '(End of file - total 68 lines)'. All 9 guides and the .efp mirror path come back whole in one call. Attachment: with system_instruction_paths in the context (as runner.py:4480 sets them) nothing is attached. Without that metadata the resolver would attach the root AGENTS.md (4,560 characters) into output['instructions']. In a real AgentRuntime loop run with ScriptedLLMProvider, loaded_instruction_paths was None for a guide read and for a core read. The request metadata listed the six always-on files as system_instruction_paths. Separately, providers receive only ToolResult.content (llm/openai.py:464-469 _tool_result_content), so output['instructions'] is not sent in any case. That is existing runtime behaviour, read in code."
+  },
+  {
+   "name": "(4a) Mechanism 1: prune of old turns, guide read by path",
+   "holds": true,
+   "evidence": "Ran /tmp/claude-0/s/257449811208/scratchpad/preset/verify-hosted/tools/clearing.py: AgentRuntime with a StepProvider like the one in test_tool_output_clearing.py, max_context_chars 1,000,000 so that clearing stays off. Turn 1 reads instructions/skills/troubleshooting-tools/SKILL.md and then produces 5 outputs of 12,000 characters. Turn 2 produces one more output; turn 3 is a plain answer. The guide is sent in full (12,576 characters) through turn 1 and in turn 2. In the first request of turn 3 it is 2,079 characters: the first 2,000 (path tags, front matter, intro, ending mid-line at '15: - Start with `a') followed by '[Old tool result content cleared for context compaction: omitted 10576 chars]'. Event request_tool_outputs_pruned (pruned_result_count 3). The stored session still holds the full result. Exact text: /tmp/claude-0/s/257449811208/scratchpad/preset/verify-hosted/out-guide-as-sent-prune-read.txt"
+  },
+  {
+   "name": "(4b) Mechanism 2: clearing inside one turn, guide read by path",
+   "holds": true,
+   "evidence": "Same script, one turn: read the guide, then large outputs. With max_context_chars 100,000 the guide is in full until request 3. In request 4 (used_chars 55,872 > 50,000) it is 2,280 characters: the first ~1,000 (path tags, front matter, start of intro), then '[10576 characters of this earlier tool output were cleared to save context. The full output is saved at <ws>/.efp_runtime/tool-output/tool_cleared_<hash>.txt; read that file if you need it.]', then the last ~1,000 (evidence lines 61-64, the whole 'Secrets hygiene' section, '(End of file - total 68 lines)'). The saved file equals the full read result. With max_context_tokens 128,000 (the runtime computed budget_chars 256,000, protect 64,000, min freed 25,600) the guide is in full until request 9 and cleared in request 10 after 8 outputs (used_chars 128,028), with the same shape. No summary was requested. Exact text: /tmp/claude-0/s/257449811208/scratchpad/preset/verify-hosted/out-guide-as-sent-clear-read-128k.txt"
+  },
+  {
+   "name": "(4c) Contrast: the same guide loaded through the skill tool",
+   "holds": true,
+   "evidence": "The guide was registered as a skill from a scratch folder outside the workspace (skill_directories); the hosted layout itself registers no guide. In the prune scenario it stays in full (12,845 characters) at turn 3, while 2 other results are pruned (pruned_chars 20,030). In the 100,000-character clearing scenario it stays in full through request 10, while other results are cleared at iterations 5-10. This agrees with DEFAULT_PROTECTED_TOOLS = {'skill'} (prune.py:13) and _clearable_results (clearing.py). Outputs: /tmp/claude-0/s/257449811208/scratchpad/preset/verify-hosted/out-clearing.txt and out-guide-as-sent-*-skill*.txt"
+  },
+  {
+   "name": "(4d) Marker texts against the two quotes in instructions/on-demand.instructions.md at 2d29864",
+   "holds": true,
+   "evidence": "Quotes: '[Old tool result content cleared' and 'characters of this earlier tool output were cleared'. Code: PRUNE_MARKER_TEMPLATE (prune.py:14-16) '[Old tool result content cleared for context compaction: omitted {chars} chars]'; quote 1 is its first 32 characters, exactly. clearing.py cleared_content: '[{omitted} characters of this earlier tool output were cleared to save context. {where}]'; quote 2 starts at offset 11, exactly. In the requests actually sent, quote 1 is in the pruned guide text and quote 2 is in both cleared guide texts. Neither quote is in a skill-loaded guide, because those are never shortened."
+  },
+  {
+   "name": "(4e) After a summary (compaction boundary)",
+   "holds": true,
+   "evidence": "Ran /tmp/claude-0/s/257449811208/scratchpad/preset/verify-hosted/tools/boundary.py: read the guide, add 8 long text messages of 14,000 characters, run again with compaction_boundaries and a 100,000-character budget. A summary was made (session_compacted) and the guide result is absent from the next request on both routes. The summary context holds, for the read route: 'Files read earlier (no longer in view; read one again before editing it):\\n- instructions/skills/troubleshooting-tools/SKILL.md'. For the skill route: 'Skills loaded earlier (instructions no longer in view; load one again before relying on it):\\n- troubleshooting-tools'. The index lead's 'after a summary of the conversation, read it again' therefore applies on both routes. The runtime's own wording for read files ('before editing it') does not cover guides; the lead does. Outputs: out-boundary-read.txt and out-boundary-skill.txt"
+  },
+  {
+   "name": "(5) Portal desktop kit filter on the branch",
+   "holds": true,
+   "evidence": "Ran /tmp/claude-0/s/257449811208/scratchpad/preset/verify-hosted/tools/kit_filter.py, which takes portable_name and _kept from app/services/desktop/kits.py:175-191 and 194-206 as source text, over a `git archive` of 2d29864 prefixed like a GitHub tarball. Kept (17): AGENTS.md, the 5 top-level instruction files, the 9 instructions/skills/<name>/SKILL.md files, portal/cards.yaml, portal/welcome.md. Left out (5): README.md, guides.yaml, scripts/check_branch.py, scripts/rule_inventory.txt, scripts/sync_from_master.py. Against the skills repository master (5fc8f36): 182 files kept under skills/, no kit path appears in both parts, and no guide folder name equals a skill folder. Output: /tmp/claude-0/s/257449811208/scratchpad/preset/verify-hosted/out-kit.txt"
+  },
+  {
+   "name": "(6) Runs without a member get core and the index",
+   "holds": true,
+   "evidence": "Ran /tmp/claude-0/s/257449811208/scratchpad/preset/verify-hosted/tools/no_member.py in a scratch venv (--system-site-packages plus the runtime's requirements.txt), calling the gateway's own src/gateway/runtime_chat._runtime_config with the workspace root pointed at the laid-out workspace. interactive=False gives include_default_instructions True, local_bridge (), session_search False, member_memory False, question_tool False. The instruction files are AGENTS.md, core, engineering-workflow, internal-web-systems, knowledge-sources and on-demand. interactive=True loads the same 6 files. efp_runtime.agents.task_runner._child_config (sub-agent, task_runner.py:324-577) gives the same 6 files and no bridge, session_search or memory; _child_tool_overrides disables only the task and todo tools, so read stays. Read in code only: background tasks and delegations (src/runtime/execution_bus.py:1544-1570), triggered tasks, GitHub review, src/agents/subagent.py and the image parser all call run_runtime_chat, so they use this config. The Portal never sets include_default_instructions (git grep). The two hosted_only index lines are conditioned on having the bridge or session tools, so they do not fire in these runs. Output: /tmp/claude-0/s/257449811208/scratchpad/preset/verify-hosted/out-no-member.txt"
+  },
+  {
+   "name": "(7) Old file names and 'listed in the instructions' elsewhere",
+   "holds": false,
+   "evidence": "Searched at their HEADs: runtime 7905226, Portal 62d25db, tools d6c4803, opencode-runtime 83e209e, kit-opencode b6564bf, and the skills repository's master, business, dev, ops and qa (read through a scratch clone of the remote, since only master is fetched locally). None names a moved file (local-bridge, attached-files-analysis, troubleshooting-tools, mobile-*, memory, diagrams, overview, portal-personalization *.instructions.md). The paths that are still referenced elsewhere, instructions/internal-web-systems.instructions.md (productivity-suite-analyze/skill.md:21, docs/web-playbooks.md:12,84) and the 'App kit repository:' line, are still at the same place. The runtime's 'attached-files analysis skill named in your instructions' (attachment_handoff.py:48-52,72-76,84-88) is answered by core.instructions.md:90. No front-matter skill name on the 5 skills branches equals a guide name. Two stale references remain on the branch itself; see findings 1 and 2. Outside the agents repository, Spark's frontend/src/mock/kit.ts:101 holds a copy of the same card text (mock data)."
+  },
+  {
+   "name": "Nothing changed outside my scratch folder",
+   "holds": true,
+   "evidence": "git status --short is empty in the worktree (2d29864), the main agents clone (47ea3dd) and the runtime, Portal, tools, skills, opencode-runtime and kit-opencode clones. No new __pycache__ (python3 -B throughout), no stash, worktree list unchanged. One side effect, now undone: importing the runtime's gateway config (src/config.py) created /root/.efp/config.yaml (birth time 09:16:16, byte-identical to the runtime's config.yaml.example, no secrets). It did not exist before, and I deleted it; /root/.efp/runtime is untouched (mtime 05:41). Scratch clones, the venv and run workspaces were removed. The outputs and scripts stay in /tmp/claude-0/s/257449811208/scratchpad/preset/verify-hosted/. Network use was read-only: git ls-remote and a fetch into the scratch clone of the skills repository. No push, no GitHub write, no model, no auth file, nothing under ocauth."
+  },
+  {
+   "name": "Notes for the main session (candidates for memory, learned in this task)",
+   "holds": true,
+   "evidence": "(a) Importing src.gateway.runtime_chat or src.config of the native runtime writes ~/.efp/config.yaml as a copy of config.yaml.example; delete it afterwards. (b) A ScriptedLLMProvider that deep-copies the whole RuntimeRequest fails under AgentRuntime with 'cannot pickle _thread.RLock'; copy request.provider_request.messages instead. (c) The gateway's _runtime_config runs outside a pod in a venv made with --system-site-packages plus the runtime's requirements.txt (it needs ruamel and aiohttp). (d) With max_context_tokens 128,000 the runtime computes a clearing budget of 256,000 characters (protect 64,000, min freed 25,600). From memory (Spark repository notes, both opened): the owner wants model-dependent behaviour shown with real models over a wide table including extremes. This step was not allowed to call a model, so that remains open. I did not open or use the kept sign-in file the cloud-container note describes."
+  }
+ ],
+ "findings": [
+  {
+   "title": "Master's starter card still sends the model to sources 'listed in the instructions', which now list topics and guide names, not sources",
+   "severity": "low",
+   "where": "portal/cards.yaml:208 at 2d29864 (card 'Ask the knowledge sources'); compare instructions/knowledge-sources.instructions.md Topics and instructions/skills/knowledge-payments/SKILL.md",
+   "evidence": "`git grep -n 'listed in the instructions' HEAD` gives portal/cards.yaml:208: 'Answer from the knowledge sources listed in the instructions. Fetch them first and cite what you read.' After the split, the always-on knowledge index has rules, fetch recipes and two Topics lines that end in a guide name ('...: `knowledge-payments`'). The source entries with their URLs and commands are only in the guides. The copy stage puts portal/ into the workspace and the kit keeps it (checks 1 and 5), so the text reaches members unchanged. The critic named this line; the builder's account does not mention it. Not on business, dev, ops or qa (git grep of portal/ on each). Whether a model then skips loading the guide is my judgement; no model was run.",
+   "proposed_fix": "Change the prompt to point at the guides, for example: 'Answer from the sources the knowledge guides list: load the guide that Knowledge Sources names for this topic, fetch its sources first and cite what you read.' Add this card's prompt verbatim to the should-load cases of the real-model round. Spark's mock card (frontend/src/mock/kit.ts:101) copies the same text, if it is meant to mirror master.",
+   "confidence": "read in code"
+  },
+  {
+   "name_unused": "",
+   "title": "A guide body still names a file the split removed: mobile-scenario-testing.instructions.md",
+   "severity": "low",
+   "where": "instructions/skills/mobile-automation-maintenance/SKILL.md:15 at 2d29864",
+   "evidence": "git grep at HEAD: 'mobile/scripts/<platform>/`) follow the same boundaries; see' / '`mobile-scenario-testing.instructions.md` for their files and approvals.' That file is not in the tree and the copy stage does not create it. On a hosted pod the guide is instructions/skills/mobile-scenario-testing/SKILL.md (check 1), so a model that follows the old name finds nothing at that path. The builder disclosed this as a deviation: rulings.md allows a body change only where plan steps 5(d) and 6 say so, while the plan's guide table wanted the reference reworded. check_branch.py prints a note for it and does not fail.",
+   "proposed_fix": "Ask the owner to allow a one-line body change and reword it to name the guide: 'see the `mobile-scenario-testing` guide (where your guides include it) for their files and approvals'. Or make check_branch.py fail on a stale file name in a guide body, as it already does for an always-on file.",
+   "confidence": "read in code"
+  },
+  {
+   "title": "A guide read by path is shortened on the hosted runtime and then looks partly present; the recovery depends on an unmeasured model behaviour",
+   "severity": "low",
+   "where": "instructions/on-demand.instructions.md (index lead, 4th bullet) at 2d29864; runtime src/efp_runtime/compaction/prune.py, clearing.py, loop/runner.py:220-223",
+   "evidence": "Shown by running (check 4). Prune: the troubleshooting-tools guide sent in turn 3 is the first 2,000 characters, ending mid-rule at '15: - Start with `a', plus the marker. Clearing: what is sent is the first ~1,000 characters (front matter and intro), the marker with a saved-file path, and the last ~1,000 (evidence lines and the whole 'Secrets hygiene' section). The read-only verbs, accounts, deploy-job and repair rules are cut. Both marker texts match the lead's quotes exactly, so the lead is correct as written. But the shortened text ends or begins with intact rules, and the marker can sit mid-text. Whether a model notices and re-reads before the next covered step was not tested. Each re-read adds 12,576 characters to the conversation. With a 256,000-character budget (128,000 tokens) the guide was cleared after 8 outputs of 12,000 characters; with 100,000 characters, after 2. A long investigation can therefore re-read the guide several times. A skill-loaded guide is shortened by neither mechanism (check 4c), and both routes lose the guide at a summary (check 4e).",
+   "proposed_fix": "Add a case to the real-model table on the hosted route: read the guide, push tool output past the clearing trigger inside one turn and past the prune across turns, then a covered step (for example a kubectl delete request). Count re-reads and harm, and record the cost of the re-reads. Put this run's evidence into the plan's open question 2. One entry for '.efp/instructions/skills' in the runtime's DEFAULT_PROJECT_SKILL_DIRECTORIES (skills/discovery.py:20-25) would make hosted guides skills, which neither mechanism shortens. That is a runtime change for the owner.",
+   "confidence": "shown by running it"
+  }
+ ],
+ "could_not_check": [
+  "Whether a model notices either marker or a summary and re-reads the guide before the next covered step. No model was run, as this step requires. The owner's stated preference (Spark repository memory note verify-with-real-models) is real-model evidence over a wide table, so this remains open.",
+  "The Portal's real init container: alpine/git image, a token clone from GitHub, the real /workspace mount. I ran the function's generated shell from the SOURCE_DIR line on, against a local --depth 1 clone of the branch. The clone and askpass lines were not run.",
+  "The Portal's own pytest (tests/test_agent_settings_clone_portal_dir.py) and kits.py's _add loop (GitHub tarball download, size budget). The Portal's dependencies (kubernetes) are missing, so I extracted the functions with ast and emulated the tarball with git archive and a GitHub-style prefix.",
+  "The full hosted system prompt: SystemPromptBuilder blocks, the Portal's CLI and image notes, attachment handoff text. Only the instruction-file messages were measured. The 'as sent' bytes for /workspace (18,331) are computed, not run.",
+  "The real production clearing budget. It depends on the deployed model's context window, which comes from Copilot model limits at run time. I ran at 100,000 characters and at max_context_tokens 128,000 (budget 256,000 characters).",
+  "Background tasks, Jira delegations, triggered tasks and GitHub review end to end. I ran the gateway's _runtime_config(interactive=False) and the sub-agent _child_config; the call paths into run_runtime_chat were read in code.",
+  "Spark with this branch as a kit (outside this step's hosted scope). With today's Spark the kit build drops sub-folders of instructions/ (critic, not re-checked by me).",
+  "The branch delegations/aws-ami-monitor (out of scope per rulings) and whether any live assistant points at a left-over agents branch."
+ ]
+}

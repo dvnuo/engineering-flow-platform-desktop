@@ -1,0 +1,163 @@
+{
+ "worktree": "/tmp/claude-0/s/257449811208/scratchpad/fix/errand-life",
+ "commits": [
+  {
+   "sha": "bd55d48",
+   "subject": "An errand cut off with its assistant is not told as done"
+  },
+  {
+   "sha": "74cb609",
+   "subject": "An errand left under way when Spark ended is followed in the next run"
+  },
+  {
+   "sha": "6efa0c1",
+   "subject": "efp assistant send refuses what to do given twice, as an argument and on standard input"
+  },
+  {
+   "sha": "8e41c51",
+   "subject": "An errand asks before find -delete with no path, and before a restore of what is staged that restores the files too"
+  },
+  {
+   "sha": "48deb91",
+   "subject": "An errand's rules hold for what it would hand to a subagent"
+  },
+  {
+   "sha": "d632991",
+   "subject": "A real OpenCode cut off in the middle of an errand: the errand fails"
+  },
+  {
+   "sha": "1e329dc",
+   "subject": "An errand asks before find -execdir rm as it does before find -exec rm"
+  },
+  {
+   "sha": "56e67a5",
+   "subject": "efp assistant send takes a blank argument beside standard input as none"
+  },
+  {
+   "sha": "90b25c6",
+   "subject": "An errand whose assistant stopped between two requests of its turn is not told as done"
+  },
+  {
+   "sha": "2e3007b",
+   "subject": "An errand left under way is woken only for the main assistant's own"
+  },
+  {
+   "sha": "e9ce37d",
+   "subject": "An errand asks before a restore of what is staged with --worktree cut short, or -W after another letter"
+  }
+ ],
+ "findings": [
+  {
+   "id": 31,
+   "status": "fixed",
+   "test": "internal/desktop/errandlife_test.go: TestAnErrandCutOffWhenItsAssistantStoppedIsNotDone, TestAnErrandThatEndedBeforeItsAssistantStoppedIsDone, TestAnErrandCutOffBetweenTwoRequestsIsNotDone; internal/chat/cutoff_test.go: TestAReplyCutOffWithItsServerHasNotEnded, TestAReplyCutOffBetweenTwoRequestsHasNotEnded; real OpenCode (internal/desktop/errandlife_e2e_test.go): TestAnErrandCutOffOnARealOpenCodeFails, TestAnErrandTheMemberRefusesIsDone",
+   "failsWithoutFix": "Stand-in, with the followErrand change undone: errandlife_test.go:89: an errand cut off with its assistant ended as {ID:cut001 ... State:done Error: Reply:This is a scripted a ...}. Real OpenCode, with the !stand.Ended case removed: an errand cut off with its assistant ended as {... State:done ... Reply:Let me look at how the invoices}. With the between-requests rule undone (Ended = Completed>0 || Error!=\"\"): cutoff_test.go:105: a reply cut off after a request that called a tool (refused false) stands as {Connected:true Busy:false ...}, and errandlife_test.go:157: an errand cut off between two requests ended as {ID:step01 ... (done)}. With the refusal check dropped, on a real OpenCode: errandlife_e2e_test.go:131: refused, the errand ended as {... State:failed Error:the assistant stopped before the reply was done ...}. Without the new Standing fields the chat test does not compile.",
+   "what": "Confirmed on the current code. Standing (internal/chat/standing.go) gained Ended (the last message is a reply that came to its end) and Whole (this connection read the conversation from the sandbox or made it). followErrand: a conversation that is not Whole is read first (readErrand: one read at a time; a conversation the sandbox no longer lists fails the errand with the existing \"its conversation was deleted\"). A reply that is not Ended fails the errand with \"the assistant stopped before the reply was done\", with the text written so far. Added while trying to break it: a server that ends between two of the model's requests leaves a completed message whose finish is \"tool-calls\". OpenCode's finish reason is now kept on opencode.Message (json:\"-\", so it is not sent to the window), and such a message is not Ended. The exception is a reply with a tool call in error: OpenCode ends the turn at a refused request with the same finish, which a real OpenCode test showed. The stand-in gained fakeopencode.CutOff and CutAfterStep to leave a kept conversation as OpenCode leaves one."
+  },
+  {
+   "id": 32,
+   "status": "fixed",
+   "test": "real OpenCode, internal/desktop/errandrules_e2e_test.go: TestAnErrandIsNotOfferedSubagents, TestAnErrandsBriefIsNotRunAsASubagent",
+   "failsWithoutFix": "With the task deny removed: errandrules_e2e_test.go:151: a subagent of an errand deleted unasked: stat .../billing/kept.csv: no such file or directory; errandrules_e2e_test.go:155: an errand's model is offered subagents: [bash edit glob grep question read skill task todowrite webfetch write]. With SendFor in place of SendHere: errandrules_e2e_test.go:195: an errand whose brief names a command deleted unasked: stat .../billing/kept.csv: no such file or directory, the errand {... State:done Reply:Noted.}",
+   "what": "Confirmed. OpenCode 1.19.6 (agent/subagent-permissions.ts) gives a child session only the parent's deny rules. errandRules() now ends with a deny for permission \"task\", so the errand's model is not offered subagents, and a call of it starts none. A second way into a child session is a brief that begins with a command that runs as a subtask (/review, or a command of the project's with subtask:true). OpenCode runs those with bypassAgentCheck, past the task permission. New chat.Hub.SendHere, used only by startErrand, sends such a brief as written. Skills and MCP prompts still go through SendFor, as OpenCode never runs them as subtasks. A conversation made before this change keeps its old rules, and send --to goes on in it."
+  },
+  {
+   "id": 33,
+   "status": "fixed",
+   "test": "internal/desktop/errandlife_test.go: TestAnErrandLeftUnderWayIsFollowedInTheNextRun, TestAnErrandLeftUnderWayWhoseAssistantDoesNotStartFails, TestAnErrandLeftByAFormerMainAssistantStartsNothing",
+   "failsWithoutFix": "With the wake undone: errandlife_test.go:165: the errand did not get there: {ID:left01 ... State:working Error: Reply: ... Told:false Run:} (after about 103 s); errandlife_test.go:222: the errand did not get there: {ID:gone01 ... State:working ... Told:false} (about 91 s). With the main-assistant check undone: errandlife_test.go:268: with \"\" the main assistant, an errand of a former one: {ID:past01 ... State:failed Error:its conversation was deleted ...}",
+   "what": "Confirmed. errandLive (app.go) records the errands this run follows, with the runGen each was taken up in. sendErrand marks those it hands over or goes on with. When followErrand meets an errand of the current main assistant that this run does not follow, it marks it and starts its assistant once (wakeErrand: a.hub plus hubReady, as startErrand does). If the assistant does not start and the run is still the same, the errand fails with \"Spark was closed while <agent> worked on it, and <agent> did not start again: <error>\". The turn then ends up done, cut off (finding 31) or deleted. Added while trying to break it: an errand of an assistant that is no longer the main one, and any errand for a member with no main assistant, wakes nothing and is followed passively as before. An assistant the member stops in the run stays stopped, and its errand stays under way until the assistant runs again."
+  },
+  {
+   "id": 34,
+   "status": "fixed",
+   "test": "internal/desktop/errandbrief_test.go: TestWhatToDoGivenTwiceIsRefused, TestABlankArgumentBesideStandardInputIsNone",
+   "failsWithoutFix": "With the fix undone: errandbrief_test.go:23: an argument and words on standard input: 0 \"Handed to hand as errand dfdd6d \\\"Invoice numbers\\\". Spark sends its reply into your conversation when the work is done: ...\" (Fatalf stops there; the --to half goes through the same switch). With the blank-argument case undone: errandbrief_test.go:74: a blank argument and words on standard input: 1 \"efp assistant send: what to do was given twice, as an argument and on standard input, and nothing was sent: give it on standard input alone (a title goes in --title; with --to, no assistant is named)\"",
+   "what": "Confirmed. sendErrand now reads standard input whenever there is one. The efp shim writes it only when something was piped, and the host reads a finished file, so this cannot block. A non-blank argument (other than \"-\") together with non-blank words on standard input is refused and nothing is sent; the same holds after --to. An argument with an empty or blank standard input is sent as before. Added while trying to break it: a blank argument beside words on standard input counts as no argument, and the words are sent."
+  },
+  {
+   "id": 36,
+   "status": "fixed",
+   "test": "real OpenCode, internal/desktop/errandrules_e2e_test.go: TestWhatAnErrandAsksAboutInOtherForms (19 commands in a git repository with staged, uncommitted work); the existing TestWhatAnErrandAsksAbout and TestAnErrandAsksBeforeItDeletes pass with the new rules",
+   "failsWithoutFix": "With the old rules: errandrules_e2e_test.go:89: \"<command>\": waits for the member false, and should true, for each of git restore --staged --worktree kept.csv, --worktree ., -W, -SW, git reset HEAD --hard, git checkout HEAD -- ., git push origin +main, git push +main, find -exec rm -rf {} +. After that last one ran, the project was empty and the next turn failed: write request body: open .../billing/.spark/req-....json: no such file or directory. Without the -execdir patterns: \"find . -name '*.csv' -execdir rm {} +\": waits for the member false, and should true; the work that was not committed is gone. With the earlier restore patterns: \"git restore --staged --w kept.csv\" and \"git restore --staged -qW kept.csv\": waits for the member false, and should true; the work that was not committed is gone: \"a,b\\n\"",
+   "what": "Confirmed. errandAsks gained find -delete*, find -exec rm*, find -execdir rm* and find * -execdir rm*, git reset * --hard*, git checkout * -- *, git push +* and git push * +*. A new errandAsksAgain list comes after the allow \"git restore --staged *\", because the last matching rule decides: git restore * --w* (git accepts --w as a shortened --worktree), git restore * -W* and git restore * -?W* (-SW, -qW). Six forms that take nothing away still run: git status, a find with no deleting option, git checkout -b, git reset --soft, and git restore --staged with or without -q. The comment on errandAllows was corrected."
+  }
+ ],
+ "readme": "README.md is not edited. Each place below gives the sentence there now (worktree at e40c961) and the text to put in its place.\n\n1. Words on standard input (about line 1272).\nNow: \"Spark cannot see what a shell did to an argument, so it cannot refuse one that was changed: the argument form still works, for a model that writes it from habit, and is as unsafe as it was.\"\nPut: \"Spark cannot see what a shell did to an argument, so it cannot refuse one that was changed: the argument form still works, for a model that writes it from habit, and is as unsafe as it was. An argument and words on standard input together are refused, and nothing is sent. They are two answers to what to do: a model that meant the argument as the title, or named the assistant again after `--to`, had its words on standard input dropped without a word. A blank argument counts as none.\"\n\n2. Following the turn (about line 1287).\nNow: \"The outcome waits while the main assistant is not running, and Spark does not start it for that. Up to 8 errands run at once.\"\nPut: \"The outcome waits while the main assistant is not running, and Spark does not start it for that. A turn cut off with its assistant is not told as done. When the member stops the assistant in the Assistants view, or its sandbox or the computer restarts, in the middle of the turn, OpenCode keeps the reply as it was, with no error and no end. Once the assistant runs again, the errand fails with \\\"the assistant stopped before the reply was done\\\", and what was written by then goes with it. The same happens to one whose assistant stopped between two of the model's requests in the turn. If the member refused what the assistant asked, the turn ended there, and the errand is done. An errand of the main assistant's that was under way when Spark ended is followed in the next run: its assistant is started once for it, as when work is handed to it. If the assistant does not start, the errand fails with the reason (\\\"Spark was closed while billing worked on it, and billing did not start again: …\\\"). An assistant the member stops during that run is not started again for the errand; the errand is followed once the assistant runs. An errand of an assistant that is no longer the main one starts nothing. Up to 8 errands run at once.\"\n\n3. What an errand asks before, the list (about line 1346).\nNow: \"Those are `rm`, `rmdir`, `unlink`, `shred` and `truncate`, `find` with `-delete` or `-exec rm`, `xargs rm`, `git clean`, `git reset --hard`, `git checkout --` and `git checkout .`, `git restore` (not `--staged`), a forced `git push`, `git branch -D`, and `git stash drop` and `clear`.\"\nPut: \"Those are `rm`, `rmdir`, `unlink`, `shred` and `truncate`, `find` with `-delete`, `-exec rm` or `-execdir rm` (also straight after `find`), `xargs rm`, `git clean`, `git reset --hard` (before or after the commit), `git checkout --`, `git checkout <commit> -- <path>` and `git checkout .`, `git restore` (not `--staged` alone: with `--worktree`, `--w` or `-W` as well it waits, since it brings the files back too), a forced `git push` (`--force`, `-f`, or a `+` before the branch), `git branch -D`, and `git stash drop` and `clear`.\"\n\n4. Same paragraph (about line 1357).\nNow: \"OpenCode holds each command of a line to the rules by itself, so `ls && rm x` waits as `rm x` does.\"\nPut: \"OpenCode holds each command of a line to the rules by itself, so `ls && rm x` waits as `rm x` does. An errand's model is not offered subagents (OpenCode's `task` tool). OpenCode (1.19.6) gives a subagent a conversation of its own that keeps only the deny rules of the conversation that started it, not the ones that ask, so a file a subagent of an errand deleted was deleted unasked. For the same reason, a brief that begins with a command of OpenCode's or of the project's (`/review`) is sent as written and not run, since such a command may run as a subagent. A skill or an MCP prompt still runs. A conversation keeps the rules it was made with: an errand that goes on in one made by an earlier Spark goes on under those.\"\n\n5. Same paragraph (about line 1362).\nNow: \"It is a tripwire and not a wall: a file removed from a script (`python -c \\\"os.remove(...)\\\"`) is not caught, and an assistant that removes a temporary file of its own in an errand waits as well.\"\nPut: \"It is a tripwire and not a wall. A file removed from a script (`python -c \\\"os.remove(...)\\\"`) is not caught, nor is a long git option cut short other than `--w` (`git reset --h`), nor a subagent the member starts with a command of their own in the errand's conversation. An assistant that removes a temporary file of its own in an errand waits as well.\"\n\n6. Tests, the stand-in errand tests (about line 2552).\nNow: \"the errands a Spark that ended left, and those of an assistant removed or of a main assistant that no longer is one;\"\nPut: \"the errands a Spark that ended left (one being sent fails; one under way has its assistant started once and ends as its turn did: done, cut off, or failed because the assistant did not start; one of a main assistant that no longer is one starts nothing); an errand cut off with its assistant, in the middle of a request or between two (failed, with what was written by then); one whose turn ended before its assistant stopped (done); and those of an assistant removed or of a main assistant that no longer is one; what to do given both as an argument and on standard input (refused, nothing sent; a blank argument counts as none);\"\n\n7. Tests, whose turn it is (about line 2595). After the sentence that begins \"Whose turn it is (`internal/chat/hub_test.go`,\" add: \"How a conversation stands after its server ended (`internal/chat/cutoff_test.go`): a reply cut off in the middle, or between two of the model's requests, has not ended. This is known only once the conversation has been read in that connection.\"\n\n8. Real-OpenCode tests (about line 2632).\nNow: \"Fourteen tests put a real OpenCode under the app's own Go side\"\nPut: \"Nineteen tests put a real OpenCode under the app's own Go side\"\n\n9. Same section (about line 2652).\nNow: \"Seven hold what Spark has OpenCode do for it, which a stand-in can only repeat.\"\nPut: \"Twelve hold what Spark has OpenCode do for it, which a stand-in can only repeat.\"\nAfter the sentence on `TestWordsOnStandardInputArriveAsWritten` (it ends \"...and changed when it gives the same words in double quotes.\"), add: \"`TestWhatAnErrandAsksAboutInOtherForms` runs in a repository with work that is staged and not committed. 13 commands in forms the first test does not have wait: `find -delete` and `find -exec rm -rf {} +` straight after `find`, `-execdir rm`, `git restore --staged` with `--worktree` (on a file and on `.`), `--w`, `-W`, `-SW` or `-qW`, `git reset HEAD --hard`, `git checkout HEAD -- .`, `git push origin +main` and `git push +main`. Six beside them do not: `git status`, `find . -name '*.csv'`, `git checkout -b`, `git reset --soft`, and `git restore --staged` with and without `-q`. The work is still there at the end. `TestAnErrandIsNotOfferedSubagents`: an errand's model is not offered the `task` tool, and calling it anyway starts no subagent and deletes nothing. `TestAnErrandsBriefIsNotRunAsASubagent`: a brief that begins with `/review` arrives as written, and the errand waits before it deletes. `TestAnErrandCutOffOnARealOpenCodeFails`: an errand's assistant is stopped, and its server ended, while one of the errand's commands runs. The errand is not over while the assistant is stopped, and fails with what was written once the assistant runs again. `TestAnErrandTheMemberRefusesIsDone`: the member refuses what an errand asks before it deletes; the turn ends there, the file stays, and the errand is done with what was written.\"\n\nLeave the sentence \\\"`TestWhatAnErrandAsksAbout` has 52 commands ...\\\" as it is: that test is unchanged.",
+ "suite": "go test ./internal/desktop -count=1 (stand-ins, all fixes in):\nok  \tengineering-flow-platform-spark/internal/desktop\t428.095s\n\ngo test ./internal/chat ./internal/opencode ./internal/demo/fakeopencode -count=1:\nok  \tengineering-flow-platform-spark/internal/chat\t73.533s\nok  \tengineering-flow-platform-spark/internal/opencode\t0.004s\n?   \tengineering-flow-platform-spark/internal/demo/fakeopencode\t[no test files]\n\nReal OpenCode with the model stand-in (SPARK_E2E_OPENCODE=.../probe/node_modules/.bin/opencode OPENCODE_DISABLE_MODELS_FETCH=true), go test ./internal/desktop -run '<11 tests>' -count=1 -v:\n--- PASS: TestAnErrandCutOffOnARealOpenCodeFails (24.35s)\n--- PASS: TestAnErrandTheMemberRefusesIsDone (6.50s)\n--- PASS: TestWhatAnErrandAsksAboutInOtherForms (37.34s)\n--- PASS: TestAnErrandIsNotOfferedSubagents (5.59s)\n--- PASS: TestAnErrandsBriefIsNotRunAsASubagent (6.50s)\n--- PASS: TestSparkOnARealOpenCode (21.48s)\n--- PASS: TestAnOutcomeThatArrivesDuringATurnIsReadAtItsNextStep (11.28s)\n--- PASS: TestAnErrandAsksBeforeItDeletes (22.26s)\n--- PASS: TestAnErrandsAlwaysIsOnce (18.71s)\n--- PASS: TestWhatAnErrandAsksAbout (90.56s)\n--- PASS: TestWordsOnStandardInputArriveAsWritten (34.40s)\nPASS\nok  \tengineering-flow-platform-spark/internal/desktop\t279.008s\n\ngo vet ./internal/chat ./internal/desktop ./internal/demo/fakeopencode ./internal/opencode: clean (no output).\n\ngofmt -l on the 11 touched files prints only internal/desktop/app.go. That is the existing misalignment at the quitting/closeQ/toldBackground/inTray/away lines (~94-100). gofmt -d gives the same 10 changed lines on app.go at e40c961; my field (errandLive) is in a group of its own and is formatted. internal/hosttools was not touched and not run.",
+ "modelFacing": [
+  {
+   "where": "internal/desktop/errands.go sendErrand: refusal of efp assistant send",
+   "before": "(none: the argument was sent and the words on standard input were dropped)",
+   "after": "what to do was given twice, as an argument and on standard input, and nothing was sent: give it on standard input alone (a title goes in --title; with --to, no assistant is named)",
+   "when": "The main assistant runs efp assistant send with a non-blank argument and non-blank words on standard input; printed as \"efp assistant send: ...\""
+  },
+  {
+   "where": "internal/desktop/errands.go followErrand: an errand's Error, told to the main assistant in the existing line \"Errand <id> “<title>” failed with <agent>: <error>\" and shown by efp assistant status/show",
+   "before": "(none: the errand was told as \"is done: <agent> has replied.\" with the cut-off text)",
+   "after": "the assistant stopped before the reply was done",
+   "when": "An errand's turn was cut off with its assistant's server (mid-request, or between two requests), once the assistant runs again"
+  },
+  {
+   "where": "internal/desktop/errands.go wakeErrand: an errand's Error, told the same way",
+   "before": "(none: the errand stayed \"<agent> works on it\")",
+   "after": "Spark was closed while %s worked on it, and %s did not start again: %v",
+   "when": "An errand of the main assistant's left under way by an earlier run, whose assistant does not start in this run"
+  },
+  {
+   "where": "internal/desktop/errands.go readErrand: an errand's Error (text existed before; now also set here)",
+   "before": "its conversation was deleted",
+   "after": "its conversation was deleted",
+   "when": "A working errand whose conversation the sandbox no longer lists, found when the conversation is read after a (re)connection or a wake"
+  },
+  {
+   "where": "internal/desktop/errands.go errandRules: the tools offered to an errand's model",
+   "before": "task offered (bash edit glob grep question read skill task todowrite webfetch write)",
+   "after": "task not offered (permission rule task * deny)",
+   "when": "Every turn in an errand's conversation made from now on"
+  },
+  {
+   "where": "internal/desktop/errands.go startErrand via chat.Hub.SendHere: how a brief that begins with a slash command reaches the errand's model",
+   "before": "A brief beginning with a non-skill command (/review, a project command) was run as that command, possibly as a subagent",
+   "after": "Such a brief arrives as the text written; a skill or MCP prompt is still run as before",
+   "when": "The first message of an errand or of its going on"
+  },
+  {
+   "where": "internal/desktop/errands.go errandAsks / errandAsksAgain: permission requests the errand's model meets",
+   "before": "find -delete (no path), find -exec rm / -execdir rm, git reset <rev> --hard, git checkout <rev> -- <path>, git push +<branch>, git restore --staged --worktree/--w/-W/-SW/-qW ran unasked",
+   "after": "These wait for the member; if the member refuses, the model's tool call ends in OpenCode's refusal",
+   "when": "A bash command of those forms in an errand's conversation"
+  }
+ ],
+ "notVerified": [
+  "No real model was used (no SPARK_E2E_MODEL or auth). The real-OpenCode tests use the model stand-in only, so it is not shown how a real model reads the new error texts, the send refusal, or the missing task tool.",
+  "A server that ends in the milliseconds between two requests of a turn was not produced on a real OpenCode. It is held only by editing the stand-in's kept conversation the way OpenCode 1.19.6 leaves one (finish \"tool-calls\", completed, tool run). The refusal side of the same rule was verified on a real OpenCode.",
+  "Gaps in the between-requests rule: a cut between two requests is told as done in two cases. One is when a tool call in the earlier request ended in an error that is not a refusal. The other is a provider that reports finish \"stop\" with tool calls (OpenCode keeps looping on those).",
+  "A connection lost within a run (not the member's stop and not Spark ending) leaves an errand working until something connects its assistant. Not tested.",
+  "Conversations made for errands before this change keep their old rules (no task deny, none of the new patterns), and send --to goes on in them. Not changed.",
+  "A subagent the member starts with a command of their own (subtask: true) typed in an errand's conversation still runs without the errand's asks.",
+  "On Windows, OpenCode matches rules without regard to case (flags \"si\"). The new patterns were run on Linux only.",
+  "Shortened long git options other than --w (git reset --h does a hard reset; checked with git in a scratch repository) are not held, and neither are git checkout -f, git switch --discard-changes or git rm -f. They are outside the usual forms the rules aim at.",
+  "What I tried to break the fixes with: \"-\" with empty standard input (still \"say what to do\"); a blank argument with words on standard input (was refused as given twice, now fixed); an empty pipe beside the argument form (argument sent; the shim writes a finished file, so no blocking read); the argument form on a real OpenCode (TestSparkOnARealOpenCode passes); find -execdir rm (was unasked, now fixed); git restore --staged --w and -qW (git accepts both; were unasked, now fixed); git restore --staged -q and --staged Widget.go-style paths (do not wait); a cut between two requests (was told done, now fixed); a member's refusal on a real OpenCode (done, not failed); an errand of a former main assistant and a member with no main assistant (the wake started the assistant and failed the errand; now starts nothing); a brief racing its turn (hub.begin marks busy before sending, so no window); OpenCode's graceful interrupt (it sets an aborted error, so \"stopped\", not cut off); skills and MCP prompts as briefs (OpenCode never runs them as subtasks).",
+  "The first six commits carry the trailer \"Co-Authored-By: Claude Fable 5.2\" and the last five \"Claude Opus 5.5\", following the attribution instruction in force at each time. All carry the given Claude-Session line."
+ ],
+ "ownerQuestions": [
+  "Finding 33: for an errand the main assistant left under way, the next run now starts that errand's assistant once (up to 8 sandboxes at Spark start). This reverses the old comment's choice (\"not started for it\"). The alternative is to fail such errands at start, as closeLeftRuns does for scheduled runs. Which do you want?",
+  "When the member stops an assistant in the Assistants view, should its errands end at once? Today the errand stays \"works on it\" for the rest of the run, and fails as cut off once the assistant is started again. Ending it at once needs new wording: errandStoppedBy says \"stopped in the other assistant's conversation\".",
+  "Should an errand brief that begins with a command other than a skill or an MCP prompt (/review, /init, a project command) run that command? It is now sent as words, because such commands can run as subagents that escape the errand's asks.",
+  "Should subagents stay denied in errands' conversations? The deny also holds when the member later talks in that conversation themselves.",
+  "Should efp schedule (proposeSchedule, part of the original way of working) get the same argument-plus-standard-input refusal? I left it unchanged.",
+  "Should the errand rules also hold shortened long git options (git reset --h), git checkout -f, git switch --discard-changes and git rm -f? They are not held now. The README describes the rules as covering the usual forms only."
+ ],
+ "rerun": [
+  "The main-assistant talks (TestTheMainAssistantWithARealModel) rounds in which errands are handed over with words on standard input and with an argument: check that no model gives both and is refused in a loop, and how it reacts to the refusal text.",
+  "The cases test (mainassistant_cases_test.go) 'hands over what is in another assistant's project' and other errand cases with a real model for every assistant: the errand's model no longer has the task tool.",
+  "A talk where an errand is cut off (stop the other assistant mid-errand) to see how the main assistant reads \"failed with billing: the assistant stopped before the reply was done\" and whether it hands the work over again or goes on with --to.",
+  "TestWhatAnErrandAsksAboutInOtherForms, TestAnErrandIsNotOfferedSubagents, TestAnErrandsBriefIsNotRunAsASubagent, TestAnErrandCutOffOnARealOpenCodeFails and TestAnErrandTheMemberRefusesIsDone against the OpenCode in the sandbox image when it changes (they pin OpenCode 1.19.6 behaviour: child-session permissions, finish reasons, cut-off messages)."
+ ],
+ "touchesOriginalWay": [
+  "None of the member's own conversations, scheduled runs or assistants without errands behave differently. Every change below is to errand paths (the main assistant's) or adds data nothing else reads.",
+  "Changes for assistants that are not the main one, each because a finding is about exactly that: (a) an errand's conversation on another assistant gets a task deny and more ask rules (findings 32, 36). (b) At Spark start, the assistant of a main-assistant errand left under way is started once (finding 33). For a member with no main assistant, or an errand of a former main assistant, nothing is started. (c) A working errand whose conversation the sandbox no longer lists is failed as \"its conversation was deleted\" when read (finding 31's read).",
+  "Shared code with no behaviour change elsewhere: opencode.Message gained a Finish field (json:\"-\", parsed in ApplyInfo for every assistant, read only by Standing). chat.Standing gained Ended and Whole (read only by followErrand). chat.Hub gained SendHere (used only by startErrand). fakeopencode gained CutOff and CutAfterStep (tests only)."
+ ]
+}

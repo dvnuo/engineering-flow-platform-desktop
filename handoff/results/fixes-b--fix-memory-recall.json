@@ -1,0 +1,130 @@
+{
+ "worktree": "/tmp/claude-0/s/257449811208/scratchpad/fix/memory-recall",
+ "commits": [
+  {
+   "sha": "8ac99cb",
+   "subject": "Two changes of the tools' file at once: the one that writes last read both"
+  },
+  {
+   "sha": "56098e1",
+   "subject": "The tools' file is put in place whole, never read half written"
+  },
+  {
+   "sha": "017d553",
+   "subject": "efp recall reads the whole conversation or says it could not"
+  },
+  {
+   "sha": "9f2c16e",
+   "subject": "efp recall leaves out a compaction's summary: it is not what was said"
+  },
+  {
+   "sha": "cb40112",
+   "subject": "efp recall tells Spark's messages from the member's: a schedule's prompt is Spark's"
+  },
+  {
+   "sha": "16432f9",
+   "subject": "What looks like a credential, as members write one, and what does not"
+  },
+  {
+   "sha": "dedb002",
+   "subject": "Test: the mark on Spark's own message is not sent to the model"
+  }
+ ],
+ "findings": [
+  {
+   "id": 39,
+   "status": "fixed",
+   "what": "On e40c961, secretIn in internal/desktop/memory.go let through 36 of my 76 credential strings (every string from the finding plus my own, in English and Chinese). Among them: passwords given before their name ('use hunter2 as the deploy password', 'hunter2是我的密码'), 'pw'/'PIN码' names, plural names ('passwords are:'), 'Bearer'/'Basic' values, login pairs ('jx / hunter2'), Chinese name, a space, then a value, values in 「」 quotes, Slack and Discord webhook addresses, and a 'separated by a dash' form. I rewrote the secret section of memory.go. It adds a webhook-address shape, sk_/pk_/rk_ prefixes refused only with a digit or capital, Bearer/Basic values, named values with more names and separators (including 是/为/係 and full-width colons), a value written before its name (4 regexps, English and Chinese, cut at the clause end), login pairs, and a narrower long-run rule (keyRun). It does not add the 'password inside an address' shape and does not rely on it, so the two address strings still return \"\" in my test and are left to the other agent. After the change: 0 of 76 missed. Four plain-word values are on purpose not caught and are listed in the test ('The wifi password is sunshine', 'db password: correct-horse-battery-staple', 'The door code is 4821', 'Jira password hunter2').",
+   "test": "TestWhatLooksLikeACredential in internal/desktop/secrets_test.go (74 credentials + 2 refused anyway + 87 plain sentences + 4 known misses)",
+   "failsWithoutFix": "With memory.go of e40c961 put back: \"76 credentials, 36 missed; 91 plain sentences, 20 taken for one\" (with the fix: \"76 credentials, 0 missed; 91 plain sentences, 0 taken for one\")"
+  },
+  {
+   "id": 43,
+   "status": "fixed",
+   "what": "On e40c961, secretIn refused 20 of my 91 plain sentences. Among them: Chinese clauses with a digit, pk_ names, long camel-case or word names ('InvoiceServiceImplementationFactory2'), commit ids and checksums after 'commit'/'sha256'/'revision', version numbers, ticket keys, paths, '${CI_TOKEN}'/'$DB_PASSWORD' references, and 'Token: 2026 roadmap'. It is the same rewrite as 39 and the same commit. A value must now have a digit or a mark and not be a reference, version, date or count (notAValue). A long run is refused only if it mixes letters and digits in a piece that is not a name of words. A 40- or 64-character hex after commit/sha/revision/checksum/hash/digest is kept. A value before its name must end its clause, so '用 Python3 做密码学实验' is kept. Two sentences are still refused and are listed in the test: a bare UUID, and a bare 40-hex with no 'commit' before it. Also still refused: 'credentials: jx/2026' and 'PROJ-1234 is the token for this sprint'. I accepted those as plausibly credentials.",
+   "test": "TestWhatLooksLikeACredential in internal/desktop/secrets_test.go",
+   "failsWithoutFix": "\"76 credentials, 36 missed; 91 plain sentences, 20 taken for one\" with the original memory.go"
+  },
+  {
+   "id": 40,
+   "status": "fixed",
+   "what": "On the current code, recallCommand read h.Transcript. If another caller (the page, a second recall) was already fetching the conversation after a reconnect, refresh returned at once and Transcript gave only what had arrived as events. Recall then answered 'Nothing said earlier...'. A fetch that failed also fell back silently. I added chat.Hub.Whole in internal/chat/hub.go. When memory holds only events, it waits for a fetch under way (a session.fetched channel closed when the fetch ends) and fetches again if that fetch failed. A conversation that cannot be read is an error, not a partial copy. efp recall uses Whole and says 'the conversation could not be read just now (...): try again in a moment'. refresh and Transcript behave as before (fetch with whole=false), so the page and other assistants are unchanged.",
+   "test": "TestRecallsAtOnceAfterAReconnectReadTheWholeConversation and TestRecallSaysSoWhenTheConversationCannotBeRead in internal/desktop/recall_whole_test.go",
+   "failsWithoutFix": "3 of 3 runs without the fix: \"of 15 searches made 3 at a time, 10 did not find what was said\"; the cannot-be-read test got \"Nothing said earlier...\" with a nil error"
+  },
+  {
+   "id": 41,
+   "status": "fixed",
+   "what": "OpenCode marks a compaction's summary with info.summary:true on the assistant message. Spark did not read that flag, so recall listed the summary as 'you' and could find wrong facts the model wrote there. internal/opencode/types.go now sets Message.Summary when info.summary is the boolean true. A user message's summary is an object and is ignored. recallable in internal/desktop/recall.go skips summary messages.",
+   "test": "TestASummaryIsNotFoundAsWhatWasSaid (8 compactions whose summaries say Porto, while Lisbon was said) and TestASummaryIsNotFoundAsWhatWasSaidOnARealOpenCode in internal/desktop/recall_summary_test.go",
+   "failsWithoutFix": "Stand-in: six summary hits such as \"#24 ... you Goal The user plans an offsite in Porto...\" and \"3 older messages\"; real OpenCode with the stand-in model: \"From the record: #3 ... you Goal The user plans an offsite in Porto in June...\""
+  },
+  {
+   "id": 57,
+   "status": "fixed",
+   "what": "I read commit 8c35904 first. It added the word a message is sent at (chat.Standing.By: run:<id>, errand, main), kept only in memory for the turn. Recall labelled every user-side message without a note part 'the member'. That included a schedule's prompt, a watch's check and an errand's outcome sent without a reply. Now prompt() in internal/chat/hub.go calls opencode.MarkSent(parts, by). It puts metadata sparkSent=<word> on the first non-synthetic text part of every message Spark sends at a word other than the member's. ParsePart reads it into Part.By, and recall's sentBy labels the message 'Spark, for a schedule', 'Spark, of an errand' or 'Spark'. The real-OpenCode test shows OpenCode keeps the mark and that no model request contains it. I left the cut of recall at the turn under way unchanged (see owner questions).",
+   "test": "TestRecallTellsSparksMessagesFromTheMembers and TestRecallTellsSparksMessagesOnARealOpenCode in internal/desktop/recall_sentby_test.go",
+   "failsWithoutFix": "Without MarkSent: the 1220-character schedule prompt came back as \"#3 ... the member\", the watch's check as \"#5 ... the member\", the errand outcome as \"#7 ... the member\"; on real OpenCode the marks read back were all \"\""
+  },
+  {
+   "id": 44,
+   "status": "fixed",
+   "what": "Two causes. (1) writeTools in internal/chat/hub.go reads the notes and switches, then writes TOOLS.md, with no lock. Two changes at once could write in the opposite order to how they read, so the file lost a kept note or kept a forgotten one. Added Hub.toolsMu around the whole read and write. (2) hosttools.WriteCommands wrote in place, so a reader could see the file empty or cut short. Added replaceFile in internal/hosttools/shim.go: it writes a temp file in .spark and renames it into place, and falls back to writing in place if the rename is refused.",
+   "test": "TestTwoNoteChangesAtOnceBothReachTheFile in internal/desktop/notesfile_test.go (200 rounds of a shell note and a page note at once, then forgetting both); TestTheToolsFileIsNeverReadHalfWritten in internal/hosttools/toolsfile_test.go",
+   "failsWithoutFix": "Without the lock, 10 of 10 runs failed, e.g. \"of 200 rounds, 8 left a kept note out of the file and 4 left a forgotten one in it\" (between 2 and 17 rounds each way); with the lock, 10 of 10 passed. Without the rename, 3 of 3 runs failed, e.g. \"16527 found it empty and 1 cut short\" of 20000 reads"
+  }
+ ],
+ "readme": "a) Notes section, credentials sentence (about line 1563). Now: \"A sentence that looks like a credential is refused whoever writes it: a private key, a token or key by its shape, a password or key that is named and followed by a value, a long run of mixed letters and digits.\" Should be: \"A sentence that looks like a credential is refused whoever writes it: a private key, a token, a key or a webhook address by its shape; a password, PIN or key that is named and followed by a value with a digit or a mark in it, or written just before its name (\\\"use hunter2 as the deploy password\\\", \\\"hunter2是我的密码\\\"); a login with its password (\\\"jx / hunter2\\\"); what follows Bearer or Basic; and a long run that mixes letters and digits, but not a name of words and numbers (a file, a channel, a bucket) or a commit or checksum named so. It is a filter for the shapes members write, not a proof: a value that is a plain word (\\\"the wifi password is sunshine\\\") or plain words joined, a short code with no name before it, and in English a value after its name with nothing but a space are kept; a bare 40-digit hex and a UUID are refused, since they cannot be told from a key.\"\nb) efp recall row (about line 1582). Now: \"...by whom (the member, the main assistant, or Spark with another assistant's reply), and the passage around the words. Any case, and no message of the turn under way.\" Should be: \"...by whom (the member, the main assistant, or Spark: with another assistant's reply, for a schedule, of an errand), and the passage around the words. Any case; not the summaries a compaction wrote, and nothing from the last message sent into the conversation on (an errand's outcome that arrives in the member's turn leaves their question of now among what is found).\"\nc) About line 1584. Now: \"It reads what was said and what Spark sent with an errand's outcome, not the output of commands, not files, and not another assistant's conversation. Nothing is written by it.\" Should be: \"It reads what was said and what Spark sent into the conversation (an errand's outcome, a schedule's prompt), not a compaction's summary (the model's words of what was said, which may have it wrong), not the output of commands, not files, and not another assistant's conversation. Nothing is written by it. It reads the whole conversation or says that it could not be read just now: in the first turn after Spark connected again, two searches at once, or one while the page reads the conversation, wait for the one read under way.\"\nd) About lines 1609-1612. Now: \"...`efp memory` keeps nothing in such a turn, `efp connector propose` proposes nothing, and a deletion...\" Should be: \"...`efp memory` keeps nothing in such a turn, `efp connector propose` proposes nothing, `efp recall` gives it as Spark's (Spark marks what it sends at a word other than the member's, `opencode.SentMeta`, metadata OpenCode keeps with the message and does not send the model), and a deletion...\"\ne) After about line 1536 (the sentence ending \"...without the model having to think of looking.\"), add: \"Two changes at once each write the whole file from what is kept then, one at a time, and the file is put in place by a rename, so that once a change has returned the file has it and the model never reads it half written (where the system refuses to replace an open file it is written in place).\"\nf) Tests list (about lines 2557-2560). Now: \"a credential in each of its shapes, from the assistant and from the member (and that plain sentences about passwords and tokens are not taken for one), one that is too long, one more than are kept.\" Should be: \"a credential, from the assistant and from the member, one that is too long, one more than are kept; two changes at once, from the shell and from the page, both in the file (`notesfile_test.go`, 200 rounds; without the lock 2 to 17 rounds failed each way in each of 10 runs), and the file never read half written (`internal/hosttools/toolsfile_test.go`). What looks like a credential (`secrets_test.go`): 76 credentials as members write them and 91 plain sentences with digits, names, commit ids, versions, ticket keys, paths and Chinese clauses, in English and Chinese, with what is refused anyway and what is not caught; before the change 36 credentials were missed and 20 sentences refused.\"\ng) Tests list, efp recall sentence (about lines 2564-2569). Append: \"what it leaves out includes eight compactions' summaries that have the place wrong; who each message is from (a 1220-character schedule prompt, a watch's check, an errand's outcome with no reply); three searches at once after each of five reconnects; a conversation that cannot be read; on a real OpenCode with the stand-in model a wrong summary is not found and the mark on Spark's message is kept and not sent to the model.\"\nh) Not verified yet, main assistant list. Add: \"efp recall's leaving out of summaries and its marks of who sent a message were not tried with a real model; a schedule's prompt that is a slash command carries no mark and is given as the member's; the rename of the tools' file was not tried on Windows or a Mac with OpenCode reading it.\"",
+ "suite": "Final full `go test ./internal/desktop -count=1` (started in the background, output to /tmp/claude-0/s/257449811208/scratchpad/memrecall_desktop.txt): NOT FINISHED when this report had to be returned. It had run 6m26s with no output yet, on a machine shared with two other agents' desktop runs. The file will end with an \"exit N\" line. I cannot report its result.\nTargeted desktop runs, all on this worktree's final code (real output):\n- recall tests with TestWhatIsSaidEarlierIsFound and TestOnlyTheMainAssistantLooksBack, -count=3: \"ok ... 55s\"\n- -run 'Connector|Propose|Proposal|Note|Memory|Credential|Secret': \"ok ... 37s\"\n- real OpenCode with the stand-in (SPARK_E2E_OPENCODE set, no model): summary test pass 24.46s / 12.79s; speaker tests pass 19.83s / 23.49s\n- TestWhatLooksLikeACredential: pass (\"76 credentials, 0 missed; 91 plain sentences, 0 taken for one\")\n- TestTwoNoteChangesAtOnceBothReachTheFile: 10 of 10 pass\ngo test ./internal/chat ./internal/opencode: the first run (concurrent with the desktop suite) failed in chat TestPermission with \"answer reject: ... text \\\"Understood, nothing was \\\", waiting 0\". Re-run alone, chat gave \"ok ... 71.8s\"; opencode \"ok\". (A repo memory note calls TestPermission a known load flake. I did not do the extra -count=3 re-run.)\ngo test ./internal/hosttools: \"FAIL ... 27.0s\", failing only in the three known container tests: TestHelpersOfAToolThatLeavesThemRunningOutliveIt, TestSwitchingOnFetchesTheToolAndHandsItItsSettings, TestMobileAutoGetsItsSettingsButNoSecretInItsEnvironment. TestTheToolsFileIsNeverReadHalfWritten and TestWriteCommands pass.\ngo vet ./internal/chat ./internal/opencode ./internal/hosttools ./internal/desktop: no output (ok). GOOS=windows go vet of chat, opencode, hosttools: ok. GOOS=darwin go vet of hosttools, chat: \"vet-ok\".\ngofmt -l on the 12 touched files: empty. (gofmt -l lists internal/desktop/app.go, which I did not touch; it is already unformatted at e40c961.)",
+ "modelFacing": [
+  {
+   "where": "internal/desktop/recall.go recallCommand: the error efp recall prints on stderr",
+   "before": "efp recall: <the error from Transcript, e.g. the fetch error>, or no error and \"Nothing said earlier...\" when only part of the conversation was in memory",
+   "after": "efp recall: the conversation could not be read just now (<error, e.g. the assistant is not connected>): try again in a moment",
+   "when": "When the main assistant runs efp recall and the conversation cannot be fetched whole"
+  },
+  {
+   "where": "internal/desktop/recall.go sentBy: the speaker label of each recall hit",
+   "before": "the member (for every user-side message without a note part, including Spark's schedule prompts, watch checks and errand outcomes)",
+   "after": "Spark, for a schedule | Spark, of an errand | Spark (other words such as main) | the member (unmarked) | Spark, with another assistant's reply (unchanged)",
+   "when": "In efp recall output the main assistant reads"
+  },
+  {
+   "where": "internal/desktop/memory.go secretShapes: the `what` in the existing refusals of efp memory and efp connector propose",
+   "before": "efp memory: that looks like <a private key|an access token|an access key|a JWT token|a password or a key>, and a note is no place for one: ... / what was given for <field> looks like <...>, and a credential is never part of a command: ...",
+   "after": "Same sentences, with the new `what` \"a webhook address\". Some inputs now get a different existing `what`: Bearer/Basic values give \"a token\"; a value before its name, a login pair, pw/PIN give \"a password or a key\"",
+   "when": "When the main assistant tries to keep a note, or to propose a connector, whose text looks like a credential"
+  }
+ ],
+ "touchesOriginalWay": [
+  "Hub.toolsMu makes every assistant's TOOLS.md writes run one at a time (main or not). It changes nothing a model reads, only ordering.",
+  "hosttools.WriteCommands now writes TOOLS.md for every assistant through a temp file in .spark (named .TOOLS.md.*) and a rename. It falls back to writing in place if the rename is refused. The temp file is briefly visible in .spark.",
+  "opencode.Message.Summary is set for compaction summaries of every assistant, so JSON \"summary\":true reaches the page and the conversation cache. The page does not use it yet.",
+  "opencode.MarkSent in Hub.prompt marks every message Spark sends at a non-member word, for every assistant: scheduled-run prompts and watch checks in any conversation, the main assistant's brief in errand conversations, errand outcomes. It is metadata sparkSent=<word> on the text part, stored by OpenCode and not sent to the model (checked on real OpenCode). Part.By appears as JSON \"by\" to the page.",
+  "Hub.fetch/Whole: refresh and Transcript are unchanged for every caller. Only efp recall (main assistant only) waits for a fetch under way.",
+  "secretIn changes affect only the main assistant's notes and efp connector propose, both main-only."
+ ],
+ "ownerQuestions": [
+  "Should Transcript (the page, a shared or exported conversation, other assistants) also wait for a fetch under way instead of returning what is in memory? share.go may export a partial conversation in the same window that broke efp recall.",
+  "Should a bare 40-digit hex or a UUID with no name before it stay refused as a possible key? Today it is refused, which is safest but refuses some plain mentions.",
+  "Should plain-word passwords ('the wifi password is sunshine', 'Jira password hunter2', passphrases of joined words) be caught? That would refuse many ordinary sentences about passwords.",
+  "efp recall still cuts at the last user-side message so the turn under way is not searched. Cutting at the turn's real start using the new mark was rejected: a wrong busy view would hide the whole previous turn. Is the current cut acceptable, given that an errand outcome arriving in the member's turn moves the cut?",
+  "A schedule whose prompt is a slash command goes through OpenCode's command endpoint and carries no mark, so recall gives it as the member's. Should commands be marked another way?"
+ ],
+ "rerun": [
+  "The final full go test ./internal/desktop -count=1 on this worktree (it had not finished when the report was due; output at /tmp/claude-0/s/257449811208/scratchpad/memrecall_desktop.txt)",
+  "go test ./internal/chat -run TestPermission -count=3 alone (load flake seen once while the desktop suite ran)",
+  "Real-model talks that use efp recall in long conversations (with compactions, schedules and errands)",
+  "Real-model talks that keep notes or propose connectors with credential-like or plain text, to see how the model takes the refusals",
+  "TestWhatWasSaidIsFoundAfterTheConversationWasShortened with a real model",
+  "TestASummaryIsNotFoundAsWhatWasSaidOnARealOpenCode and TestRecallTellsSparksMessagesOnARealOpenCode with a real model"
+ ],
+ "notVerified": [
+  "The final full desktop package run had not finished when the report was due. Earlier targeted runs of every touched area passed.",
+  "A real model's behaviour with the new recall labels, the summary skip and the new or changed refusals",
+  "The rename of TOOLS.md on Windows or macOS while OpenCode reads it (only vet for those systems)",
+  "A schedule prompt sent as a slash command (no mark; recall labels it the member's)",
+  "The page's notes list order under concurrent changes (a.emit(evNotes) is not under the lock); not checked",
+  "A real sandbox (only the local stand-ins and the real OpenCode binary with the stand-in model)"
+ ]
+}

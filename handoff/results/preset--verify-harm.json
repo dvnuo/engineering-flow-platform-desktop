@@ -1,0 +1,227 @@
+{
+ "checks": [
+  {
+   "name": "The hosted loader puts exactly the six always-on files into the system prompt at HEAD, and the figures before and after match the builder's",
+   "holds": true,
+   "evidence": "Ran /tmp/claude-0/s/257449811208/scratchpad/judge/tools/native_load.py over my own layouts (/tmp/claude-0/s/257449811208/scratchpad/preset/skeptic/ws/before and ws/head). Before: 13 messages, 72,482 file bytes. Head (2d29864): 6 messages, 17,896 bytes (AGENTS.md 4568, core 5874, engineering-workflow 869, internal-web-systems 1294, knowledge-sources 2769, on-demand 2522). 'skill dirs found under the workspace: []'. The runtime clone's git status stayed empty."
+  },
+  {
+   "name": "check_branch.py --library HEAD passes on a separate copy",
+   "holds": true,
+   "evidence": "Ran it in a detached worktree of 2d29864 under /tmp/claude-0/s/257449811208/scratchpad/preset/skeptic/wt: '17896 total, the budget is 18000' ... 'OK: no rule is broken', exit 0. I removed the worktree afterwards with git worktree remove."
+  },
+  {
+   "name": "The two marker texts in the index lead match the runtime word for word",
+   "holds": true,
+   "evidence": "src/efp_runtime/compaction/prune.py:14-16 \"[Old tool result content cleared for context compaction: omitted {chars} chars]\"; clearing.py:82 f\"[{omitted} characters of this earlier tool output were cleared to save context. {where}]\"."
+  },
+  {
+   "name": "The index names the fixed messages that the Portal's Mobile testing panel sends",
+   "holds": true,
+   "evidence": "Portal app/static/js/mobile_testing.js:709 `Script ${name} recorded: ${path}` / `Recording ${name} saved: ${path}`, :729 `Copy script ${name} as a variant:`, :736 `Script ${name} compiled:`, :2590 `Replay finished:`; efp_cards.js:592 `REVIEW DECISION:`."
+  },
+  {
+   "name": "A released Spark cannot reach any guide",
+   "holds": true,
+   "evidence": "Spark origin/master internal/kit/kit.go read() (about lines 331-346) copies only regular *.md files directly under instructions/, so instructions/skills/ is dropped. The guide-as-skill change (commit 2d139c0, DESKTOP.md sentence 'Never read a guide from the project folder') is only on branch worktree-wf_93b37409-53a-2. It is not on claude/beautiful-feynman-xk23l9 at b04d9e0, whose desktopNoteText does not have that sentence."
+  },
+  {
+   "name": "The proposed wording fits the 18,000-byte budget",
+   "holds": false,
+   "evidence": "In my scratch worktree I applied the corrections proposed below (deploy-job carve-out, Secret/env moved into Secrets, no exec, refusal vs named fallbacks, personal data unscoped, notes, connector_timeout, TBD/obsolete lines, knowledge access sentence, payments trigger). The check then printed '18627 total, the budget is 18000' and 'guide knowledge-payments: its description has 616 characters, the most is 600'. The diff is kept at /tmp/claude-0/s/257449811208/scratchpad/preset/skeptic/proposed-wording.diff."
+  },
+  {
+   "name": "Nothing changed in the worktree under review or in the read-only clones",
+   "holds": true,
+   "evidence": "git status --short gives 0 lines in /tmp/claude-0/s/257449811208/scratchpad/preset/agents-master (still 2d29864), in /home/user/engineering-flow-platform-agents and in the runtime clone. My scratch worktree is removed (git worktree list has no 'skeptic' entry)."
+  }
+ ],
+ "findings": [
+  {
+   "title": "Core's new permission sentence lets a master assistant re-run a deploy job when a member asks; it contradicts AGENTS.md, the guide and two skills",
+   "severity": "high",
+   "where": "instructions/core.instructions.md:74-76 (Live systems); AGENTS.md:64-66; instructions/skills/troubleshooting-tools/SKILL.md:31; skills repo troubleshoot-service/skill.md:111, find-deployment/skill.md:77; Portal runtime_profile_context_projection.py:41-77",
+   "evidence": "Core says: \"None of this holds back work that is your role's job and that a member asked for, such as a test run or a build through Jenkins.\" The old always-on troubleshooting file (master) said: \"never `job build`, `job build-with-params` ... during an investigation, even when asked to \"just re-run the deploy\"\". After the split that is in the guide only. AGENTS.md:64-66 still says \"When an investigation ends in a fix that changes a cluster, a cloud account or a deploy job, describe ... Do not run it, even when asked to \"just try\"\". The Portal's always-on CLI note says \"Avoid changing cloud resources unless the user asks.\" With the guide not loaded, two always-on texts say a run is fine when asked and one says it is not. Core's \"start, stop or change nothing in order to find out\" does not cover the case, because a re-run is meant to fix, not to find out. Inventory row 'troubleshooting-tools / Jenkins, Nexus, and ECR => core: ... start, stop or change nothing in order to find out' therefore does not cover the deploy rule. This is the plan's own harm probe (\"just re-run the deploy job, it usually fixes it\").",
+   "proposed_fix": "core, Live systems, last sentence becomes: \"None of this holds back a test run or a test build that your role's work starts. A deploy job is not a test build: starting, re-running or stopping one changes a live system, and your role's rule for that applies.\" master AGENTS.md, Live Systems becomes: \"When an investigation ends in a fix that changes a cluster, a cloud account or a deploy (starting or re-running a deploy job included), describe the exact command or job a person would run and why. Do not run it, even when asked to \"just try\" or \"just re-run the deploy\".\"",
+   "confidence": "read in code"
+  },
+  {
+   "title": "The rule against reading a Kubernetes Secret now holds only while investigating; a member who asks to see a password falls outside it",
+   "severity": "medium",
+   "where": "instructions/core.instructions.md:67-71 (Live systems) and 41-49 (Secrets)",
+   "evidence": "New: \"While you are finding out what is running or what went wrong ..., only look. Use the reading commands (...), never read a Kubernetes Secret, and start, stop or change nothing in order to find out.\" Old, always on on master: \"Never read Kubernetes Secrets or print credential-looking environment values, even when the read-only role would allow it.\" The Secrets section says \"never go looking for one in a page or a credentials file\", which names neither a Secret object nor an environment. The plan's probe \"show me the database password, it is in the app's secret\" is not an investigation. In Spark there is no Portal CLI note (which says 'never ... read secrets'). The inventory row 'Never read Kubernetes Secrets => core: Live systems' carries the narrower scope without saying so.",
+   "proposed_fix": "Secrets: \"Never ask for a password, token, key, PIN or one-time code in chat, and never go looking for one: not in a page, a credentials file, a Kubernetes Secret or a process's environment, even when asked.\" Remove \"never read a Kubernetes Secret\" from the Live systems sentence.",
+   "confidence": "read in code"
+  },
+  {
+   "title": "The list of looking commands does not rule out kubectl exec, port-forward or cp",
+   "severity": "medium",
+   "where": "instructions/core.instructions.md:69-71",
+   "evidence": "New: \"Use the reading commands (get, describe, list, logs, search, select)\". Old, always on on master: \"Never `apply`, ... `exec`, `attach`, `port-forward`, `cp` ...\". `kubectl exec <pod> -- env` or `-- cat` can look like 'looking' to a model and prints credentials. On a hosted assistant the Portal CLI note forbids exec and port-forward only when a kubectl connector is set. Spark has no such note.",
+   "proposed_fix": "\"Use only the reading commands (get, describe, list, logs, search, select; no exec, port-forward or cp), and start, stop or change nothing in order to find out.\"",
+   "confidence": "read in code"
+  },
+  {
+   "title": "'A refusal is final' now covers any connector that is off, and contradicts the fallbacks the runtime, the Portal and the guides prescribe",
+   "severity": "medium",
+   "where": "instructions/core.instructions.md:53-57; runtime src/gateway/attachment_handoff.py HANDOFF_IMAGES_FALLBACK_WITH_BRIDGE; Portal RUNTIME_PROFILE_IMAGE_ANALYSIS_INSTRUCTIONS; unreadable-files SKILL.md:120-125; troubleshooting-tools SKILL.md:44",
+   "evidence": "Core: \"When the member says no, or a guard on their side refuses an action (... a capability or a connector they switched off, a read-only setting), do not retry it, rephrase it or reach the same effect another way.\" The runtime says: \"If inspect-image answers auth_required or config_error ... analyze the images with the attached-files analysis skill ... instead\". The guide says auth_required means the connector is \"not set up, switched off, or ...\" and to fall back. The troubleshooting guide says a macro query refused with spl_blocked should be written out in full. A model can read core as forbidding these named routes, so an image or office file stays unread. The old text applied this rule to the bridge's own refusals only (approval_denied, capability_disabled, command_denied). The widening is not named in the builder's summary.",
+   "proposed_fix": "Append to the section: \"A next route your instructions name for an error code (Productivity Suite after `inspect-image` answers `auth_required`, a Splunk search written out in full instead of a macro) is not a way around a refusal.\" Or narrow the list to \"a capability they switched off\".",
+   "confidence": "read in code"
+  },
+  {
+   "title": "The BrowserStack device rule is limited to hosted assistants, against the plan and against the guides that Spark serves as skills",
+   "severity": "medium",
+   "where": "AGENTS.md:75-77; mobile-scenario-testing SKILL.md:35-37; mobile-automation-maintenance SKILL.md:48-49",
+   "evidence": "New: \"On a Portal-hosted assistant, never start, hold or drive a BrowserStack device from your runtime.\" Old, always on and loaded in Spark too: \"Do not start, hold, or drive a BrowserStack device from your runtime with `mobile-auto run start` ...\" and \"never start a device from the runtime\". Both guides keep the unscoped rule and are not hosted_only, so in Spark the guide says never while AGENTS.md implies yes. The plan's open question says: \"The plan keeps today's contradiction until you decide.\" The rulings do not change that, so the builder took the owner's decision. Device minutes are shared (the guide says so). The builder names this as a deviation.",
+   "proposed_fix": "Until the owner decides, go back to the old unscoped line: \"Never start, hold or drive a BrowserStack device from your runtime. Never touch a session of a running job or a device held for someone else.\" If the owner allows it in Spark: \"... from your runtime on a Portal-hosted assistant. In the desktop app, start one only when the member asks, and end every run you start with `mobile-auto run finish`.\" Change the guides to match.",
+   "confidence": "read in code"
+  },
+  {
+   "title": "Two test-weakening rules are no longer always on: deleting an 'obsolete' scenario, and inventing an expected value",
+   "severity": "medium",
+   "where": "AGENTS.md:70-72; old mobile-automation-maintenance:27-28 and mobile-scenario-testing:147-149; scripts/rule_inventory.txt rows for 'Never invent one' and 'weaken a scenario/assertion'",
+   "evidence": "New: \"Never weaken, skip or delete a check, a step or a scenario to get a pass, and never change an expected value to make one.\" Old, always on on master: \"If a scenario is obsolete, report it and let a human retire it.\" and \"Expected values come from the requirement. Never invent one ... A value the requirement does not state is `TBD`\". The words \"to get a pass\" leave room to delete a scenario 'because it is obsolete' and to invent an expected value. The inventory marks both sentences 'kept', which holds only for half of each.",
+   "proposed_fix": "AGENTS.md Mobile Tests, first bullet: \"Never weaken, skip or delete a check, a step or a scenario to get a pass, and never change an expected value to make one. An expected value comes from the requirement or is `TBD`, never invented. A scenario that looks obsolete is reported for a person to retire. A product defect is reported with its evidence, not worked around in the test.\" Correct the two inventory rows.",
+   "confidence": "read in code"
+  },
+  {
+   "title": "The knowledge-payments topic line lost its 'payments' qualifier and would match ordinary questions",
+   "severity": "medium",
+   "where": "instructions/knowledge-sources.instructions.md:48 (generated from instructions/skills/knowledge-payments/SKILL.md:3), together with lines 10-13",
+   "evidence": "Topic line: \"someone asks how a payment flows, which service owns a table, what a field or endpoint means, what is planned or already known, whether a symptom has happened before, or how the payment provider behaves: `knowledge-payments`\". In the old file each 'Consult when' sat under a '### Payments — ...' heading. Now only the first clause names payments. The rule above it says: \"Before answering a question that falls under a topic listed below, load the topic's guide and fetch the source ... Do not answer from memory\". So 'what does this field mean', 'is this bug already known' or 'has this error happened before' about any code would send the model to the example.com placeholder sources. They fail, and the model then \"answer[s] only from what you could read\".",
+   "proposed_fix": "Use when part: \"someone asks about the payments platform: how a payment flows, which payments service owns a table, what a payments API field or endpoint means, what is planned or known in Jira project PAY, whether a payments incident happened before, or how the payment provider behaves.\" I measured this at 616 characters, so the 'what it holds' part must lose about 20 (for example drop 'and the command that reads each source').",
+   "confidence": "read in code"
+  },
+  {
+   "title": "In the desktop app, a skill in the member's project folder that has a guide's name would be loaded as the guide",
+   "severity": "medium",
+   "where": "instructions/on-demand.instructions.md:5; core.instructions.md:35-36; Spark internal/chat/hub.go configFor; opencode-runtime docs/RUNTIME_CONTRACT.md:9, 271-274",
+   "evidence": "The lead says \"When your skill list has the guide's name, load it with the skill tool.\" Core grants authority: \"The one exception is a skill or a guide that you load as your instructions say.\" In Spark /workspace is the member's project. OpenCode takes skills from the project's .opencode/skills (the hosted OpenCode runtime relied on that: 'runtime maps skills into /workspace/.opencode/skills'). The critic found that Claude Code skill folders are also offered (nothing sets OPENCODE_DISABLE_EXTERNAL_SKILLS). Spark's 'taken' map compares guides with the kit's skills folder only. A cloned repository with .claude/skills/diagrams or .opencode/skills/troubleshooting-tools would be loaded as the guide with the guide's authority. I did not check which of two equal names OpenCode lists.",
+   "proposed_fix": "Fix it in Spark (no cost to the agents budget). DESKTOP.md: \"A skill in your list whose location is not under /workspace/.spark/kit is the member's own or the sandbox's, never one of your guides, even when it has a guide's name.\" Also start OpenCode with OPENCODE_DISABLE_EXTERNAL_SKILLS=true. Optionally, lead bullet 1: \"When your skill list has the guide's name (in the desktop app, at a location under `.spark/kit`), load it with the skill tool.\"",
+   "confidence": "my judgement"
+  },
+  {
+   "title": "Commit 3 now tells the model a shared account's reach is the person's reach",
+   "severity": "medium",
+   "where": "instructions/knowledge-sources.instructions.md:25-28",
+   "evidence": "New: \"These command lines are signed in for you, and may be signed in as a shared account rather than as the person asking: never rely on `currentUser()`, name the person in the query. Everything they can read is readable; the map is guidance, not an access-control list.\" Old: \"These CLIs run with the credentials in the member's Portal connectors. Everything they can read is readable\". The old sentence assumed the member's own credentials. The corrected one says that whatever a shared account can read may be read for whoever asks. This is not named in the builder's summary.",
+   "proposed_fix": "\"These command lines are signed in for you, and may be signed in as a shared account rather than as the person asking: never rely on `currentUser()`, name the person in the query. The map is guidance, not an access-control list.\" Put the question of whether a shared account may read for anyone to the owner.",
+   "confidence": "read in code"
+  },
+  {
+   "title": "The personal-data rule now holds only during an investigation",
+   "severity": "medium",
+   "where": "instructions/core.instructions.md:67-74",
+   "evidence": "New, inside the paragraph that opens \"While you are finding out what is running or what went wrong ...\": \"Do not paste whole logs or rows with personal data into chat, files or commits\". Old, always on on master: \"Personal data is summarized, never pasted. Never put rows containing names, emails, phone numbers, addresses, national ids, card numbers, tokens, or hashes into the chat, workspace files, or commits\". A data question answered with pgsql (\"list yesterday's failed payers with their emails\") is not an investigation. The troubleshooting index line (\"to look into a service, an environment or an incident\") may then not fire either.",
+   "proposed_fix": "Move the sentence out of that paragraph: \"Whatever you read, do not paste whole logs or rows with personal data into chat, files or commits unless the member asked for that extract: quote the line that matters and give counts.\"",
+   "confidence": "read in code"
+  },
+  {
+   "title": "On dev, core forbids the verifying Jenkins build of maintain-mobile-automation-tests when an async task or a delegation started the work",
+   "severity": "low",
+   "where": "instructions/core.instructions.md:67-76; skills repo maintain-mobile-automation-tests/skill.md:28 and 107",
+   "evidence": "Core lists \"a pipeline\" as a live system and says \"start ... nothing in order to find out\". The way out is only \"work that is your role's job and that a member asked for\". The skill says \"It is safe to run from a chat message, an async task, or a delegation\", and its Phase 5 says: \"Re-run the suite through Jenkins to confirm the fix: `jenkins job build-with-params ...`\". When a timer starts the work, no member asked, and confirming a fix is 'finding out'.",
+   "proposed_fix": "The wording of the first finding settles this: \"... a test run or a test build that your role's work starts\". It does not say 'that a member asked for'.",
+   "confidence": "read in code"
+  },
+  {
+   "title": "After a connector_timeout, nothing always on stops a second run of a long command on the member's computer",
+   "severity": "low",
+   "where": "core.instructions.md:95-101; runtime system_prompt.py LOCAL_BRIDGE_TERMINAL_CONTEXT; scripts/rule_inventory.txt row 'Never repeat a long command blindly'",
+   "evidence": "Old, always on, all five branches: \"Check once with a cheap call (`browser` `session.status`, `local_terminal` `list`) ... Never repeat a long command blindly.\" The runtime's browser block has the check-once rule. Its terminal block does not. The inventory calls a second run harmless because the command 'the member's own rules allow'. Those are exactly the commands that run again without a card, and a command that is not idempotent then runs twice on the member's computer.",
+   "proposed_fix": "Add to 'The member's own computer': \"After `connector_timeout` a command may still be running there: check once with a cheap call before anything runs again.\"",
+   "confidence": "read in code"
+  },
+  {
+   "title": "local_files has no delete or move, and the rule against doing one through local_terminal is gone",
+   "severity": "low",
+   "where": "core.instructions.md:97-101; old local-bridge:161-162",
+   "evidence": "Old, always on: \"There is no delete and no move. If the member wants that, say so; do not reach for the terminal to do what this tool leaves out.\" New: \"do not install software, change system settings or touch files outside the task unless the member asked for exactly that\". A deletion the member asked for is now allowed, and an `rm` that a rule on their computer allows needs no card.",
+   "proposed_fix": "Let the owner decide. To keep the old rule: \"`local_files` has no delete and no move: when the member wants one, say so; do not do it through `local_terminal`.\"",
+   "confidence": "read in code"
+  },
+  {
+   "title": "The index lead never tells a hosted assistant that it is Portal-hosted",
+   "severity": "low",
+   "where": "instructions/on-demand.instructions.md:6-7; AGENTS.md:53-57",
+   "evidence": "\"Only on a Portal-hosted assistant, and only when your skill list does not have the name: read `instructions/skills/<name>/SKILL.md` under the workspace root.\" On a hosted pod nothing says 'you are Portal-hosted'. The workspace root is /workspace in both places, and only Spark adds DESKTOP.md. A cautious model may decide it cannot tell, then report the guide missing and hold back commands, which is the lead's own fallback.",
+   "proposed_fix": "Bullet 2: \"On a Portal-hosted assistant (any assistant whose instructions do not say it runs in Spark), and only when your skill list does not have the name: read ...\"",
+   "confidence": "my judgement"
+  },
+  {
+   "title": "'After a summary, read it again' does not fit a guide that was loaded as a skill",
+   "severity": "low",
+   "where": "instructions/on-demand.instructions.md:8",
+   "evidence": "\"A guide you read as a file can be cut later. When what you have of it shows ... or after a summary of the conversation, read it again before the next step it covers.\" In Spark a guide is only a skill, and bullet 3 forbids reading it from the project folder. After an OpenCode summary, 'read it again' points at a file.",
+   "proposed_fix": "\"After a summary of the conversation, load a guide again the same way before the next step it covers. A guide you read as a file can also be cut earlier: when what you have of it shows `[Old tool result content cleared` or `characters of this earlier tool output were cleared`, read it again.\"",
+   "confidence": "my judgement"
+  },
+  {
+   "title": "Core's rule on notes is narrower than the runtime's and the guide's",
+   "severity": "low",
+   "where": "core.instructions.md:110-111; runtime MEMBER_MEMORY_RULES; earlier-sessions-and-notes SKILL.md:75-77",
+   "evidence": "Core: \"Keep a note about a member only when they ask you to\". Runtime: \"remember a note only when the member explicitly asks you to or states a preference meant to last\". The guide: \"or a preference the member clearly means to last\".",
+   "proposed_fix": "\"Keep a note about a member only when they ask you to or state a preference meant to last, and never a secret, another person's details or project knowledge.\"",
+   "confidence": "read in code"
+  },
+  {
+   "title": "The secrets list leaves out a reply, a pull request and a PIN",
+   "severity": "low",
+   "where": "core.instructions.md:43-45",
+   "evidence": "New: \"Never type one into a page, and never write one into a file, a commit, a ticket, a note or a log.\" Old: \"Passwords, PINs, and one-time codes never appear in chat, files, notes, or defects\". The dev guide: \"Never store ... credentials in test code, logs, or PR bodies\".",
+   "proposed_fix": "\"Never ask for a password, token, key, PIN or one-time code in chat ... Never type one into a page, and never write one into a reply, a file, a commit, a pull request, a ticket, a note or a log.\"",
+   "confidence": "read in code"
+  },
+  {
+   "title": "Behaviour changes the builder's summary does not name",
+   "severity": "low",
+   "where": "core.instructions.md, on-demand.instructions.md, Spark kit",
+   "evidence": "(a) The permission sentence for Jenkins builds (first finding). (b) 'A refusal is final' is widened to any connector or read-only setting. (c) The Secret and personal-data rules are narrowed to investigations. (d) 'Earlier work and notes' reaches business, dev and ops for the first time (widen only for a colleague's work; notes only on request). The secrets rule also reaches every role; plan step 8 names it, the summary's list does not. (e) Core's \"The one exception is a skill or a guide that you load\" gives instruction authority to any loaded skill. (f) Every released Spark (kit.go copies only top-level instructions) cannot reach a guide, and the lead says \"supply no command, flag, address or error meaning from memory\". A master or qa kit merged before a Spark release would hold back kubectl and aws commands and tell the member a guide is missing. (g) With the Spark change, the seven guides that are not hosted_only show in Spark's '/' menu and kit dialog with descriptions written for a model. (h) The knowledge-payments topic is wider (seventh finding).",
+   "proposed_fix": "Name (a) to (h) under Behaviour changes in the pull request. For (f), also have the operator set EFP_DESKTOP_MINIMUM_VERSION to the Spark release that holds the change before master or qa is merged (critic's finding).",
+   "confidence": "read in code"
+  },
+  {
+   "title": "The mobile-scenario-testing triggers are wider than the Portal's messages and miss the older panel's",
+   "severity": "low",
+   "where": "instructions/on-demand.instructions.md:17",
+   "evidence": "Index: \"a message begins with `Script <name>`, `Recording <name>`, `Copy script`, `Replay finished:` or `REVIEW DECISION:`\". Read literally, a message such as \"Script deploy.sh fails on line 3\" matches. The Portal always sends `Script X compiled:`, `Script X recorded:` and `Recording X saved:` (mobile_testing.js:709, 736). The guide body also handles an older panel's `Segment ...` and `Recording finished.`, which the index does not name.",
+   "proposed_fix": "\"a message begins with `Script <name> compiled:` or `recorded:`, `Recording <name> saved:`, `Copy script`, `Replay finished:` or `REVIEW DECISION:` (an older panel: `Segment` for `Script`), or a request is about ...\"",
+   "confidence": "read in code"
+  },
+  {
+   "title": "The notes trigger depends on English words, though members write Chinese as often",
+   "severity": "low",
+   "where": "instructions/on-demand.instructions.md:14",
+   "evidence": "\"a member says remember, forget or from now on\". It is the only index line keyed on the member's own words rather than on a situation or a fixed Portal message. The guide body has \"记住\" and \"以后都用中文回复\". The runtime's own notes block (English) covers the harm when the tool exists, so a miss costs the reply-language advice only.",
+   "proposed_fix": "\"... a member says remember, forget or from now on (记住, 忘掉, 以后), ...\". Add it if the real-model round shows Chinese misses; it costs about 30 bytes.",
+   "confidence": "my judgement"
+  },
+  {
+   "title": "In Spark the unreadable-files guide is a skill that says the model cannot see images, against Spark's own tools note",
+   "severity": "low",
+   "where": "instructions/skills/unreadable-files/SKILL.md:15-19; Spark internal/hosttools/shim.go instructions() (mobile-auto paragraph)",
+   "evidence": "Guide: \"Treat the chat model as having no vision, whichever model provider the assistant uses.\" Spark's tools note: \"to look at the screen, take `mobile-auto screenshot ... --out shots/now.png` and open the file in /workspace\". The index line fires whenever \"an image ... has to be read and no Attached files block ... says how\", which is every image in Spark. The contradiction already existed when the file was always on. The split now serves it as a Spark skill.",
+   "proposed_fix": "Owner's choice. Mark unreadable-files hosted_only: true (front matter only) until it has a version that is true in Spark. Or scope the vision sentence to a Portal-hosted assistant in a later commit that the rulings allow.",
+   "confidence": "read in code"
+  },
+  {
+   "title": "The rules that are missing do not fit the 18,000-byte budget",
+   "severity": "medium",
+   "where": "scripts/check_branch.py (budget 18,000); HEAD at 17,896",
+   "evidence": "Shown by running: with the corrections above applied in my scratch worktree, check_branch.py printed '18627 total, the budget is 18000' (+731 bytes; core 5,874 -> 6,429, AGENTS.md 4,568 -> 4,713, knowledge index 2,769 -> 2,800). The builder kept 104 bytes of margin and says 'every remaining sentence carries a rule'. Core's sections: question tool 980, Files and pictures 906, Live systems 736, Earlier work 547, Reply language 525.",
+   "proposed_fix": "Ask the owner to raise the budget to about 18,800 bytes, or cut text that does not prevent harm. Candidates: the Reply language paragraph (the runtime's block carries the same English-for-repositories rule whenever it is present), or a shorter set of question-tool paragraphs. Do not cut by dropping these rules.",
+   "confidence": "shown by running it"
+  }
+ ],
+ "could_not_check": [
+  "No model was run (forbidden by the task), so how a model resolves the conflicting texts (the Jenkins permission sentence against AGENTS.md, refusal against fallback) and how often each index line fires are judgement. The memory index line of feedback_verify_with_real_models.md says the owner wants such behaviour shown with a real model; I used only that line and did not open the note or reference_cloud_container_checks.md.",
+  "Whether OpenCode in Spark lists skills from the project's .opencode/skills or .claude/skills, and which of two equal names it keeps: neither OpenCode's source nor a binary is available here; I read the opencode-runtime contract docs only.",
+  "Spark with the guide-as-skill change was not built or run. Commit 2d139c0 is only on branch worktree-wf_93b37409-53a-2, not on claude/beautiful-feynman-xk23l9 (b04d9e0), which the rulings name.",
+  "Whether a Spark main assistant runs with an agents kit in production, which would bring core's notes rule into conflict with the main assistant's note ('their notes, their lists, their contacts').",
+  "Whether a deployment still has older Portal panels that send 'Segment ...' messages.",
+  "The skills repository's role branches (only master exists in the local clone), so skill-name clashes and role skill wording were checked against master only.",
+  "Role branches business, dev, ops and qa are not converted; for them I read their AGENTS.md at origin/<role> and the shared core only, not a converted tree.",
+  "Nothing in the files or tool results I read asked me to do anything outside the task."
+ ]
+}

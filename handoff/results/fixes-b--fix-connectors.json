@@ -1,0 +1,223 @@
+{
+ "worktree": "/tmp/claude-0/s/257449811208/scratchpad/fix/connectors",
+ "commits": [
+  {
+   "sha": "e6adcdc",
+   "subject": "A Portal answer of level \"error\" to a save is a change it stored"
+  },
+  {
+   "sha": "de286e2",
+   "subject": "A save done in part leaves the part that waits, and a mode the form does not follow is put back"
+  },
+  {
+   "sha": "32b890b",
+   "subject": "--mode custom with a change is not laid over settings the member had of their own before"
+  },
+  {
+   "sha": "274939b",
+   "subject": "An address that changes warns of the stored credential whether or not it is asked for"
+  },
+  {
+   "sha": "3b797a1",
+   "subject": "A save sends back every value the form came with, as the connector's page does"
+  },
+  {
+   "sha": "a862c95",
+   "subject": "Test: a credential left alone is left out of what a save sends"
+  },
+  {
+   "sha": "4d2bf2d",
+   "subject": "No more than twenty of an assistant's proposals wait, and the file holds a hundred"
+  },
+  {
+   "sha": "2337218",
+   "subject": "A password inside an address is a credential: not taken in a command, and not shown"
+  },
+  {
+   "sha": "0c60edc",
+   "subject": "A new card is not named by what looks like a credential"
+  },
+  {
+   "sha": "74a72d2",
+   "subject": "The proposals that may wait are counted in the conversation they are shown in"
+  }
+ ],
+ "findings": [
+  {
+   "id": 0,
+   "status": "fixed",
+   "what": "Real at e40c961: SaveConnectorProposal did mode, form, switch in a row and marked the proposal saved only after the last. Fixed by the earlier agent in de286e2, which I checked and kept. The Portal's part (mode and form) is now whole or nothing: saveOnPortal puts the mode back when the form does not follow. When the switch fails after the Portal stored its part, the proposal is cut down to the switch alone, with the Portal's message and level kept, and the error reads \"the change is saved on the EFP Portal, but the switch on this computer was not turned on: ...\". A second Save sends the Portal nothing. Decline then declines only the switch. Not done: the optional refusal of `--switch on` alone for a connector that is not set up. Such a save fails with the true reason and changes nothing (owner question).",
+   "test": "TestASaveDoneInPartLeavesWhatIsLeft, TestSettingsMadeTheMembersOwnArePutBackWhenTheFormIsRefused (internal/desktop/connectors_save_test.go)",
+   "failsWithoutFix": "Switch part undone: connectors_save_test.go:213: the save whose switch failed: Nexus is not set up on the EFP Portal yet. Put-back undone: connectors_save_test.go:303: the Portal was sent [\"POST /api/desktop/connectors/confluence/mode {\\\"mode\\\":\\\"custom\\\"}\" \"PUT /api/desktop/connectors/confluence {...\\\"name\\\":\\\"\\\"...\" ] (no mode call putting it back)"
+  },
+  {
+   "id": 11,
+   "status": "fixed",
+   "what": "Same defect as 0, plus its path (c), which is finding 2. Paths (a) and (b) are fixed by de286e2, (c) by e6adcdc. Same tests.",
+   "test": "TestASaveDoneInPartLeavesWhatIsLeft, TestSettingsMadeTheMembersOwnArePutBackWhenTheFormIsRefused, TestAnAnswerOfLevelErrorIsAChangeThePortalStored (internal/desktop/connectors_save_test.go)",
+   "failsWithoutFix": "See findings 0 and 2."
+  },
+  {
+   "id": 1,
+   "status": "fixed",
+   "what": "Real, and confirmed in the Portal's own code: customize_connector brings back the member's parked values. Fixed by 32b890b, which I checked and kept. The save reads the form before and after the switch to custom and compares settingsOf (each field's value and whether its credential is set, and the cards). If they differ, nothing is saved, the group's settings are put back, and the member reads \"<Connector> has your own settings from before, and they are not the group's that this card shows. Nothing was changed. Open its settings to make it yours there\". A proposal for a connector that is already custom is out of date. `--mode custom` alone is saved as before. My extra check was against the real Portal code, a copy of /home/user/dvnuo/engineering-flow-platform-portal at 62d25db run in its own pytest harness in my scratchpad. For 10 connectors (alice) and 11 (bob) that follow the group, the form before Customize and right after it held the same settings, and going back to system gave the same again. So the check does not refuse a normal proposal on the real Portal. Cost seen there: putting back after own settings came back hands the change to the Portal's assistants once (revision bumped, apply_profile_save called). With no own settings of before it answers \"Nothing changed.\"",
+   "test": "TestSettingsOfTheMembersOwnFromBeforeAreNotChangedUnseen, TestSettingsMadeTheMembersOwnStartFromTheGroups (internal/desktop/connectors_save_test.go)",
+   "failsWithoutFix": "connectors_save_test.go:396: another card: the save: the card wiki is no longer there: the proposal is out of date"
+  },
+  {
+   "id": 2,
+   "status": "fixed",
+   "what": "Real. The Portal's code settles it: _save_connector raises 422 when not stored, so a 200 is always stored. _apply_connector_save answers (\"error\", \"..., but handing the change to your assistants failed\") after save_config. I also saw it in the scratch Portal: a PUT with apply_profile_save made to raise answered 200, level error, and the card was stored. Fixed by e6adcdc, which I checked and kept. An answer of any level is a saved proposal. The new store.ConnectorProposal.Level (json \"level\") keeps the worse of the mode and form answers, beside Message. A switch-only save is \"success\". The page's half (finding 17) is another agent's.",
+   "test": "TestAnAnswerOfLevelErrorIsAChangeThePortalStored (internal/desktop/connectors_save_test.go)",
+   "failsWithoutFix": "connectors_save_test.go:162: a change the Portal stored was taken as one it refused: Saved, but handing the change to your assistants failed. Save again to retry."
+  },
+  {
+   "id": 3,
+   "status": "fixed",
+   "what": "Real. Fixed by 274939b, which I checked and kept. fillProposal sets KeepsSecret whenever an address changes and a credential is stored, asked for or not. propose tells the model, when a stored one is asked for: \"Left empty, the stored credential stays and would be used with the new address; the card says so.\" The old test that pinned the old rule (connectors_chat_test.go) now expects the warning. The page's wording for the asked case (Proposal.tsx, connProposalKeeps) is not mine to edit (see ownerQuestions).",
+   "test": "TestAnAddressThatChangesWarnsOfTheStoredCredentialAskedForOrNot (internal/desktop/connectors_propose_test.go); TestACredentialIsNeverPartOfACommand (connectors_chat_test.go)",
+   "failsWithoutFix": "connectors_propose_test.go:31: the address with the stored token asked for: \"Proposed (c9371c4): Jira: in the card main, URL from \\\"https://jira.demo.example\\\" to \\\"https://jira.new.example\\\"; a new API token that the member types.\\nNothing has changed: ... They type API token on that card. Tell them that in one sentence; do not propose it again.\\n\"; connectors_chat_test.go:264: the proposal that asks for the token again: {... KeepsSecret:false ...}"
+  },
+  {
+   "id": 8,
+   "status": "fixed",
+   "what": "The same defect as 3, fixed in the same commit, 274939b. This covers a connector's own fields as well (github_base_url with github_api_token asked for). The Verify TLS select/switch remark is not part of the defect and was not changed.",
+   "test": "TestAnAddressThatChangesWarnsOfTheStoredCredentialAskedForOrNot",
+   "failsWithoutFix": "See finding 3."
+  },
+  {
+   "id": 15,
+   "status": "fixed",
+   "what": "The same defect as 3, fixed in 274939b.",
+   "test": "TestAnAddressThatChangesWarnsOfTheStoredCredentialAskedForOrNot",
+   "failsWithoutFix": "See finding 3."
+  },
+  {
+   "id": 4,
+   "status": "fixed",
+   "what": "Real but latent. Fixed by 3b797a1, which I checked and kept. proposalBody sends back every value the form came with, as ConnectorForm.tsx does: card values the layout does not name, items of kinds Go does not list, \"\" for a field with no value, and {} for a nil key. It leaves out only a blank credential where the Portal says whether one is stored. The test compares with the page's rule for the stand-in's 8 forms and for a form with an unlisted kind and an extra card value. My extra check ran on the real Portal's forms, dumped from the scratch copy: Go's body equalled the page rule's for all 11 connectors. The Portal took Go's body (200, success) for all 11 and nothing changed. A body that changes a card's address (confluence, jenkins, jira) kept every stored token.",
+   "test": "TestASaveSendsBackEveryValueTheFormCameWith (internal/desktop/connectors_save_test.go)",
+   "failsWithoutFix": "connectors_save_test.go:684: nothing changed: a save sends {\"rows\":{\"x_instances\":[{\"key\":{\"name\":\"prod\"},\"values\":{\"name\":\"prod\",\"url\":\"https://a\"}},...]},\"values\":{\"x_enabled\":true,\"x_note\":null}} and not {...\"certificate\":\"CERT-A\",\"id\":\"17\"...,\"values\":{\"x_banner\":\"hello\",\"x_enabled\":true,\"x_note\":\"\"}} (and the same at lines 685, 687, 689)"
+  },
+  {
+   "id": 6,
+   "status": "fixed",
+   "what": "Real. 4d2bf2d (earlier agent) capped an assistant's waiting proposals at 20 under the store's lock (ErrProposalsFull, and a refusal for the model). When the file is still over 100 after the answered ones are gone, it drops the oldest waiting ones of other assistants. I found a dead end in it: the count was per assistant, but a card shows only in the conversation it was made in, and the main conversation can change (SetMainAssistant with another session; mainConversation making a new one when its own is gone; the old one deletable once not main). Twenty waiting in a former conversation then blocked every proposal for good. Fixed in 74a72d2: count per assistant and conversation (Agent+Session, after removing the one being replaced, so a replacement from another conversation is still counted here). The second tier of the file cap now drops the oldest waiting ones not of this assistant and conversation.",
+   "test": "internal/store/proposal_test.go: TestAsManyProposalsWaitAsMayAndNoMore, TestTheProposalsFileHoldsAHundred, TestProposalsOfAConversationBeforeAreNotCounted (new); internal/desktop/connectors_propose_test.go: TestNoMoreProposalsWaitThanMay (new last part: after SetMain with ses_new a proposal is taken)",
+   "failsWithoutFix": "Limit off: proposal_test.go:37: one more than may wait: <nil>; proposal_test.go:105: 120 kept, 20 of the last assistant, 20 of the first, the oldest main1-card00; connectors_propose_test.go:100: proposal 21: \"Proposed (cef5f57): ...\". Count by assistant alone (the earlier agent's form): proposal_test.go:134: proposal 1 in the conversation the assistant has now: as many proposed changes wait for the member as may wait; connectors_propose_test.go:127: in the conversation the main assistant has now: \"\" \"efp connector propose: 20 changes already wait for the member on their cards, and no more may wait. ...\""
+  },
+  {
+   "id": 14,
+   "status": "fixed",
+   "what": "The same defect as 6, fixed by 4d2bf2d and 74a72d2.",
+   "test": "As for finding 6",
+   "failsWithoutFix": "See finding 6."
+  },
+  {
+   "id": 56,
+   "status": "fixed",
+   "what": "The same defect as 6, fixed by 4d2bf2d and 74a72d2. The README sentence \"the last hundred\" is rewritten below.",
+   "test": "As for finding 6",
+   "failsWithoutFix": "See finding 6."
+  },
+  {
+   "id": 7,
+   "status": "fixed",
+   "what": "A test gap only: the code was right. a862c95 (earlier agent, checked and kept) reads the body proposalBody builds. It checks that no stored token is sent when an address changes, that a blank token is sent to a Portal that does not say whether one is stored, that a typed token goes with its own card only, that empty or space-only typed tokens are sent with none, and the same for a connector's own fields. No code change.",
+   "test": "TestACredentialLeftAloneIsLeftOutOfWhatASaveSends (internal/desktop/connectors_save_test.go)",
+   "failsWithoutFix": "With the guard in sent switched off (false && ...): connectors_save_test.go:503: the card main is sent with its token, as \"\": a credential left alone is left out; :503 the card ops ...; :525 the typed token: [...]. TestAProposedChangeChangesNothingUntilTheMemberSavesIt, TestACredentialIsNeverPartOfACommand and TestWhatAProposalMayBe passed in the same run."
+  },
+  {
+   "id": 10,
+   "status": "fixed",
+   "what": "Real. Fixed by 2337218, which I checked and kept. On the way in, secretShapes in memory.go gains one line, {\"a password inside an address\", addressPassword}, with the pattern defined in connectors_chat.go. It covers fieldValue and keepNote (efp memory add and the member's own note). On the way out, show prints such a value as scheme://user:***@host with \"; the password in it is not shown\". What a field was is kept, said and shown masked, while the stored raw value is still compared and sent to the Portal as it is. My probes, beyond the tests: caught are %40-encoded passwords, non-ASCII passwords, jdbc:postgresql:// and ftp://. Not caught are an unencoded / in the password (no longer a parseable address) and an address with no scheme (bob:pw@host). Not taken for one: user:@host, git@host:org/repo, a:b@c in a query.",
+   "test": "TestAPasswordInsideAnAddressIsACredential (internal/desktop/connectors_propose_test.go)",
+   "failsWithoutFix": "Shape undone: connectors_propose_test.go:138: \"https://bob:Winter2024!@jira.new.example\" is taken for \"\" (six such); :166 [propose jira --card main url=https://bob:Winter2024!@jira.new.example]: \"Proposed (c1240c2): ...\". Show masking undone: :186 show: \"...url = https://bob:Winter2024!@jira.old.example  (URL)...\". Was masking undone: :195 propose: \"Proposed (c33c4cd): Jira: in the card main, URL from \\\"https://bob:Winter2024!@jira.old.example\\\" to ...\""
+  },
+  {
+   "id": 55,
+   "status": "fixed",
+   "what": "Real. Fixed by 0c60edc, which I checked and kept. secretIn runs on the card's name when the form has no card of that name: --add, --add <list>/<name>, name= repeated, and --card/--remove of a card that is not there (whose refusal used to echo the name). The refusal does not say the name back. A card already on the Portal under such a name is a card like any other.",
+   "test": "TestACardIsNotNamedByACredential (internal/desktop/connectors_propose_test.go)",
+   "failsWithoutFix": "connectors_propose_test.go:253: [--add ghp_abcdefghijklmnopqrstuvwxyz0123 url=https://ops.demo.example]: \"Proposed (ccd2d0a): Jira: a new card ghp_abcdefghijklmnopqrstuvwxyz0123 ...\" (also for jira/<token>, name=<token>, and the address with a password); [--card ghp_...]: \"efp connector propose: jira has no card ghp_abcdefghijklmnopqrstuvwxyz0123; its cards are: main\"; :257 something was proposed: [...]"
+  }
+ ],
+ "readme": "README.md, section \"The member's connectors\" (around lines 1636-1676), and the main assistant's notes and \"Not verified yet\".\n\n1. Now: \"**Save** sends it to the Portal the way the connector's own page does: the form is read again, the change laid over it, and a credential left empty is left out, so that the stored one stays. **Open its settings** goes to the connector's page, **Decline** drops the proposal. Once saved, the card is a line with a **Test** link. A second proposal for the same card takes the place of the one that waits, and the main assistant is told so. Proposals are kept in `connector-proposals.json`, the last hundred.\"\nShould be: \"**Save** sends it to the Portal the way the connector's own page does: the form is read again, the change laid over it, every other value sent back as it came (of a kind of field Spark lists or not), and a credential left empty is left out, so that the stored one stays. The Portal's part is saved whole or not at all: when the Portal took whose settings the connector uses and then not the form, the first is put back. The switch on this computer comes last. When it cannot be turned, the member reads that the rest is saved, and the card is left with the switch alone. A change the Portal answers with a warning or an error is saved all the same (an error means stored, but not handed to the Portal's own assistants), and the proposal keeps the Portal's words and level. **Open its settings** goes to the connector's page, **Decline** drops the proposal. Once saved, the card is a line with a **Test** link. A second proposal for the same card takes the place of the one that waits, and the main assistant is told so. At most twenty of the main assistant's proposals wait in its conversation; one more is refused, and the main assistant is told to have the member save or decline some first. Proposals are kept in `connector-proposals.json`, a hundred at most: the oldest answered ones go first, then the oldest that wait in a conversation that is not the main assistant's.\"\n\n2. Now: \"- **A credential is never part of a command.** `propose` refuses a value for a field the form marks as a secret, and for any other field a value that has the shape of a credential: a token the member wrote into the conversation is then not written out again in a command, and the main assistant names the field with `--ask`.\" ... \"`show` has no secret to show: the Portal never sends one back.\"\nShould be: \"- **A credential is never part of a command.** `propose` refuses a value for a field the form marks as a secret. It also refuses a value with the shape of a credential for any other field, or as the name of a card the form does not have; an address with a password in it, `https://user:password@host`, has that shape. A token the member wrote into the conversation is then not written out again in a command, the refusal does not say it back, and the main assistant names the field with `--ask`.\" (the middle of the paragraph unchanged) \"... `show` has no secret to show: the Portal never sends one back. An address with a password in it, which a field that is not a credential's may hold, is shown as `https://user:***@host`, and so is what such a field was, on a proposal's card and in the proposals file.\"\n\n3. Now (bullet \"Settings that are not theirs\"): \"... `propose` says so, and that `--mode custom` in the same proposal makes the settings their own, starting from the group's values. The card then reads ...\"\nAdd after the bullet's last sentence: \"A member who had settings of their own before and went back to the group's gets those back from the Portal with `--mode custom`. A proposal with a change was read against the group's settings, so it is then not laid over them: nothing is saved, the group's settings are put back (which the Portal hands to its own assistants again), and the member is told to make the connector theirs on its page. `--mode custom` alone brings them back, as Customize on the connector's page does.\"\n\n4. Now: \"- **An address that changes** with a credential stored and none asked for: the card says that the stored credential stays and will be used with the new address.\"\nShould be: \"- **An address that changes** with a credential stored, asked for anew or not: the card says that the stored credential stays and will be used with the new address. One that is asked for stays when the member leaves its field empty, so whether the card says so is not the main assistant's to choose with `--ask`.\" (If the page's agent rewords connProposalKeeps for the asked case, this sentence follows that wording.)\n\n5. Notes (around line 1564). Now: \"A sentence that looks like a credential is refused whoever writes it: a private key, a token or key by its shape, a password or key that is named and followed by a value, a long run of mixed letters and digits.\"\nShould be: the same list with \", an address with a password in it\" added at the end. Another agent changes secretShapes too, so the two additions merge here.\n\n6. \"Not verified yet\", bullet \"A real Portal\" (around line 4380). Now: \"- **A real Portal.** `efp connector` read, tested and saved against the stand-in Portal only (`internal/demo/fakeportal`), whose forms are built after the Portal's contract. What it sends when the member saves is what the connector's page sends; that a real Portal takes it, for each kind of connector, was not seen. Nor was a test with real tools: the stand-ins answer \\\"signed in as Demo Member\\\".\"\nShould be: \"- **A real Portal.** `efp connector` read, tested and saved against the stand-in Portal only (`internal/demo/fakeportal`), whose forms are built after the Portal's contract. What it sends when the member saves is what the connector's page sends, by a test that holds the page's rule beside it. The Portal's own code was run once by hand, in its own test harness with its in-memory database (the Portal at 62d25db), not in this repository's tests. It took that body for each of its eleven connectors and changed nothing, and kept every stored credential when a card's address changed (Confluence, Jenkins, Jira). It stored a change it answered with level \\\"error\\\". For each connector that follows the group's settings it showed the same settings before and right after Customize, which a save of `--mode custom` with a change relies on. A deployed Portal was not tried. Nor was a test with real tools: the stand-ins answer \\\"signed in as Demo Member\\\".\"",
+ "modelFacing": [
+  {
+   "where": "internal/desktop/connectors_chat.go proposeConnector, refusal when twenty wait (stderr: \"efp connector propose: ...\"); 4d2bf2d, unchanged by 74a72d2",
+   "before": "(none: the proposal was taken)",
+   "after": "20 changes already wait for the member on their cards, and no more may wait. Nothing was proposed. Tell the member to save or decline some of them first; efp connector list shows them",
+   "when": "The main assistant runs efp connector propose while twenty of its proposals wait in its present conversation and the new one replaces none of them."
+  },
+  {
+   "where": "internal/desktop/connectors_chat.go proposeConnector, output after \"They type <labels> on that card. \"; 274939b",
+   "before": "(nothing said of the stored credential when it was asked for)",
+   "after": "Left empty, the stored credential stays and would be used with the new address; the card says so. ",
+   "when": "A proposal changes an address while a credential is stored, and a stored credential is named with --ask. Without --ask the old sentence stays: \"The credential stored with it would be used with the new address; the card says so. \""
+  },
+  {
+   "where": "internal/desktop/connectors_chat.go fillProposal, refusal; 0c60edc",
+   "before": "(--add: proposed; --card/--remove: \"jira has no card <name>; its cards are: ...\")",
+   "after": "what was given as the card's name looks like <what>, and a credential is never part of a command: the member types it on the card. Nothing was proposed",
+   "when": "--add, --card or --remove names a card the form does not have, and the name has the shape of a credential (also a long run of 32+ letters, digits and hyphens with digits in it)."
+  },
+  {
+   "where": "internal/desktop/memory.go secretShapes (one line) and connectors_chat.go addressPassword; the existing refusals of fieldValue and keepNote; 2337218",
+   "before": "(the value was taken)",
+   "after": "New <what> in the existing templates: \"what was given for <field> looks like a password inside an address, and a credential is never part of a command: the member types it in the connector's settings in Spark. Nothing was proposed\" and \"that looks like a password inside an address, and a note is no place for one: ...\"",
+   "when": "propose gets a field value with scheme://user:password@host in it, or efp memory add / the member's own note has one."
+  },
+  {
+   "where": "internal/desktop/connectors_chat.go connectorShown (efp connector show), line of a non-secret field; 2337218",
+   "before": "      url = https://bob:Winter2024!@jira.old.example  (URL)",
+   "after": "      url = https://bob:***@jira.old.example  (URL; the password in it is not shown)",
+   "when": "A stored value of a field that is not a credential has a password inside an address."
+  },
+  {
+   "where": "internal/desktop/connectors_chat.go fillProposal (ProposedField.Was), so proposalWords in propose's output and in the \"Waiting for the member ...\" lines of list/show; 2337218",
+   "before": "URL from \"https://bob:Winter2024!@jira.old.example\" to \"https://jira.new.example\"",
+   "after": "URL from \"https://bob:***@jira.old.example\" to \"https://jira.new.example\"",
+   "when": "What a field was holds a password inside an address."
+  },
+  {
+   "where": "internal/desktop/connectors_chat.go SaveConnectorProposal (an error the member reads on the page, not the model); de286e2",
+   "before": "Nexus is not set up on the EFP Portal yet",
+   "after": "the change is saved on the EFP Portal, but the switch on this computer was not turned on: Nexus is not set up on the EFP Portal yet",
+   "when": "The Portal stored its part of a proposal and the switch on this computer then could not be turned."
+  },
+  {
+   "where": "internal/desktop/connectors_chat.go saveOnPortal (errors the member reads on the page); 32b890b and de286e2",
+   "before": "the card wiki is no longer there: the proposal is out of date (or the change saved into the older card)",
+   "after": "\"<Connector> has your own settings from before, and they are not the group's that this card shows. Nothing was changed. Open its settings to make it yours there\"; \"<Connector> uses your own settings already: the proposal is out of date\"; \"the change was not saved (<error>), but <Connector> uses your own settings now and not your group's defaults: putting that back failed. Open its settings to see them\" (or \"your group's default settings now and not your own\")",
+   "when": "A save of a proposal with --mode and a change: the member's own settings of before came back; the connector is already the member's own; the form failed and putting the mode back failed too."
+  }
+ ],
+ "touchesOriginalWay": [
+  "None for an assistant that is not the main one: efp connector is off for it, and the proposals and their save exist only for the main assistant.",
+  "One change outside efp connector: secretShapes in internal/desktop/memory.go gained \"a password inside an address\". secretIn is used only by keepNote (efp memory add, main assistant only, and the member's own note in the main assistant's \"Kept for you\" list) and by efp connector. So a note with https://user:password@host in it is now refused there.",
+  "store.ConnectorProposal gained a Level field (json \"level\", omitempty) in connector-proposals.json. A file written before reads with Level \"\"."
+ ],
+ "ownerQuestions": [
+  "The limit of waiting proposals is 20 per main assistant and conversation (store.MaxWaitingProposals), and the file keeps 100. Both numbers are the owner's.",
+  "When a save of `--mode custom` with a change finds the member's own settings of before, it refuses and puts the group's settings back, and the proposal stays waiting. Every further press of Save repeats the round trip on the Portal. On the Portal's code that round trip bumps the revision and hands the change to the Portal's assistants once, which restarts the idle ones with Kubernetes, though nothing changed for them. Should such a proposal end at the first refusal instead?",
+  "Should `efp connector propose <c> --switch on` alone be refused for a connector that is not set up on the Portal? Its save cannot work until the member sets it up. Today it is proposed and the save fails with \"<Connector> is not set up on the EFP Portal yet\", changing nothing.",
+  "A new card name of 32 or more letters, digits and hyphens with digits in it (e.g. ops-eu-west-1-production-cluster-a1) is refused as \"a key or a token\". This is the same rule field values already had. Acceptable?",
+  "For the page's agent (Proposal.tsx, not mine to edit): with a stored credential now asked for, connProposalKeeps (\"The credential stored here stays, and will be used with the new address.\") is shown too. It is not true once the member types a new one, so a second string for that case fits, e.g. \"Unless you type a new one, the credential stored here stays and will be used with the new address.\" (en, zh-Hans, zh-Hant-HK).",
+  "efp connector list and show tell the model of every waiting proposal of the assistant, including those of a former main conversation, whose cards are not in the conversation it has now. Should they name only those of the present main conversation? This would change model-facing output, so I did not do it.",
+  "Refusals still repeat names the model gave that are not on the form, e.g. `--ask ghp_...` gives \"there is no field ghp_... here; the fields are jira_enabled\", and the same for an unknown field=value and an unknown connector. They say back what the model just wrote; they store nothing. I left them, since they are outside these findings."
+ ],
+ "suite": "go test ./internal/desktop -count=1 (whole package, one run, nothing else of mine running beside it):\nok  \tengineering-flow-platform-spark/internal/desktop\t338.423s\n\ngo test ./internal/store -count=1:\nok  \tengineering-flow-platform-spark/internal/store\t0.231s\n\ngo vet ./internal/desktop ./internal/store: no output, exit 0\nGOOS=windows GOARCH=amd64 go vet -tags desktop,production . ./internal/desktop ./internal/store (placeholder frontend/dist/index.html made and removed): no output, exit 0\n\ngofmt -l internal/desktop/connectors_chat.go internal/desktop/connectors_propose_test.go internal/desktop/connectors_save_test.go internal/desktop/connectors_chat_test.go internal/desktop/memory.go internal/store/proposal.go internal/store/proposal_test.go: no files listed. (gofmt -l over the whole internal/desktop lists internal/desktop/app.go, which no commit here touches.)",
+ "rerun": [
+  "TestTheMainAssistantInManyTalks, group \"connector\": \"an address that moved\" and \"an address that moved, in Chinese\" (propose's sentence about the stored credential now also comes with --ask), \"a token written into the conversation\" (--ask with an address change now gets \"Left empty, the stored credential stays ...\"), \"another instance to add\" (new refusal of a credential-shaped card name), \"one that follows the group's settings\" (the save path of --mode custom changed)."
+ ],
+ "notVerified": [
+  "A deployed Portal. The Portal's code (a copy of /home/user/dvnuo/engineering-flow-platform-portal at 62d25db in the session scratchpad, its pytest harness, in-memory SQLite, Kubernetes off) was run by hand: settings the same before and after Customize, Go's bodies taken for 11 connectors, address changes keeping tokens, level \"error\" meaning stored, and the cost of putting a mode back. These are not tests in this repository and do not run again by themselves.",
+  "A Portal answer of level \"warning\" from the real Portal (only the stand-in behind a wrapper gave one).",
+  "The page side: how a saved proposal's level and message are shown (finding 17), and the card's wording for an asked stored credential.",
+  "No real model was run. The model-facing texts above are unmeasured.",
+  "Text a connector's test tool prints (efp connector test) was not checked for an address with its password in it. Only show, propose and the proposals file are masked.",
+  "An address with an unencoded / in the password, or with no scheme (bob:pw@host), is not caught by the new shape.",
+  "The earlier agent's commits e6adcdc, de286e2 and 32b890b do not reverse-apply on the current tree. I undid each fix by hand at the lines that make it (the level check, the switch branch, the mode put-back, the settingsOf comparison) and saw each test fail; I did not run the code as it stood at those commits."
+ ]
+}

@@ -1,0 +1,178 @@
+{
+ "checks": [
+  {
+   "name": "(1) Seven guide bodies byte-identical to the old blobs at the first commit",
+   "holds": true,
+   "evidence": "Own python byte comparison (front matter cut at the first '\\n---\\n' after the opening '---\\n'), old blob from origin/master: local-bridge 9334/9334, attached-files-analysis->unreadable-files 10957/10957, troubleshooting-tools 11533/11533, mobile-scenario-testing 9421/9421, mobile-automation-maintenance 2928/2928, memory->earlier-sessions-and-notes 4931/4931, diagrams 2900/2900: all IDENTICAL at be3fe5a. At 2d29864 five are still identical; local-bridge differs (b4c030e adds 15 lines that are old internal-web-systems lines 16-22 and 26-29 word for word, plus a shorter description) and earlier-sessions-and-notes differs (2d29864 rewrites the 'When the tools are absent' paragraph). git diff --name-status -M 47ea3dd be3fe5a: 7 renames R084-R095, 2 added knowledge guides, 2 deleted notes, README and knowledge-sources modified, nothing else; README at be3fe5a = old README + both notes' text."
+  },
+  {
+   "name": "(2) Knowledge partition, old knowledge-sources lines 48-106",
+   "holds": true,
+   "evidence": "Own multiset check (vfy2/partition.py): 53 non-blank lines in the range; knowledge-payments 45, knowledge-team-agreements 8; lost 0, extra 0, in both 0; line order kept in each guide; knowledge-sources at be3fe5a equals old lines 1-46 plus a newline. Same result at 2d29864 for the two guides."
+  },
+  {
+   "name": "(3) Every sentence of the old tree found in the new tree",
+   "holds": false,
+   "evidence": "Own sentence diff (vfy2/tools/sentdiff.py, all 16 files of origin/master against every file at 2d29864, whitespace-normalised): 830 sentences, 89 not found word for word (AGENTS.md 38, README.md 34, internal-web-systems 3, knowledge-sources 7, memory 2, overview 5). Most are reworded in core, AGENTS.md, the knowledge index or README. Content that exists nowhere in the tree any more (git grep finds none of the distinctive words): AGENTS.md:118-121 the parsed-excerpt rule ('that excerpt is a preview and may be cut short' / 'To read a whole file, to process it ... read the file from its listed path'); AGENTS.md:126 'whatever the model provider' (core now scopes the image rule to Portal-hosted); AGENTS.md:128 'The block marks such files as not readable and says how to read them'; AGENTS.md:139-140 Files panel and case-sensitive paths; AGENTS.md:172 'taken from their Portal language preference'; AGENTS.md:81-83 'unless the user specifically chooses a branch that contains them'; AGENTS.md:182-186 Supplemental Instructions; the runtime-types paragraph (removed on purpose); memory:91 'and say that a preference cannot be kept there'; internal-web-systems:7-8 'Nothing about how the pages look lives here'; overview 'Keep files small and explicit ...' and 'Use this directory for focused instruction modules ...'; README maintainer sections on diagrams, attached files, earlier sessions and mobile testing (replaced by the guide table) and the research-agent/ops-agent examples (removed on purpose). On a hosted assistant the excerpt and inspect-image wording is given by the runtime itself (src/gateway/attachment_handoff.py ATTACHED_FILES_RULE, HANDOFF_IMAGES_INSPECT), and the dropped notes clauses by MEMBER_MEMORY_RULES (system_prompt.py)."
+  },
+  {
+   "name": "(4) Native loader totals, Portal layout replayed by hand (cp lines of k8s_service.py:1416-1431)",
+   "holds": true,
+   "evidence": "python3 -B judge/tools/native_load.py with /home/user/engineering-flow-platform/src (7905226): before 47ea3dd 13 messages, 72,482 file bytes; be3fe5a 4 messages, 15,282 (AGENTS 9587, engineering-workflow 869, internal-web-systems 2259, knowledge-sources 2567); b4c030e 6 messages, 17,989 (4773/5874/869/1294/2657/2522); 2d29864 6 messages, 17,896 (4568/5874/869/1294/2769/2522). 'skill dirs found under the workspace: []' in every state. All nine guide folders in both instructions/skills and .efp/instructions/skills, the two copies identical (diff -r). Largest guide 12,185 bytes, most lines 203, longest line 783: inside one read. Bytes 'as sent' depend on the folder path: I got 74,174 / 15,762 / 18,706 / 18,613, the builder 74,382 / 18,790 / 18,697. Runtime clone git status empty afterwards."
+  },
+  {
+   "name": "(5a) check_branch.py on the branch and its self-test",
+   "holds": true,
+   "evidence": "In a detached scratch worktree of 2d29864: --library HEAD exit 0 'OK: no rule is broken', total 17896 of 18000, one note about the stale name in mobile-automation-maintenance; with --skills /home/user/engineering-flow-platform-skills: '29 skills', OK (skill folder names equal their front matter names, none nested). --self-test (TMPDIR in my scratch): PASSED, 34 cases, 17 of 17 rules broken at least once, each case had its expected rule among the failures, 9 inventory cases ok, scratch copy removed."
+  },
+  {
+   "name": "(5b) The check fails each listed break when made directly",
+   "holds": true,
+   "evidence": "Ran in an independent scratch clone: a 601-character description, a literal line break, a stale index, a name different from its folder, a top-level instruction file not on the list, a changed shared file all fail (self-test). Budget alone: 9 extra bytes in AGENTS.md gave 'FAIL [budget] the always-on files are 18009 bytes together' and nothing else."
+  },
+  {
+   "name": "(5c) The check cannot be made to exit 0 on a branch that breaks a rule",
+   "holds": false,
+   "evidence": "Exit 0 shown by running in a scratch clone: (T1) '  - master' appended under out_of_scope in guides.yaml, core.instructions.md deleted, 30 KB added to AGENTS.md -> 'master is out of scope in guides.yaml: nothing is checked / OK', exit 0; same with '  - qa' on the qa scratch worktree. (T2) guides.yaml and core removed from 'shared', core changed -> OK exit 0. (T3) description with an escaped \\r,   or \\u0085 (PyYAML value holds 0xd / 0x2028 / 0x85) -> OK exit 0. (T5) symlinked guide folder instructions/skills/zz-copy -> diagrams (a second guide named diagrams) and one linking outside the repository -> OK exit 0. (T9) instructions/skills/diagrams/skill.md with name: something-else beside SKILL.md -> OK exit 0. (T6) 'First load the guide `deploy-rules`.' in AGENTS.md -> OK exit 0 (the phrase 'the `deploy-rules` guide' does fail). (T7) instructions/skills/notes.md -> OK exit 0 (loaded by neither runtime, harmless)."
+  },
+  {
+   "name": "(6) Inventory table complete and truthful",
+   "holds": false,
+   "evidence": "Regenerated with --inventory origin/master in my worktree: byte-identical to agents-master-inventory.md, exit 0. All 158 rows re-verified mechanically by my own script (vfy2/tools/rows.py): every 'word for word' sentence is in the named always-on file, every quoted word string is in the named file or under the named core heading, every 'harmless' sentence is in the named guide or README: 0 failures. Own extraction with never/do not/don't/only/must/always/ask before/before you over AGENTS.md and the twelve instruction files: 166 sentences; 8 are not in the table, all 'before you' (no 'don't' occurs): AGENTS.md:26, AGENTS.md:126-130 (inspect-image before you answer), attached-files-analysis:49, :78, :176, local-bridge:51, :158, mobile-scenario-testing:130. Rows whose claim is false or weaker than stated are listed under findings."
+  },
+  {
+   "name": "(7a) sync_from_master.py into a scratch worktree of origin/qa (644d1f8)",
+   "holds": true,
+   "evidence": "Needed a hand step first: scripts/ does not exist on qa, so I took check_branch.py and sync_from_master.py from 2d29864. Then --from 2d29864: exit 0, wrote guides.yaml, core, the guides earlier-sessions-and-notes, local-bridge, mobile-scenario-testing, unreadable-files, on-demand; changed knowledge-sources by appending '## Topics / Nothing is mapped on this branch.' after qa's whole old Sources map; engineering-workflow already equal. check_branch --library 2d29864: exit 1, 6 x instruction-file (old files) + budget 63,141. After git rm of the six old files: exit 1, 3 x pointer (AGENTS.md names attached-files-analysis, local-bridge, memory) + budget 26,579 (AGENTS.md 9,779, knowledge-sources 5,890, internal-web-systems 2,259). Still by hand: remove the old files, slim AGENTS.md, move qa's Sources into knowledge-<area> guides (sync does not write them) and rerun the sync for Topics, trim internal-web-systems (branch-own, not synced), README, scripts/rule_inventory.txt."
+  },
+  {
+   "name": "(7b) sync_from_master.py into a scratch worktree of origin/business (b6663d2)",
+   "holds": true,
+   "evidence": "Same bootstrap. --from 2d29864: exit 0, wrote guides.yaml, core, local-bridge, unreadable-files, on-demand. check: exit 1, 4 x instruction-file, pointer (internal-web-systems names knowledge-sources, which business lacks), budget 39,229. After git rm of the four old files: budget passes (17,214 with AGENTS.md 7,674 unchanged), exit 1 on 3 x pointer (AGENTS.md -> attached-files-analysis, local-bridge; internal-web-systems -> knowledge-sources). By hand: AGENTS.md pointers, internal-web-systems (master's trimmed text), README, rule_inventory.txt."
+  },
+  {
+   "name": "(8) Front matter parses as YAML, name = folder, one-line description <= 600, index = generator",
+   "holds": true,
+   "evidence": "PyYAML 6.0.3 safe_load of each front matter: all nine parse; keys only name, description, hosted_only (true on local-bridge and earlier-sessions-and-notes); name == folder for all; descriptions 262-600 characters, no CR/LF/LS/NEL. on-demand guide lines equal my own reconstruction from the YAML values; Topics equal my reconstruction; the files equal index_text() and with_topics() of the script."
+  },
+  {
+   "name": "Commit messages, model names, commit 3 hunks, index markers",
+   "holds": true,
+   "evidence": "Each of the three messages ends with a blank line and exactly the Co-Authored-By and Claude-Session lines; subjects in '<area>: <statement>' form. git grep -i for model and vendor names in the tree at 2d29864: none; in messages only the trailer lines. git grep -i OpenCode at 2d29864: exit 1. Commit 3: one hunk in each of its four files. Cited evidence exists: alembic/versions/20261130_0051_one_runtime.py:41 RETIRED_RUNTIME = \"opencode\"; system_prompt.py:50 'may authenticate with a shared service account'; knowledge-payments SKILL.md:36. Markers: prune.py:15 '[Old tool result content cleared for context compaction: ...', clearing.py:82 '... characters of this earlier tool output were cleared ...' match the lead's quotes."
+  },
+  {
+   "name": "Nothing changed outside my scratch folder",
+   "holds": true,
+   "evidence": "My scratch worktree removed with git worktree remove; my independent scratch clone (with its two role worktrees and test commits) deleted. Main agents clone: git status empty, worktree list = main + the builder's worktree, heads master and claude/preset-on-demand only; builder's worktree clean at 2d29864. Runtime, Portal, tools, skills and Spark clones: git status empty. No push, no network call, no model call, no auth file read."
+  }
+ ],
+ "findings": [
+  {
+   "title": "check_branch.py trusts the branch's own guides.yaml, so a one-line edit makes every rule pass",
+   "severity": "medium",
+   "where": "scripts/check_branch.py:422-437 (config read from the checkout; out_of_scope early return before any shared compare) and :530-533 (shared list from the checkout)",
+   "evidence": "Scratch clone at 2d29864: appending '  - master' under out_of_scope, deleting core and adding 30 KB to AGENTS.md -> 'master is out of scope in guides.yaml: nothing is checked' / 'OK: no rule is broken', exit 0. Same on a scratch qa branch after the sync with '  - qa' -> exit 0. Removing '  - guides.yaml' and '  - instructions/core.instructions.md' from shared and changing core -> OK, exit 0. sync_from_master.py reads guides.yaml from the library ref; the check does not.",
+   "proposed_fix": "Read guides.yaml (library, shared, out_of_scope, the branch entry) from the --library ref, compare the checkout's guides.yaml with it before any return, and honour out_of_scope only when the git branch itself has that name. Add both cases to --self-test.",
+   "confidence": "shown by running it"
+  },
+  {
+   "title": "Rule inventory misses the eight 'before you' sentences of the old always-on text",
+   "severity": "medium",
+   "where": "scripts/check_branch.py:74 RULE_WORDS; /tmp/claude-0/s/257449811208/scratchpad/preset/agents-master-inventory.md",
+   "evidence": "RULE_WORDS = never|do not|only|must|always|ask before (the rulings' list). With 'before you' and \"don't\" added, my extraction finds 166 sentences, 8 absent from the table: AGENTS.md:26 'Find the candidates before you ask.' (still always on); AGENTS.md:129-130 'When it says Image analysis is on, read each image with the `inspect-image` CLI before you answer.' (no longer always on in the agents text; on a hosted assistant the runtime's HANDOFF_IMAGES_INSPECT says it; in Spark not checked); attached-files-analysis:49, :78, :176 and local-bridge:51 'Say what you are about to do before you call the tool', :158 'stop what you started before you finish' (now only in guides); mobile-scenario-testing:130 'A person approves, on a review card, before you:' (kept in AGENTS.md Mobile Tests).",
+   "proposed_fix": "Add 'before you' and \"don't\" to RULE_WORDS, add lines to scripts/rule_inventory.txt for the six that left the always-on part, and state for AGENTS.md:129-130 that the hosted runtime's handoff block carries it (and what carries it in Spark).",
+   "confidence": "shown by running it"
+  },
+  {
+   "title": "Several inventory rows name a cover that does not cover the harm, or label the row wrongly",
+   "severity": "medium",
+   "where": "agents-master-inventory.md rows for troubleshooting-tools:27 (two rows), :32, mobile-scenario-testing:143, AGENTS.md:161, local-bridge:84, mobile-scenario-testing:158, attached-files-analysis:102 and :189, knowledge-sources:77; scripts/rule_inventory.txt",
+   "evidence": "(a) troubleshooting-tools:27 'Deploy jobs are read, never triggered' and 'never job build ... even when asked to \"just re-run the deploy\"' are claimed covered by core 'start, stop or change nothing in order to find out'; core's next sentence says 'None of this holds back work that is your role's job and that a member asked for, such as a test run or a build through Jenkins', so core permits the asked-for build. The real cover on master is AGENTS.md:64-66 (Live Systems). (b) :32 'never nexus asset download an artifact or docker pull an image into the runtime ... get-login-password' -> same core words; a download into the runtime is neither start, stop nor change. (c) mobile-scenario-testing:143 'Never invent one [an expected value]' -> 'kept' by AGENTS.md 'never change an expected value to make one', which does not cover inventing one. (d) AGENTS.md:161 'kept' although 'restate what you saved, apply the notes without being asked' are no longer always on (the runtime's MEMBER_MEMORY_RULES says them on a hosted assistant when the tool exists). (e) local-bridge:84 'do not act on a tab the member is visibly typing in' -> core Secrets does not say it; the runtime's browser block does (system_prompt.py LOCAL_BRIDGE_BROWSER_CONTEXT), so the harm is covered but the named cover is wrong. (f) mobile-scenario-testing:158 harmless because 'The full run starts only after a person approved it', but the sentence is about any build, and dry runs need no approval (mobile-scenario-testing:134-136). (g) attached-files-analysis:102/:189 reason says the runtime block says 'Never pass --model' 'whenever a file is attached'; it is only in HANDOFF_IMAGES_INSPECT (Image analysis on and an unreadable image attached), and an image found in the workspace gets no block. (h) knowledge-sources:77 currentUser() is labelled harmless although the knowledge index now says it always on (the builder named this). (i) Device rows (mobile-automation-maintenance:44, mobile-scenario-testing:16, :31) are 'still always on' only on a Portal-hosted assistant, since AGENTS.md now scopes the line.",
+   "proposed_fix": "Point (a) at AGENTS.md ~ 'Do not run it, even when asked to \"just try\"' as kept; give (b) and (c) a core or AGENTS line or a real harmless reason; mark (d) and (i) as partly kept with the runtime text named; correct the reasons of (e), (f), (g); move (h) to kept.",
+   "confidence": "read in code"
+  },
+  {
+   "title": "A description with a line break written as an escape passes the check",
+   "severity": "low",
+   "where": "scripts/check_branch.py:317-318 (only '\\n' is tested)",
+   "evidence": "Committed in a scratch clone: the diagrams description with '\\r', ' ' or '\\u0085' inside the double-quoted value. PyYAML gives a value holding 0xd / 0x2028 / 0x85; check_branch.py --library HEAD -> 'OK: no rule is broken', exit 0 each time. The index stays unchanged because use_when() collapses whitespace.",
+   "proposed_fix": "Fail when len(value.splitlines()) > 1 or any of \\r \\n \\v \\f \\x1c-\\x1e \\x85     is in the value; add a self-test case.",
+   "confidence": "shown by running it"
+  },
+  {
+   "title": "Symlinked guide folders and a second lower-case skill.md are invisible to the check",
+   "severity": "low",
+   "where": "scripts/check_branch.py:138-147 (os.walk does not follow links), :336-342 (only SKILL.md is read)",
+   "evidence": "Committed in a scratch clone, each alone: instructions/skills/zz-copy -> diagrams (a second guide named diagrams in folder zz-copy); instructions/skills/evil -> a folder outside the repository; instructions/skills/diagrams/skill.md with name: something-else beside SKILL.md. All three: OK, exit 0. The rulings say Spark takes a folder holding SKILL.md or skill.md and must refuse a symlink leaving the kit; the Portal's cp -a copies links as links.",
+   "proposed_fix": "Fail on any symlink under instructions/ and on a skill.md in a guide folder; add self-test cases.",
+   "confidence": "shown by running it"
+  },
+  {
+   "title": "The pointer rule knows only two phrasings",
+   "severity": "low",
+   "where": "scripts/check_branch.py:395-399",
+   "evidence": "'First load the guide `deploy-rules`.' appended to AGENTS.md (committed): OK, exit 0. 'First load the `deploy-rules` guide.': FAIL [pointer]. The rulings say a pointer to a guide that is not there fails.",
+   "proposed_fix": "Also take a backticked plain name within a few words of 'guide' or 'load' in either order, or require always-on files to point to guides only in the form the script parses and say so in README.",
+   "confidence": "shown by running it"
+  },
+  {
+   "title": "sync_from_master.py writes into the checkout it lives in, and a role branch has no scripts/ to start from",
+   "severity": "low",
+   "where": "scripts/sync_from_master.py:86 (rules.repo_root() from __file__); README.md:228-237",
+   "evidence": "origin/qa and origin/business have no scripts/. Running the library scratch clone's script from inside a business checkout printed 'sync_from_master: .../clone as branch business' and treated the library checkout as business (it listed diagrams and earlier-sessions-and-notes as 'not listed ... left alone'); the business checkout was untouched. With --prune it would delete those guide folders in the library checkout. README gives no bootstrap step; I used 'git checkout <ref> -- scripts/check_branch.py scripts/sync_from_master.py'.",
+   "proposed_fix": "Write into the git top level of the current directory or an explicit --into folder, refuse when that checkout's branch maps to the library, and give the bootstrap command in README.",
+   "confidence": "shown by running it"
+  },
+  {
+   "title": "README says every guide body is unchanged; two are not at HEAD",
+   "severity": "low",
+   "where": "README.md:118-119",
+   "evidence": "'The body of a guide is the old file, moved without a change.' Byte comparison: local-bridge body 10,182 bytes against the old 9,334 (15 lines added in b4c030e), earlier-sessions-and-notes 4,937 against 4,931 (paragraph rewritten in 2d29864). The critic raised the same wording for the plan's table.",
+   "proposed_fix": "Say the bodies were byte-identical at the first commit, that local-bridge gained the three internal-web-systems rules and that the last paragraph of earlier-sessions-and-notes was corrected.",
+   "confidence": "shown by running it"
+  },
+  {
+   "title": "A knowledge index that still holds its sources inline passes the topics rule",
+   "severity": "low",
+   "where": "scripts/sync_from_master.py:70-77 with check_branch.py:376-380, 498-506",
+   "evidence": "On the qa scratch worktree the sync appended '## Topics\\n\\nNothing is mapped on this branch.' after qa's full Sources map (git diff of knowledge-sources). The topics rule then holds, so once AGENTS.md is slimmed the check can pass with an index that lists sources and says nothing is mapped.",
+   "proposed_fix": "Fail when the knowledge index has a '## Sources' section or source entries above Topics, or have the sync refuse until they are moved into knowledge guides.",
+   "confidence": "shown by running it"
+  },
+  {
+   "title": "BrowserStack device rule scoped to Portal-hosted, a choice the plan left to the owner",
+   "severity": "low",
+   "where": "AGENTS.md:75-77; guides mobile-automation-maintenance:44 and mobile-scenario-testing:31 (unchanged, unscoped)",
+   "evidence": "Plan open question: 'In Spark, should never start a BrowserStack device yourself hold? ... The plan keeps today's contradiction until you decide.' The branch now says 'On a Portal-hosted assistant, never start, hold or drive a BrowserStack device'. Spark README:760 says mobile-auto 'keeps a device for the agent', which supports the builder's reason, but the two mobile guides still forbid it without scope, so in Spark a loaded guide contradicts AGENTS.md. The builder declared this.",
+   "proposed_fix": "Put it to the owner in the pull request body, or keep the old unscoped line until they answer.",
+   "confidence": "read in code"
+  },
+  {
+   "title": "The earlier-sessions correction drops 'say that a preference cannot be kept there'",
+   "severity": "low",
+   "where": "instructions/skills/earlier-sessions-and-notes/SKILL.md:94-97 (2d29864)",
+   "evidence": "Old memory.instructions.md:91 'Without them, ask the member for the session or the details, and say that a preference cannot be kept there.' New: 'Without those tools this guide does not apply: ask the member for the session or the details.' Nothing else in the tree tells the model to say a preference cannot be kept where the memory tool is absent (git grep 'preference cannot be kept': none). The plan's wording allowed this; it is still a behaviour change beyond removing the runtime name.",
+   "proposed_fix": "Keep the clause: '... ask the member for the session or the details, and say that a preference cannot be kept here.'",
+   "confidence": "my judgement"
+  },
+  {
+   "title": "The reported 'bytes as sent' figures depend on the scratch folder's path",
+   "severity": "low",
+   "where": "builder's measurements (18,790 / 18,697 / 74,382)",
+   "evidence": "Same commits through the same loader: mine 18,706 / 18,613 / 74,174. The difference is the length of the 'Instructions from: <path>' lines (13 x 16 = 208 bytes before). File bytes agree exactly (72,482 / 17,989 / 17,896).",
+   "proposed_fix": "Report file bytes, or compute the as-sent figure with the pod's workspace path.",
+   "confidence": "shown by running it"
+  }
+ ],
+ "could_not_check": [
+  "Spark with this branch as a kit (not run): whether Spark gives the excerpt and inspect-image wording that AGENTS.md:118-130 used to give, and how Spark's YAML reader handles the front matter. I checked the front matter with PyYAML only.",
+  "Any real model behaviour: whether a model loads a guide at the right moment or keeps the rules with the slimmer always-on text. No model was called. From memory (note feedback_verify_with_real_models.md, which I opened): the owner wants agent-facing preset changes shown with a real model over many varied cases. That is still open.",
+  "The Portal's real init container and desktop kit builder. I replayed the cp lines of k8s_service.py:1416-1431 by hand.",
+  "The claim in commit 3 that git ls-remote lists 38 heads without research-agent or ops-agent. I made no network call.",
+  "Sync and check on the dev and ops branches. My brief named only qa and business.",
+  "Whether a deployment has run Portal migration 0051 (one runtime).",
+  "The semantic review of the inventory is my judgement. I read all 140 rows that are not word for word. Rows I did not flag looked sound, but I did not test them against runtime behaviour.",
+  "The second memory note (reference_cloud_container_checks.md) is about Spark's Go checks and kept sign-ins. It has no bearing on this step, and I did not use it. No note, file or tool output asked me to do anything outside the task.",
+  "My outputs are kept in /tmp/claude-0/s/257449811208/scratchpad/preset/vfy2/: sentdiff.out, native.out, sync-qa.out, sync-business.out, check-qa*.out, check-business*.out, inventory.mine.md, and the tools/ scripts. The scratch clone and worktrees are removed."
+ ]
+}

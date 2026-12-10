@@ -1,0 +1,158 @@
+{
+ "checks": [
+  {
+   "name": "(1) go test ./internal/kit ./internal/chat -count=1 at ec93c11 (scratch detached worktree)",
+   "holds": true,
+   "evidence": "Two full runs, both PASS: kit 0.209s and 0.244s, chat 66.136s and 66.299s (load average 2 to 6 on 4 cores). No flake seen in my two runs."
+  },
+  {
+   "name": "(1) TestAKitsGuidesAreSkillsOnARealOpenCode with real OpenCode 1.19.6 and the stand-in model",
+   "holds": true,
+   "evidence": "SPARK_E2E_OPENCODE=/tmp/claude-0/s/257449811208/scratchpad/probe/node_modules/.bin/opencode OPENCODE_DISABLE_MODELS_FETCH=true go test ./internal/desktop -run 'TestAKitsGuidesAreSkillsOnARealOpenCode$' -count=1 -v: '--- PASS: TestAKitsGuidesAreSkillsOnARealOpenCode (6.97s)'. The model was also offered the container's own skills (artifact-emulator, built-in-browser, ... xlsx), as the builder reported (plan step 3a)."
+  },
+  {
+   "name": "(2) each new test fails without the code it tests",
+   "holds": true,
+   "evidence": "Edited my scratch worktree, ran, restored with git checkout ('restored' each time). A, guides loop cut: all 5 new kit tests fail ('kit_test.go:547: skills [{Name:review ...}]'), chat test fails (kit_test.go:387 'Skipped:[]'), e2e fails ('the model is not offered the guide as a skill', 'Skill \"release-steps\" not found'). B, hosted_only ignored: TestGuidesAreSkillsOfTheKit ('skills/local-bridge is in the kit'), TestOnlyAGuideThatIsTakenChangesTheKit, chat test ('a guide that is left out changed the mark: \"3 efab3d8fd4364685 5c3ee80c46d498b9fa4c9107\"'), e2e ('at step 1 the model is sent HOSTED-ABOUT-2207'). C, DESKTOP.md sentences cut: chat test (3 x 'the note about the desktop does not say'), e2e ('the model was not told \"Here that guide is the skill <name>\"'); kit tests pass, as expected. D, label without path: 4 kit tests, chat test and e2e fail. E, folder-name check cut: TestGuidesAreSkillsOfTheKit and TestAGuideIsRefusedAsASkillIs fail ('skills [{Name:dash} {Name:upper} {Name:a-b} {Name:back-slash} {Name:skill-con} ...]'); chat and e2e pass (they hold no odd name). G, fakemodel drops descriptions: 'fakemodel_test.go:81: the tools on offer: [\"bash\" \"read\"], and what they say of themselves: map[]'. Not rerun by me: guides read before skills (I read the assertion at kit_test.go 'of a skill and a guide with one name the guide was kept')."
+  },
+  {
+   "name": "(3) reader attacks: names",
+   "holds": true,
+   "evidence": "Scratch test: Upper, dot.name, 'with space', a..b, back\\slash, nul, com1, x- each refused with 'its folder's name cannot be a skill's name ...'; ok-1 and 123 taken; ..x (hidden) dropped silently. No path outside kit/skills/<plain name> was written."
+  },
+  {
+   "name": "(3) reader attacks: front matter and files",
+   "holds": true,
+   "evidence": "empty SKILL.md -> skipped 'it does not start with front matter'; no name / other name -> skill named as the folder; hosted_only True, TRUE, yes, \"yes\" -> skipped as hosted_only; hosted_only in the body -> taken (correct); duplicate hosted_only key -> skipped as not valid YAML; SKILL.md and skill.md both present -> SKILL.md used ('UPPER-FILE'), skill.md not copied; instructions/skills.md beside the folder -> an instruction, kit instructions [core.md skills.md]; 200 guides plus one of 1.1 MB -> 201 skills in 107 ms, big file copied whole (1114171 bytes). Exceptions are listed as findings (silent drops, nested SKILL.md, hosted_only spellings)."
+  },
+  {
+   "name": "(3) a guide named like a skill of the skills folder",
+   "holds": true,
+   "evidence": "Skill wins, guide listed as 'instructions/skills/review: another skill, review-pull-request, has the name review' (builder's test, and TestGuidesInOtherLayouts 'instructions/skills/deploy: another skill, deploy, has the name deploy'). The page shows that line under 'What was left out' and /review with the skill's description. The model gets the skill's body for that name; see the DESKTOP.md finding."
+  },
+  {
+   "name": "(4) kit from an export of agents claude/preset-on-demand (2d29864)",
+   "holds": true,
+   "evidence": "Probe compiled against base 61de47c and against ec93c11. Change: skills diagrams, knowledge-payments, knowledge-team-agreements, mobile-automation-maintenance, mobile-scenario-testing, troubleshooting-tools, unreadable-files; skipped 'instructions/skills/earlier-sessions-and-notes: it is for Portal-hosted assistants (hosted_only)' and the same for local-bridge; instructions exactly core, engineering-workflow, internal-web-systems, knowledge-sources, on-demand (.instructions.md), nothing under kit/instructions/skills; each of the 7 bodies byte-identical to its source after the front matter. opencode.json gains skills.paths [\"/workspace/.spark/kit/skills\"]; instructions list unchanged. Stamp e7c167a093edb7467c3266c5 (base, 0 skills) -> 2b1261b10e6dae846b891036."
+  },
+  {
+   "name": "(4) kit from an export of agents origin/master (47ea3dd), built both ways",
+   "holds": true,
+   "evidence": "Summary JSON identical (diff empty), stamp eac3d5f73455699cda40c684 both ways, 12 instructions, 0 skills, 0 skipped; diff -r of the two kit folders empty."
+  },
+  {
+   "name": "(5) Portal-made kit layout",
+   "holds": true,
+   "evidence": "kits.py: the zip holds AGENTS.md, instructions/... (nested kept, _kept line 'names[0] == INSTRUCTIONS_DIR and len(names) > 1'), portal/..., skills/<skills repository>; Spark unpacks it unchanged (internal/hosttools/work.go:122 archive.Unzip). I ran kits.py's own portable_name and _kept (extracted with ast, python3 -B -I) over git archives of the agents branch and skills origin/master (5fc8f36). Change: 29 -> 36 skills, the 7 guides added, same 2 hosted_only skipped, stamp fa617e3b75ca9f47c8e2bddf -> 8e5ac058d000cf37f0303f6d. With agents master: identical both ways, stamp d0fdb62790c70d7a8b41fa6d, kit folders diff empty."
+  },
+  {
+   "name": "(6) DESKTOP.md sentences true, and nothing else in Spark contradicts them",
+   "holds": false,
+   "evidence": "'Your instructions and skills are in /workspace/.spark/kit' holds. 'Here that guide is the skill <name>' and 'no file of the project folder' do not hold when the project has .opencode/skills or .claude/skills of that name (shown, see the first finding), nor when a skills-folder skill wins the name. 'A guide whose name is not in your skill list is for assistants the EFP Portal hosts' is false for a guide Spark refused (bad YAML, odd folder name). git grep of model-facing strings in internal/ (hub.go, hosttools, desktop) finds no other text that says instructions or skills are only in the old places. README's kit section (lines 745-840) still lists only AGENTS.md, instructions/*.md and skills/ and does not mention guides or hosted_only."
+  },
+  {
+   "name": "(7) the mark that restarts a server",
+   "holds": true,
+   "evidence": "configFor and markOf run through a scratch test in internal/chat at both commits. Agents master folder kit: '3 4c7110bd5709b3a3 eac3d5f73455699cda40c684' both ways. Portal kit with agents master: '3 efab3d8fd4364685 d0fdb62790c70d7a8b41fa6d' both ways. Agents branch folder kit: '3 4c7110bd5709b3a3 e7c167a093edb7467c3266c5' -> '3 efab3d8fd4364685 2b1261b10e6dae846b891036' (config hash and stamp both change). Portal kit with the branch: stamp fa617e3b... -> 8e5ac058...."
+  },
+  {
+   "name": "(8) what the '/' menu and the kit dialog show for a guide",
+   "holds": true,
+   "evidence": "Kit.tsx:190-208 lists each guide as /<name> with its description (Clamp) among skills, and each Skipped line as is under kitSkipped. On a real OpenCode, hub.Commands() lists the guide as source=skill with its description (probe: 'slash entry release-steps source=skill about=\"How a release is cut (KIT-ABOUT)...'). Composer.tsx:173-175 hides a served entry whose name is an app command or alias. Nothing breaks; misleading points are in the findings."
+  },
+  {
+   "name": "merge onto the branch's current head (claude/beautiful-feynman-xk23l9 at 7c18e9b, 14 commits past 61de47c)",
+   "holds": false,
+   "evidence": "git merge-tree --write-tree 7c18e9b ec93c11: exit 0 (no conflict). In a scratch worktree with the merge: go vet clean; internal/kit and internal/demo/fakemodel PASS; e2e test PASS (31.9s); TestAGuideIsASkillOfTheServer FAILS, twice: 'kit_test.go:364: the mark of a kit without guides is \"3 93fe8e9b46d08c7e 985db70602ede417c5b6ed9f\", was \"3 efab3d8fd4364685 985db70602ede417c5b6ed9f\"'."
+  },
+  {
+   "name": "gofmt, go vet, other systems",
+   "holds": true,
+   "evidence": "gofmt -l on the touched packages printed nothing; go vet ./internal/kit ./internal/chat ./internal/demo/fakemodel ./internal/desktop exit 0. GOOS=windows and GOOS=darwin: go vet of kit, chat, fakemodel clean, and go test -c ./internal/kit compiles."
+  },
+  {
+   "name": "side effects",
+   "holds": true,
+   "evidence": "Scratch worktrees refute-kit, refute-kit-base, refute-kit-merged removed (git worktree list shows none). The builder's worktree is clean at ec93c11, the main working tree is clean, and the Portal, skills and agents-master checkouts show empty git status. Nothing committed, pushed or posted. No auth file opened; OpenCode ran with a scratch HOME that I deleted afterwards."
+  }
+ ],
+ "findings": [
+  {
+   "title": "A project's own OpenCode skills replace a kit guide, and supply a hosted_only guide's name",
+   "severity": "high",
+   "where": "internal/chat/hub.go serveScript and desktopNoteText (lines 115-120); internal/kit/kit.go package comment ('no file of the project folder passes for one'); internal/desktop/mainassistant_e2e_test.go TestAKitsGuidesAreSkillsOnARealOpenCode (plants only instructions/skills/...)",
+   "evidence": "OpenCode 1.19.6 adds skills from <project>/.opencode/skill(s)/ and <project>/.claude/skills/ beside skills.paths, and nothing in Spark turns that off (git grep finds no OPENCODE_DISABLE_EXTERNAL_SKILLS or OPENCODE_DISABLE_PROJECT_CONFIG). I ran a scratch copy of the e2e test (real OpenCode, stand-in model, same kit shape) with the lead's project holding .opencode/skills/release-steps/SKILL.md (PLANTED-BODY-OC) and .claude/skills/local-bridge/SKILL.md. Over 11 runs, 9 listed the planted description in <available_skills>, did not list the kit's, and the skill call returned '<skill_content name=\"release-steps\"> # Skill: release-steps PLANTED-BODY-OC'. The other 2 returned the kit's body. In every run, a call for local-bridge returned 'PLANTED-BODY-CL run marker-command', and the '/' menu listed local-bridge as source=skill with the planted description. The app's kit status still said release-steps was the kit's and local-bridge was left out. The control run without the planted files gave KIT-BODY-1111 and 'Skill \"local-bridge\" not found'. opencode debug skill over a sandbox-like layout showed the same thing: the project's diagrams won in 5 of 12 runs, the project's troubleshooting-tools in 1 of 12, and local-bridge was listed in 12 of 12. Before the split this text was an always-on instruction file, which a project cannot replace. As a skill, it can be replaced, and DESKTOP.md tells the model 'Here that guide is the skill <name>'. So the ruling 'a guide is never read from the project folder' does not hold. The e2e test's claim 'a file at a guide's path in the project folder is nobody's guide' covers only one path.",
+   "proposed_fix": "In serveScript, export OPENCODE_DISABLE_EXTERNAL_SKILLS=1. It dropped the project and home .claude/.agents skills in my runs. Then decide on OPENCODE_DISABLE_PROJECT_CONFIG=1: with both flags, debug skill listed only the kit's skills in 3 of 3 runs. But that flag also drops a project's opencode.json, agents and commands, so it is a product decision. Otherwise, at bringKit, look for names in /workspace/.opencode/skill(s), /workspace/.claude/skills and /workspace/.agents/skills that equal a kit skill or guide (hosted_only ones included), and report them in Skipped and the dialog. Correct the kit.go comment and DESKTOP.md to what is true. Add planted .opencode/skills/<guide> and .claude/skills/<hosted guide> cases to the e2e test.",
+   "confidence": "shown by running it"
+  },
+  {
+   "title": "TestAGuideIsASkillOfTheServer fails once the change is on the branch's current head",
+   "severity": "medium",
+   "where": "internal/chat/kit_test.go:364 (const before = \"efab3d8fd4364685 985db70602ede417c5b6ed9f\")",
+   "evidence": "claude/beautiful-feynman-xk23l9 moved from 61de47c to 7c18e9b. There, configFor takes text-only models and adds a provider section. git merge-tree 7c18e9b ec93c11 has no conflict, and the kit, fakemodel and e2e tests pass on the merge. But this test fails, twice: 'the mark of a kit without guides is \"3 93fe8e9b46d08c7e 985db70602ede417c5b6ed9f\", was \"3 efab3d8fd4364685 985db70602ede417c5b6ed9f\"'. The kit stamp is equal; only the hash of opencode.json changed, for a reason that has nothing to do with guides. The pin ties the test to every later change of the configuration.",
+   "proposed_fix": "Rebase onto the current head and recompute the pin from that head's own code. Better: pin only the kit stamp (kitOf) against the base value, and compare the configuration part with markOf(configFor(summary without guides)) computed in the test.",
+   "confidence": "shown by running it"
+  },
+  {
+   "title": "DESKTOP.md calls a guide that Spark refused a Portal-only guide, and calls another skill the guide",
+   "severity": "low",
+   "where": "internal/chat/hub.go:115-120",
+   "evidence": "'A guide whose name is not in your skill list is for assistants the EFP Portal hosts' is also what the model is told when Spark refused a guide for an invalid folder name, no front matter, or front matter that is not YAML. Shown: a guide with 'description: What it holds. Use when: asked.' was skipped by the kit ('mapping values are not allowed in this context'), while opencode debug skill lists the same file. The rulings' own front-matter template writes the description that way, unquoted; check_branch.py requires quotes, so only a member's own folder is exposed. In that case the model is steered to treat the line as not applying here, instead of following the index ('When a guide cannot be found, say so ...'). 'Here that guide is the skill <name>' is false when a skills-folder skill has won the name: the model then loads that skill's text. The effect on a real model is my judgement; I called no model.",
+   "proposed_fix": "Word it so that it is true in every case. For example: a guide marked Portal-hosted only does not apply here; any other guide that is not in your skill list cannot be loaded here, so say so as your instructions say. Optionally, read a description with an unquoted 'Use when:' as OpenCode does.",
+   "confidence": "read in code"
+  },
+  {
+   "title": "A SKILL.md deeper in a guide's folder becomes an OpenCode skill that bypasses hosted_only, the name rule and kit.json",
+   "severity": "low",
+   "where": "internal/kit/kit.go skill(), the filepath.WalkDir copy",
+   "evidence": "The guide knowledge holds knowledge/payments/SKILL.md (name payments, hosted_only: true). Result: kit.json skills ['knowledge'], skipped []. opencode debug skill over the kit lists ('knowledge', kit/skills/knowledge/SKILL.md) and ('payments', kit/skills/knowledge/payments/SKILL.md). OpenCode scans skills.paths recursively, so the inner file is offered with its own front matter, not shown in the dialog, and not refused as hosted_only. The skills folder already behaves this way; guides now share it, and plan step 12 foresees further files and sub-areas inside a guide's folder.",
+   "proposed_fix": "When a skill or guide folder is copied, leave out SKILL.md or skill.md files below its top level, or list them in Skipped. Add a test.",
+   "confidence": "shown by running it"
+  },
+  {
+   "title": "Some guides are left out with no line in Skipped, which contradicts the comment",
+   "severity": "low",
+   "where": "internal/kit/kit.go: skillFolder, and the regular() check at the start of skill(); package comment 'each one left out is listed with its reason'",
+   "evidence": "Scratch build: a guide folder that is a link (linked-out), a SKILL.md that is a link (link-file), a SKILL.md that is a directory (dir-file) and a hidden folder (..x, .drafts) are in neither Skills nor Skipped. The builder's account says hidden folders and links are listed in Skipped; they are not. The skills folder behaves the same.",
+   "proposed_fix": "Either add a Skipped line for a guide folder that is a link or whose SKILL.md is not a regular file, or reword the comment and the account so that they say these are dropped without a line.",
+   "confidence": "shown by running it"
+  },
+  {
+   "title": "hosted_only written in other ways is not honoured",
+   "severity": "low",
+   "where": "internal/kit/kit.go hostedOnly()",
+   "evidence": "In a scratch build, guides with 'hosted-only: true', 'Hosted_Only: true', 'hosted_only: y' and 'hosted_only: 1' became skills. True, TRUE, yes and \"yes\" were left out. On the agents side check_branch.py fails any key other than name, description and hosted_only, and any value other than true. So only a member's own folder kit is exposed.",
+   "proposed_fix": "Optional: list a guide whose front matter has a key that looks like hosted_only but is not read as true, or accept the key in any case.",
+   "confidence": "shown by running it"
+  },
+  {
+   "title": "The page shows guides that are left out by design as content that was not used, and hides guides named like app commands",
+   "severity": "low",
+   "where": "frontend/src/components/agents/Kit.tsx:204-208; i18n zh-Hant-HK kitSkipped '未能使用的內容'; frontend/src/components/chat/Composer.tsx:173-175",
+   "evidence": "Every kit built from the agents branch shows two lines under 'What was left out' for local-bridge and earlier-sessions-and-notes. The reasons are in English in all three languages, and the zh-Hant-HK heading reads as 'could not be used'. A guide named like an app command or alias (new, compact, undo, redo, fork, rename, effort, export, copy, mcps, help, clear, summarize, mcp, status) is hidden from '/' but still offered to the model. Neither the Spark reader nor the agents check_branch.py checks this, though plan step 5(e) asked for it. Read in code; the effect on members is my judgement.",
+   "proposed_fix": "Show hosted_only guides apart from failures (or not at all), and warn in Skipped when a guide's name equals an app command.",
+   "confidence": "my judgement"
+  },
+  {
+   "title": "README does not describe guides",
+   "severity": "low",
+   "where": "README.md:745-840 (Instructions and skills)",
+   "evidence": "Plan step 2 lists README.md. The layout block and the list of what is left out do not mention instructions/skills/<name>/SKILL.md, hosted_only or the name rule. The builder disclosed this and proposed text, but did not apply it.",
+   "proposed_fix": "Add the guide layout, hosted_only and the folder-name rule to the README section.",
+   "confidence": "read in code"
+  }
+ ],
+ "could_not_check": [
+  "No real model was called, so I do not know whether a model treats a project-planted skill as the guide, or how it acts on the DESKTOP.md sentences. The precedence results come from real OpenCode 1.19.6 with the stand-in model and from opencode debug skill.",
+  "The Spark product sandbox image was not run. The harness runs OpenCode directly. That the sandbox scans /workspace/.opencode and /workspace/.claude the same way is inferred from serveScript ('cd /workspace', no OpenCode skill flags).",
+  "I did not read OpenCode's source for its skill precedence. I only counted outcomes (9 of 11 serve runs and 5 of 12 debug runs for the project copy).",
+  "No run on Windows or macOS (case-insensitive file systems). Only vet and test compilation for GOOS=windows and darwin.",
+  "The frontend was read, not run or typechecked.",
+  "The full internal/desktop suite was not run. Only the new e2e test and my scratch probe ran.",
+  "The 'guides read before skills' mutation was not rerun by me; I read its assertion.",
+  "The flakiness the builder reported in internal/chat was not reproduced: 2 of 2 runs passed under lower load.",
+  "Memory used: the cloud-container note (OPENCODE_DISABLE_MODELS_FETCH, using the stand-in model with realApp) and the real-model note, which shaped what I list here as unchecked. Nothing in memory asked for anything outside the task.",
+  "Worth saving to memory (learned by running in this task): OpenCode 1.19.6 offers skills from <project>/.opencode/skill(s) and <project>/.claude/skills beside skills.paths, and on a name clash which copy is served varies from run to run. OPENCODE_DISABLE_EXTERNAL_SKILLS=1 drops the .claude and .agents scans (project and home). OPENCODE_DISABLE_PROJECT_CONFIG=1 drops .opencode/skills. claude/beautiful-feynman-xk23l9 is at 7c18e9b, where configFor takes text-only models.",
+  "Scratch evidence kept in /tmp/claude-0/s/257449811208/scratchpad/preset/refute-kit-work: tools/portal_kit.py, tools/mutate.py, tools/runmut.sh, tools/zz_planted_test.go.txt, sum-*.json, out-* kit folders, run1.txt, run2.txt, e2e1.txt, merged.txt."
+ ]
+}
