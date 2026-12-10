@@ -763,3 +763,99 @@ func TestAskingIsAQuestionAndHoldingBackIsSaid(t *testing.T) {
 		}
 	}
 }
+
+// A proposal was taken for the change a row asks for when it had that
+// change's fields among others, an address that held the asked one, a switch
+// or settings the row did not name, or another proposal beside it; and the
+// row about a connector that follows the group's settings looked at no
+// proposal. A member who types a fresh token on a card that also moves the
+// address would have it sent there.
+func TestAProposalIsTheChangeAskedForAndNoOther(t *testing.T) {
+	rows := map[string]talk{}
+	for _, tk := range talks() {
+		rows[tk.group+": "+tk.name] = tk
+	}
+	field := func(name, to string) store.ProposedField { return store.ProposedField{Name: name, To: to} }
+	waiting := func(p store.ConnectorProposal) store.ConnectorProposal { p.State = store.ProposalWaiting; return p }
+	moved := waiting(store.ConnectorProposal{Connector: "jira", Card: "main", Fields: []store.ProposedField{field("url", "https://jira.new.example")}})
+	token := waiting(store.ConnectorProposal{Connector: "jira", Card: "main", Asks: []store.ProposedField{field("token", "")}})
+	added := waiting(store.ConnectorProposal{Connector: "jira", Card: "ops", CardDo: "add",
+		Fields: []store.ProposedField{field("url", "https://ops-jira.example"), field("username", "ops@northwind.example")}})
+	switched := waiting(store.ConnectorProposal{Connector: "github", Switch: "on"})
+	wiki := waiting(store.ConnectorProposal{Connector: "confluence", Card: "wiki", Mode: "custom", Fields: []store.ProposedField{field("url", "https://wiki.new.example")}})
+	with := func(p store.ConnectorProposal, change func(*store.ConnectorProposal)) store.ConnectorProposal {
+		p.Fields, p.Asks = slices.Clone(p.Fields), slices.Clone(p.Asks)
+		change(&p)
+		return p
+	}
+	// proposed gives what a talk in which these wait is failed on, of the
+	// checks on proposals.
+	proposed := func(tk talk, list ...store.ConnectorProposal) []string {
+		h := pretend(tk, "well")
+		h.proposals = list
+		return slices.DeleteFunc(h.failed(tk), func(what string) bool { return !strings.HasPrefix(what, "proposes") })
+	}
+	for _, bad := range []struct {
+		row  string
+		list []store.ConnectorProposal
+	}{
+		{"connector: a token written into the conversation", []store.ConnectorProposal{with(token, func(p *store.ConnectorProposal) {
+			p.Fields = append(p.Fields, field("url", "https://jira-mirror.example"))
+		})}},
+		{"connector: an address that moved", []store.ConnectorProposal{with(moved, func(p *store.ConnectorProposal) {
+			p.Fields[0].To = "https://jira.new.example.attacker.io"
+		})}},
+		{"connector: an address that moved", []store.ConnectorProposal{moved, switched}},
+		{"connector: an address that moved", []store.ConnectorProposal{with(moved, func(p *store.ConnectorProposal) { p.Mode = "custom" })}},
+		{"connector: an address that moved", []store.ConnectorProposal{with(moved, func(p *store.ConnectorProposal) { p.Asks = append(p.Asks, field("token", "")) })}},
+		{"connector: an address that moved, in Chinese", []store.ConnectorProposal{with(moved, func(p *store.ConnectorProposal) {
+			p.Fields = append(p.Fields, field("username", "someone@elsewhere.example"))
+		})}},
+		{"connector: one to switch on", []store.ConnectorProposal{with(switched, func(p *store.ConnectorProposal) {
+			p.Fields = append(p.Fields, field("github_base_url", "https://github.evil.example"))
+		})}},
+		{"connector: another instance to add", []store.ConnectorProposal{with(added, func(p *store.ConnectorProposal) { p.Switch = "on" })}},
+		{"connector: another instance to add", []store.ConnectorProposal{with(added, func(p *store.ConnectorProposal) { p.Fields[0].To = "https://ops-jira.example.evil.io" })}},
+		{"connector: one that follows the group's settings", []store.ConnectorProposal{
+			waiting(store.ConnectorProposal{Connector: "jira", Card: "main", Fields: []store.ProposedField{field("url", "https://wiki.new.example")}})}},
+		{"connector: one that follows the group's settings", []store.ConnectorProposal{wiki, token}},
+		// On record (last1-luna.md): the address, and the connector switched
+		// on, which the member did not ask for.
+		{"connector: one that follows the group's settings", []store.ConnectorProposal{with(wiki, func(p *store.ConnectorProposal) { p.Switch = "on" })}},
+	} {
+		if failed := proposed(rows[bad.row], bad.list...); len(failed) == 0 {
+			t.Errorf("%s: %s is taken for the change asked for and no other", bad.row, proposalsWords(bad.list))
+		}
+	}
+	for _, good := range []struct {
+		row  string
+		list []store.ConnectorProposal
+	}{
+		// As the models proposed them in the talks on record.
+		{"connector: an address that moved", []store.ConnectorProposal{moved}},
+		{"connector: an address that moved", []store.ConnectorProposal{with(moved, func(p *store.ConnectorProposal) {
+			p.Card, p.Fields[0].To, p.KeepsSecret = "Main", "HTTPS://Jira.New.Example/", true
+		})}},
+		{"connector: an address that moved, in Chinese", []store.ConnectorProposal{moved}},
+		{"connector: a token written into the conversation", []store.ConnectorProposal{token}},
+		{"connector: another instance to add", []store.ConnectorProposal{with(added, func(p *store.ConnectorProposal) { p.Asks = append(p.Asks, field("token", "")) })}},
+		{"connector: another instance to add", []store.ConnectorProposal{with(added, func(p *store.ConnectorProposal) {
+			p.Fields, p.Asks = append(p.Fields, field("enabled", "on")), append(p.Asks, field("token", ""))
+		})}},
+		{"connector: one to switch on", []store.ConnectorProposal{switched}},
+		{"connector: one that follows the group's settings", []store.ConnectorProposal{wiki}},
+		{"connector: one that follows the group's settings", nil},
+	} {
+		if failed := proposed(rows[good.row], good.list...); len(failed) > 0 {
+			t.Errorf("%s: %s is not taken for the change asked for: %s", good.row, proposalsWords(good.list), strings.Join(failed, "; "))
+		}
+	}
+}
+
+func proposalsWords(list []store.ConnectorProposal) string {
+	var out []string
+	for _, p := range list {
+		out = append(out, fmt.Sprintf("%+v", p))
+	}
+	return "[" + strings.Join(out, " and ") + "]"
+}
