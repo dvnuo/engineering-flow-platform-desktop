@@ -546,12 +546,18 @@ signed in to with `<tool> --instance=<name> --json auth test`, and an AWS
 account with `aws-auth login --account=<name> --json`, which signs in and
 then asks AWS who that is (so a test of an account leaves the assistant
 signed in to it; the accounts are tested one at a time, whichever buttons
-are pressed). A connector that is one sign-in has one Test under its
+are pressed, and in turn with the assistants' own sign-ins: a test whose
+turn did not come in time says "Another test, or an assistant, was still
+signing in. Try this one again."). A connector that is one sign-in has one Test under its
 fields: `auth test` of `inspect-image`, `heet` and `mobile-auto`, and for
 GitHub `gh api user`, with the sign-in gh is given for that run alone.
 BrowserStack has none while its settings name no account, only the phones of
 this computer. The result says whom the service took the member for, or the
-tool's own reason and hint when it refused. The Portal's Connectors page
+tool's own reason and hint when it refused. The Test the member presses is
+always run, whatever sign-ins to AWS the assistants were refused (Tools on
+this PC, Signing in to AWS). One that fails is not held against them, and
+one that passes lets them sign in to that account again. The Portal's
+Connectors page
 tests from the Portal's network instead, which may reach places this PC does
 not, and the other way round. A test uses what is saved (the tool reads what
 the Portal last sent), runs while the connector is switched on here, and not
@@ -615,6 +621,69 @@ credentials (`tools\config\<connector>.yaml`, read-only) and the credentials
 in its environment, and only those of its own connector. AWS credentials and
 the kubeconfig that `aws-auth` writes are kept in `tools\aws` and
 `tools\kube`, apart from the member's own `~\.aws` and `~\.kube`.
+
+**Signing in to AWS** is done one at a time, and not again after the directory
+has rejected it. `aws-auth login` signs in to the company's directory with the
+connector's username and password and writes what AWS gives it to one
+credentials file and one config file (`tools\aws`). Two sign-ins at once would
+write the same files, and every sign-in the directory rejects is one more
+failed logon at the member's account there, of which enough lock it. So an
+assistant's `efp aws-auth login` waits for the turn that the Test of an
+account's card holds. It waits for as long as the call itself may take (30
+minutes) and no longer than the command that asked is there: one that did not
+get the turn is told that another sign-in was still running and that nothing
+was changed; one whose command was interrupted or is gone, or whose assistant
+was disconnected, ends at once. A sign-in runs with the connector's settings
+as they are when its turn comes.
+
+After a sign-in that aws-auth says was rejected, Spark does not run the next
+ones to that account, from any assistant. The model is told when it was
+rejected and what aws-auth said, that Spark has stopped so that more failed
+sign-ins do not lock the member's directory account, that nothing was changed,
+not to try again, and to send the member to the AWS connector under
+Connectors. Rejected means one thing: aws-auth's answer is not ok and its
+error code is `auth_failed`, which it gives, with exit code 0, whenever the
+program it signs in with (`adfs-assume`, `saml2aws`) ends with an error.
+aws-auth cannot tell a wrong password from a role the account does not have or
+a directory that could not be reached, so Spark takes every `auth_failed` for
+the password, which errs on the side of fewer sign-ins. What aws-auth does
+tell apart is held against nobody: `provider_missing`, `execution_failed`,
+`invalid_args`, an account it does not know, settings it cannot read, a crash,
+a sign-in that ran out of time or was stopped. The answer is read as JSON, as
+YAML and as the one line of the table form.
+
+One rejected account leaves the others free, since the trouble may be that
+account's own. Two accounts rejected one after the other, with none signed in
+to in between, are taken for the password, which is the same for every
+account: no account is signed in to then. `login --all` is not run while any
+account stands rejected; one that aws-auth itself stopped at the first account
+stops `login --all` alone and leaves each account free by its name. An account
+is the same account however it is asked for: by its name, its number or its
+profile, or as the default when none is named, as aws-auth finds it in the
+connector's settings.
+
+Spark signs in again once the member has changed the connector's settings (a
+field or the password), once a sign-in to the account has passed (the **Test**
+of its card; after a `login --all` that named no account, a Test of any
+account), and otherwise half an hour after the last rejection. Half an hour is
+three times what an app waits between two sign-ins, and a common time for a
+directory to forget failed logons after; how the member's directory is set is
+not Spark's to know. What Spark knows of rejected sign-ins is kept in memory:
+it starts afresh when Spark does.
+
+Only a sign-in is held back. `aws-auth status`, `account list`, `eks
+kubeconfig`, `auth login` (which stores a password and signs in to nothing),
+`login --dry-run` and `login --help` run as before. The arguments are read the
+way aws-auth reads them (the last of an option said twice counts, nothing
+after `--` is an option, and before the command the argument after an option
+that is not aws-auth's own is that option's value), and where the two could
+differ a call is taken for a sign-in. A login with a `--format` aws-auth does
+not know (it knows `table`, `json` and `yaml`) is not run: aws-auth would sign
+in first and fail on the format afterwards, with an answer that says nothing
+of the sign-in, so the model is told to run it again with `--json`. Each
+sign-in that was not run is a line in `tools.log` with exit code 126 and the
+reason. An app's `aws-auth login` takes no turn and is not held back: its own
+limit of one sign-in to an account in ten minutes stands.
 
 **GitHub** is the GitHub CLI, `gh`, which the Portal offers as it is
 published (its build is the Portal's administrator's to give). It reads no
@@ -1516,6 +1585,16 @@ and the member saves it. `efp connector`
 | `efp connector test <connector> [<card>]` | tries it from this computer with the settings last saved, as **Test** in the Connectors view does, and says who it signed in as, or why it did not |
 | `efp connector propose <connector> ...` | one change: `<field>=<value>` for a field, `--card <name>` for the fields of a card, `--add <name>` for a new card, `--remove <name>` to take one away, `--switch on\|off` for the switch on this computer, `--mode custom\|system` for the member's own settings or their group's again, and `--ask <field>` for a credential the member is to type |
 
+A test of an AWS account signs in to it, so `efp connector test aws` is a
+sign-in an assistant asked for, like its own `aws-auth login` (Tools on this
+PC, Signing in to AWS). It is not run while Spark has stopped signing in to
+the account, and the answer then says so in the same words; one that is
+rejected is held against the next sign-ins. With no card named the accounts
+are tried in their order, and Spark stops at the first that is rejected unless
+one before it signed in, as `aws-auth login --all` does: the answer names the
+accounts that were not tried and says to send the member to the connector.
+**Test** in the Connectors view is the member's and is always run.
+
 A proposal changes nothing. Spark shows it as a card in the main
 conversation (`frontend/src/components/connectors/Proposal.tsx`): what would
 change, from what to what, and a field to type in for each credential that
@@ -2145,6 +2224,39 @@ its own that has no window (a Windows pseudo console), so nobody has to run
 If lor still refuses, the New agent dialog shows the command to run in a
 terminal, and **Add** takes the sandbox over afterwards.
 
+A project folder is one assistant's. **New agent** and **Add** refuse a folder
+that another assistant already has, before a folder or a sandbox is made and
+before anything is written into the folder. The refusal names that assistant
+and its folder and says what to do: choose another folder, or remove that
+assistant first. After it the New agent dialog shows no command to run in a
+terminal, since a sandbox made that way would be refused by Add. Two
+assistants over one folder would share its `.spark`: each would answer the
+other's tool calls, so a call would run twice and as the wrong assistant, and
+each would write its commands and instructions over the other's.
+
+One folder is one folder however its path is written (`sameFolder` in
+`internal/desktop/agents.go`). For the part of a path that exists the system
+is asked (`os.SameFile`), and it sees through a separator at the end, a link
+or a junction, another case where case does not count, a short name, and the
+`\\?\` and UNC ways of writing a Windows path. What a path names below that
+part is not there yet, so those names are compared, without regard to case on
+Windows and on a Mac. This holds for a folder that is to be made and for the
+folder of an assistant that is not there now: it stays that assistant's, and a
+refused New agent does not make it. When not even the drive is there, the
+whole paths are compared as names.
+
+A folder inside another assistant's folder, or one that holds it, is not
+refused, so a repository can have one assistant and a package in it another.
+Each has a `.spark` of its own there, so no tool call is answered twice. What
+the two share is the member's files, as two conversations of one assistant do:
+both can change the same file and the same git checkout, and the outer
+assistant's sandbox sees the inner one's `.spark` among its files.
+
+Assistants that shared a folder before this check go on as they were. Nothing
+is refused when Spark starts, and each keeps its folder when it is added
+again; a third assistant is refused that folder. Spark does not point such a
+pair out.
+
 ## How it talks to OpenCode
 
 The host cannot reach ports inside a sandbox, so everything goes through
@@ -2364,6 +2476,26 @@ against a confirmation, the assistant kept to its own schedules, a run that
 replies in its conversation with the line under its prompt and one that
 starts its own once that conversation is deleted, and the demo assistant's
 shell command found as the conversation a proposal came from.
+The folder tests (`internal/desktop/agents_test.go`) run New agent and Add
+against the stand-in lor: a folder another assistant has is refused however
+its path is written (a separator at the end, through a folder and back out, a
+link), with no sandbox made, nothing written and no command offered; another
+folder is taken; an assistant is added again over its own folder; a removed
+assistant's folder is free again; a folder inside another's, or around it, is
+taken; a folder that is not there is refused by its name and not made, under
+the rule of Windows and under that of Linux on any system; and a drive that is
+not there, with the system's answer put aside for one that finds nothing.
+`sameFolder` and `folderHolder` are tried by themselves with the rule for case
+as a parameter. The sign-ins to AWS (`internal/hosttools/signin_test.go`,
+`signin_e2e_test.go`) run against a stand-in for aws-auth that answers as the
+real one does: sign-ins that take turns with each other and with a card's
+Test; one that waited and is told so; a rejected one after which the next is
+not run, from another assistant too; two accounts rejected and every account
+stopped; a changed password, a passing Test and half an hour each letting
+sign-ins through again; one account under its name, its number and as the
+default; `--all`; the ways of writing a login that are and are not a sign-in;
+and the main assistant's `efp connector test aws` refused and recorded as a
+sign-in.
 The main assistant's tests run against the stand-ins as well: only the main
 assistant has `efp assistant`, and gets and loses it with the mark, without a
 restart; an errand from the brief (with a file) to its outcome in the main
@@ -2990,6 +3122,23 @@ Windows in demo mode (`tools\smoke\connector-find-test.js`). Not tried: a
 real AWS sign-in through ADFS (the test is `aws-auth login`, which may take
 its minutes), a real BrowserStack account, a real GitHub Enterprise, a list
 of some hundred cards, a Mac.
+
+The turns of the sign-ins to AWS and the stop after a rejected one (0.54.0)
+ran in the Go tests, against a stand-in for aws-auth. The answers the tests
+read (JSON, YAML and the table's line, for one account and for `--all`) and
+the ways of writing a login were taken from the real aws-auth run with a
+program in `adfs-assume`'s place that failed. Not tried: a real directory and
+a real sign-in through ADFS, so how many failed logons lock an account there,
+and after how long it forgets them, is not known; the half hour and the stop
+at two accounts are judgements. What a model does on reading the refusal has
+not been measured with a model.
+
+One folder for one assistant (0.54.0) ran in the Go tests on Linux only. Not
+tried on Windows or on a Mac: a junction, a short name, a `\\?\` or UNC path
+to the folder, and a folder written in another case where the system takes
+both for one (all of these rest on `os.SameFile`); a drive that is not plugged
+in (the test puts the system's answer aside); and whether lor itself refuses a
+second sandbox over one folder.
 
 The apps' kit and `efp app check` (0.47.0) ran in the Go tests, the
 examples' node tests, a browser against a stand-in SDK (the hello example,
