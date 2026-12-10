@@ -24,11 +24,14 @@ export interface Api {
   PickLor(): Promise<string>;
   PickFolder(title: string, start: string): Promise<string>;
   ListAgents(): Promise<AgentList>;
-  /** An empty name is made of the folder's, as CreateAgent makes it. */
+  /**
+   * An empty name is the one CreateAgent made for the folder last, in the last minutes (lor may have made the sandbox
+   * before it failed), else one made of the folder's, as CreateAgent makes it.
+   */
   CreateCommand(name: string, workspace: string): Promise<string>;
   /**
    * An empty name is made of the folder's name (free of the names of assistants and sandboxes); title is the display
-   * name, and left empty it is the folder's name when that differs from the name made of it.
+   * name, and left empty it is the folder's name when that differs from the name made of it and nothing has it.
    */
   CreateAgent(name: string, workspace: string, title: string, kit: KitChoice): Promise<AgentView>;
   /** Why a source of instructions and skills cannot be used for a new agent; empty when it can. */

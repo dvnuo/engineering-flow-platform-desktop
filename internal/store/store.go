@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 
 	"engineering-flow-platform-spark/internal/schedule"
@@ -186,6 +187,26 @@ func (s *Store) PutAgent(agent Agent) error {
 	return s.write("agents.json", append(agents, agent))
 }
 
+// PutAgentChecked adds an agent as PutAgent does, unless check refuses: it
+// sees every agent as stored and may change the one to be added, and the
+// read, the check and the write are one step. It returns the agent as stored.
+func (s *Store) PutAgentChecked(agent Agent, check func(agent *Agent, all []Agent) error) (Agent, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	agents := []Agent{}
+	_ = s.read("agents.json", &agents)
+	if err := check(&agent, agents); err != nil {
+		return agent, err
+	}
+	for i := range agents {
+		if agents[i].Name == agent.Name {
+			agents[i] = agent
+			return agent, s.write("agents.json", agents)
+		}
+	}
+	return agent, s.write("agents.json", append(agents, agent))
+}
+
 // UpdateAgent changes one managed agent in place and returns it as stored.
 // The read and the write are one step, so two windows changing different
 // things of the same agent at once both keep their change. ok is false when
@@ -313,7 +334,32 @@ func (s *Store) RemoveSchedule(id string) error {
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 
 func cachePath(agent, name string) string {
-	return filepath.Join("cache", unsafeName.ReplaceAllString(agent, "_"), unsafeName.ReplaceAllString(name, "_")+".json")
+	return filepath.Join("cache", cacheName(agent), cacheName(name)+".json")
+}
+
+// cacheName is a name as a file or folder of the cache has it: what is not an
+// ASCII letter, a digit, - or _ becomes _, and a name Windows keeps for a
+// device, where nothing can be written, gets a ~ after it, which no other
+// name has.
+func cacheName(name string) string {
+	name = unsafeName.ReplaceAllString(name, "_")
+	if DeviceName(name) {
+		name += "~"
+	}
+	return name
+}
+
+// DeviceName says whether Windows keeps a name for a device, in any case: no
+// file or folder can be called so. CON, PRN, AUX, NUL, COM0 to COM9 and LPT0
+// to LPT9.
+func DeviceName(name string) bool {
+	switch name = strings.ToLower(name); {
+	case name == "con", name == "prn", name == "aux", name == "nul":
+		return true
+	case len(name) == 4 && (strings.HasPrefix(name, "com") || strings.HasPrefix(name, "lpt")):
+		return name[3] >= '0' && name[3] <= '9'
+	}
+	return false
 }
 
 // SaveCache keeps a copy of an agent's session list ("sessions") or of one

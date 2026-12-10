@@ -107,7 +107,7 @@ export function Header({ title, agent, session }: { title: string; agent?: Agent
         <>
           <div className={`pill ${agent.state}`} title={agent.state === 'error' ? agent.detail : `${whoIs(agent)}\n${agent.workspace}`}>
             <span className={`dot ${agent.state}`} />
-            <span className="pill-name">{shownName(agent)}</span>
+            <span className="pill-name" data-agent={agent.name}>{shownName(agent)}</span>
             <span className="pill-state">{t(stateLabel(agent))}</span>
           </div>
           {(agent.state === 'stopped' || agent.state === 'error') && agent.sandbox !== 'missing' && (

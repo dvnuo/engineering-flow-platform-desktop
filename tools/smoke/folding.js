@@ -38,7 +38,7 @@
     if (!step) {
       click(/演示|示範|demo/i);
       await until('the agent to connect', () => one('.pill.ready'));
-      const agent = one('.agent.selected .agent-name').innerText.trim();
+      const agent = one('.agent.selected').dataset.agent; // its fixed name: the row shows its display name
       const before = rows().length;
       for (let n = 0; n < 22; n++) await window.go.desktop.App.CreateSession(agent);
       await until('22 more conversations listed', () => (rows().length >= 20 && more()) || rows().length === before + 22);

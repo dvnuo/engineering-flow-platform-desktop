@@ -116,7 +116,8 @@ export async function addAgent(view: AgentView) {
 export async function setAgentTitle(name: string, title: string): Promise<string> {
   try {
     const view = await api.SetAgentTitle(name, title);
-    choose(name, { title: view.title });
+    // The ones it had before too: no new assistant is named so (names.ts).
+    choose(name, { title: view.title, titles: view.titles });
     return '';
   } catch (e) {
     return errorText(e);

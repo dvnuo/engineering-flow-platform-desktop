@@ -312,10 +312,15 @@ func TestEfpAssistantTakesADisplayName(t *testing.T) {
 }
 
 func TestWhichAssistantAWordMeans(t *testing.T) {
-	agents := []store.Agent{{Name: "hand", Title: "Ops"}, {Name: "ops"}, {Name: "Web"}, {Name: "web"}, {Name: "Docs"}}
+	agents := []store.Agent{{Name: "hand", Title: "Ops", Titles: []string{"Billing"}}, {Name: "ops"}, {Name: "Web"}, {Name: "web"}, {Name: "Docs"}, {Name: "billing"}}
 	for word, want := range map[string]string{
 		"hand": "hand", " hand ": "hand", "ops": "ops", "OPS": "hand", " ops ": "ops",
 		"Web": "Web", "web": "web", "WEB": "", "docs": "Docs", "": "", "nobody": "",
+		// What hand was called before is not billing's name in other case:
+		// notCalled says what hand is called now. Its exact name is billing's.
+		"billing": "billing", "BILLING": "", "ｂｉｌｌｉｎｇ": "",
+		// What nameKey puts aside: width, a character that shows nothing.
+		"ｏｐｓ": "hand", "O\u200bps": "hand",
 	} {
 		got, ok := assistantCalled(agents, word)
 		if (want == "") == ok || got.Name != want {
@@ -348,6 +353,30 @@ func TestANameIsMadeOfTheFolder(t *testing.T) {
 		{"Billing", []string{"billing"}, "Billing-2"},
 		{"billing", []string{"BILLING-2", "Billing"}, "billing-3"},
 		{"账单", []string{"assistant"}, "assistant-2"},
+		// A display name in other width, or with a character that shows
+		// nothing, is the name it looks like.
+		{"ops", []string{"ｏｐｓ"}, "ops-2"},
+		{"ops", []string{"o\u200bps", "OPS-2"}, "ops-3"},
+		// Names Windows keeps for a device, in any case, which no folder of
+		// the cache can have, and the word lor runs its agent by.
+		{"CON", nil, "CON-2"},
+		{"nul", nil, "nul-2"},
+		{"Aux", nil, "Aux-2"},
+		{"prn", nil, "prn-2"},
+		{"com1", nil, "com1-2"},
+		{"COM0", nil, "COM0-2"},
+		{"lpt9", nil, "lpt9-2"},
+		{"COM1调试", nil, "COM1-2"},
+		{"aux 资料", nil, "aux-2"},
+		{"nul.报表", nil, "nul-2"},
+		{"con", []string{"con-2"}, "con-3"},
+		{"opencode", nil, "opencode-2"},
+		{"OpenCode", nil, "OpenCode-2"},
+		// Only the very names.
+		{"com10", nil, "com10"},
+		{"con-1", nil, "con-1"},
+		{"console", nil, "console"},
+		{"opencode-billing", nil, "opencode-billing"},
 	} {
 		got, err := nameFromFolder(c.folder, c.taken)
 		if err != nil || got != c.want {
@@ -355,6 +384,9 @@ func TestANameIsMadeOfTheFolder(t *testing.T) {
 		}
 		if !lorica.ValidName(got) {
 			t.Errorf("%q made %q, which lor does not take", c.folder, got)
+		}
+		if store.DeviceName(got) {
+			t.Errorf("%q made %q, which Windows keeps for a device", c.folder, got)
 		}
 	}
 	taken := []string{"x"}
@@ -388,7 +420,9 @@ func TestANewAssistantIsNamedAfterItsFolder(t *testing.T) {
 	}
 
 	for _, c := range []struct{ folder, title, name, shown string }{
-		{"billing", "", "billing-2", "billing"},
+		// The folder's name is a sandbox's that Spark does not manage: not
+		// shown, or two rows would look alike.
+		{"billing", "", "billing-2", ""},
 		// The folder's name is another assistant's name, or what it is shown as: not shown.
 		{"payments", "", "payments-2", ""},
 		{"ledger", "", "ledger-2", ""},
@@ -439,5 +473,420 @@ func TestANewAssistantIsNamedAfterItsFolder(t *testing.T) {
 	// The command for a terminal names the sandbox as Spark would.
 	if command := a.CreateCommand("", filepath.Join(root, "more", "billing")); !strings.Contains(command, "--name billing-3") {
 		t.Fatalf("the command for a terminal: %q", command)
+	}
+}
+
+// shownTwice says which shown name, as nameKey compares them, two of Spark's
+// assistants have; "" when none.
+func shownTwice(a *App) string {
+	seen := map[string]bool{}
+	for _, agent := range a.data().Agents() {
+		key := nameKey(shownName(agent))
+		if seen[key] {
+			return shownName(agent)
+		}
+		seen[key] = true
+	}
+	return ""
+}
+
+// A sandbox lor lists that Spark does not manage is a row of the list too: a
+// new assistant is not shown by its name, an assistant is not renamed to it,
+// and it is not added while another assistant is shown by its name. Made
+// again over a folder whose sandbox was kept, an assistant is not shown as
+// the one it replaces.
+func TestNoTwoRowsAreShownByOneName(t *testing.T) {
+	a, root := folderApp(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	elsewhere := filepath.Join(root, "elsewhere")
+	if err := os.MkdirAll(elsewhere, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.lor().Create(ctx, lorica.CreateOptions{Name: "billing", Workspace: elsewhere}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Made over a folder named as that sandbox: named and shown otherwise.
+	view, err := a.CreateAgent("", filepath.Join(root, "billing"), "", store.KitChoice{})
+	if err != nil || view.Name != "billing-2" || view.Title != "" {
+		t.Fatalf("made beside the sandbox billing: %+v, %v", view, err)
+	}
+	if got := stored(t, a, "billing-2"); got.Title != "" {
+		t.Fatalf("kept as %+v", got)
+	}
+	// Renamed to that sandbox's name, in any case: refused.
+	for _, title := range []string{"billing", "BILLING", " Billing "} {
+		if _, err := a.SetAgentTitle("billing-2", title); err == nil || !strings.Contains(err.Error(), `there is a sandbox named "billing" that Spark does not manage`) {
+			t.Errorf("renamed to %q beside the sandbox billing: %v", title, err)
+		}
+	}
+	// A display name typed when it is made: refused too, before anything is made.
+	if _, err := a.CreateAgent("", filepath.Join(root, "invoices"), "Billing", store.KitChoice{}); err == nil {
+		t.Error("made shown as the sandbox billing")
+	}
+	if _, err := os.Stat(filepath.Join(root, "invoices")); err == nil {
+		t.Error("the refused assistant's folder was made")
+	}
+
+	// Removed with its sandbox kept, as the remove dialog has it, and made
+	// again over the same folder: the new one has a number and is not shown
+	// as the sandbox left behind, which stays as it was.
+	docs := filepath.Join(root, "docs")
+	if _, err := a.CreateAgent("", docs, "", store.KitChoice{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.RemoveAgent("docs", false); err != nil {
+		t.Fatal(err)
+	}
+	view, err = a.CreateAgent("", docs, "", store.KitChoice{})
+	if err != nil || view.Name != "docs-2" || view.Title != "" {
+		t.Fatalf("made again over its folder: %+v, %v", view, err)
+	}
+	if names := sandboxes(t, a); !strings.Contains(" "+names+" ", " docs ") {
+		t.Fatalf("the sandbox that was kept is gone: %s", names)
+	}
+
+	// Added while another assistant is shown by that sandbox's name: refused.
+	// That one was shown so before the sandbox was there, and lor cannot
+	// name a sandbox otherwise.
+	if _, _, err := a.data().UpdateAgent("docs-2", func(x *store.Agent) { x.Title = "Scratch" }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.lor().Create(ctx, lorica.CreateOptions{Name: "scratch", Workspace: elsewhere}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.AdoptAgent("scratch", elsewhere); err == nil || !strings.Contains(err.Error(), `another assistant is shown as "Scratch"`) {
+		t.Fatalf("added while another is shown by its name: %v", err)
+	}
+	if _, managed := a.data().Agent("scratch"); managed {
+		t.Fatal("the refused sandbox is in the list")
+	}
+	if twice := shownTwice(a); twice != "" {
+		t.Fatalf("two assistants are shown as %q", twice)
+	}
+	// The sandbox billing is still free to be added.
+	if _, err := a.AdoptAgent("billing", elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	if twice := shownTwice(a); twice != "" {
+		t.Fatalf("two assistants are shown as %q", twice)
+	}
+}
+
+// When lor cannot list the sandboxes, a display name is checked against
+// Spark's assistants only: a rename does not wait on lor.
+func TestARenameGoesOnWhenLorCannotList(t *testing.T) {
+	a, root := folderApp(t)
+	if err := a.data().PutAgent(store.Agent{Name: "hand", Workspace: filepath.Join(root, "hand")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.main.SaveSettings(store.Settings{LorPath: filepath.Join(root, "no-lor.exe")}); err != nil {
+		t.Fatal(err)
+	}
+	if view, err := a.SetAgentTitle("hand", "scratch"); err != nil || view.Title != "scratch" {
+		t.Fatalf("renamed while lor cannot list: %+v, %v", view, err)
+	}
+}
+
+// When lor cannot list the sandboxes no name is made, as it may be a
+// sandbox's, and the member is told that trying again usually works.
+func TestNoNameIsMadeWhenLorCannotList(t *testing.T) {
+	a, root := folderApp(t)
+	if err := a.main.SaveSettings(store.Settings{LorPath: filepath.Join(root, "no-lor.exe")}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := a.CreateAgent("", filepath.Join(root, "billing"), "", store.KitChoice{})
+	if err == nil {
+		t.Fatal("a name was made without the list of sandboxes")
+	}
+	for _, want := range []string{"Spark could not list the sandboxes", "trying again usually works"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not say %q: %v", want, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "billing")); err == nil {
+		t.Error("the folder was made")
+	}
+}
+
+// A display name is trimmed of spaces before it is compared with the name:
+// a folder whose name has a space before it gives the name as it is, and no
+// display name.
+func TestAFolderNamedWithSpacesGivesNoDisplayName(t *testing.T) {
+	a, root := folderApp(t)
+	view, err := a.CreateAgent("", filepath.Join(root, " billing"), "", store.KitChoice{})
+	if err != nil || view.Name != "billing" || view.Title != "" {
+		t.Fatalf("made %+v, %v", view, err)
+	}
+	if got := stored(t, a, "billing"); got.Title != "" {
+		t.Fatalf("kept as %+v", got)
+	}
+}
+
+// After a Create that failed, the command for a terminal names the sandbox
+// as that Create named it: lor may have made it before it failed, and then
+// the next free name would be a second sandbox over the folder.
+func TestACommandAfterAFailedCreateNamesWhatWasMade(t *testing.T) {
+	a, root := folderApp(t)
+	billing := filepath.Join(root, "billing")
+	t.Setenv("MOCKLOR_RUN_FAILS", "1") // a lor that makes the sandbox and then fails
+	if _, err := a.CreateAgent("", billing, "", store.KitChoice{}); err == nil {
+		t.Fatal("the stand-in did not fail")
+	}
+	if names := sandboxes(t, a); !strings.Contains(" "+names+" ", " billing ") {
+		t.Fatalf("the stand-in made no sandbox: %s", names)
+	}
+	command := a.CreateCommand("", billing)
+	if !strings.Contains(command, "--name billing") || strings.Contains(command, "billing-2") {
+		t.Fatalf("the command after the failure: %q", command)
+	}
+	// Another folder is named as ever.
+	if command := a.CreateCommand("", filepath.Join(root, "more", "billing")); !strings.Contains(command, "--name billing-2") {
+		t.Fatalf("the command for another folder: %q", command)
+	}
+	// Once that sandbox is an assistant, the folder is named anew.
+	t.Setenv("MOCKLOR_RUN_FAILS", "")
+	if _, err := a.AdoptAgent("billing", billing); err != nil {
+		t.Fatal(err)
+	}
+	if command := a.CreateCommand("", billing); command != "" {
+		t.Fatalf("a command for a folder an assistant has: %q", command)
+	}
+}
+
+// What shows nothing, and what looks like another assistant's name, is no
+// display name.
+func TestInvisibleAndLookAlikeDisplayNames(t *testing.T) {
+	a := titleApp(t)
+	for _, title := range []string{
+		"ops\u200b",       // a zero-width space
+		"\u200b",          // nothing but one
+		"o\u200dps",       // a zero-width joiner
+		"\u2060",          // a word joiner
+		"\ufeffops",       // a byte order mark, which JavaScript trims and Go does not
+		"\u00adops",       // a soft hyphen
+		"\u202eops",       // a mark of direction
+		"ｏｐｓ",             // ops in full width
+		"ＯＰＳ",             // and in upper case
+		"ops\u3164",       // a Hangul filler after it
+		"\u3164",          // nothing but one
+		"\u2800",          // a blank of Braille
+		"ops\ufe0f",       // a variant mark after it
+		"\u0301",          // an accent on nothing
+		"ｌｅａｄ",            // another assistant's name in full width
+		"\u3000ops\u3000", // ideographic spaces around it are trimmed
+	} {
+		if _, err := a.SetAgentTitle("hand", title); err == nil {
+			t.Errorf("hand may be shown as %q beside ops and lead", title)
+		}
+	}
+	if got := stored(t, a, "hand"); got.Title != "" {
+		t.Fatalf("a refusal changed what was kept: %+v", got)
+	}
+	// é as one character, and as e with an accent: one name.
+	if _, err := a.SetAgentTitle("ops", "Café"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.SetAgentTitle("hand", "CAFE\u0301"); err == nil {
+		t.Error("hand shown as café written otherwise beside ops shown as café")
+	}
+	// What is allowed: full-width letters of a name nobody has, an emoji with
+	// its variant mark, Chinese.
+	for _, title := range []string{"ｈｅｌｐ", "❤️ Team", "账单助手"} {
+		if view, err := a.SetAgentTitle("hand", title); err != nil || view.Title != title {
+			t.Errorf("%q: %+v, %v", title, view, err)
+		}
+	}
+}
+
+// The page compares names by the same key (nameKey in names.ts); the same
+// table is in tools/smoke/names.test.mjs.
+func TestNamesAreComparedAsThePageComparesThem(t *testing.T) {
+	for in, want := range map[string]string{
+		"Billing":         "billing",
+		"ｏｐｓ":             "ops",
+		"ＯＰＳ":             "ops",
+		"Cafe\u0301":      "café",
+		"o\u200bp\u2060s": "ops",
+		"ops\u3164\ufe0f": "ops",
+		"İstanbul":        "istanbul",
+		"ΣΑΣ":             "σασ",
+		"ﬁle①":            "file1",
+		"账单 助手":           "账单 助手",
+		"\ufeffops\u00ad": "ops",
+	} {
+		if got := nameKey(in); got != want {
+			t.Errorf("nameKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// What the member calls an assistant is their words, and the model reads them
+// between “ and ”: a quote or a backtick in them does not end the quote or
+// start code.
+func TestADisplayNameIsQuotedForTheModel(t *testing.T) {
+	a, lead, _ := mainApp(t)
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	connected(t, a, "lead")
+	if _, err := a.SetAgentTitle("hand", "Bills” `run` “x"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.SetAgentTitle("lead", "Boss” “y"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(lead, chat.FolderName, hosttools.ToolsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	note := string(data)
+	for _, want := range []string{"- `hand` (the member calls it “Bills' 'run' 'x”)", "The member calls you “Boss' 'y”."} {
+		if !strings.Contains(note, want) {
+			t.Errorf("the note does not say %q:\n%s", want, note)
+		}
+	}
+	out, _, _ := runAssistant(t, a, "lead", "", "list")
+	if !strings.Contains(out, "hand (the member calls it “Bills' 'run' 'x”)") {
+		t.Errorf("efp assistant list says:\n%s", out)
+	}
+	// Called so before: the refusal quotes both as safely.
+	if _, err := a.SetAgentTitle("hand", "Now “z”"); err != nil {
+		t.Fatal(err)
+	}
+	_, errs, code := runAssistant(t, a, "lead", "", "send", "Bills” `run` “x", "Do it")
+	if code == 0 || !strings.Contains(errs, "“Bills' 'run' 'x” is what the member called the assistant hand before; they call it “Now 'z'” now.") {
+		t.Errorf("the refusal of a former display name: %d %s", code, errs)
+	}
+	_, errs, _ = runAssistant(t, a, "lead", "", "send", "nobody", "Do it")
+	if !strings.Contains(errs, "hand (the member calls it “Now 'z'”)") {
+		t.Errorf("the refusal of an unknown one: %s", errs)
+	}
+}
+
+// A new assistant is not named as another was shown before: a model told
+// that name would be sent to the new one without a word.
+func TestANewAssistantIsNotNamedAsAnotherWasShown(t *testing.T) {
+	a, root := folderApp(t)
+	if err := a.data().PutAgent(store.Agent{Name: "hand", Workspace: filepath.Join(root, "hand")}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.SetAgentTitle("hand", "Ops"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.SetAgentTitle("hand", "Bills"); err != nil {
+		t.Fatal(err)
+	}
+	// Nor shown so: the folder's name is what hand was called before.
+	view, err := a.CreateAgent("", filepath.Join(root, "ops"), "", store.KitChoice{})
+	if err != nil || view.Name != "ops-2" || view.Title != "" {
+		t.Fatalf("made %+v, %v", view, err)
+	}
+	if _, ok := assistantCalled(a.data().Agents(), "Ops"); ok {
+		t.Fatal("what hand was called before means an assistant")
+	}
+	if err := notCalled(a.data().Agents(), "", "Ops"); !strings.Contains(err.Error(), "is what the member called the assistant hand before") {
+		t.Fatalf("the refusal: %v", err)
+	}
+}
+
+// The main assistant's conversation follows renames made while it was not
+// connected, once it is connected, and the next rename after that.
+func TestTheMainConversationFollowsARenameMadeWhileItWasAway(t *testing.T) {
+	a, _, _ := mainApp(t)
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	h := connected(t, a, "lead")
+	if _, err := a.CreateSession("lead"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.SetAgentTitle("lead", "Alpha"); err != nil {
+		t.Fatal(err)
+	}
+	titleOf := func() string {
+		t.Helper()
+		list, err := a.ListSessions("lead")
+		if err != nil || len(list.Sessions) != 1 {
+			t.Fatalf("its conversations: %+v, %v", list.Sessions, err)
+		}
+		return list.Sessions[0].Title
+	}
+	if got := titleOf(); got != "Alpha" {
+		t.Fatalf("its conversation is called %q", got)
+	}
+	// Twice while it is not connected: the conversation still has the
+	// display name before the two.
+	h.Disconnect()
+	for _, title := range []string{"Beta", "Gamma"} {
+		if _, err := a.SetAgentTitle("lead", title); err != nil {
+			t.Fatal(err)
+		}
+	}
+	connected(t, a, "lead")
+	deadline := time.Now().Add(30 * time.Second)
+	for titleOf() != "Gamma" && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if got := titleOf(); got != "Gamma" {
+		t.Fatalf("connected again, its conversation is called %q", got)
+	}
+	if _, err := a.SetAgentTitle("lead", "Delta"); err != nil {
+		t.Fatal(err)
+	}
+	if got := titleOf(); got != "Delta" {
+		t.Fatalf("renamed while connected, its conversation is called %q", got)
+	}
+}
+
+// Making a sandbox takes minutes. A display name given to another assistant
+// meanwhile, in another window, is not shown by two: the new assistant is
+// checked as it is written down, and shown by its name.
+func TestADisplayNameGivenWhileAnAssistantIsMadeIsNotShownTwice(t *testing.T) {
+	a, root := folderApp(t)
+	if err := a.data().PutAgent(store.Agent{Name: "other", Workspace: filepath.Join(root, "other")}); err != nil {
+		t.Fatal(err)
+	}
+	was := sandboxMade
+	t.Cleanup(func() { sandboxMade = was })
+	meanwhile := map[string]string{"assistant": "账单", "typed": "Ledger"}
+	sandboxMade = func(name string) {
+		if title, ok := meanwhile[name]; ok {
+			if _, err := a.SetAgentTitle("other", title); err != nil {
+				t.Errorf("the rename meanwhile: %v", err)
+			}
+			return
+		}
+		// A rename made before lor listed the new sandbox, which
+		// SetAgentTitle would refuse once it does.
+		if _, _, err := a.data().UpdateAgent("other", func(x *store.Agent) { x.Title = strings.ToUpper(name) }); err != nil {
+			t.Error(err)
+		}
+	}
+	// Shown by the folder's name, which the other one is given meanwhile.
+	view, err := a.CreateAgent("", filepath.Join(root, "账单"), "", store.KitChoice{})
+	if err != nil || view.Name != "assistant" || view.Title != "" {
+		t.Fatalf("made %+v, %v", view, err)
+	}
+	if twice := shownTwice(a); twice != "" {
+		t.Fatalf("two assistants are shown as %q", twice)
+	}
+	// A display name typed, which the other one is given meanwhile.
+	view, err = a.CreateAgent("typed", filepath.Join(root, "typed"), "Ledger", store.KitChoice{})
+	if err != nil || view.Title != "" {
+		t.Fatalf("made %+v, %v", view, err)
+	}
+	if twice := shownTwice(a); twice != "" {
+		t.Fatalf("two assistants are shown as %q", twice)
+	}
+	// The name itself, which the other one is shown as meanwhile: not added,
+	// and the member is told how to add it.
+	_, err = a.CreateAgent("late", filepath.Join(root, "late"), "", store.KitChoice{})
+	if err == nil || !strings.Contains(err.Error(), "the sandbox late was made but not added") {
+		t.Fatalf("made while another is shown by its name: %v", err)
+	}
+	if _, managed := a.data().Agent("late"); managed {
+		t.Fatal("added while another is shown by its name")
 	}
 }

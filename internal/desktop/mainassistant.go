@@ -274,7 +274,7 @@ func (a *App) mainNote(name string) string {
 // not its name (titles.go); "" when it is.
 func (a *App) calledYou(name string) string {
 	if agent, ok := a.data().Agent(name); ok && agent.Title != "" {
-		return "\nThe member calls you “" + agent.Title + "”.\n"
+		return "\nThe member calls you “" + modelQuote.Replace(agent.Title) + "”.\n"
 	}
 	return ""
 }
@@ -304,7 +304,7 @@ func (a *App) mainRoster(main string) string {
 		n++
 		fmt.Fprintf(&b, "- `%s`%s, for the project folder %s", agent.Name, calledNote(agent), agent.Workspace)
 		if about := projectAbout(agent.Workspace); about != "" {
-			fmt.Fprintf(&b, " (its README begins “%s”)", strings.NewReplacer("`", "'", "”", "'", "“", "'").Replace(about))
+			fmt.Fprintf(&b, " (its README begins “%s”)", modelQuote.Replace(about))
 		}
 		b.WriteString("\n")
 	}

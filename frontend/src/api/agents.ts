@@ -14,6 +14,8 @@ export interface AgentView {
   name: string;
   /** What the member calls it, shown in place of the name; empty when it is shown by its name. */
   title: string;
+  /** The display names it had before, the latest first; missing for none. No new assistant is named so. */
+  titles?: string[];
   workspace: string;
   model: string;
   /** The thinking level picked, an OpenCode variant name such as high; empty for the model's default. */

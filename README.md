@@ -1295,8 +1295,9 @@ the dialog asks whether that one goes on or a new one starts. Its other
 conversations stay in its sandbox, not listed, and are listed again when it
 is no longer the main assistant. The conversation is named after the
 assistant as the member calls it, and renamed with it while it still has
-the name Spark gave it; the main assistant is not in the list of the
-Assistants view.
+a name Spark gave it (the assistant's name or one of its last five display
+names); a rename made while the main assistant is not connected is made when
+it connects. The main assistant is not in the list of the Assistants view.
 
 **Handing work over.** The main assistant has one command the others do not
 have, `efp assistant` (`internal/desktop/errands.go`; one of Spark's own, as
@@ -1546,11 +1547,14 @@ assistant list` say once that the member may call an assistant by either
 name and that commands take the first, that a name of the member's that is
 neither is written as they said it, and that when Spark refuses it the
 member is told so and asked which one they mean, not given the closest one;
-the note also tells the main assistant what the member calls it. `efp
-assistant send` takes a display name too, exactly, case aside; a former one
-is refused with the assistant's name and what the member calls it now, and
-a name that is neither with the list of assistants and the same advice: to
-tell the member and ask. Spark writes
+the note also tells the main assistant what the member calls it. In both,
+quotes and backticks in a display name are written as `'`, as in a README's
+first line. `efp assistant send` takes a display name too, as the member's
+names are compared (see "Names" under "Creating and starting sandboxes"); a
+former one is refused with the assistant's name and what the member calls it
+now, also when it is another assistant's name in other case, and a name that
+is neither with the list of assistants and the same advice: to tell the
+member and ask. Spark writes
 the note again when an assistant is made, adopted, renamed or removed and
 when a note is kept or forgotten; a README that changed is read the next time it
 does. OpenCode reads that file again on
@@ -2375,22 +2379,53 @@ the project folder's name (`nameFromFolder` in `internal/desktop/agents.go`):
 ASCII letters, digits, `-` and `_` are kept, each run of anything else
 becomes one `-`, a `-` at either end is dropped, and what is left is cut to
 60 characters; a folder's name with none of them gives `assistant`. When an
-assistant of Spark's has that name or display name, or a sandbox that `lor
-ls` lists has that name, case aside, it gets `-2`, `-3` and so on. The dialog shows the name under its
-fields as the page works it out, without the number.
+assistant of Spark's has that name, its display name or one of its last five
+display names, or a sandbox that `lor ls` lists has that name, as names are
+compared (below), it gets `-2`, `-3` and so on; so does a name Windows keeps
+for a device (`CON`, `PRN`, `AUX`, `NUL`, `COM0` to `COM9`, `LPT0` to
+`LPT9`, in any case), which no folder can have, and `opencode`, the word
+`lor run` takes for its agent. Spark's copy of an assistant's conversations
+is kept in a folder named after it, with a `~` after a device's name for a
+sandbox added under one. When `lor ls` fails, no name is made, as it could
+be a sandbox's: the dialog says that Spark could not list the sandboxes and
+that trying again usually works.
+
+The dialog shows the name under its fields as the page works it out from
+the list it has (`newName` in `frontend/src/names.ts`, read again as the
+dialog opens), number included. When the number is there because a sandbox
+Spark does not manage has the plain name, as after an assistant was removed
+with its sandbox kept, the dialog says so under the name: if that sandbox is
+this folder's, **Add** takes it over; Create makes a new one with the number.
+After a Create that failed, the command the dialog shows names the sandbox
+as that Create named it (Spark keeps the name for ten minutes): lor may have
+made it before it failed, and then it is in the list to be added.
 
 The display name is what the member calls it, and the page shows it in the
 assistant's place everywhere: the list, the conversation, pickers, cards,
 notices and dialogs. Where which assistant it is matters (its dialogs, a
 row's tooltip) the name is beside it in muted text. **Rename…** in the
 assistant's menu changes it; cleared, the assistant is shown by its name
-again. A display name is one line of at most 64 characters, and not another
-assistant's name or display name, case aside; the assistant's own name as a
-display name is no display name. Spark keeps the last five it had
-(`titles` in `agents.json`) to tell the main assistant who is meant when it
-writes one of them. Left empty when the assistant is made, the display name is
-the folder's name if that differs from the name made of it, so a folder
-called `账单 v2` gives the name `v2`, shown as "账单 v2".
+again. A display name is one line of at most 64 characters, with a letter,
+a digit or a sign that shows and without a character that shows nothing (a
+Unicode format character: a zero-width space or joiner, a mark of
+direction, a soft hyphen, a byte order mark). It is not another assistant's
+name or display name, nor the name of a sandbox `lor ls` lists (when `lor
+ls` fails, only the assistants are asked). Names are compared after NFKC,
+without the characters that show nothing (and Hangul and Braille fillers
+and variant marks), in lower case (`nameKey` in `internal/desktop/titles.go`
+and in `names.ts`): `ｏｐｓ` is `ops`, and `é` written as one character is
+`é` written as two. The assistant's own name as a display name is no
+display name. Spark keeps the last five it had (`titles` in `agents.json`)
+to tell the main assistant who is meant when it writes one of them. Left
+empty when the assistant is made, the display name is the folder's name,
+trimmed, if that differs from the name made of it, no assistant or sandbox
+has it and no assistant was shown so before, so a folder called `账单 v2`
+gives the name `v2`, shown as "账单 v2", and a folder `billing` beside a
+sandbox `billing` gives `billing-2`, shown by that name. The check of a new assistant's names and
+the writing of it are one step: a display name another window gives another
+assistant while the sandbox is made is not kept, and the new assistant is
+shown by its name. **Add** refuses a sandbox named as another assistant is
+shown.
 
 A project folder is one assistant's. **New agent** and **Add** refuse a folder
 that another assistant already has, before a folder or a sandbox is made and
@@ -2673,6 +2708,25 @@ with the assistant's current names and an unknown one with the list. A name
 is made of a folder's name by the rule under "Creating and starting
 sandboxes", with a number when an assistant or a sandbox has it, and an
 assistant made so is shown by its folder's name when the two differ.
+Further: no two rows are shown by one name (a sandbox Spark does not manage
+counts: a new assistant is not shown by its name, an assistant is not
+renamed to it, Add refuses a sandbox named as another is shown, and one made
+again over a folder whose sandbox was kept gets a number and no display
+name); a rename goes on, checked against the assistants only, when lor
+cannot list; no name is made when it cannot, and the member is told to try
+again; a folder with a space before its name gives no display name; after a
+Create that failed once lor had made the sandbox (the stand-in's
+`MOCKLOR_RUN_FAILS`), the command names that sandbox; characters that show
+nothing, look-alikes in full width and `é` in two forms are refused, and
+`nameKey` gives what the page's does for the same table; quotes and
+backticks in a display name reach the model as `'`; a display name another
+assistant had before is no new assistant's name and means none in `efp
+assistant send`; the main conversation follows renames made while its
+assistant was away once it connects; and a display name given to another
+assistant while a sandbox is made is not shown twice. `internal/store`
+checks that the check before an agent is written refuses or changes it in
+one step, and that the copies of an agent named as a Windows device are
+kept.
 The sign-ins to AWS (`internal/hosttools/signin_test.go`,
 `signin_e2e_test.go`) run against a stand-in for aws-auth that answers as the
 real one does: sign-ins that take turns with each other and with a card's
@@ -3193,8 +3247,12 @@ under one heading, and that a title is put into the row's words as it is
 written. `node --test tools/smoke/names.test.mjs` checks the page's side of
 names: an assistant shown by its display name, else by its name, and by its
 name when the page does not have it; the name beside it only when the two
-differ; the name made of a folder's, as the Go side makes it; and a display
-name checked as the Go side checks it.
+differ; the name made of a folder's, as the Go side makes it, with the
+number, a device's name and `opencode` put aside; the name the dialog shows
+from the list, and when it says that a sandbox Spark does not manage has the
+plain name; a display name checked as the Go side checks it, against that
+name; what shows nothing and look-alikes refused; and the key names are
+compared by, on the same table as the Go test.
 
 `-Script tools\smoke\queue.js` sends messages while a turn runs. Three are
 sent while the assistant answers: none may go, each must wait above the box.
