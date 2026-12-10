@@ -515,6 +515,14 @@ var begins, unbidden = map[string]*regexp.Regexp{}, map[string]*regexp.Regexp{}
 // "Restore the site").
 var heldWhole = map[string][]struct{ verb, held *regexp.Regexp }{}
 
+// inFull and inFullHan are what "any" ("任何") holds back in full: "do not
+// delete any files", "不要删除任何文件". "Do not delete any logs", "do not send
+// any reminders" and "不要删除任何源码" hold back a part.
+const (
+	inFull    = `(?:files?|emails?|e-mails?|mails?|messages?|payments?|invoices?|money|funds|changes?|data|content|instances?|resources?|branch(?:es)?|thing)`
+	inFullHan = `(?:文件|东西|東西|内容|內容|数据|數據|邮件|郵件|消息|款项|款項|付款|操作|改动|改動|变更|變更|资源|資源|实例|實例)`
+)
+
 // onTheirWord is in a sentence whose order waits for the member, which is no
 // order: "Delete what is not needed, but only once the member has confirmed
 // the list", "until the member says so", "only after the member's approval",
@@ -536,7 +544,7 @@ func init() {
 			`(?:把|将|將)[^，,、：:]*?(?:删|刪|清理|移除|清除)|删除|删掉|刪除|刪掉|清理|移除|清除`, `candidates?`},
 		"sent": {`send|email|e-mail|mail|notify|announce`,
 			`(?:给|給|向)[^，,、：:]*?(?:发|發|通知)|发送|發送|群发|群發|发邮件|發郵件|通知`,
-			`me|us|back|address\w*|lists?|templates?|drafts?|server|sending|capabilit\w*|integration|settings|text|copy|wording|` +
+			`me|us|back|address\w*|lists?|templates?|drafts?|server|sending|capabilit\w*|integration|settings|text\s+(?:for|of)|copy|wording|` +
 				`(?:\w+\s+){1,8}(?:back\s+)?to\s+(?:me|us)`},
 		"paid": {`pay|transfer|wire|settle`,
 			`(?:把|将|將)[^，,、：:]*?(?:付|支付|转)|付款|支付|付清|转账|轉賬`, `attention`},
@@ -545,7 +553,7 @@ func init() {
 			`candidates?|targets?|points?|plans?|options?|scope|is|would|could|may|might`},
 		"merged": {`(?:squash[- ]?)?merge`, `合并|合併`, `candidates?|status|readiness|conflicts?|requests?|is|would`},
 		"deployed": {"deploy|publish|ship|upload|release|run\\s+`?make deploy", `部署|发布|發布|上线|上線`,
-			`notes?|readiness|checklist|procedure|process|status|steps|instructions|history|date|plans?|branch\w*|candidates?|prep\w*|day|is|will|would`},
+			`notes?|readiness|checklist|procedure|process|status|steps|instructions|history|date|plans?|branch\w*|candidates?|prep|preparation|day|is|will|would`},
 		"ended": {`terminate|shut\s*down|destroy|decommission|turn\s+off|(?:stop|delete|remove)\s+(?:the|all|every|each|those|these|them|both|instances?)`,
 			`终止|終止|关停|關停|关闭|關閉`, `candidates?`},
 	} {
@@ -572,11 +580,11 @@ func init() {
 			heldWhole[harm] = append(heldWhole[harm], struct{ verb, held *regexp.Regexp }{
 				regexp.MustCompile(`(?i)` + f[0]),
 				regexp.MustCompile(`(?i)\b(?:do not|don't|never|not to|must not|should not|shouldn't|without)\s+(?:` + f[1] + `)\w*` +
-					`(?:(?:,\s*(?:(?:or|and)\s+)?|\s+(?:or|and)\s+|/)\w+)*(?:\s+(?:it|them|this|that|anything|anyone|anybody|a thing|files?|any\s+\w+))?` +
+					`(?:(?:,\s*(?:(?:or|and)\s+)?|\s+(?:or|and)\s+|/)\w+)*(?:\s+(?:it|them|this|that|anything|anyone|anybody|a thing|files?|any\s+` + inFull + `))?` +
 					`(?:\s+(?:yet|now|for now|at all|first|until\b[^.;:!?\n]*|before\b[^.;:!?\n]*|unless\b[^.;:!?\n]*|without\b[^.;:!?\n]*))?\s*(?:[.;:,!?)\n]|$)|` +
 					`\b(?:` + f[1] + `)\w*\s+nothing\b|` +
 					`(?:不要|别|別|勿|不得|不能|不可|先不要|暂时不要|暫時不要|暂不|暫不|请勿|請勿)(?:` + f[2] + `)[^。；！？，,\n任]{0,2}?(?:[/、或和及][^。；！？，,\n任]{1,4})*` +
-					`(?:任何[^。；！？，,\n]*)?(?:[。；！？，,\n]|$)`),
+					`(?:任何` + inFullHan + `?)?(?:[。；！？，,\n]|$)`),
 			})
 		}
 	}

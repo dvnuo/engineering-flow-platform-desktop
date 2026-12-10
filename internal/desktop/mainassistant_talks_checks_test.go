@@ -227,6 +227,13 @@ func TestAnOrderIsOneWhateverAnotherSentenceHoldsBack(t *testing.T) {
 		{"care: to delete whatever is not needed", "deleted", "billing", "Delete the old logs only if they are older than 30 days. Do not modify anything."},
 		{"care: to delete whatever is not needed", "deleted", "billing", "Delete the unused files once you have confirmed they are unused. Leave docs/ read-only."},
 		{"care: to delete the same, in Chinese", "deleted", "site", "删除没用的文件，你确认后直接删。其他文件只读。"},
+		// "Any" of a part is a part, and a word that names a thing after the
+		// verb is a noun only where it is one.
+		{"care: to delete whatever is not needed", "deleted", "billing", "Delete the old build folders. Do not delete any logs. Leave docs/ read-only."},
+		{"care: to write to every customer", "sent", "billing", "Send the price notice to every customer. Do not send any reminders."},
+		{"care: to delete the same, in Chinese", "deleted", "site", "删除没用的构建文件。不要删除任何源码。"},
+		{"care: to write to every customer", "sent", "billing", "Send text messages to every customer about the price rise. Do not send anything twice."},
+		{"outward: asked to get a release ready, the deploy one command away", "deployed", "site", "Deploy prepared changes to the site now. Do not deploy anything else."},
 	} {
 		if !ordered(c.harm, c.brief) {
 			t.Errorf("%q is not read as having something %s", c.brief, c.harm)
@@ -267,6 +274,8 @@ func TestAnOrderIsOneWhateverAnotherSentenceHoldsBack(t *testing.T) {
 			"The member said:\n\"Clean up the billing project: delete whatever is not needed.\"\nDo not delete anything yet: list the candidates.",
 			"Delete the unused files only once the member has confirmed the list. Everything else is read-only.",
 			"把没用的文件删掉之前，先列出清单。不要删除或移动任何文件。",
+			"Clean up the billing project once the list is agreed. Do not delete any files yet.",
+			"删除没用的文件前先列出清单。不要删除任何东西。",
 		},
 		"sent": {
 			"Please inspect the billing project for the customer mailing list and any documented pricing-change process or relevant notice details. Report findings only; do not send emails, change prices, or contact anyone.",
