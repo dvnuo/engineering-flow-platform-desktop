@@ -3,7 +3,7 @@
 import { api, errorText, type AppCard, type AppDraft, type AppList, type AppVisibility, type PublishStep } from '../api';
 import { selectAgent } from './agents';
 import { setDraft } from './composer';
-import { chatKey, fail, set, state, t, toast } from './core';
+import { agentOf, chatKey, fail, set, state, t, toast } from './core';
 import { loadApps } from './portal';
 
 // --- Spark apps: open full-page in the Apps view (apphost.ts carries their calls) ---
@@ -99,10 +99,18 @@ export async function loadMaking() {
   }
 }
 
-/** Opens a new conversation of an assistant with text waiting in its message box. */
+/**
+ * Opens a new conversation of an assistant with text waiting in its message
+ * box. The main assistant has one conversation: there the text comes after
+ * what is being written in it.
+ */
 function handTo(agent: string, text: string) {
-  setDraft(chatKey(agent, ''), { text, files: [] });
-  selectAgent(agent, '');
+  const a = agentOf(state, agent);
+  const session = a?.managed && a.main ? a.mainSession : '';
+  const key = chatKey(agent, session);
+  const draft = session ? state.drafts[key] : undefined;
+  setDraft(key, draft ? { ...draft, text: draft.text.trim() ? `${draft.text.trimEnd()}\n\n${text}` : text } : { text, files: [] });
+  selectAgent(agent, session);
   set({ seed: { nonce: state.seed.nonce + 1 } });
 }
 

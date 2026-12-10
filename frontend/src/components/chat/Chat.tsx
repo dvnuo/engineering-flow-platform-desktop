@@ -1161,7 +1161,13 @@ function PermissionCard({ permission }: { permission: Permission }) {
       ) : (
         detail && <pre className="permission-detail">{detail}</pre>
       )}
-      <div className="permission-actions">
+      <div
+        className="permission-actions"
+        // A press on a button leaves the keys where they are: the key shown in
+        // the button that has them takes room, and a button that got them at
+        // the press would move from under the pointer before the click.
+        onMouseDown={(e) => { if ((e.target as HTMLElement).closest('button')) e.preventDefault(); }}
+      >
         <button ref={allow} type="button" className="btn primary" disabled={!!sent} onClick={() => answer('once')}>
           {t('permOnce')}<kbd className="key-hint enter">Enter</kbd>
         </button>

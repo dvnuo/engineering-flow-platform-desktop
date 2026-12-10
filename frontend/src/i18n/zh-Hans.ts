@@ -1191,6 +1191,8 @@ export const hans = {
   errandStopped: '已停止',
   errandChat: '由主助手交办：{title}',
   errandGone: '助手 {name} 已不在 Spark 中。',
+  errandNotYet: '{name} 还没有开始处理。',
+  errandNoChat: '{name} 没有开始处理，所以没有可打开的对话。',
   errandWaits: '{name} 在等你回应',
   errandWaitsFor: '主助理交给它的「{title}」，它要先问你才能继续。',
   errandWaitsAsks: '它在自己的对话里有问题要问你。',

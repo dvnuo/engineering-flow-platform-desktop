@@ -1190,6 +1190,8 @@ export const en: typeof hans = {
   errandStopped: 'Stopped',
   errandChat: 'Handed over by the main assistant: {title}',
   errandGone: 'The assistant {name} is no longer in Spark.',
+  errandNotYet: '{name} has not started on it yet.',
+  errandNoChat: '{name} did not start on it, so there is no conversation to open.',
   errandWaits: '{name} waits for your answer',
   errandWaitsFor: 'It asks before it goes on with “{title}”, which the main assistant handed to it.',
   errandWaitsAsks: 'It has a question for you in its conversation.',

@@ -4,10 +4,11 @@ import {
   api, errorText, type Attachment, type Message, type MessageUpdate, type Part, type SearchHit, type SearchIndexed,
   type Session, type SessionStatus, type Transcript,
 } from '../api';
+import { joinPastes } from '../pastedText';
 import { mergeQuotes } from '../quotes';
 import { ensureReady, openSession } from './agents';
-import { moveDraftHistory, withAttachments } from './composer';
-import { agentOf, chatKey, chatOf, emptyChat, fail, set, state, updateChat, type Pending } from './core';
+import { dropDraftHistory, moveDraftHistory, setDraft, withAttachments } from './composer';
+import { agentOf, chatKey, chatOf, emptyChat, fail, set, state, updateChat, type Draft, type Pending } from './core';
 import { effortOf } from './models';
 import { dropFromOrder } from './order';
 import { turnEnded } from './windows';
@@ -72,7 +73,16 @@ export function applyTranscript(tr: Transcript) {
   if (!tr.live) queueBack(tr.agent, tr.sessionId);
 }
 
-const echoed = (p: Pending, messages: Message[]) => messages.some((m) => m.role === 'user' && m.id > p.afterId);
+/**
+ * Whether a message on its way has come back as the member's own. Until it
+ * is handed to the assistant nothing that comes is that message; nor is a
+ * message of Spark's own that carries somebody's words (an errand's outcome
+ * in the main assistant's conversation).
+ */
+const echoed = (p: Pending, messages: Message[]) =>
+  !!p.sent && messages.some((m) => m.role === 'user' && m.id > p.afterId && !m.parts.some((part) => part.type === 'note'));
+
+const written = (d?: Draft): d is Draft => !!d && (d.text.trim() !== '' || d.files.length > 0 || !!d.pastes?.length || !!d.quotes?.length);
 
 /** Drops the placeholders the server has echoed back as real messages. */
 function settle(pending: Pending[], messages: Message[]): Pending[] {
@@ -126,39 +136,59 @@ function ended(agent: string, session: string) {
 export function moveDraft(agent: string, id: string) {
   const at = chatKey(agent, '');
   const to = chatKey(agent, id);
+  const draft = state.drafts[at];
+  const there = state.drafts[to];
+  if (written(there)) {
+    // Something is being written in the conversation already: the draft's
+    // words come after it, in a step that can be undone, and the draft's
+    // own steps go with the draft.
+    if (written(draft)) {
+      const files = [...there.files, ...draft.files];
+      setDraft(to, {
+        ...there,
+        text: [there.text, draft.text].filter((words) => words.trim() !== '').join('\n\n'),
+        files: files.filter((f, i) => files.findIndex((o) => o.path === f.path) === i),
+        pastes: joinPastes(there.pastes, draft.pastes),
+        quotes: mergeQuotes(there.quotes, draft.quotes),
+      });
+    }
+    dropDraftHistory(at);
+  } else {
+    moveDraftHistory(at, to);
+  }
+  const drafts = { ...state.drafts };
+  if (!written(there) && draft) drafts[to] = draft;
+  delete drafts[at];
   const chats = { ...state.chats };
   const from = chats[at];
   const held = chats[to];
+  const coming = from?.pending ?? [];
+  // A message on its way keeps the conversation it arrives in busy, as it did the draft.
   chats[to] = held
-    ? { ...held, pending: [...held.pending, ...(from?.pending ?? [])], queue: [...held.queue, ...(from?.queue ?? [])], live: true }
+    ? { ...held, pending: [...held.pending, ...coming], queue: [...held.queue, ...(from?.queue ?? [])], busy: held.busy || coming.some((p) => !p.error), live: true }
     : { ...(from ?? emptyChat), live: true };
   delete chats[at];
-  const drafts = { ...state.drafts };
-  const draft = drafts[at];
-  const there = drafts[to];
-  if (draft && there && (there.text.trim() || there.files.length || there.pastes?.length || there.quotes?.length)) {
-    const files = [...there.files, ...draft.files];
-    const pastes = [...(there.pastes ?? []), ...(draft.pastes ?? [])];
-    drafts[to] = {
-      ...there,
-      text: [there.text, draft.text].filter((words) => words.trim() !== '').join('\n\n'),
-      files: files.filter((f, i) => files.findIndex((o) => o.path === f.path) === i),
-      pastes: pastes.filter((p, i) => pastes.findIndex((o) => o.id === p.id) === i),
-      quotes: mergeQuotes(there.quotes, draft.quotes),
-    };
-  } else {
-    if (draft) drafts[to] = draft;
-    moveDraftHistory(at, to);
-  }
-  delete drafts[at];
-  // A pasted text of the draft that is open beside the conversation follows it.
+  // A pasted text of the draft that is open beside the conversation follows it, under the name it has there.
   const preview = state.preview;
   const source = preview?.source;
+  const shown = preview && source?.kind === 'paste' && source.draftKey === at
+    ? drafts[to]?.pastes?.find((p) => p.id === source.artifact.id) ?? source.artifact : undefined;
   set({
     chats, drafts,
-    ...(preview && source?.kind === 'paste' && source.draftKey === at ? { preview: { ...preview, source: { ...source, draftKey: to } } } : {}),
+    ...(preview && source?.kind === 'paste' && shown ? {
+      preview: { ...preview, source: { ...source, draftKey: to, artifact: shown }, shown: preview.shown && { ...preview.shown, name: shown.name } },
+    } : {}),
     ...(state.agent === agent && state.session === '' ? { session: id } : {}),
   });
+}
+
+/** The conversation of an assistant that holds a message on its way: the one it was written in, or the one it was moved to meanwhile. */
+function holding(agent: string, pending: string, first: string): string {
+  const prefix = chatKey(agent, '');
+  for (const [key, chat] of Object.entries(state.chats)) {
+    if (key.startsWith(prefix) && chat.pending.some((p) => p.id === pending)) return key.slice(prefix.length);
+  }
+  return first;
 }
 
 let localId = 0;
@@ -205,15 +235,28 @@ export async function sendTo(agent: string, session: string, text: string, attac
       }
       session = await made;
     }
-    await api.SendMessage(agent, session, full, agentOf(state, agent)?.model ?? '', effortOf(state, agent));
-  } catch (e) {
+    // From here on a message of the member's that comes is this one: not what
+    // was said, by Spark too, while the assistant started or the conversation was made.
     updateChat(agent, session, (c) => ({
       ...c,
-      busy: running && c.busy,
+      pending: c.pending.map((p) => (p.id === pending.id
+        ? { ...p, sent: true, afterId: c.messages.length ? c.messages[c.messages.length - 1].id : '' } : p)),
+    }));
+    await api.SendMessage(agent, session, full, agentOf(state, agent)?.model ?? '', effortOf(state, agent));
+  } catch (e) {
+    // The message may have been moved meanwhile, to a conversation Spark made
+    // for the main assistant: it is marked where it is, not where it was written.
+    const at = holding(agent, pending.id, session);
+    const moved = at !== draft;
+    updateChat(agent, at, (c) => ({
+      ...c,
+      busy: (running || moved) && c.busy,
       pending: c.pending.map((p) => (p.id === pending.id ? { ...p, error: errorText(e) } : p)),
     }));
+    // A conversation the message was moved to can have a turn of its own running: the assistant says whether one does.
+    if (moved) await api.GetTranscript(agent, at).then(applyTranscript, () => updateChat(agent, at, (c) => ({ ...c, busy: false })));
     // With no turn running, what waited behind this message has nothing to wait for.
-    if (!chatOf(state, agent, session).busy) queueBack(agent, session);
+    if (!chatOf(state, agent, at).busy) queueBack(agent, at);
   }
 }
 

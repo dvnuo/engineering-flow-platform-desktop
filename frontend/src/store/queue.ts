@@ -7,7 +7,7 @@
 // longer shows the conversation.
 
 import type { Attachment } from '../api';
-import type { PastedText } from '../pastedText';
+import { joinPastes, type PastedText } from '../pastedText';
 import { mergeQuotes } from '../quotes';
 import { sendTo } from './chats';
 import { asSent, focusComposer, setDraft } from './composer';
@@ -55,11 +55,10 @@ export function editQueued(id: string) {
 function toDraft(key: string, items: Queued[]) {
   const draft = state.drafts[key] ?? emptyDraft;
   const files = [...items.flatMap((q) => q.files), ...draft.files];
-  const pastes = [...items.flatMap((q) => q.pastes), ...(draft.pastes ?? [])];
   setDraft(key, {
     text: [...items.map((q) => q.text), draft.text].filter((words) => words.trim() !== '').join('\n\n'),
     files: files.filter((f, i) => files.findIndex((o) => o.path === f.path) === i),
-    pastes: pastes.filter((p, i) => pastes.findIndex((o) => o.id === p.id) === i),
+    pastes: joinPastes(...items.map((q) => q.pastes), draft.pastes),
     quotes: mergeQuotes(...items.map((q) => q.quotes), draft.quotes),
   });
 }

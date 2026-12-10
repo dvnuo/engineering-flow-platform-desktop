@@ -1192,6 +1192,8 @@ export const hant: typeof hans = {
   errandStopped: '已停止',
   errandChat: '由主助手交辦：{title}',
   errandGone: '助手 {name} 已不在 Spark 中。',
+  errandNotYet: '{name} 尚未開始處理。',
+  errandNoChat: '{name} 沒有開始處理，所以沒有可開啟的對話。',
   errandWaits: '{name} 在等你回應',
   errandWaitsFor: '主助理交給它的「{title}」，它要先問你才能繼續。',
   errandWaitsAsks: '它在自己的對話裏有問題要問你。',

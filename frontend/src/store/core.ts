@@ -17,6 +17,8 @@ export interface Pending {
   text: string;
   afterId: string; // the newest message at the time of sending
   error: string;
+  /** Handed to the assistant: until then no message that comes is this one. */
+  sent?: boolean;
 }
 
 /** A message written while a turn runs, which waits for the turn to end. */

@@ -95,6 +95,12 @@ export function openErrand(e: Errand) {
     toast(t('errandGone', { name: e.agent }));
     return;
   }
+  // Work that has no conversation yet has nothing to open: the assistant's
+  // new conversation is not it, and would not follow when it starts.
+  if (!e.session) {
+    toast(t(e.state === 'starting' ? 'errandNotYet' : 'errandNoChat', { name: e.agent }));
+    return;
+  }
   selectAgent(e.agent, e.session);
 }
 

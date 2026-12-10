@@ -130,7 +130,10 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
     }
   }, [seed]);
 
+  // A conversation that opens gives the box the keys, unless what the
+  // assistant waits for has them: Escape there says no, here it stops the turn.
   useEffect(() => {
+    if (document.activeElement?.closest('.permission, .question')) return;
     const el = area.current;
     el?.focus();
     el?.setSelectionRange(el.value.length, el.value.length);
