@@ -56,6 +56,13 @@ type Agent struct {
 	Name      string `json:"name"`      // the sandbox name
 	Workspace string `json:"workspace"` // host folder the sandbox sees as /workspace
 	Model     string `json:"model"`     // provider/model the user picked; empty for the platform default
+	// Title is what the member calls the agent, shown in place of its name;
+	// empty when it is shown by its name. The name stays what the sandbox and
+	// everything kept of the agent know it by.
+	Title string `json:"title,omitempty"`
+	// Titles are the display names it had before, the latest first, at most
+	// five: a model told one of them is told what the agent is called now.
+	Titles []string `json:"titles,omitempty"`
 	// Effort is the thinking level the user picked (an OpenCode variant name
 	// such as high); empty for the model's default.
 	Effort string `json:"effort,omitempty"`
@@ -192,6 +199,27 @@ func (s *Store) UpdateAgent(name string, change func(*Agent)) (agent Agent, ok b
 		if agents[i].Name == name {
 			change(&agents[i])
 			return agents[i], true, s.write("agents.json", agents)
+		}
+	}
+	return Agent{}, false, nil
+}
+
+// UpdateAgentChecked changes one managed agent in place as UpdateAgent does,
+// unless change refuses: it sees every agent as stored, and the read, the
+// check and the write are one step. ok is false when there is no such agent.
+func (s *Store) UpdateAgentChecked(name string, change func(agent *Agent, all []Agent) error) (agent Agent, ok bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	agents := []Agent{}
+	_ = s.read("agents.json", &agents)
+	for i := range agents {
+		if agents[i].Name == name {
+			changed := agents[i]
+			if err := change(&changed, agents); err != nil {
+				return agents[i], true, err
+			}
+			agents[i] = changed
+			return changed, true, s.write("agents.json", agents)
 		}
 	}
 	return Agent{}, false, nil

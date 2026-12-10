@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"time"
+	"unicode"
 
 	"engineering-flow-platform-spark/internal/chat"
 	"engineering-flow-platform-spark/internal/hosttools"
@@ -24,6 +25,7 @@ import (
 // AgentView is one row of the agent list.
 type AgentView struct {
 	Name      string          `json:"name"`
+	Title     string          `json:"title"` // what the member calls it; empty when it is shown by its name
 	Workspace string          `json:"workspace"`
 	Model     string          `json:"model"`
 	Effort    string          `json:"effort"`  // the thinking level picked; empty for the model's default
@@ -104,20 +106,11 @@ func (a *App) ListAgents() AgentList {
 	managed := map[string]bool{}
 	for _, agent := range st.Agents() {
 		managed[agent.Name] = true
-		view := AgentView{Name: agent.Name, Workspace: agent.Workspace, Model: agent.Model, Effort: agent.Effort, Kit: agent.Kit, Managed: true,
-			Main: agent.Main, MainSession: agent.MainSession,
-			Sandbox: "unknown", State: chat.StateStopped, Fields: map[string]string{}}
+		view := a.viewOf(agent)
 		if sb, ok := state[agent.Name]; ok {
 			view.Sandbox = sb.State
 		} else if known {
 			view.Sandbox = "missing"
-		}
-		a.mu.Lock()
-		h := a.hubs[agent.Name]
-		a.mu.Unlock()
-		if h != nil {
-			status := h.Status()
-			view.State, view.Detail = status.State, status.Detail
 		}
 		out.Agents = append(out.Agents, view)
 	}
@@ -127,6 +120,22 @@ func (a *App) ListAgents() AgentList {
 		}
 	}
 	return out
+}
+
+// viewOf is one managed agent as the list shows it, with how its connection
+// stands; its sandbox is "unknown", as lor was not asked.
+func (a *App) viewOf(agent store.Agent) AgentView {
+	view := AgentView{Name: agent.Name, Title: agent.Title, Workspace: agent.Workspace, Model: agent.Model, Effort: agent.Effort, Kit: agent.Kit, Managed: true,
+		Main: agent.Main, MainSession: agent.MainSession,
+		Sandbox: "unknown", State: chat.StateStopped, Fields: map[string]string{}}
+	a.mu.Lock()
+	h := a.hubs[agent.Name]
+	a.mu.Unlock()
+	if h != nil {
+		status := h.Status()
+		view.State, view.Detail = status.State, status.Detail
+	}
+	return view
 }
 
 // within reports whether path is root or inside it.
@@ -241,8 +250,16 @@ func (a *App) folderFree(name, workspace string) error {
 // CreateCommand is the command line that creates the sandbox, for the user to
 // run in a terminal when lor will not create it for the app. There is none
 // for a folder another assistant has: a sandbox made that way is refused when
-// it is added.
+// it is added. An empty name is made from the folder's, as CreateAgent makes
+// it.
 func (a *App) CreateCommand(name, workspace string) string {
+	if strings.TrimSpace(name) == "" {
+		made, err := a.nameForFolder(workspace)
+		if err != nil {
+			return ""
+		}
+		name = made
+	}
 	if a.folderFree(name, workspace) != nil {
 		return ""
 	}
@@ -258,15 +275,23 @@ func (a *App) CreateCommand(name, workspace string) string {
 	return strings.Join(parts, " ")
 }
 
-// CreateAgent makes a new sandbox for a project folder and starts it. choice
-// says where its instructions and skills come from; they are put into the
-// project folder when the agent starts.
-func (a *App) CreateAgent(name, workspace string, choice store.KitChoice) (AgentView, error) {
+// CreateAgent makes a new sandbox for a project folder and starts it. An
+// empty name is made from the folder's name (nameFromFolder). title is what
+// the member calls it (titles.go); left empty with a name made so, it is the
+// folder's name when that is not the name, so the member sees what they
+// typed.
+// choice says where its instructions and skills come from; they are put into
+// the project folder when the agent starts.
+func (a *App) CreateAgent(name, workspace, title string, choice store.KitChoice) (AgentView, error) {
 	name = strings.TrimSpace(name)
-	if !lorica.ValidName(name) {
+	if name != "" && !lorica.ValidName(name) {
 		return AgentView{}, errors.New("the name may use letters, digits, - and _, at most 64 characters")
 	}
 	workspace, err := a.checkWorkspace(workspace)
+	if err != nil {
+		return AgentView{}, err
+	}
+	title, err = cleanTitle(title)
 	if err != nil {
 		return AgentView{}, err
 	}
@@ -275,8 +300,33 @@ func (a *App) CreateAgent(name, workspace string, choice store.KitChoice) (Agent
 		return AgentView{}, err
 	}
 	st := a.data()
+	made := name == ""
+	if made {
+		if name, err = a.nameForFolder(workspace); err != nil {
+			return AgentView{}, err
+		}
+	}
 	if _, exists := st.Agent(name); exists {
 		return AgentView{}, fmt.Errorf("an assistant named %q already exists", name)
+	}
+	// Nor one the member sees another assistant called (titles.go).
+	for _, other := range st.Agents() {
+		if other.Title != "" && strings.EqualFold(other.Title, name) {
+			return AgentView{}, fmt.Errorf("another assistant is shown as %q; choose another name", other.Title)
+		}
+	}
+	if title == name {
+		title = ""
+	}
+	if title != "" {
+		if why := titleTaken(st.Agents(), name, title); why != "" {
+			return AgentView{}, errors.New(why)
+		}
+	} else if folder := filepath.Base(workspace); made && folder != name {
+		// The folder's name, when it can be one; else none.
+		if clean, err := cleanTitle(folder); err == nil && clean != "" && titleTaken(st.Agents(), name, clean) == "" {
+			title = clean
+		}
 	}
 	if err := a.folderFree(name, workspace); err != nil {
 		return AgentView{}, err
@@ -293,13 +343,82 @@ func (a *App) CreateAgent(name, workspace string, choice store.KitChoice) (Agent
 	if _, err := lor.Create(ctx, lorica.CreateOptions{Name: name, Workspace: workspace}); err != nil {
 		return AgentView{}, err
 	}
-	agent := store.Agent{Name: name, Workspace: workspace, Kit: choice}
+	agent := store.Agent{Name: name, Title: title, Workspace: workspace, Kit: choice}
 	if err := st.PutAgent(agent); err != nil {
 		return AgentView{}, err
 	}
 	a.refreshMainNote()
 	_ = a.StartAgent(name)
-	return AgentView{Name: name, Workspace: workspace, Kit: choice, Managed: true, Sandbox: "running", State: chat.StateStarting, Fields: map[string]string{}}, nil
+	return AgentView{Name: name, Title: title, Workspace: workspace, Kit: choice, Managed: true, Sandbox: "running", State: chat.StateStarting, Fields: map[string]string{}}, nil
+}
+
+// nameForFolder is the name a new assistant over workspace gets
+// (nameFromFolder): none that an assistant has, or that it is shown as, nor
+// that of a sandbox lor has, which must never be taken over. When lor cannot
+// say which it has, there is none.
+func (a *App) nameForFolder(workspace string) (string, error) {
+	lor := a.lor()
+	if lor.Path == "" {
+		return "", errors.New("lor was not found; set its path in Settings")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	sandboxes, err := lor.List(ctx)
+	if err != nil {
+		return "", fmt.Errorf("lor did not say which sandboxes there are, so no name could be made for the assistant: %w", err)
+	}
+	var taken []string
+	for _, agent := range a.data().Agents() {
+		taken = append(taken, agent.Name, agent.Title)
+	}
+	for _, sb := range sandboxes {
+		taken = append(taken, sb.Name)
+	}
+	return nameFromFolder(filepath.Base(filepath.Clean(workspace)), taken)
+}
+
+// folderNameRoom is how long the part of a name made of a folder's name may
+// be: room is left for a number after it (-999) within lor's 64 characters.
+const folderNameRoom = 64 - len("-999")
+
+// nameFromFolder makes a new assistant's name of its project folder's name:
+// ASCII letters, digits, - and _ are kept, each run of anything else (spaces,
+// dots, Chinese) is one -, there is no - at either end, and it is cut to
+// leave room for a number; "assistant" when nothing is left. A name in taken,
+// case aside, gets -2, -3 and so on until it is not.
+func nameFromFolder(folder string, taken []string) (string, error) {
+	var b strings.Builder
+	dash := false
+	for _, r := range folder {
+		if r < 128 && (r == '-' || r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)) {
+			b.WriteRune(r)
+			dash = false
+		} else if !dash {
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	base := strings.Trim(b.String(), "-")
+	if len(base) > folderNameRoom {
+		base = strings.TrimRight(base[:folderNameRoom], "-")
+	}
+	if base == "" {
+		base = "assistant"
+	}
+	used := map[string]bool{}
+	for _, name := range taken {
+		used[strings.ToLower(name)] = true
+	}
+	for n := 1; n <= 999; n++ {
+		name := base
+		if n > 1 {
+			name = fmt.Sprintf("%s-%d", base, n)
+		}
+		if !used[strings.ToLower(name)] {
+			return name, nil
+		}
+	}
+	return "", fmt.Errorf("every name made of %q is taken", folder)
 }
 
 // AdoptAgent takes over a sandbox that exists already. The folder the user
@@ -432,16 +551,17 @@ func (a *App) RemoveAgent(name string, deleteSandbox bool) error {
 }
 
 // evAgentChoice tells every page, the main window's and those of the windows
-// of one conversation, that the model or thinking level of an agent changed,
-// whichever window changed it.
+// of one conversation, that the model, the thinking level or the display name
+// of an agent changed, whichever window changed it.
 const evAgentChoice = "agent:choice"
 
 // AgentChoice is what evAgentChoice says: the agent, and what changed; a
-// field left out did not.
+// field left out did not. Title is its display name (titles.go).
 type AgentChoice struct {
 	Name   string  `json:"name"`
 	Model  *string `json:"model,omitempty"`
 	Effort *string `json:"effort,omitempty"`
+	Title  *string `json:"title,omitempty"`
 }
 
 // SetAgentModel remembers the model the user picked for an agent.

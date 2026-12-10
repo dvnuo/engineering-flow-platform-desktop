@@ -343,7 +343,7 @@ func (a *App) awayTitle(agent, session string) (string, bool) {
 			return s.Title, true
 		}
 	}
-	return agent, true
+	return a.shownNameOf(agent), true
 }
 
 // notify tells the member of something that waits for them: a system
