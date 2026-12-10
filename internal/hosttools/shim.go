@@ -215,7 +215,8 @@ func instructions(commands []Command) string {
 		if c.Name == mobileAutoTool {
 			b.WriteString("\nmobile-auto keeps what it collects in " + guestFolder + "/" + filepath.ToSlash(mobileAutoArtifacts) + ". ")
 			b.WriteString("The paths it prints are the member's PC's, and its observations stay there: to look at the screen, ")
-			b.WriteString("take `mobile-auto screenshot --run-id <run> --out shots/now.png` and open the file in /workspace. ")
+			b.WriteString("take `mobile-auto screenshot --run-id <run> --out shots/now.png` and open the file in /workspace ")
+			b.WriteString("(a GitHub Copilot model sees no pictures: on one, run inspect-image on the file instead). ")
 			b.WriteString("A device it starts stays held for the run until `mobile-auto run finish`.\n")
 		}
 	}

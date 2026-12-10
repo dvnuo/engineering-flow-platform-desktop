@@ -462,6 +462,31 @@ people know:
   the button that has them, `Esc` refuses a permission. When a turn ends or
   asks something while the window is in the background, the taskbar button
   flashes.
+- **Pictures and GitHub Copilot.** The company has switched pictures off for
+  GitHub Copilot: a request that holds one is turned down ("Vision has been
+  disabled for your enterprise, organization or user"). OpenCode keeps a
+  picture a tool returned (its read tool on a screenshot) with the
+  conversation and sends it with every later request, so one picture left a
+  conversation where nothing more could be said. Spark keeps Copilot from
+  pictures in two ways (`internal/chat/pictures.go`). The server's
+  configuration names each `github-copilot` model as taking text only
+  (`provider.github-copilot.models.<id>.modalities.input`), so OpenCode
+  sends a line saying it cannot read the picture in its place and the turn
+  goes on; the models are those the server listed, kept in
+  `.spark\text-only-models.json`, and the server is started once more when
+  they change (a model that had a context window and lists none any more is
+  one only that configuration keeps, and is left out). And before a message,
+  a command or a summary goes to a Copilot model, the pictures kept in the
+  conversation are taken out of it (OpenCode's `PATCH
+  /session/{id}/message/{id}/part/{id}`): a tool's result keeps its words and
+  says the picture was removed. That covers Claude models, which OpenCode
+  sends a tool's picture to through Anthropic's interface whatever the
+  configuration says, and a conversation begun with a model that sees
+  pictures. Gemini on Google Vertex, the sandbox's default, sees pictures and
+  is left alone; Copilot's own Gemini is Copilot's. A turn Copilot turned
+  down says, under the error, that the next message goes. `efp app shot`,
+  `efp browser shot` and mobile-auto's screenshot tell the agent to use
+  `inspect-image` on a Copilot model.
 
 Keys: `Enter` sends, `Shift+Enter` breaks the line, `/` opens the command
 menu, `Esc` stops the turn or closes a menu or dialog, and with `Ctrl` (`⌘`
@@ -3111,6 +3136,14 @@ icon's menu (the menu's command, sent to the icon's window), and checks that
 nothing of Spark is left running; in the smoke build a close after the
 script's `DONE` asks nothing and keeps Spark running for that.
 
+`-Script tools\smoke\pictures.js` reads a screenshot with the demo's
+default (Gemini on Google Vertex, which must see it), then sends with
+`github-copilot/gpt-5.5`: the demo's Copilot turns down any request that
+holds a picture, as the company's does, so the turn must go and the
+conversation must keep one note where the picture was; a Copilot model
+reading a picture itself must be told it cannot see it, as the server's
+configuration says.
+
 `-Script tools\smoke\background.js -AppArgs --background` starts Spark as a
 sign-in does (`-AppArgs` are the program's own arguments): no window, the
 icon there and still there after the switch to the demo mode; a schedule
@@ -3165,6 +3198,16 @@ conversation in its own window (the card shows in the main window only; its
 proposal is confirmed in Scheduled), a real morning's first use after
 sign-in, a Mac.
 
+Pictures kept from GitHub Copilot (0.54.0) ran in the Go tests (against
+the demo's OpenCode, which turns a Copilot request with a picture down and
+reads the configuration's text-only models), in the page against its
+stand-in (the note under a turn Copilot turned down) and in the built app on
+Windows in demo mode (`tools\smoke\pictures.js`). Not tried: the real
+sandbox's OpenCode 1.19.3 and GitHub Copilot (that the configuration's
+`modalities` and `PATCH` of a part do there what the demo does, and that
+Copilot's Claude models take a conversation cleared so), a picture an MCP
+server returns.
+
 The question on closing (0.53.0) ran in the Go tests, in the page against
 its stand-in (over the Settings dialog, Escape, the answer kept and changed
 in Settings, the three languages' words) and in the built app on Windows in
@@ -3195,7 +3238,7 @@ real AWS sign-in through ADFS (the test is `aws-auth login`, which may take
 its minutes), a real BrowserStack account, a real GitHub Enterprise, a list
 of some hundred cards, a Mac.
 
-The turns of the sign-ins to AWS and the stop after a rejected one (0.54.0)
+The turns of the sign-ins to AWS and the stop after a rejected one (0.55.0)
 ran in the Go tests, against a stand-in for aws-auth. The answers the tests
 read (JSON, YAML and the table's line, for one account and for `--all`) and
 the ways of writing a login were taken from the real aws-auth run with a
@@ -3205,7 +3248,7 @@ and after how long it forgets them, is not known; the half hour and the stop
 at two accounts are judgements. What a model does on reading the refusal has
 not been measured with a model.
 
-What an errand says of a retried model call (0.54.0) ran against the
+What an errand says of a retried model call (0.55.0) ran against the
 stand-in OpenCode, and on a real OpenCode (1.19.6) with a stand-in for the
 model service that answers 429 with a retry-after: of 9 seconds, where status
 says so through each wait and each call made again and the errand then ends
@@ -3215,7 +3258,7 @@ time of the next try and the errand can be stopped
 `TestAnErrandsModelLimitThatLastsDaysOnARealOpenCode`). Not tried: a real
 model service that pushes back, and what it says when it does.
 
-One folder for one assistant (0.54.0) ran in the Go tests on Linux only. Not
+One folder for one assistant (0.55.0) ran in the Go tests on Linux only. Not
 tried on Windows or on a Mac: a junction, a short name, a `\\?\` or UNC path
 to the folder, and a folder written in another case where the system takes
 both for one (all of these rest on `os.SameFile`); a drive that is not plugged
@@ -4087,7 +4130,7 @@ check of its arguments, the retest's pictures kept in the case folders). Not
 tried: a real HarmonyOS phone (with the albums of API 21 or without), a real
 iPhone, a real Zephyr or Jira, a real model, a Mac.
 
-The main assistant (0.54.0) ran in the Go tests against the stand-ins, in
+The main assistant (0.55.0) ran in the Go tests against the stand-ins, in
 the browser against the page's own stand-in (the rail's entry, the dialogs,
 an errand from the brief to the reply folded under Spark's message, an
 errand that waits answered from the main conversation, a note kept by the

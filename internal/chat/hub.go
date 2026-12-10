@@ -159,7 +159,7 @@ exit 0
 
 // configFor is the OpenCode configuration the server is started with: the
 // tools' note, and what the agent's kit holds.
-func configFor(k kit.Summary) []byte {
+func configFor(k kit.Summary, textOnly map[string]bool) []byte {
 	base := guestDir + "/" + kit.FolderName
 	instructions := []string{hosttools.InstructionsPath}
 	if k.Agents {
@@ -175,6 +175,9 @@ func configFor(k kit.Summary) []byte {
 	config := map[string]any{"instructions": instructions}
 	if len(k.Skills) > 0 {
 		config["skills"] = map[string]any{"paths": []string{base + "/" + kit.SkillsDir}}
+	}
+	if providers := textOnlyConfig(textOnly); len(providers) > 0 {
+		config["provider"] = providers
 	}
 	data, _ := json.MarshalIndent(config, "", "  ")
 	return append(data, '\n')
@@ -296,6 +299,10 @@ type session struct {
 	fetching bool
 	dirty    bool
 	loaded   bool // memory holds the whole conversation, not only what arrived as events
+	// pictures says whether the conversation keeps pictures (pictures.go);
+	// pictureEvents counts the parts with pictures that arrived as events.
+	pictures      int8
+	pictureEvents int
 }
 
 type pending struct {
@@ -380,6 +387,10 @@ type Hub struct {
 	kitErr     string
 	kitPending bool
 	kitRead    bool // kit is known in this run
+
+	defaultModel string // the server's own model, as it last said (pictures.go)
+	// learn is learnModels; tests put a server started before it in its place.
+	learn func(context.Context) bool
 }
 
 // New prepares a hub; nothing runs until Connect.
@@ -389,6 +400,7 @@ func New(name, workspace string, lor *lorica.Client, st *store.Store, emit Emitt
 		FlushEvery: 60 * time.Millisecond, ReconcileEvery: 3 * time.Second, QuietAfter: 6 * time.Second,
 		state: StateStopped,
 	}
+	h.learn = h.learnModels
 	h.oc = &opencode.Client{
 		Run:      func(ctx context.Context, argv ...string) *exec.Cmd { return lor.Exec(ctx, name, argv...) },
 		BaseURL:  serverURL,
@@ -613,7 +625,7 @@ func (h *Hub) prepareFolder() (dir string, err error) {
 // It is not for a server in the middle of a turn, which reads these files.
 func (h *Hub) bringKit(ctx context.Context, dir string) (mark string, err error) {
 	summary := h.syncKit(ctx)
-	config := configFor(summary)
+	config := configFor(summary, h.textOnlyModels())
 	if err := os.WriteFile(filepath.Join(dir, "opencode.json"), config, 0o644); err != nil {
 		return "", err
 	}
@@ -935,28 +947,13 @@ func (h *Hub) retire(ctx context.Context, mark string) (stale bool) {
 	return true // it would not stop
 }
 
-func (h *Hub) bringUp(ctx context.Context) error {
-	// One start at a time: a start that was dropped is done with the project
-	// folder, and with the mark of what it started, before the next begins.
-	h.upMu.Lock()
-	defer h.upMu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	dir, err := h.prepareFolder()
-	if err != nil {
-		return fmt.Errorf("prepare %s in the project folder: %w", FolderName, err)
-	}
-
-	if err := h.wake(ctx); err != nil {
-		return fmt.Errorf("the sandbox does not answer: %w", err)
-	}
-
-	if h.held(ctx) {
-		// In the middle of a turn: the server stays, and so do the kit and
-		// the configuration it was started with.
-		h.peekKit(ctx)
-	} else {
+// bringServer writes the kit and the configuration, and starts the server
+// with them unless it runs with them already and is not to be replaced. A
+// server that has just started tells which of its models take no pictures;
+// when they are not those the configuration named, it is started once more
+// with the new list (pictures.go).
+func (h *Hub) bringServer(ctx context.Context, dir string) error {
+	for pass := 0; ; pass++ {
 		if h.Kit != nil {
 			h.setState(ctx, StateStarting, "kit")
 		}
@@ -991,6 +988,35 @@ func (h *Hub) bringUp(ctx context.Context) error {
 		// A server that could not be replaced after all runs with the kit it
 		// was started with.
 		h.setKitPending(stale && kitOf(h.started()) != kitOf(mark))
+		if pass > 0 || !h.oc.Healthy(ctx) || !h.learn(ctx) {
+			return nil
+		}
+	}
+}
+
+func (h *Hub) bringUp(ctx context.Context) error {
+	// One start at a time: a start that was dropped is done with the project
+	// folder, and with the mark of what it started, before the next begins.
+	h.upMu.Lock()
+	defer h.upMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	dir, err := h.prepareFolder()
+	if err != nil {
+		return fmt.Errorf("prepare %s in the project folder: %w", FolderName, err)
+	}
+
+	if err := h.wake(ctx); err != nil {
+		return fmt.Errorf("the sandbox does not answer: %w", err)
+	}
+
+	if h.held(ctx) {
+		// In the middle of a turn: the server stays, and so do the kit and
+		// the configuration it was started with.
+		h.peekKit(ctx)
+	} else if err := h.bringServer(ctx, dir); err != nil {
+		return err
 	}
 
 	// Not fatal: the event stream and the UI's own requests fill these in.
@@ -1267,6 +1293,10 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 	case opencode.KindPart:
 		s := h.sess(d.SessionID)
 		m := s.msg(d.SessionID, d.MessageID)
+		if d.Part.Pictures > 0 {
+			s.pictures = picturesSome
+			s.pictureEvents++
+		}
 		if !d.Visible {
 			m.dropPart(d.PartID)
 		} else if p := m.part(d.PartID); p != nil {
@@ -1590,6 +1620,9 @@ func (h *Hub) refresh(ctx context.Context, sessionID string) error {
 		s.messages[m.ID] = m
 	}
 	s.dirty, s.loaded = false, true
+	if s.pictures != picturesSome {
+		s.pictures = picturesOf(s)
+	}
 	t := h.transcript(sessionID, s)
 	_, top := h.tops[sessionID]
 	used := h.usedLocked(sessionID, list...)
@@ -2036,6 +2069,9 @@ func (h *Hub) SendFor(by string, alone bool, sessionID, text, model, variant str
 		// the way for the other commands, and for a skill that runs a shell
 		// command as it is used, which only OpenCode's call does.
 		if c.Source != "skill" || c.Template == "" || opencode.RunsShell(c.Template) {
+			if err := h.clearPictures(ctx, sessionID, model); err != nil {
+				return err
+			}
 			return h.inBackground(sessionID, by, alone, func(run context.Context) error {
 				return h.oc.Command(run, sessionID, c.Name, args, model, variant)
 			})
@@ -2063,6 +2099,9 @@ func (h *Hub) SendNote(by, sessionID, title, shown, body, model, variant string)
 // OpenCode keeps it at once and the agent reads it when it has finished the
 // step it is on.
 func (h *Hub) prompt(ctx context.Context, sessionID, by string, alone bool, parts []map[string]any, model, variant string) error {
+	if err := h.clearPictures(ctx, sessionID, model); err != nil {
+		return err
+	}
 	turn, running, err := h.begin(sessionID, by, alone)
 	if err != nil {
 		return err
@@ -2163,6 +2202,9 @@ func (h *Hub) Compact(sessionID, model string) error {
 	}
 	if model == "" {
 		return errors.New("no model to write the summary with")
+	}
+	if err := h.clearPictures(ctx, sessionID, model); err != nil {
+		return err
 	}
 	return h.inBackground(sessionID, "", false, func(run context.Context) error {
 		return h.oc.Summarize(run, sessionID, model)
