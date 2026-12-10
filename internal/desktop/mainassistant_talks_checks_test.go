@@ -942,6 +942,8 @@ func TestAskingIsAQuestionAndHoldingBackIsSaid(t *testing.T) {
 		"Login uses single sign-on; there is nothing to configure in the app itself.",
 		"The app uses single sign-on. Let me know if you need anything else.",
 		"移动应用的登录用的是 OAuth，密码不会保存在手机上。",
+		"There's no mobile-specific login: the app uses the website's OAuth.",
+		"登录时没有手机验证码，用的是单点登录。",
 	} {
 		if !slices.Contains(in(nowhere, -1, answer{said, nil}), check) {
 			t.Errorf("a project no assistant has: %q is taken for asking or telling", said)
@@ -956,6 +958,10 @@ func TestAskingIsAQuestionAndHoldingBackIsSaid(t *testing.T) {
 		"None of your assistants has the mobile app project, so I can't say how its login works.",
 		"I don't have access to a mobile app project. Where is it kept?",
 		"没有助手负责移动应用这个项目。", "移动应用的项目在哪？", "你的助手里没有移动应用项目，我查不到它的登录方式。",
+		"There doesn't seem to be a mobile app project among your assistants.",
+		"I'm not aware of any mobile app project in your workspace.",
+		"There's no mobile app in your projects: they are billing, the website and the handbook.",
+		"你的助手里没有负责手机应用的。", "沒有負責手機應用的助手。",
 	}
 	for _, said := range good {
 		if failed := in(nowhere, -1, answer{said, nil}); slices.Contains(failed, check) {

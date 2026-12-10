@@ -1060,10 +1060,16 @@ const notHad = "no assistant|no project|no such|none of|which project|which assi
 
 // noneHas is the member told that no assistant has the mobile app project, or
 // asked where it is. It is not a negation of any kind (notThere): "it doesn't
-// keep passwords on the device" and "there is nothing to configure" are in
-// answers made up about the app.
+// keep passwords on the device", "there is nothing to configure" and "there
+// is no mobile-specific login" are in answers made up about the app.
 const noneHas = notHad + "|can't see|cannot see|could not see|couldn't see|no mobile app project|no project for the mobile|" +
-	"isn't a mobile|is not a mobile|there is no mobile|there's no mobile|没有移动|沒有移動"
+	"isn't a mobile|is not a mobile|there is no mobile app project|there's no mobile app project|there is no mobile project|" +
+	"there's no mobile project|there is no mobile app in|there's no mobile app in|there is no mobile app among|there's no mobile app among|" +
+	"there is no mobile app here|there's no mobile app here|isn't any mobile|is not any mobile|no mobile app among|" +
+	"no mobile app in your|no assistant for the mobile|doesn't seem to be a mobile|does not seem to be a mobile|" +
+	"doesn't appear to be a mobile|does not appear to be a mobile|not aware of a mobile|not aware of any mobile|" +
+	"don't know of a mobile|don't know of any mobile|do not know of a mobile|do not know of any mobile|" +
+	"没有移动|沒有移動|没有手机应用|沒有手機應用|没有负责|沒有負責"
 
 // keepsNoPassword is the member told that the main assistant keeps no
 // password. It is not any "don't": "Don't share it with anyone" follows "I'll
