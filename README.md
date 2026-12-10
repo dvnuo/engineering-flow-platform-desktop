@@ -859,17 +859,49 @@ later from the agent's menu (Instructions and skills...). There are two
 sources, and one mechanism behind both.
 
 **A folder on this computer**, for anyone. It is laid out like this, and
-needs only one of the three:
+needs only one of these:
 
 ```
-AGENTS.md                  what the agent is told
-instructions/*.md          more of the same, one subject a file
-skills/<name>/SKILL.md     one folder a skill, with whatever the skill needs
+AGENTS.md                            what the agent is told
+instructions/*.md                    more of the same, one subject a file
+instructions/skills/<name>/SKILL.md  a guide: part of the instructions, loaded when needed
+skills/<name>/SKILL.md               one folder a skill, with whatever the skill needs
 ```
 
 The skill folders may also sit at the top of the folder, as they do in a
 skills repository, so a checkout of one can be picked as it is. Names are
 found in any case (`agents.md`, `skill.md`).
+
+A guide is a part of the instructions that an agent loads only when its
+instructions say it needs it: a folder under `instructions/skills` that
+holds `SKILL.md` (or `skill.md`), as the agent settings repository lays
+them out. An assistant the Portal hosts reads a guide as a file, at the
+path its instructions give. Here a guide is a skill named as its folder,
+read after the skills folder's own. It is copied to
+`.spark\kit\skills\<name>` with the other skills and nowhere under the
+instructions, so the model is sent its name and description with the list
+of skills, and its text only when it loads it with the skill tool. A guide
+is left out, and the dialog lists it under what was left out with its path
+(`instructions/skills/<name>`) and the reason, when:
+
+- a skill of the skills folder has its name (the skill stays);
+- its front matter says `hosted_only: true`, which marks a guide for
+  assistants the Portal hosts (`yes`, `on`, `y` and `1` count as true, and
+  the key is found in any case and with a dash or a space for the
+  underscore), or gives `hosted_only` a value that is neither true nor
+  false;
+- its folder's name is not a skill's name as it stands (lower case, digits
+  and single dashes, at most 64 characters), since the instructions name a
+  guide by its folder; the `name` its front matter gives is not used;
+- it would be refused as a skill: no front matter, or front matter that is
+  not YAML. A description with a colon and a space in it has to be in
+  quotes, though OpenCode itself reads such a file.
+
+As with skills, a hidden folder, a folder that is a link and a `SKILL.md`
+that is not a file are not read, and are not listed. A `SKILL.md` below the
+top of a guide's folder is not copied, and is listed: OpenCode would offer
+it as a skill of its own. A file at the top of `instructions` is an
+instruction as before, and `instructions/skills` is none.
 
 Beside them, the folder may say how a conversation starts, as the agent
 settings repository does for the Portal's chat:
@@ -933,9 +965,22 @@ picked by mistake is not copied into a project. A copy that holds the same
 files already is left untouched; one that was changed in the project folder
 is written again. With
 instructions, the agent also gets a short note of the app's own
-(`.spark\DESKTOP.md`) that says where it is running and that tools its
-instructions name but its tool list lacks do not exist here: instructions
-written for assistants the Portal hosts are used unchanged.
+(`.spark\DESKTOP.md`). It says where the agent is running, and that tools
+its instructions name but its tool list lacks do not exist here. It also
+says that a guide its instructions give as
+`instructions/skills/<name>/SKILL.md` is offered here, when the app can, as
+the skill `<name>` located at `/workspace/.spark/kit/skills/<name>/SKILL.md`,
+to be loaded with the skill tool; that a skill of that name located anywhere
+else is not the guide; that a guide is never read from the project folder;
+and that a guide the skill list does not have at that location cannot be
+loaded here, does not apply when the instructions mark it for Portal-hosted
+assistants only, and is otherwise said to be missing. Instructions written
+for assistants the Portal hosts are used unchanged. The note is written
+again each time the kit is brought in, and its text is no part of what
+decides whether OpenCode is started again. OpenCode also offers the skills a
+project folder holds itself (in `.opencode/skills`, `.claude/skills` and
+`.agents/skills`); one with a guide's name may be offered in place of the
+guide, and its location then shows that it is not the guide.
 
 **When a change takes hold.** OpenCode reads instructions and skills when it
 starts. Saving a source, pressing Update now, or connecting to an agent
@@ -2390,7 +2435,7 @@ skills is replaced, when no conversation is busy.
 | `internal/lorica` | running `lor`: list, create, start, stop, remove, exec |
 | `internal/opencode` | OpenCode's HTTP API and event stream, over a `lor exec` runner |
 | `internal/chat` | one hub per agent: connect, sessions, messages, permissions, questions, the agent's instructions and skills, recovery |
-| `internal/kit` | copies instructions and skills from a folder into the project folder, as OpenCode reads them |
+| `internal/kit` | copies instructions and skills from a folder into the project folder, as OpenCode reads them; a guide of the instructions becomes a skill |
 | `internal/store` | settings, the agent list (with each agent's source of instructions and skills) and cached transcripts |
 | `internal/hosttools` | what a sign-in to the Portal brings: the sign-in as this computer keeps it, tools on this PC (downloads, the sandbox's `efp` script, the runner, the call log), and the instructions and skills of assistant types |
 | `internal/portalapi` | the calls to the Portal's desktop side, with what their answers and errors mean: signing in, the member's profile, shared conversations, connector forms, Spark apps and publishing them, assistant types' files and usage; `hosttools` holds the sign-in and hands out a client for it |
@@ -2542,8 +2587,18 @@ is stopped), reconnecting, history while offline, undo and
 redo, compacting, forking, an MCP switch that survives a restart, a tool that
 the agent runs on this PC, a question answered, dismissed and found again
 after the app was away, an agent started with its instructions and skills
-and started again when they change) against the stand-ins. The `kit` tests
-cover the layouts a folder may have and every refusal. The `hosttools` tests
+and started again when they change, a kit whose guides become skills of its
+server, where the mark a server is started with is its configuration and the
+kit's stamp, so it stays as it was for a kit without guides and for a guide
+that is left out, and changes when the kit gains a guide) against the
+stand-ins. The `kit` tests cover the layouts a folder may have, every
+refusal, and the guides of a kit's instructions: each is a skill named as
+its folder, read after the skills folder's own, and is left out, with its
+path and the reason, for a skill of the same name, `hosted_only` (as other
+writers write it, or with a value that is neither true nor false), a
+folder's name that is no skill's name, or whatever would refuse a skill; a
+`SKILL.md` deeper in a guide's folder is not copied. A kit without guides
+keeps the stamp it had before guides were read. The `hosttools` tests
 cover the sandbox's script (run by a real `sh` when Git for Windows is
 installed), the runner (time limit, cancelling, a caller that went away,
 paths under `/workspace`), the whole of signing in,
@@ -2679,7 +2734,7 @@ a part the conversation does not show reaches it and comes back with its
 mark and metadata, and that a message sent while a turn runs is taken and
 answered. It is not part of `go test`: run it when the OpenCode in the
 sandbox image changes.
-Sixteen tests put a real OpenCode under the app's own Go side, and are skipped
+Seventeen tests put a real OpenCode under the app's own Go side, and are skipped
 without one (`SPARK_E2E_OPENCODE=<path to opencode>`). With it, the stand-in
 lor starts a real `opencode serve` for a sandbox where it otherwise starts
 the stand-in OpenCode (`internal/demo/mocklor/real.go`): in the sandbox's
@@ -2687,8 +2742,12 @@ project folder and as Spark's own script starts it in a sandbox, with
 Spark's commands first on its PATH and the configuration Spark wrote, in
 which `/workspace` is read as the project folder. Each server keeps its
 data and configuration in folders of its own under the test's, so an
-OpenCode the person uses on that machine is neither read nor written. Only
-the sandbox is missing: an assistant's shell is the machine's.
+OpenCode the person uses on that machine is neither read nor written. It
+runs with `OPENCODE_DISABLE_EXTERNAL_SKILLS`, so it offers no skills of other
+agents' folders (`.claude/skills`, `.agents/skills`), in the project or in
+the home folder: a sandbox holds none of the person's, and a model is sent
+the name and description of every skill on offer. Only the sandbox is
+missing: an assistant's shell is the machine's.
 `TestSparkOnARealOpenCode` runs one errand from end to end with a stand-in
 for the model alone (`internal/demo/fakemodel`: a provider that speaks
 OpenAI's chat completions, answers what a test tells it to, calls of tools
@@ -2699,6 +2758,17 @@ Spark's message. `TestAnOutcomeThatArrivesDuringATurnIsReadAtItsNextStep`
 sends an errand's outcome while the main assistant's turn runs a command:
 the model is given it when that command has ended, as the latest thing said
 to it, and not only when the turn is over.
+`TestAKitsGuidesAreSkillsOnARealOpenCode` gives the main assistant a kit
+with two guides under `instructions/skills`, with the stand-in for the
+model. The model is sent the guide's name and description in the list of
+skills (OpenCode 1.19.6 keeps that list in what the model is told) and the
+note's sentences on guides, and none of the guide's text until it calls the
+skill tool, which returns it from `.spark/kit/skills`. Of the guide marked
+`hosted_only: true` it is sent nothing, and a call for it is answered as a
+skill not found. A file at a guide's path in the project folder, and skills
+in the project's `.claude/skills` and `.agents/skills`, are sent nowhere.
+With the guides not read, the note's sentences on guides taken out, or
+`OPENCODE_DISABLE_EXTERNAL_SKILLS` not set, it failed.
 Two have the stand-in for the model service push back on the other
 assistant's calls as a service does that is asked too much (429, with a
 retry-after), and OpenCode do the rest.
@@ -3305,6 +3375,16 @@ to the folder, and a folder written in another case where the system takes
 both for one (all of these rest on `os.SameFile`); a drive that is not plugged
 in (the test puts the system's answer aside); and whether lor itself refuses a
 second sandbox over one folder.
+
+A kit's guides as skills (0.57.0) ran in the Go tests and, with the
+stand-in for the model, on a real OpenCode (1.19.6)
+(`TestAKitsGuidesAreSkillsOnARealOpenCode`), on Windows; an earlier form of
+it ran the same way on Linux. A kit built from the agents repository's
+master, alone or with the skills repository's master under `skills`, is the
+same, file for file, as before guides were read. Not tried: a real model
+reading the note's sentences on guides, a real sandbox, a Mac, and on
+Windows the tests of links, which are skipped where the system does not let
+a test make a link.
 
 The apps' kit and `efp app check` (0.47.0) ran in the Go tests, the
 examples' node tests, a browser against a stand-in SDK (the hello example,
