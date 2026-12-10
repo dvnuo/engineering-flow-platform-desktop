@@ -53,9 +53,14 @@ export function ConnectorNote({ proposal: p }: { proposal: ConnectorProposal }) 
   const ready = useStore((s) => s.tools?.connectors.find((c) => c.id === p.connector)?.state === 'ready');
   const single = useStore((s) => s.single !== null);
   const [test, setTest] = useState<{ busy: boolean; result?: CardTest; error?: string } | null>(null);
-  // Card by card, the card this change was about; a connector that is one sign-in, as a whole.
-  const card = p.test === 'whole' ? '' : p.card ?? '';
-  const testable = ready && !!p.test && p.cardDo !== 'remove' && (p.test === 'whole' || (!!card && p.list === p.test));
+  // Card by card, the card this change was about, by the name the change gave
+  // it; a connector that is one sign-in, as a whole. A card the change switched
+  // off, or left with no address, is not handed to the tool, and is not tested.
+  const after = (name: string) => p.fields?.find((f) => f.name === name)?.to;
+  const name = after('name') || p.card || '';
+  const card = p.test === 'whole' ? '' : name;
+  const usable = after('enabled') !== 'off' && after('url') !== '';
+  const testable = ready && !!p.test && p.cardDo !== 'remove' && usable && (p.test === 'whole' || (!!card && p.list === p.test));
   const run = async () => {
     setTest({ busy: true });
     try {
@@ -68,7 +73,7 @@ export function ConnectorNote({ proposal: p }: { proposal: ConnectorProposal }) 
   return (
     <div className="notice schedule-note conn-proposal-note" data-connector-note={p.id}>
       <IconPlug size={14} />
-      <span>{t('connProposalSaved', { name: p.card ? `${p.title} · ${p.card}` : p.title })}</span>
+      <span>{t('connProposalSaved', { name: name ? `${p.title} · ${name}` : p.title })}</span>
       {testable && !test?.busy && (
         <button type="button" className="link-btn" data-action="proposal-test" onClick={() => void run()}>{t('connTest')}</button>
       )}

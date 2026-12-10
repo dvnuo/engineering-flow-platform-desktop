@@ -515,6 +515,15 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
           : `I handed this to **${to}** (errand ${errand.id}). Its result comes back into this conversation when it is done.`);
       }
     }
+  } else if (lead && /jira/i.test(text) && /\brename\b.*\bto\s+\S|\bswitch\b.*\boff\b/i.test(text)) {
+    // A card renamed or switched off: what a saved change makes of the card is what its line tests.
+    const name = /\bto\s+([\w.-]+)/i.exec(text)?.[1] ?? '';
+    const card = String(mockForms.jira?.own.rows.jira?.[0]?.values.name ?? 'main');
+    const proposed = proposeJiraInDemo(agent, sessionId, '', name ? { name } : { off: true });
+    await tool('bash', `efp connector propose jira --card ${card} ${name ? `name=${name}` : 'enabled=false'}`,
+      `Proposed (${proposed?.id ?? ''}): Jira: in the card ${card}, ${name ? `Name from "${card}" to "${name}"` : 'Enabled from on to off'}.\n`
+      + 'Nothing has changed: the member saves it on the card Spark shows in this conversation, or turns it down there. Tell them that in one sentence; do not propose it again.\n');
+    if (!c.stop) await stream('text', name ? `I proposed renaming the Jira card ${card} to ${name}. Save it on the card below.` : `I proposed switching the Jira card ${card} off. Save it on the card below.`);
   } else if (lead && /jira/i.test(text) && /(https?:\/\/[^\s，。)）]+)|token|令牌/i.test(text)) {
     // A change to a connector: efp connector proposes it, and the member saves it on the card under this turn.
     // A token the member wrote is in no command: its field is asked for, and they type it on the card.
@@ -1034,8 +1043,11 @@ async function publishMock(draftId: string, visibility: AppVisibility | ''): Pro
 // for the member on its card in the main conversation.
 let proposals: ConnectorProposal[] = [];
 
-/** A change to the first Jira card, as the main assistant proposes one: a new address, or a new token to type. */
-function proposeJiraInDemo(agent: string, session: string, address: string): ConnectorProposal | null {
+/**
+ * A change to the first Jira card, as the main assistant proposes one: a new
+ * address, a new token to type, a new name, or the card switched off.
+ */
+function proposeJiraInDemo(agent: string, session: string, address: string, change: { name?: string; off?: boolean } = {}): ConnectorProposal | null {
   const card = mockForms.jira?.own.rows.jira?.[0];
   if (!card) return null;
   const name = String(card.values.name ?? '');
@@ -1043,7 +1055,11 @@ function proposeJiraInDemo(agent: string, session: string, address: string): Con
     id: id('c'), agent, session, connector: 'jira', title: 'Jira', made: new Date().toISOString(), list: 'jira', card: name,
     state: 'proposed', test: 'jira',
   };
-  if (address) {
+  if (change.name) {
+    p.fields = [{ name: 'name', label: 'Name', kind: 'text', was: name, to: change.name }];
+  } else if (change.off) {
+    p.fields = [{ name: 'enabled', label: 'Enabled', kind: 'toggle', was: 'on', to: 'off' }];
+  } else if (address) {
     p.fields = [{ name: 'url', label: 'URL', kind: 'text', was: String(card.values.url ?? ''), to: address }];
     p.keepsSecret = String(card.values.token ?? '').trim() !== '';
   } else {
@@ -1225,7 +1241,7 @@ const mock: Api = {
     const f = mockForms[p.connector];
     const card = (f?.own.rows[p.list ?? ''] ?? []).find((c) => String(c.values.name ?? '') === p.card);
     if (!f || !card) throw `the card ${p.card} is no longer there: the proposal is out of date`;
-    for (const x of p.fields ?? []) card.values[x.name] = x.to;
+    for (const x of p.fields ?? []) card.values[x.name] = x.kind === 'toggle' ? x.to === 'on' : x.to;
     // What the member typed on the card: kept by the Portal, and nowhere in the proposal.
     for (const x of p.asks ?? []) if ((typed[x.name] ?? '').trim()) card.values[x.name] = typed[x.name];
     card.key = { name: String(card.values.name ?? ''), url: String(card.values.url ?? '') };

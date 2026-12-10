@@ -248,6 +248,26 @@
       await proposeAndSave('Change my Jira address to https://jira2.new.example');
       expect(lines().length === 1, 'savedline: the next change saved is one line, not two', lines().map((l) => l.textContent.slice(0, 60)).join(' / '));
     },
+
+    // The saved line's Test tries the card as the change left it (with
+    // ?portal=in, which has Jira ready): by its new name after a rename; not
+    // at all once the change switched it off, as the connector's page does not.
+    async savedtest() {
+      await until('the main assistant to connect', ready);
+      await until('Jira to be ready', () => getState().tools?.connectors.find((c) => c.id === 'jira')?.state === 'ready', 10000);
+      await proposeAndSave('Rename my Jira card main to primary');
+      let line = lines()[0];
+      expect(/Jira · primary/.test(line?.textContent ?? ''), 'savedtest: the line names the card by its new name', line?.textContent);
+      const test = line?.querySelector('[data-action="proposal-test"]');
+      expect(!!test, 'savedtest: the renamed card can be tested');
+      test?.click();
+      const result = test ? await until('the test\'s result', () => lines()[0]?.querySelector('[data-test-result]'), 20000) : null;
+      expect(result?.getAttribute('data-test-result') === 'ok' && /Demo Member/.test(result.textContent), 'savedtest: Test signs in with the renamed card', result?.textContent);
+      await say('Hello');
+      await proposeAndSave('Please switch my Jira card off');
+      line = lines().pop();
+      expect(!!line && !line.querySelector('[data-action="proposal-test"]'), 'savedtest: a card the change switched off is not offered a Test', line?.textContent);
+    },
   };
 
   const picked = window.mainChecks ?? Object.keys(checks);
