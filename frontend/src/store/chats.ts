@@ -109,10 +109,20 @@ function settle(pending: Pending[], messages: Message[]): Pending[] {
   for (const p of pending) {
     if (open(p)) take(p, echoes.find((m) => free(p, m) && said(m) === p.text.trim()));
   }
+  // A command's echo is what the command made of it; it carries what was
+  // written after the command's name, where the command uses it. An echo that
+  // carries another command's words and not this one's is the other's.
+  const command = (p: Pending) => open(p) && !echoOf.has(p.id) && p.text.trimStart().startsWith('/');
+  const carries = (m: Message, p: Pending) => {
+    const words = p.text.trim().replace(/^\S+/, '').trim();
+    return words !== '' && said(m).includes(words);
+  };
   for (const p of pending) {
-    if (!open(p) || echoOf.has(p.id) || !p.text.trimStart().startsWith('/')) continue;
-    take(p, echoes.find((m) => free(p, m) && said(m) !== '' &&
-      !pending.some((q) => open(q) && !echoOf.has(q.id) && said(m) === q.text.trim())));
+    if (!command(p)) continue;
+    const echo = echoes.filter((m) => free(p, m) && said(m) !== '' &&
+      !pending.some((q) => open(q) && !echoOf.has(q.id) && said(m) === q.text.trim()));
+    take(p, echo.find((m) => carries(m, p)) ??
+      echo.find((m) => !pending.some((q) => q !== p && command(q) && carries(m, q))));
   }
   if (echoOf.size === 0) return pending;
   // What came for one is never another's, in a later look too.
