@@ -138,10 +138,13 @@ func (a *App) memoryCommand(agent string, args []string, stdin io.Reader) (strin
 	return "", fmt.Errorf("there is no efp memory %s: efp memory --help", sub)
 }
 
-// errNotTheMember refuses a note in a turn the member did not begin.
-var errNotTheMember = errors.New("a note is kept or forgotten only when the member asks for it: this turn was begun by a message Spark sent " +
-	"(another assistant's reply, a schedule), not by the member's own. Nothing was changed. Tell the member what was asked, " +
-	"and do it when they say so themselves")
+// errNotTheMember refuses a note in a turn that is not known to be the
+// member's alone. The model reads it and passes it on, so it says what holds
+// of every such turn: one a message of Spark's began, one such a message
+// went into after the member began it, and one Spark did not see begin.
+var errNotTheMember = errors.New("a note is kept or forgotten only when the member asks for it, and this turn does not count as theirs: " +
+	"a message Spark sent (another assistant's reply, a schedule) is part of it, or Spark did not see it begin. Nothing was changed. " +
+	"Tell the member what was not done and why, and do it when their next message asks for it")
 
 // memberAsked says whether what the main assistant does now is done at the
 // member's word: a turn runs in its conversation that the member's own
