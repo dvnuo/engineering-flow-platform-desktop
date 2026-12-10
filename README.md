@@ -2629,7 +2629,7 @@ a part the conversation does not show reaches it and comes back with its
 mark and metadata, and that a message sent while a turn runs is taken and
 answered. It is not part of `go test`: run it when the OpenCode in the
 sandbox image changes.
-Fourteen tests put a real OpenCode under the app's own Go side, and are skipped
+Sixteen tests put a real OpenCode under the app's own Go side, and are skipped
 without one (`SPARK_E2E_OPENCODE=<path to opencode>`). With it, the stand-in
 lor starts a real `opencode serve` for a sandbox where it otherwise starts
 the stand-in OpenCode (`internal/demo/mocklor/real.go`): in the sandbox's
@@ -2649,6 +2649,17 @@ Spark's message. `TestAnOutcomeThatArrivesDuringATurnIsReadAtItsNextStep`
 sends an errand's outcome while the main assistant's turn runs a command:
 the model is given it when that command has ended, as the latest thing said
 to it, and not only when the turn is over.
+Two have the stand-in for the model service push back on the other
+assistant's calls as a service does that is asked too much (429, with a
+retry-after), and OpenCode do the rest.
+`TestAnErrandsRetriedModelCallOnARealOpenCode`: the service asks for 9
+seconds each time; from the first try that failed to the reply, through
+each wait and each call made again, the errand's turn says why, `efp
+assistant status` says that the model answers late and not to stop the
+errand or send it again, and the errand then ends as done.
+`TestAnErrandsModelLimitThatLastsDaysOnARealOpenCode`: the service asks for
+two days; OpenCode waits that long, status names the time of the next try
+and has the main assistant tell the member, and the errand can be stopped.
 Seven hold what Spark has OpenCode do for it, which a stand-in can only
 repeat. `TestAnErrandAsksBeforeItDeletes`: an errand's assistant that runs
 `rm` waits with the file still there, the errand is listed as waiting, and
@@ -3180,12 +3191,14 @@ at two accounts are judgements. What a model does on reading the refusal has
 not been measured with a model.
 
 What an errand says of a retried model call (0.54.0) ran against the
-stand-in OpenCode only. Not tried: a model service that really pushes back.
-The order of OpenCode's events around a retry (the retry, then busy while
-the call is made again, then nothing until the provider answers) is read
-from OpenCode 1.19.6's source, not seen on a real server. What a real main
-assistant does on reading either form of the status, the wait of seconds and
-the next try that is days off, has not been measured with a model.
+stand-in OpenCode, and on a real OpenCode (1.19.6) with a stand-in for the
+model service that answers 429 with a retry-after: of 9 seconds, where status
+says so through each wait and each call made again and the errand then ends
+as done; and of two days, where OpenCode waits that long, status names the
+time of the next try and the errand can be stopped
+(`TestAnErrandsRetriedModelCallOnARealOpenCode`,
+`TestAnErrandsModelLimitThatLastsDaysOnARealOpenCode`). Not tried: a real
+model service that pushes back, and what it says when it does.
 
 One folder for one assistant (0.54.0) ran in the Go tests on Linux only. Not
 tried on Windows or on a Mac: a junction, a short name, a `\\?\` or UNC path
@@ -4065,7 +4078,7 @@ an errand from the brief to the reply folded under Spark's message, an
 errand that waits answered from the main conversation, a note kept by the
 assistant and one written and forgotten by the member, the three
 languages), and against OpenCode 1.19.6 from npm on Linux:
-`tools/e2e/opencode.mjs` held, and so did the fourteen tests that put it
+`tools/e2e/opencode.mjs` held, and so did the fourteen tests that then put it
 under the Go side (see Tests). That shows the parts are joined as meant,
 with the OpenCode they are meant for.
 
