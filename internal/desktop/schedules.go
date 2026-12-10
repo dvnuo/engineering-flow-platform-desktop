@@ -868,12 +868,19 @@ func (r *scheduleRun) follow(h *chat.Hub, session string) (chat.Standing, bool) 
 // The run's errands are the ones its own turns handed over (store.Errand.Run):
 // what the member has the main assistant hand over meanwhile, in the same
 // conversation, is not waited for and not stopped.
+//
+// An assistant the errands need that stopped brings nothing back until the
+// member starts it again: the main assistant, which is to hear of each, or
+// the assistant of one under way. The run fails then, as it does when its
+// own turn's assistant stops, and the errands are left as they are, to be
+// told of when both run again.
 func (r *scheduleRun) back(h *chat.Hub, session string) (chat.Standing, bool) {
 	w := r.a.words()
 	limit := limitOf(r.s)
 	var worked time.Duration
 	last := time.Now()
 	waiting := false
+	var down time.Time // since when an assistant the errands need is found stopped
 	for {
 		var out []store.Errand
 		asking := 0
@@ -916,6 +923,14 @@ func (r *scheduleRun) back(h *chat.Hub, session string) (chat.Standing, bool) {
 			return chat.Standing{}, false
 		}
 		now := time.Now()
+		if err := r.stopped(h, out); err == nil {
+			down = time.Time{}
+		} else if down.IsZero() {
+			down = now
+		} else if now.Sub(down) > stoppedWait {
+			r.fail(err, session)
+			return chat.Standing{}, false
+		}
 		if asking == len(out) {
 			// Each of them told the member that it waits (watchErrands).
 			if !waiting {
@@ -937,6 +952,32 @@ func (r *scheduleRun) back(h *chat.Hub, session string) (chat.Standing, bool) {
 		}
 		time.Sleep(followEvery)
 	}
+}
+
+// stoppedWait is how long an assistant a run's errands need may be found
+// stopped before the run ends for it: one connected anew, for a change of
+// its instructions, is stopped for some seconds on its way back.
+var stoppedWait = 15 * time.Second
+
+// stopped says which assistant the run's errands need is not running, or
+// on its way to: the main assistant, h, or the assistant of an errand under
+// way. An errand still being sent is startErrand's to settle.
+func (r *scheduleRun) stopped(h *chat.Hub, out []store.Errand) error {
+	if !h.Live() {
+		return errors.New("the assistant stopped before the reply was done")
+	}
+	for _, e := range out {
+		if e.Over() || e.State == store.ErrandStarting {
+			continue
+		}
+		r.a.mu.Lock()
+		other := r.a.hubs[e.Agent]
+		r.a.mu.Unlock()
+		if other == nil || !other.Live() {
+			return fmt.Errorf("%s stopped before errand %s was done", e.Agent, e.ID)
+		}
+	}
+	return nil
 }
 
 // change applies a change to the run as stored and tells the page.
