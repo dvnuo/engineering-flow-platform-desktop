@@ -49,6 +49,7 @@ function Changes({ proposal: p }: { proposal: ConnectorProposal }) {
 export function ConnectorNote({ proposal: p }: { proposal: ConnectorProposal }) {
   const t = useT();
   const ready = useStore((s) => s.tools?.connectors.find((c) => c.id === p.connector)?.state === 'ready');
+  const single = useStore((s) => s.single !== null);
   const [test, setTest] = useState<{ busy: boolean; result?: CardTest; error?: string } | null>(null);
   // Card by card, the card this change was about; a connector that is one sign-in, as a whole.
   const card = p.test === 'whole' ? '' : p.card ?? '';
@@ -79,13 +80,17 @@ export function ConnectorNote({ proposal: p }: { proposal: ConnectorProposal }) 
       {r && !r.ok && (
         <span className="conn-test-result bad selectable" data-test-result="failed">{r.message}{r.hint && <small>{r.hint}</small>}</span>
       )}
-      <button type="button" className="link-btn" onClick={() => { setView('connectors'); openConnector(`tool:${p.connector}`); }}>{t('connProposalOpen')}</button>
+      {/* The connectors' pages are in the main window. */}
+      {!single && (
+        <button type="button" className="link-btn" onClick={() => { setView('connectors'); openConnector(`tool:${p.connector}`); }}>{t('connProposalOpen')}</button>
+      )}
     </div>
   );
 }
 
 export function ConnectorProposalCard({ proposal: p }: { proposal: ConnectorProposal }) {
   const t = useT();
+  const single = useStore((s) => s.single !== null);
   const [busy, setBusy] = useState('');
   const [typed, setTyped] = useState<Record<string, string>>({});
   const asks = p.asks ?? [];
@@ -123,9 +128,11 @@ export function ConnectorProposalCard({ proposal: p }: { proposal: ConnectorProp
         >
           {t('connProposalSave')}
         </button>
-        <button type="button" className="btn" data-action="conn-proposal-open" disabled={!!busy} onClick={() => { setView('connectors'); openConnector(`tool:${p.connector}`); }}>
-          {t('connProposalOpen')}
-        </button>
+        {!single && (
+          <button type="button" className="btn" data-action="conn-proposal-open" disabled={!!busy} onClick={() => { setView('connectors'); openConnector(`tool:${p.connector}`); }}>
+            {t('connProposalOpen')}
+          </button>
+        )}
         {busy && <Spinner />}
         <span className="grow" />
         <button type="button" className="btn ghost" data-action="conn-proposal-decline" disabled={!!busy} onClick={() => void act('decline', () => declineProposal(p.id))}>

@@ -186,6 +186,45 @@
       expect(saves.length === 1 && saves[0][1].token === 'tok-typed-by-member', 'cardturn: one save, with the token typed before the turns',
         JSON.stringify(saves.map((a) => a[1])));
     },
+
+    // The main conversation in a window of its own (a page loaded with
+    // ?window=opencode-lor-work&title=Explain%20the%20retry%20middleware&lang=en,
+    // whose conversation this check makes the main one): the card of a change
+    // to a connector and an errand that waits are shown there too, and answered
+    // there. The links to the main window's pages are not offered; the errand's
+    // conversation opens in a window of its own.
+    async window() {
+      const target = getState().single;
+      if (!target) throw new Error('this check runs in a window of one conversation');
+      await until('the assistant to connect', ready);
+      await window.go.desktop.App.SetMainAssistant(target.agent, target.session);
+      await until('the conversation to be the main one', () => getState().agents.find((a) => a.name === target.agent)?.mainSession === target.session);
+      await say('Change my Jira address to https://jira.new.example');
+      await until('the proposal', () => getState().proposals.length > 0 || window.go.desktop.App.ListConnectorProposals().then((l) => l.length > 0), 10000);
+      await sleep(500);
+      const card = one('.thread [data-connector-proposal]');
+      expect(!!card, 'window: the card of the change is in the window', JSON.stringify({ proposals: (await window.go.desktop.App.ListConnectorProposals()).map((p) => p.state), cards: all('.thread [data-connector-proposal]').length }));
+      expect(!!card && !card.querySelector('[data-action="conn-proposal-open"]'), 'window: the card does not offer the connectors\' page, which is in the main window');
+      card?.querySelector('[data-action="conn-proposal-save"]').click();
+      await until('the change to be saved', async () => (await window.go.desktop.App.ListConnectorProposals()).some((p) => p.state === 'saved') && !one('.thread [data-connector-proposal]'), 10000).catch(() => false);
+      const line = one('.thread [data-connector-note]');
+      expect(!!line, 'window: saved there, the card is a line', document.querySelector('.thread .column')?.lastElementChild?.textContent?.slice(0, 120));
+
+      const opened = tap('OpenWindow');
+      await say('Please hand this over: push the branch');
+      const waits = await until('the errand to wait', () => one('.thread .errand-waits .errand-ask'), 60000).catch(() => null);
+      expect(!!waits, 'window: the errand that waits for a permission is asked about in the window',
+        JSON.stringify((await window.go.desktop.App.ListErrands()).map((e) => e.state)));
+      if (!waits) return;
+      one('.thread .errand-waits > .permission-actions .btn').click();
+      await sleep(500);
+      const errand = (await window.go.desktop.App.ListErrands())[0];
+      expect(getState().agent === target.agent && getState().session === target.session && opened.length === 1 && opened[0][0] === errand.agent && opened[0][1] === errand.session,
+        'window: "Open its conversation" opens the errand\'s in a window of its own and leaves this one as it is', JSON.stringify({ shown: [getState().agent, getState().session], opened }));
+      waits.querySelector('.permission-actions .btn.primary').click();
+      await until('the card to go', () => !one('.thread .errand-waits'), 20000).catch(() => false);
+      expect(!one('.thread .errand-waits'), 'window: Allow once there answers it');
+    },
   };
 
   const picked = window.mainChecks ?? Object.keys(checks);

@@ -89,7 +89,6 @@ export async function portalCancelSignIn() {
 // --- changes the main assistant proposed (internal/desktop/connectors_chat.go) ---
 
 export async function loadProposals() {
-  if (state.single) return; // the main window keeps them
   try {
     set({ proposals: await api.ListConnectorProposals() });
   } catch {
@@ -97,12 +96,15 @@ export async function loadProposals() {
   }
 }
 
-/** The proposed changes as they are now (connectors:proposals). One that is new and not in view gets a word. */
+/**
+ * The proposed changes as they are now (connectors:proposals). One that is new
+ * and not in view gets a word from the main window; a window of one
+ * conversation shows the cards of its own.
+ */
 export function putProposals(list: ConnectorProposal[]) {
-  if (state.single) return;
   const known = new Set(state.proposals.map((p) => p.id));
   for (const p of list) {
-    if (known.has(p.id) || p.state !== 'proposed') continue;
+    if (state.single || known.has(p.id) || p.state !== 'proposed') continue;
     const inView = state.view === 'agents' && state.agent === p.agent && state.session === p.session && !!p.session;
     if (!inView || !mine(p.agent, p.session)) toast(t('connProposalToast', { agent: p.agent }));
   }

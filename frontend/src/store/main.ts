@@ -8,6 +8,7 @@ import { api, type AgentView, type Errand, type MainView, type Note } from '../a
 import { loadMenus, selectAgent } from './agents';
 import { loadSessions, moveDraft } from './chats';
 import { agentOf, chatKey, fail, set, state, t, toast, type State } from './core';
+import { openWindow } from './windows';
 
 /** The main assistant, when there is one. */
 export const mainOf = (s: State): AgentView | undefined => s.agents.find((a) => a.managed && a.main);
@@ -101,11 +102,12 @@ export function openErrand(e: Errand) {
     toast(t(e.state === 'starting' ? 'errandNotYet' : 'errandNoChat', { name: e.agent }));
     return;
   }
-  selectAgent(e.agent, e.session);
+  // A window of one conversation keeps it: the errand's opens in a window of its own.
+  if (state.single) void openWindow(e.agent, e.session);
+  else selectAgent(e.agent, e.session);
 }
 
 export async function loadErrands() {
-  if (state.single) return; // the main window lists them
   try {
     set({ errands: await api.ListErrands() });
   } catch {
@@ -114,7 +116,7 @@ export async function loadErrands() {
 }
 
 export function putErrands(list: Errand[]) {
-  if (!state.single) set({ errands: list });
+  set({ errands: list });
 }
 
 /** The member's notes: what they asked the main assistant to keep. */
