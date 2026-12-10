@@ -3,10 +3,12 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"engineering-flow-platform-spark/internal/opencode"
 )
@@ -19,6 +21,10 @@ func pictureParts(t *testing.T, f *fixture, sessionID string) (pictures, notes i
 	if err != nil {
 		t.Fatal(err)
 	}
+	return picturesIn(tr)
+}
+
+func picturesIn(tr Transcript) (pictures, notes int) {
 	for _, m := range tr.Messages {
 		for _, p := range m.Parts {
 			pictures += p.Pictures
@@ -28,6 +34,35 @@ func pictureParts(t *testing.T, f *fixture, sessionID string) (pictures, notes i
 		}
 	}
 	return pictures, notes
+}
+
+// answered reads a conversation until the reply to its n-th message is whole
+// and check finds nothing wrong with it; it returns what check last found.
+// That the hub said the turn ended is not enough. OpenCode tells a turn's end
+// twice, session.status and then session.idle, and the second can come in
+// after the next message was sent: the hub then says idle again while that
+// turn runs. And a copy of the conversation fetched while it changed (the
+// pictures taken out before a message, the next turn's start) can stand in
+// memory until the next fetch, which Transcript does not wait for when one is
+// on its way.
+func (f *fixture) answered(sessionID string, n int, check func(tr Transcript, reply opencode.Message) error) error {
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		tr, err := f.hub.Transcript(sessionID)
+		if err == nil {
+			if len(tr.Messages) != 2*n {
+				err = fmt.Errorf("%d messages, waiting for the reply to message %d", len(tr.Messages), n)
+			} else if reply := tr.Messages[2*n-1]; reply.Role != "assistant" || reply.Completed == 0 {
+				err = fmt.Errorf("the reply to message %d is not whole: %+v", n, reply)
+			} else {
+				err = check(tr, reply)
+			}
+		}
+		if err == nil || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 func TestGitHubCopilotIsNeverSentAPicture(t *testing.T) {
@@ -73,12 +108,16 @@ func TestGitHubCopilotIsNeverSentAPicture(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.rec.wait(t, 0, "the turn to end", idle(s.ID))
-	tr, _ := f.hub.Transcript(s.ID)
-	if last := tr.Messages[len(tr.Messages)-1]; last.Error != "" || !strings.Contains(text(last), "登录页") {
-		t.Fatalf("Gemini's reply: %+v", last)
-	}
-	if pictures, _ := pictureParts(t, f, s.ID); pictures != 1 {
-		t.Fatalf("the conversation keeps %d pictures", pictures)
+	if err := f.answered(s.ID, 1, func(tr Transcript, reply opencode.Message) error {
+		if reply.Error != "" || !strings.Contains(text(reply), "登录页") {
+			return fmt.Errorf("Gemini's reply: %+v", reply)
+		}
+		if pictures, _ := picturesIn(tr); pictures != 1 {
+			return fmt.Errorf("the conversation keeps %d pictures", pictures)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 
 	// Then GitHub Copilot: the picture is taken out first, and the
@@ -88,12 +127,16 @@ func TestGitHubCopilotIsNeverSentAPicture(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.rec.wait(t, from, "Copilot's turn to end", idle(s.ID))
-	tr, _ = f.hub.Transcript(s.ID)
-	if last := tr.Messages[len(tr.Messages)-1]; last.Error != "" || last.Model != "github-copilot/gpt-5.5" {
-		t.Fatalf("Copilot's reply: %+v", last)
-	}
-	if pictures, notes := pictureParts(t, f, s.ID); pictures != 0 || notes != 1 {
-		t.Errorf("after Copilot: %d pictures, %d notes", pictures, notes)
+	if err := f.answered(s.ID, 2, func(tr Transcript, reply opencode.Message) error {
+		if reply.Error != "" || reply.Model != "github-copilot/gpt-5.5" {
+			return fmt.Errorf("Copilot's reply: %+v", reply)
+		}
+		if pictures, notes := picturesIn(tr); pictures != 0 || notes != 1 {
+			return fmt.Errorf("after Copilot: %d pictures, %d notes", pictures, notes)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 
 	// Copilot reading a picture itself: the server takes the configuration's
@@ -103,9 +146,13 @@ func TestGitHubCopilotIsNeverSentAPicture(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.rec.wait(t, from, "the second picture", idle(s.ID))
-	tr, _ = f.hub.Transcript(s.ID)
-	if last := tr.Messages[len(tr.Messages)-1]; last.Error != "" || !strings.Contains(text(last), "看不到图片") {
-		t.Fatalf("Copilot reading a picture: %+v", last)
+	if err := f.answered(s.ID, 3, func(_ Transcript, reply opencode.Message) error {
+		if reply.Error != "" || !strings.Contains(text(reply), "看不到图片") {
+			return fmt.Errorf("Copilot reading a picture: %+v", reply)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 
 	// Gemini again keeps what it is sent: nothing is taken out for it.
@@ -114,8 +161,13 @@ func TestGitHubCopilotIsNeverSentAPicture(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.rec.wait(t, from, "Gemini's turn", idle(s.ID))
-	if pictures, notes := pictureParts(t, f, s.ID); pictures != 1 || notes != 1 {
-		t.Errorf("after Gemini: %d pictures, %d notes", pictures, notes)
+	if err := f.answered(s.ID, 4, func(tr Transcript, _ opencode.Message) error {
+		if pictures, notes := picturesIn(tr); pictures != 1 || notes != 1 {
+			return fmt.Errorf("after Gemini: %d pictures, %d notes", pictures, notes)
+		}
+		return nil
+	}); err != nil {
+		t.Error(err)
 	}
 
 	// Connected again, the list stands and the server is not started again.
