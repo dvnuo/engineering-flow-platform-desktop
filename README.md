@@ -1095,15 +1095,23 @@ not.
 
 ## Closing the window
 
-Closing Spark's window does not end Spark (`internal/desktop/background.go`).
-What goes on keeps going: a reply being written, scheduled conversations,
-open apps, terminals and the browser beside a conversation.
+Closing Spark's window on Windows asks what it should do
+(`internal/desktop/background.go`): **Minimize** (keep running in the
+notification area), or **Quit**. The question says how many replies are still being
+written; Escape or its X keeps the window. **Don't ask again** keeps the
+answer, and Settings (**When I close the window**: Ask, Minimize, Quit)
+shows and changes it. Should the page not show the question within three
+seconds, Spark goes on in the background, as it did before it asked. Kept
+running, what goes on keeps going: a reply being written, scheduled
+conversations, open apps, terminals and the browser beside a conversation.
 
-- **Windows.** The page's close button, Alt+F4 or the taskbar's Close hide
-  the window and put Spark's icon in the notification area
-  (`internal/nativewin/tray_windows.go`). A click on the icon opens Spark;
-  its menu opens or quits it. Starting Spark again shows the window too. The
-  first time in each run of Spark, a notification says how to quit.
+- **Windows.** The page's close button, Alt+F4 or the taskbar's Close ask
+  (or do what was chosen); kept running, the window is hidden and Spark's
+  icon put in the notification area (`internal/nativewin/tray_windows.go`).
+  A click on the icon opens Spark; its menu opens or quits it. Starting Spark
+  again shows the window too. The first time in each run of Spark, a
+  notification says how to quit. A window closed while already hidden stays
+  in the background whatever was chosen.
 - **While hidden there**, the member hears through the system's
   notifications of a reply that is ready and of an assistant that asks for an
   answer or a permission, titled with the conversation's name; a click opens
@@ -2058,15 +2066,21 @@ the notification area, so its icon can be tried: a click opens Spark, the
 window closed again brings the icon back, and Quit in its menu ends Spark.
 
 `-Script tools\smoke\tray.js` closes the window with no schedule on and a
-reply being written: Spark must go to the notification area, the reply must
+reply being written: Spark must ask (naming the reply), Escape must keep the
+window past the three seconds, and answered for that time only, Spark must
+go to the notification area, the reply must
 end there and be told of in a notification named after the conversation, an
 assistant asking for a permission must be told of too, a click on the icon
 (the icon's own message, sent to its window) must bring the window back and
 take the icon away, and a turn that ends while the window is shown must not
-be told of. Each notification Spark sends is put in the report as a
-`NOTICE` line. At the end of every script `run.ps1` closes the window as a
-person does and then picks Quit in the icon's menu (the menu's command,
-sent to the icon's window), and checks that nothing of Spark is left running.
+be told of; asked again, the answer is kept, the next close asks nothing,
+Settings shows it and asks again, and Quit in the question ends Spark (the
+runner then finds no icon and no Spark left). Each notification Spark sends
+is put in the report as a `NOTICE` line. At the end of every script
+`run.ps1` closes the window as a person does and then picks Quit in the
+icon's menu (the menu's command, sent to the icon's window), and checks that
+nothing of Spark is left running; in the smoke build a close after the
+script's `DONE` asks nothing and keeps Spark running for that.
 
 `-Script tools\smoke\background.js -AppArgs --background` starts Spark as a
 sign-in does (`-AppArgs` are the program's own arguments): no window, the
@@ -2121,6 +2135,14 @@ crontab), real OpenCode's bash tool and the timing of its running state, a
 conversation in its own window (the card shows in the main window only; its
 proposal is confirmed in Scheduled), a real morning's first use after
 sign-in, a Mac.
+
+The question on closing (0.53.0) ran in the Go tests, in the page against
+its stand-in (over the Settings dialog, Escape, the answer kept and changed
+in Settings, the three languages' words) and in the built app on Windows in
+demo mode (`tools\smoke\tray.js`: asked with a reply being written, Escape,
+this time only, kept, not asked again, Settings, Quit). Not tried: the
+three-second fallback with a page that cannot answer, a close from the
+taskbar of a minimised window, a real sandbox.
 
 Closing the window to the notification area (0.38.0) ran in the Go tests and
 in the built app on Windows in demo mode (`tools\smoke\tray.js`). Not tried:

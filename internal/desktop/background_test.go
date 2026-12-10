@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"slices"
 	"sync"
 	"testing"
@@ -176,5 +177,96 @@ func TestWhatIsToldOfWhileHiddenIsKeptForTheIcon(t *testing.T) {
 	a.keep(first)
 	if len(a.away.unseen) != 0 {
 		t.Fatalf("kept with the window shown again: %d", len(a.away.unseen))
+	}
+}
+
+// closingApp records what closing the window comes to.
+func closingApp(t *testing.T, onClose string) (*App, chan string) {
+	t.Helper()
+	a, _ := awayApp(t)
+	s := a.main.Settings()
+	s.OnClose = onClose
+	if err := a.main.SaveSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	did := make(chan string, 4)
+	a.closing = func(choice string) { did <- choice }
+	return a, did
+}
+
+func came(t *testing.T, did chan string) string {
+	t.Helper()
+	select {
+	case choice := <-did:
+		return choice
+	case <-time.After(5 * time.Second):
+		t.Fatal("closing came to nothing")
+		return ""
+	}
+}
+
+func TestClosingTheWindowDoesWhatTheMemberChose(t *testing.T) {
+	// Asked by default.
+	a, did := closingApp(t, store.CloseAsk)
+	if !a.beforeClose(context.Background()) || came(t, did) != store.CloseAsk {
+		t.Fatal("not asked")
+	}
+	// Kept running in the background.
+	a, did = closingApp(t, store.CloseBackground)
+	if !a.beforeClose(context.Background()) || came(t, did) != store.CloseBackground {
+		t.Fatal("not to the background")
+	}
+	// Ended: the window closes, and Spark with it.
+	a, did = closingApp(t, store.CloseQuit)
+	if a.beforeClose(context.Background()) || !a.quitting.Load() || len(did) != 0 {
+		t.Fatal("not ended")
+	}
+	// Being ended on purpose, nothing is asked.
+	a, did = closingApp(t, store.CloseAsk)
+	a.quitting.Store(true)
+	if a.beforeClose(context.Background()) || len(did) != 0 {
+		t.Fatal("asked while being ended")
+	}
+	// Closed while hidden, Spark stays in the background whatever was chosen.
+	a, did = closingApp(t, store.CloseQuit)
+	a.inTray.Store(true)
+	if !a.beforeClose(context.Background()) || came(t, did) != store.CloseBackground || a.quitting.Load() {
+		t.Fatal("a hidden window was closed for good")
+	}
+}
+
+func TestTheAnswerToCloseIsKeptOnlyWhenAskedTo(t *testing.T) {
+	a, did := closingApp(t, store.CloseAsk)
+	a.closeQ.open = true
+
+	// Cancelled: the window stays, and nothing is kept; the page shows no question that was answered.
+	if _, err := a.CloseChoice("", true); err != nil || a.CloseAsked() || len(did) != 0 || a.main.Settings().OnClose != store.CloseAsk {
+		t.Fatalf("cancel: %v, %d done, %q kept", err, len(did), a.main.Settings().OnClose)
+	}
+	// This time only.
+	if _, err := a.CloseChoice(store.CloseBackground, false); err != nil || came(t, did) != store.CloseBackground || a.main.Settings().OnClose != store.CloseAsk {
+		t.Fatalf("this time only: %v, %q kept", err, a.main.Settings().OnClose)
+	}
+	// Kept: the settings the page gets back say so, and the next close asks nothing.
+	env, err := a.CloseChoice(store.CloseQuit, true)
+	if err != nil || came(t, did) != store.CloseQuit || env.Settings.OnClose != store.CloseQuit || a.main.Settings().OnClose != store.CloseQuit {
+		t.Fatalf("kept: %v, %+v", err, env.Settings)
+	}
+	if a.beforeClose(context.Background()) || !a.quitting.Load() {
+		t.Fatal("asked again after the answer was kept")
+	}
+}
+
+func TestSettingsTakeOnlyAKnownClosing(t *testing.T) {
+	a, _ := awayApp(t)
+	s := a.main.Settings()
+	s.OnClose = "minimise"
+	env, err := a.SaveSettings(s)
+	if err != nil || env.Settings.OnClose != store.CloseAsk {
+		t.Fatalf("%v, %q", err, env.Settings.OnClose)
+	}
+	s.OnClose = store.CloseBackground
+	if env, err := a.SaveSettings(s); err != nil || env.Settings.OnClose != store.CloseBackground {
+		t.Fatalf("%v, %q", err, env.Settings.OnClose)
 	}
 }

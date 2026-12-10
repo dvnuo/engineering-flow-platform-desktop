@@ -407,6 +407,18 @@ function SettingsDialog() {
             options={[{ value: 'on', label: t('browserOn') }, { value: 'off', label: t('browserOff') }]}
           />
         </div>
+        {!isMac && (
+          <div className="setting" data-setting="on-close">
+            <span className="setting-main">
+              <span className="setting-name">{t('onCloseSetting')}</span>
+              <small className="setting-hint">{t('onCloseSettingHint')}</small>
+            </span>
+            <Segmented
+              label={t('onCloseSetting')} value={env.settings.onClose} onPick={(v) => apply({ onClose: v as Settings['onClose'] })}
+              options={[{ value: '', label: t('onCloseAsk') }, { value: 'background', label: t('onCloseBackground') }, { value: 'quit', label: t('onCloseQuit') }]}
+            />
+          </div>
+        )}
         {env.signIn && (
           <div className="setting" data-setting="sign-in">
             <span className="setting-main">
