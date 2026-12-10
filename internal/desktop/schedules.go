@@ -788,6 +788,11 @@ func (r *scheduleRun) wait(until time.Time) bool {
 // the turn is its own: one the member spoke into, or that carries the
 // outcome of an errand of theirs, is the member's too. Their questions wait
 // for them, and at the limit the run ends and the turn goes on.
+//
+// A turn begun at another word after the run's (passed) says the run's turn
+// is over, though the run did not look between its end and the next one's
+// beginning: what that one asks or works, and its reply, are not the run's.
+// The run's own end is read from the turn before it (ended).
 func (r *scheduleRun) follow(h *chat.Hub, session string) (chat.Standing, bool) {
 	w := r.a.words()
 	limit := limitOf(r.s)
@@ -809,6 +814,13 @@ func (r *scheduleRun) follow(h *chat.Hub, session string) (chat.Standing, bool) 
 		if !stand.Connected {
 			r.fail(errors.New("the assistant stopped before the reply was done"), session)
 			return chat.Standing{}, false
+		}
+		if r.passed(stand) {
+			if waiting {
+				r.wake()
+				r.change(func(run *schedule.Run) { run.Outcome = schedule.Running })
+			}
+			return r.ended(stand, session)
 		}
 		own := stand.At(r.word())
 		if stand.Waiting() {
@@ -848,6 +860,33 @@ func (r *scheduleRun) follow(h *chat.Hub, session string) (chat.Standing, bool) 
 			return chat.Standing{}, false
 		}
 	}
+}
+
+// passed says the conversation's turn, the one that runs or the last one,
+// was begun from here after another, at another word than the run's, and is
+// at that word alone: the member's message, another run's prompt or the
+// outcome of an errand that is not the run's had a turn of its own after the
+// run's. A turn the run's message began stands at the run's word, and one
+// that others spoke into is Shared.
+func (r *scheduleRun) passed(stand chat.Standing) bool {
+	return stand.Before != nil && stand.By != r.word() && !stand.Shared
+}
+
+// ended is how the run's turn ended when the next one has passed it: as the
+// turn before the one there now ended, when the run's message was the last
+// one sent into it. Otherwise the run can tell no more than that its turn is
+// over. It says false when that turn failed; the run is then recorded and
+// the member told, as follow does.
+func (r *scheduleRun) ended(stand chat.Standing, session string) (chat.Standing, bool) {
+	end := chat.Standing{Connected: true}
+	if b := stand.Before; b != nil && b.By == r.word() {
+		end.By, end.Shared, end.Reply, end.Error, end.Stopped = b.By, b.Shared, b.Reply, b.Error, b.Stopped
+	}
+	if end.Error != "" {
+		r.fail(errors.New(end.Error), session)
+		return chat.Standing{}, false
+	}
+	return end, true
 }
 
 // refuse answers what a conversation asks with no: each request is rejected
@@ -942,6 +981,10 @@ func (r *scheduleRun) back(h *chat.Hub, session string) (chat.Standing, bool) {
 			if !now.Connected {
 				r.fail(errors.New("the assistant stopped before the reply was done"), session)
 				return chat.Standing{}, false
+			}
+			if r.passed(now) {
+				// What goes on there now, or went on last, is somebody else's.
+				return r.ended(now, session)
 			}
 			if !now.Busy && !now.Waiting() {
 				if now.Error != "" {

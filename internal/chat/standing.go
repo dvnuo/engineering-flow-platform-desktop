@@ -43,6 +43,13 @@ type Standing struct {
 	// alone: messages at different words went into it, or it began without
 	// a message from here.
 	Shared bool
+	// Before is how the conversation stood when a turn was last begun from
+	// here: the turn before that one, as it had ended (By, Shared, Reply,
+	// Error, Stopped). A scheduled run that looks at its turn only every so
+	// often reads its own end here when somebody else's message began the
+	// next turn first. Nil while no turn was begun from here since the
+	// assistant was connected.
+	Before *Standing
 }
 
 // At says the conversation's turn is at this word and no other.
@@ -124,6 +131,11 @@ func (h *Hub) Has(sessionID string) (has, known bool) {
 func (h *Hub) Standing(sessionID string) Standing {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.standing(sessionID)
+}
+
+// standing is Standing for a caller that holds h.mu.
+func (h *Hub) standing(sessionID string) Standing {
 	st := Standing{Connected: h.state == StateReady}
 	if s := h.sessions[sessionID]; s != nil {
 		st.Busy, st.Retry, st.By, st.Shared = s.busy, s.retried, s.by, s.shared
@@ -156,6 +168,10 @@ func (h *Hub) Standing(sessionID string) Standing {
 			}
 			st.Reply = text.String()
 			break
+		}
+		if s.before != nil {
+			before := *s.before
+			st.Before = &before
 		}
 	}
 	for id, p := range h.permissions {

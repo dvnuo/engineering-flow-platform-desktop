@@ -296,6 +296,9 @@ type session struct {
 	fetching bool
 	dirty    bool
 	loaded   bool // memory holds the whole conversation, not only what arrived as events
+	// before is how the conversation stood when a turn was last begun from
+	// here (Standing.Before).
+	before *Standing
 }
 
 type pending struct {
@@ -1847,6 +1850,10 @@ func (h *Hub) begin(sessionID, by string, alone bool) (turn int, running bool, e
 		return 0, running, ErrInTurn
 	}
 	if !running {
+		// What the turn that ended said, for one that followed it and looks
+		// only now, when this one has begun.
+		was := h.standing(sessionID)
+		s.before = &Standing{By: was.By, Shared: was.Shared, Reply: was.Reply, Error: was.Error, Stopped: was.Stopped}
 		s.shared = false
 	} else if s.by != by {
 		s.shared = true
