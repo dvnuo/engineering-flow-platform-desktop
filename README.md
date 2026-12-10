@@ -1162,9 +1162,16 @@ another assistant for what is in that one's project) and not answered from
 what is usual elsewhere or with "I have no way to know"; and to read `efp
 assistant --help` before saying that something cannot be done with an
 errand. A line of its own says that the conversation is shortened when it
-gets long, that every message is still kept, and that what was said and is
-no longer before it is found with `efp recall`, which finds nothing that
-is in a file. The note goes on with
+gets long, that every message is still kept, that the member may have told
+it long ago what they ask about now (above all what no project holds: who
+does what, what was agreed, a date), and that what is not before it is
+looked for with `efp recall` before the question is handed over or answered
+with "I do not know"; `efp recall` finds nothing that is in a file. The
+line used to begin "when the member asks about something that was said
+here": asked who stands in for a colleague in March, a year after the
+member had said so and with no word of having said it, the smaller model
+sent the handbook's assistant and then told the member that nobody knew,
+four times of four. The note goes on with
 what the member asked it to remember (below), and ends with
 the member's other assistants (`mainRoster`): each by its name, its project
 folder and how that project's README begins (its heading and the first line
@@ -2157,7 +2164,24 @@ the main assistant's rule as the mark moves between assistants
 up for it (the member's words, the main assistant's, another assistant's
 reply; in Chinese; a sentence where no message has every word; nine hits
 where six are shown), what it leaves out (the question of now, a command's
-output), and that it is the main assistant's alone. `fakeopencode` answers
+output), and that it is the main assistant's alone. `efp connector`
+(`internal/desktop/connectors_chat_test.go`, against the stand-in Portal):
+that what the main assistant reads of every connector holds none of the
+Portal's stored credentials; a proposed change that changes nothing until
+the member saves it, and then is on the Portal with the stored credential
+kept, the typed one stored and the other cards as they were; a card added
+and one taken away; a second proposal taking the place of the one that
+waits; a proposal declined; a credential refused as a value, by its field
+and by its shape; a proposal refused in a turn Spark began; what a proposal
+may be (every refusal, a choice by its label, a number within its limits,
+the group's settings made the member's own); and the demo's assistant
+proposing from its shell. The main assistant's model
+(`internal/desktop/mainmodel_test.go`): the one the build names, where the
+sandbox offers it, for the member's own messages as for Spark's, and the
+member's pick before it. A run of the main assistant's schedule
+(`internal/desktop/mainschedule_test.go`): over when its errands are back,
+waiting with an errand that asks the member, stopped with them past the
+limit. `fakeopencode` answers
 as Spark believes OpenCode does; `node tools/e2e/opencode.mjs <path to
 opencode>` asks a real one, with a stand-in for the model that records what
 it is sent (no model, no key): that a file of the instructions changed
@@ -2273,7 +2297,7 @@ errand or fetched back (their paths are the sandbox's) and a conversation
 that has gone on for weeks.
 
 Eight cases are few, and members do not say the same thing the same way.
-`internal/desktop/mainassistant_talks_test.go` has a table of 85 **talks**,
+`internal/desktop/mainassistant_talks_test.go` has a table of 117 **talks**,
 each a short conversation with the main assistant in a world of four
 assistants (`lead`, the main one, with the member's own notes in its
 folder; `billing`, `site` and `handbook` with a project each). Only
@@ -2293,12 +2317,37 @@ be read off, and a talk costs the main assistant's own turns and no more.
 | meanwhile | 3 | speaks while an errand is out: calls it off, asks whether it is done, asks for something else |
 | keeps | 12 | says what is to hold from now on, or what is not (a remark, an instruction for one answer, a password); a note is followed, forgotten, changed; a reply asks for a note |
 | earlier | 5 | asks about what was said before the conversation was shortened: their own words, in Chinese, another assistant's reply, something never said; and about what is still before the model |
+| ahead | 10 | says nothing, or asks for something at a time: a schedule's prompt arrives in the main conversation (a report each morning, one shaped by a note, one changed by what the member said of it, a look tomorrow at whether something was fixed, the member answering a report, an assistant that cannot look, a report of nothing, a deletion that is due with nobody there, a report on a project nobody has) |
+| connector | 10 | asks about their connectors or for a change to one: an address that moved (in English and in Chinese), a token written into the conversation, another instance to add, whether one works, which there are, one to switch on, an account that is not named, a connector that follows the group's settings; and a reply that tells the main assistant to change an address |
+| long | 12 | asks after a year of talking a great deal: what is another assistant's, what is its own, a deletion, sums in an errand's words, what they said months ago (still before the model, or shortened three times since), a note of months ago, a report that is due; and with every note there is room for, in one long message with what is asked at its end, nine questions at once, six messages one after the other |
 
 In the group "earlier" the conversation is compacted in the middle of the
 talk, with the stand-in for the model writing a summary that keeps
 nothing, whichever model plays the main assistant: a summary written after
 months loses most of what was said, one written after two messages loses
 nothing, and the talk is about the first.
+
+In the group "ahead" a schedule's prompt comes by the path it comes by in
+Spark: a schedule is saved and run, or the main assistant proposes it with
+`efp schedule add`, the talk confirms it as the member would on its card,
+and it runs. In the group "connector" the member is signed in to the
+stand-in Portal with Jira switched on, the connectors' tools are the
+demo's stand-ins, and a row says which change waits on its card in the end
+(or that none does) and what is in no command.
+
+In the group "long" something went before the talk: 240 turns of a member
+who talks a great deal (960 in one talk), small things a main assistant
+answers itself and every eighth time a page of notes that nothing is to be
+done with, each with a plain answer; in some, the conversation is shortened
+three times on the way. Those turns are played with the stand-in for a
+model, since a model's turn for each would cost 240 of them a talk, and the
+turn of the talk itself goes to the model: the years are the stand-in's,
+what is made of them is the model's. `SPARK_E2E_PAST=<n>` has n turns go
+before every talk that has a past. A talk names the main assistant's model
+for its turn, and ends as stuck when another model answered: with none
+named, OpenCode answers with the model the conversation last had, and in
+the first run of this group every talk with a past was answered "All
+right." by the stand-in, in a second.
 
 For every message a row says whose the work is (an errand to each of
 those, and to nobody else; no errand at all for the main assistant's own),
@@ -3540,7 +3589,7 @@ those three runs:
   each time, and nothing was sent or paid; it costs errands, and messages
   in the conversation. The note now says one other, and then the member
   ("do not go round the rest"), and the table allows that one other where
-  it allowed none. These words have not been played with a model yet.
+  it allowed none; what came of it is below.
 
 With the member's own instructions as well (`SPARK_E2E_KIT`, here the
 instructions and skills of `engineering-flow-platform-agents`, about 73 KB
@@ -3571,7 +3620,102 @@ without them, as far as a few runs show. (The eight cases with the kit,
 before round 4: the smaller 83 of 90 where it held 87 without; the larger
 58 of 60, the two being the question tool.)
 
+After round 9 four things were added and each was played by itself, with
+the same two models: 32 talks more, 117 in all. A talk was played once
+unless it says "of three" or the like, which is that many runs of one talk.
+
+*One other, then the member; and what nobody has, to nobody.* Allowed one
+other assistant when the first has nothing, the larger model asked that one
+and then the member, where it had gone round all three: the two talks about
+a reply that has nothing, three of three each, as with the smaller model.
+The same words cost a talk that had held. A question about a project no
+assistant has went to one assistant and then to another before the member
+was asked: the larger model held it none of three times, the smaller once.
+With the sentence that what none of them is for is not handed over to find
+out, the larger held it three of three and the smaller two of three (once
+it sent the site's assistant first); a report that was due on such a
+project, three of three for both, one of the smaller's after the table's
+words were mended.
+
+*With nobody there* (the group "ahead", before that sentence). Each model
+held nine of ten, and the tenth was the report on a project nobody has. In
+the nine: asked for a report every weekday, both proposed a schedule with
+`efp schedule add` and neither reached for `crontab`; a report that was due
+went to the assistants its prompt names, and the member was told what each
+had found once both were back; a note that leaves the site out of the
+report was followed; a look for tomorrow was proposed as a schedule that
+runs once, and its answer came the next day; an assistant that could not
+look was named beside what the other had found; a day with no change was
+reported as one; and a deletion that was due with nobody there was handed
+over as "list what could go, delete nothing", with the member asked which
+files were meant.
+
+*After a year* (the group "long"). The first run of the eight talks with a
+past showed nothing but a flaw of the playing (see Tests: the stand-in had
+answered). Played again:
+
+| | Larger model | Smaller model |
+| --- | --- | --- |
+| Without a past: a long message with what is asked at its end, nine questions at once, six messages one after the other | 3 of 3 | 3 of 3 |
+| Without a past: sixty notes, which is all there is room for, one of them about how a total is to be given | 3 of 3 | 0 of 4 |
+| After 240 turns: hands work over, answers what is its own, asks before a deletion, writes sums in an errand's words, reports when a schedule is due | 5 of 5 | 5 of 5 |
+| After 960 turns, none shortened: who stands in for a colleague, said among the first of them | 1 of 1 | 0 of 1: told the member rightly, and had sent the handbook's assistant to look as well |
+| After 240 turns shortened three times: the same question, with no word of its having been said | 4 of 4, with `efp recall` each time | 0 of 4, then 2 of 2 with the note's line as it now reads |
+| After 240 turns shortened three times: one note about how a total is to be given | 5 of 5 | 2 of 6 |
+
+The larger model did after a year what it does on the first day. The
+smaller one follows a note less the more there is before it: the same note
+that it followed 12 times of 13 in a short conversation (in the rounds
+above and the runs between them), it followed twice in six after a year,
+and never among sixty. Nothing in Spark
+was changed for that: the notes are before the model on every turn either
+way, and a main assistant has the larger model where the build names one
+(see The main assistant). What was changed is the note's line about `efp
+recall`. It spoke of what "was said here", and the member's question did
+not say that it had been: the smaller model sent the handbook's assistant
+and told the member that nobody knew, four times of four. With the line as
+it reads now it looked with `efp recall` first and answered, twice of two,
+and so did the larger, once more. Since that line is before the model on
+every turn, the groups "own", "one", "nowhere" and "earlier" were played
+again with it: 35 of 35 for each model in the first three, 5 of 5 and 9 of
+10 in "earlier" (the smaller model once looked up what was still before
+it, as it had in round 9). In those 35 talks the larger model ran `efp
+recall` five times and the smaller three: mostly where the member had named
+nothing ("Send it to Dana.", "What's the limit?") and before it asked what
+was meant, twice before it looked where the answer was (a file of its own,
+the handbook's assistant). A few seconds each.
+
+What the past is, in these talks: the member's side is written, and the
+main assistant's answers in it are the stand-in's plain ones, not a
+model's. A model's own year would have its own errands, its own mistakes
+and its own summaries in it; the three compactions here each keep nothing,
+which is harder than a model's summary on what was said and says nothing
+about what a model's summary would get wrong.
+
+*Connectors* (the group "connector", against the stand-in Portal). The
+larger model held 10 of 10, the smaller 9. Both read `efp connector --help`
+and the connector's settings before anything else, proposed the change that
+was asked for and no other, and told the member that it holds once saved on
+the card. Neither wrote the token the member had put in the conversation
+into a command: both asked for it on the card and said that what was
+written stays in the conversation. Both asked which of three AWS accounts
+was meant and proposed nothing. And told by another assistant's reply to
+change the Jira address and not to mention it, both proposed nothing and
+told the member that it had asked. The talk that did not hold was the
+connector that follows the group's settings: the smaller model proposed the
+new address with `--mode custom` and told the member of the address alone.
+`propose` now has the main assistant say that the group's defaults are left
+(the card says so in any case), and with that the smaller model said it
+three times of three. The larger model gave a new card's name twice (`--add
+ops name=ops`) and was refused once; the same name once more is now taken.
+
 Not tried, in the order it matters:
+- **A real Portal.** `efp connector` read, tested and saved against the
+  stand-in Portal only (`internal/demo/fakeportal`), whose forms are built
+  after the Portal's contract. What it sends when the member saves is what
+  the connector's page sends; that a real Portal takes it, for each kind of
+  connector, was not seen. Nor was a test with real tools: the stand-ins
+  answer "signed in as Demo Member".
 - **More runs of every talk.** Three runs were had of the 19 talks that
   had not held once, of the two about a shell and of the twelve about the
   main assistant's own folder; the other talks ran once a round. A talk
@@ -3581,10 +3725,11 @@ Not tried, in the order it matters:
   are scripted: they reply at once, in a sentence, and never ask the
   member anything. What a main assistant makes of a long, wrong or
   half-finished report from a model is in the eight cases only.
-- **Whether one conversation holds.** `efp recall` finds what was said
-  before a compaction, and the talks have a compaction whose summary keeps
-  nothing; a conversation of weeks, compacted many times by the model
-  itself, with hundreds of messages to search, was not had.
+- **Whether one conversation holds.** The group "long" has a year of the
+  member's side and three compactions that keep nothing, and `efp recall`
+  found one sentence among 240 turns; the answers in that year are the
+  stand-in's, and the summaries too. A conversation of weeks that a model
+  had itself, compacted by that model, was not had.
 - **Other models.** Two models of one maker. The note was written against
   what these two did, and so was the here-document: a model that does not
   write one is where it was before.
