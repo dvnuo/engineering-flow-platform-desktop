@@ -676,7 +676,32 @@ Android ones alone (BrowserStack's iPhones are offered there as anywhere).
 **Network.** The tools use this PC's proxy settings (Windows' own, a proxy
 script included), turned into `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` for
 each tool; when the app itself was started with those variables, they win.
-So does the app when it talks to the Portal.
+So does the app when it talks to the Portal. For AWS the addresses asked
+about are the sign-in page, AWS's sign-in (`sts.amazonaws.com`) and that of
+each region the connector names, and the one of the region this computer
+names (`AWS_DEFAULT_REGION`), where an account with no region of its own
+signs in.
+
+**Certificates.** The AWS CLI and the sign-in helper `aws-auth` starts
+(`adfs-assume`) are Python programs that carry a list of certificate
+authorities of their own and read no system store. On a network that
+re-signs HTTPS with the company's own authority they refuse AWS
+(`CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate`) while a
+browser on the same computer works. So every tool is started with
+`AWS_CA_BUNDLE` naming a file the app makes after each refresh: the Portal's
+list (the public authorities, then the company's own that the deployment
+added), then the authorities this computer trusts that the list does not
+hold (Windows' certificate stores of trusted roots, the member's and the
+machine's, less what Windows was told to distrust; on a Mac the certificates
+of the System keychain that the administrator's trust settings trust). The
+file is under `tools\certs` in the app's folder; a new one leaves the last in
+place until the change after, for a tool still running, and signing out takes
+them away. Without the Portal's
+list there is no file and the tools keep their own lists: the variable
+replaces a program's list, and one without the public authorities would
+refuse every address the network leaves as it is. A member who set
+`AWS_CA_BUNDLE` themself keeps theirs. The Go tools read the system's store
+already and need none of this.
 
 ## Instructions and skills
 
@@ -1647,6 +1672,7 @@ skills is replaced, when no conversation is busy.
 | `internal/store` | settings, the agent list (with each agent's source of instructions and skills) and cached transcripts |
 | `internal/hosttools` | what a sign-in to the Portal brings: the sign-in as this computer keeps it, tools on this PC (downloads, the sandbox's `efp` script, the runner, the call log), and the instructions and skills of assistant types |
 | `internal/portalapi` | the calls to the Portal's desktop side, with what their answers and errors mean: signing in, the member's profile, shared conversations, connector forms, Spark apps and publishing them, assistant types' files and usage; `hosttools` holds the sign-in and hands out a client for it |
+| `internal/sysroots` | the certificate authorities this computer trusts (Windows' certificate stores, a Mac's System keychain), which `internal/hosttools/certs.go` adds to the Portal's list for the tools |
 | `internal/sysproxy` | the proxy the tools and the app's own requests go through: the app's proxy variables, or else the system's setting (WinHTTP on Windows, `scutil --proxy` on a Mac) |
 | `internal/secret` | what is kept of the member's sign-in and connectors, sealed for this account of this computer (DPAPI on Windows, a key in the login keychain on a Mac) |
 | `internal/desktop/tools.go`, `internal/desktop/work.go` | what the page can call for them, and the demo's stand-in Portal |
@@ -2157,6 +2183,16 @@ chip again (the stand-in does; if a real one changes line ends or spaces the
 text shows as plain words with its frame), a real paste from the clipboard
 and a real input method (the script and the checks make the events), a
 selection made with a real pointer while a reply is written, a Mac.
+
+Certificates for the tools (0.52.0) ran in the Go tests on Windows, against
+this computer's own certificate stores and the stand-in Portal (the file, its
+order, a restart, a new list, a Portal with none, one that does not match,
+the member's own variable), and in the built app on Windows in demo mode
+(`tools\smoke\certs.js`: Jira run as the sandbox runs it was handed the
+stand-in's certificate and this computer's roots). Not tried: a network that re-signs HTTPS with a real AWS account, a real Portal
+with the deployment's own authorities, a Mac (its System keychain is read
+with `security trust-settings-export` and `security find-certificate`, never
+run; the reading of the trust settings is tested on Windows).
 
 Quotes as cards (0.51.0) ran in the page against its stand-in (a card, the
 same words twice, a long one opened and folded, undo, the bubble, the edit
