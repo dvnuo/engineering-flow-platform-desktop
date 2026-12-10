@@ -110,6 +110,7 @@ export const en: typeof hans = {
   stopped: 'Stopped',
   failedToSend: 'Not sent: {error}',
   turnFailed: 'This turn did not finish',
+  noPicturesHint: 'GitHub Copilot takes no pictures here. Spark takes the pictures out of this conversation before your next message, so just send it again.',
   offlineHistory: 'The sandbox is not connected. This is the history kept on this machine.',
   toolInput: 'Input',
   toolOutput: 'Output',

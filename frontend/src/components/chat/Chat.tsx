@@ -446,7 +446,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
           )}
           {chat.pending.map((p) => <PendingView key={p.id} pending={p} />)}
           {failed && (
-            <div className="callout error"><IconAlert size={16} /><div><b>{t('turnFailed')}</b><div>{chat.error}</div></div></div>
+            <div className="callout error"><IconAlert size={16} /><div><b>{t('turnFailed')}</b><Failure error={chat.error} /></div></div>
           )}
           {/* What the agent waits for comes right after the step that asks it. */}
           {chat.questions.map((q) => <QuestionCard key={q.id} request={q} />)}
@@ -846,7 +846,7 @@ function Reply(props: { user?: Message; replies: Message[]; live: boolean; again
               ? <div key={`${piece.message.id}-error`} className="stopped">{t('stopped')}</div>
               : (
                 <div key={`${piece.message.id}-error`} className="callout error">
-                  <IconAlert size={16} /><div><b>{t('turnFailed')}</b><div>{piece.message.error}</div></div>
+                  <IconAlert size={16} /><div><b>{t('turnFailed')}</b><Failure error={piece.message.error} /></div>
                 </div>
               );
           case 'work': {
@@ -1096,5 +1096,19 @@ function PermissionCard({ permission }: { permission: Permission }) {
         </button>
       </div>
     </div>
+  );
+}
+
+/** GitHub Copilot's answer when a conversation holds a picture (internal/chat/pictures.go). */
+const noPictures = /vision (has been |is )?disabled/i;
+
+/** Why a turn failed, and what to do when GitHub Copilot turned down a picture. */
+function Failure({ error }: { error?: string }) {
+  const t = useT();
+  return (
+    <>
+      <div>{error}</div>
+      {error && noPictures.test(error) && <div className="callout-note" data-hint="no-pictures">{t('noPicturesHint')}</div>}
+    </>
   );
 }

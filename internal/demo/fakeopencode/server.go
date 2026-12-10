@@ -55,6 +55,10 @@ type Server struct {
 
 	skillsOnce sync.Once
 	skills     []obj // the skills its configuration names, read when first asked for
+
+	textOnlyOnce   sync.Once
+	textOnlyModels map[string]bool // the models its configuration says take no pictures (pictures.go)
+	patched        int             // parts written again
 }
 
 type ask struct {
@@ -91,6 +95,7 @@ func New() *Server {
 	mux.HandleFunc("PATCH /session/{id}", s.patchSession)
 	mux.HandleFunc("DELETE /session/{id}", s.deleteSession)
 	mux.HandleFunc("GET /session/{id}/message", s.messages)
+	mux.HandleFunc("PATCH /session/{id}/message/{mid}/part/{pid}", s.patchPart)
 	mux.HandleFunc("POST /session/{id}/prompt_async", s.prompt)
 	mux.HandleFunc("POST /session/{id}/command", s.command)
 	mux.HandleFunc("POST /session/{id}/abort", s.abort)

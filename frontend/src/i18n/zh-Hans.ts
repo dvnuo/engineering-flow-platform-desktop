@@ -110,6 +110,7 @@ export const hans = {
   stopped: '已停止生成',
   failedToSend: '没有发出去：{error}',
   turnFailed: '这一轮没有完成',
+  noPicturesHint: 'GitHub Copilot 在这里不接受图片。下次发消息前，Spark 会先把这段对话里的图片移除，直接再发一次即可继续。',
   offlineHistory: '沙盒未连接，这是保存在本机的历史记录。',
   toolInput: '输入',
   toolOutput: '输出',
