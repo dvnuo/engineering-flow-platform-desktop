@@ -75,6 +75,51 @@ export interface CardTest {
   hint?: string;
 }
 
+/** How the connectors' tools reach their systems: the system's proxy, none, or one of the member's own. */
+export type ProxyMode = 'system' | 'none' | 'manual';
+
+/** The connectors' proxy as this computer keeps it; never its password. */
+export interface ProxyView {
+  mode: ProxyMode;
+  /** http://host:port; kept for the next time when another choice is made. */
+  address: string;
+  user: string;
+  hasPassword: boolean;
+  /** The addresses to reach directly, as the member wrote them. */
+  direct: string[];
+  /** Reached directly whatever the list says: localhost, 127.0.0.1, ::1. */
+  always: string[];
+  /** An address of one of the member's connectors, to try; '' for none. */
+  suggest: string;
+  /** Why the kept setting could not be read whole; '' when it could. */
+  problem: string;
+}
+
+/** The setting as the member saves or tries it: an empty password keeps the one kept, clearPassword forgets it. */
+export interface ProxyInput {
+  mode: ProxyMode;
+  address: string;
+  user: string;
+  password: string;
+  clearPassword: boolean;
+  direct: string[];
+}
+
+/** How a try of the proxy ended. */
+export type ProxyOutcome = 'reached' | 'proxy_auth' | 'proxy_unreachable' | 'no_route' | 'certificate' | 'failed';
+
+export interface ProxyTest {
+  outcome: ProxyOutcome;
+  /** What was asked for, as Spark read it. */
+  address: string;
+  /** The proxy used, without its user name and password; '' when reached directly. */
+  via: string;
+  /** The answer's status: the address's, or the proxy's when it refused. */
+  status?: number;
+  /** What went wrong, as Go says it; the password is never in it. */
+  detail?: string;
+}
+
 /** One field of a connector's form in a change the main assistant proposed. */
 export interface ProposedField {
   name: string;

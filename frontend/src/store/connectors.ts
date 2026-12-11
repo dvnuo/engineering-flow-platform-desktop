@@ -1,6 +1,6 @@
 // What an assistant can reach: its MCP servers, and the tools that run on this PC.
 
-import { api, errorText, type ConnectorProposal, type ToolsStatus } from '../api';
+import { api, errorText, type ConnectorProposal, type ProxyInput, type ProxyView, type ToolsStatus } from '../api';
 import { fail, noListing, set, shown, state, t, toast, type McpOf, type State } from './core';
 import { asked } from './portal';
 import { mine } from './windows';
@@ -30,6 +30,23 @@ export async function setMcp(agent: string, name: string, on: boolean) {
     patchMcp(agent, { switching: '' });
     fail(e);
   }
+}
+
+// --- the connectors' proxy, kept on this computer ---
+
+export async function loadProxy() {
+  try {
+    set({ proxy: await api.ConnectorProxy() });
+  } catch (e) {
+    fail(e);
+  }
+}
+
+/** Keeps the choice; the view that comes back holds no password. */
+export async function saveProxy(input: ProxyInput): Promise<ProxyView> {
+  const view = await api.SaveConnectorProxy(input);
+  set({ proxy: view });
+  return view;
 }
 
 // --- tools that run on this PC ---

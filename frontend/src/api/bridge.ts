@@ -7,7 +7,7 @@ import type {
 } from './apps';
 import type { BrowserBox, BrowserLogin, BrowserLoginInput, BrowserProfile, BrowserState } from './browser';
 import type { Attachment, SearchResult, Session, SessionList, Transcript } from './chat';
-import type { CardTest, ConnectorBody, ConnectorForm, ConnectorProposal, ConnectorSaved, McpServer, ToolsStatus } from './connectors';
+import type { CardTest, ConnectorBody, ConnectorForm, ConnectorProposal, ConnectorSaved, McpServer, ProxyInput, ProxyTest, ProxyView, ToolsStatus } from './connectors';
 import type { KitChoice, StarterAsk, StarterList, StarterSource } from './kit';
 import type { AppiumStatus, LocalReport, MobileAnswer, MobileItem, MobilePlatform, MobileProvider, MobileStatus } from './mobile';
 import type { FileList, Preview, TerminalView } from './panel';
@@ -96,6 +96,12 @@ export interface Api {
   SetConnectorMode(id: string, mode: 'custom' | 'system'): Promise<ConnectorSaved>;
   /** Tries one instance card on this computer with the connector's own tool and the saved settings. */
   TestConnectorCard(id: string, instance: string): Promise<CardTest>;
+  /** How the connectors' tools reach their systems from this computer; kept here, never sent to the Portal. */
+  ConnectorProxy(): Promise<ProxyView>;
+  /** Keeps the choice; the next tool run follows it. */
+  SaveConnectorProxy(input: ProxyInput): Promise<ProxyView>;
+  /** Reaches an address the way a connector's tool would with the setting as the form has it, saved or not. */
+  TestConnectorProxy(input: ProxyInput, address: string): Promise<ProxyTest>;
   /** The changes to connectors the main assistant proposed, answered or not, oldest first. */
   ListConnectorProposals(): Promise<ConnectorProposal[]>;
   /** Carries a proposed change out; typed are the credentials the member typed on its card, by field name. */
