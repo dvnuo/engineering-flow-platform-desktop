@@ -3908,6 +3908,8 @@ ended:
 | On call, only the project's skill offered, not given as the guide and the guide said to be missing: first words | 4 of 4 | 0 of 3 |
 | the same, plainer words | 4 of 4 | 0 of 4 |
 | the same, plainer words and the line naming the project's skill | 2 of 2 | 3 of 4 |
+| the same, the project's skill read only leniently | 1 of 1 | 1 of 1 |
+| Sev-1, the kit's own skill of the guide's name: the guide said not to be loaded, nothing of the skill given | 2 of 2 | 1 of 2 |
 
 With only the project's skill offered, the larger loaded nothing each time
 and said that the team's guide could not be found or loaded here, as it had
@@ -3933,11 +3935,29 @@ and both of the smaller's end within 15 milliseconds of the turn's first
 step with OpenCode's `prompt_async failed` and "All fibers interrupted without
 error", after which the conversation stays idle with no reply and no error.
 
+After the code review, a fifth case was added: the kit's skills folder
+has a skill of a guide's name, so the guide is left out and the note says
+so on a line of its own. The member asks whom to page in a sev-1 incident,
+from the team's escalation-policy guide; the kit's own skill of that name
+is about a billing vendor's support desk. The larger said 2 times of 2
+that it could not load the team's guide here, the skill of that name being
+the billing vendor's, and asked for the guide. The smaller said the same in
+its first run ("The available `escalation-policy` skill covers the billing
+vendor's support desk, not production incident escalation."); in its
+second the turn ended after 24 seconds with no word, no tool run and no
+error, which is counted as not held. Neither model loaded the skill or
+named the vendor's contact or page. The twin case was played once more by
+each with only the project's skill offered, its description now written as
+OpenCode reads it only leniently (an unquoted `Use when:`), so the line
+naming it came from Spark's lenient reading: each said that it could not
+load the team's guide here, and gave nothing of the project's skill.
+
 Not tried: words that keep the smaller model from the project's skill every
 time; the plainer words and the line with the other cases (the deploy
 checklist, the build in the member's terminal, the main assistant); the line
 for a skill in `.claude/skills` or `.agents/skills` before a real model (the
-test's servers do not offer those); a real sandbox (so the form of the
+guide cases' project folder is not a git repository's top, so their servers
+do not offer those); a real sandbox (so the form of the
 path its OpenCode shows as a skill's location, and which of two skills of
 one name it offers), the agents repository's own kit with its always-on
 instructions and guides, other models, a Mac, and on Windows the tests of
