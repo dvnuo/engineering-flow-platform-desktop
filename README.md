@@ -30,12 +30,11 @@ this PC, on its own network, and the agent in the sandbox calls them through
 the app (see "[Tools on this PC](docs/CONNECTORS.md#tools-on-this-pc)"). The app keeps itself current from the EFP
 Portal (see "[Releases and updates](docs/BUILDING.md#releases-and-updates)").
 
-Built with Wails v2 (Go) and React (TypeScript). Version 0.14.0 is an early
-version: its tests run end to end against a stand-in for `lor`. Version 0.2.0
-was used on a real Lorica installation, where it creates and starts sandboxes
-itself; what 0.3.0 to 0.14.0 add has not been tried there yet. The Mac build
-came with 0.6.0 and was written on Windows: it has not been built or run on a
-Mac (see "[On a Mac](docs/BUILDING.md#on-a-mac)" and "[Not verified yet](docs/NOT-VERIFIED.md)").
+Built with Wails v2 (Go) and React (TypeScript). Spark is an early version:
+its tests run end to end against a stand-in for `lor`, and much of it has not
+yet been tried on a real Lorica installation or on a Mac. What was tried where
+is in "[Not verified yet](docs/NOT-VERIFIED.md)"; the Mac build is described in
+"[On a Mac](docs/BUILDING.md#on-a-mac)".
 
 ## How it fits together
 
