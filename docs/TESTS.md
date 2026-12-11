@@ -951,8 +951,13 @@ the folds, each run numbered), the latest check of a watch still going kept
 shown, runs sent before the mark told by their text in each language with
 the files after them, a member's words that only look like a run (a check's
 words with no run before, the line alone, quoted, with words after, another
-time, not a paragraph of its own, an errand's outcome), and a fold broken by
-the member's message between the checks.
+time, not a paragraph of its own, an errand's outcome), a fold broken by
+the member's message between the checks, the latest check kept shown where
+the schedules are not known, and a check's reply shown without its mark
+while the stored text keeps it. `TestAOnceScheduleThatRanBeforeLoadsAsEnded`
+checks that a schedule for once from before 0.63.0 that ran and whose time
+has passed reads as ended, and one that never ran, one still to come and a
+daily one do not.
 
 `tools/smoke/main-cards.js` checks the main assistant's conversation in the
 same stand-in, loaded the same way (`npm run dev`, `?main=1&lang=en`, then
