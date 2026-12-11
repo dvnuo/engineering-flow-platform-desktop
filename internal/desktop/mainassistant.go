@@ -349,7 +349,7 @@ func (a *App) mainRoster(main string) string {
 		}
 		n++
 		fmt.Fprintf(&b, "- `%s`%s, for the project folder %s", agent.Name, calledNote(agent), agent.Workspace)
-		if about := projectAbout(agent.Workspace); about != "" {
+		if about := a.projectAbout(agent.Workspace); about != "" {
 			fmt.Fprintf(&b, " (its README begins “%s”)", modelQuote.Replace(about))
 		}
 		b.WriteString("\n")

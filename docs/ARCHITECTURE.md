@@ -118,6 +118,28 @@ the two share is the member's files, as two conversations of one assistant do:
 both can change the same file and the same git checkout, and the outer
 assistant's sandbox sees the inner one's `.spark` among its files.
 
+The outer sandbox can also write there, and Spark runs what is written into
+the inner one's `.spark/host` as the inner assistant. For the main assistant
+that would make its own commands another assistant's. So while another
+assistant's project folder is the main assistant's (in a list made before
+this check), holds it, lies in its `.spark` folder, or holds where that
+`.spark` folder leads when it is a link, `efp assistant`, `efp memory`,
+`efp recall` and `efp connector` are off for the main assistant. Each says
+why, and names that assistant as the Assistants view shows it. Folders are
+compared as Spark's list writes them, and through links and junctions,
+another case and short names: the outer sandbox can put a link in place of
+the main assistant's folder, and the list still says which folder holds it.
+Removing that assistant, or adding it again over another folder, turns them
+back on (`internal/desktop/mainfolder.go`). The outer sandbox can also put a
+link in place of the inner assistant's whole folder. What an errand copies
+from or into the inner folder, and the README the roster quotes of it, are
+opened through the outer folder (`attach.Project`), so a link that leads out
+of the outer folder is refused; a project folder that no other one holds is
+opened through whatever link the member reaches it by, such as a junction to
+code kept on another drive. Spark's other work for the inner assistant, its
+sandbox and the `.spark` folder it writes there, still goes where the link
+leads.
+
 Assistants that shared a folder before this check go on as they were. Nothing
 is refused when Spark starts, and each keeps its folder when it is added
 again; a third assistant is refused that folder. Spark does not point such a

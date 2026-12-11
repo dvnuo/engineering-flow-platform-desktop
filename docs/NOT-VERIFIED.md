@@ -1588,6 +1588,17 @@ Not tried, in the order it matters:
   assistants themselves, how long an errand takes with a sandbox to start,
   and how often they open an errand's conversation because the main
   assistant's account of it was not enough.
+- **Links and pipes a real sandbox makes.** The tests make the links, the
+  junctions, the pipes and the swaps on this machine, in the folders the
+  stand-ins use. On Windows 10, Go's `os.Root` refused each junction out of
+  a project folder that the tests made, before a copy and after the look.
+  Not seen: whether a link or a pipe made inside a real sandbox arrives in
+  the project folder as one, and as what on Windows; whether a real lor lets
+  one project folder hold another's; a symbolic link to a file on Windows,
+  which needs a right of its own; the swap tests anywhere but Linux; any of
+  it on a Mac. A project folder in another that its sandbox makes a link out
+  of, and a folder sent into itself through a junction, were tried on
+  Windows 10 only, with junctions.
 - The built app (the page was tried against its stand-in, not against the Go
   side), a real sandbox (in the tests above an assistant's files are at the
   machine's paths, not under `/workspace`, so files sent with an errand and

@@ -98,8 +98,8 @@ func (a *App) connectorBuiltin(agent string) hosttools.Builtin {
 
 func (a *App) connectorCommand(ctx context.Context, agent string, args []string) (string, error) {
 	sub, rest := args[0], args[1:]
-	if !a.isMain(agent) {
-		return "", errors.New("only the member's main assistant sees and proposes changes to their connectors")
+	if err := a.mainOnly(agent, "only the member's main assistant sees and proposes changes to their connectors"); err != nil {
+		return "", err
 	}
 	if st := a.toolbox().Status(); !st.SignedIn {
 		return "", errors.New("Spark is not signed in to the EFP Portal, so there are no connectors to see. The member signs in under Connectors in Spark")
