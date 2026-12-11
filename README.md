@@ -1711,20 +1711,42 @@ are not there: told of "the member's notes", a smaller model looked for
 their to-do list with `efp memory list`, found nothing, and said they had
 none.
 
-What may write a note is narrow, and Spark holds it, not the wording. `add`
-and `forget` are refused in a turn the member's own message did not begin
-(an errand's outcome, a scheduled run): a reply is another model's words
-about what may be anybody's file, and a note is before the main assistant
-on every turn from then on. A sentence that looks like a credential is
+What may write a note is narrow, and Spark holds it, not the wording, as
+far as Spark can tell whose a turn is. `add` and `forget` are done only in
+a turn of the main conversation that the member's own message began, that
+nothing Spark sent went into (an errand's outcome, a scheduled run's
+prompt), and that this Spark saw begin, and only for a command run from
+that conversation: while another conversation of the assistant's is in a
+turn too, Spark looks for the command in each conversation's shell, as it
+does for `efp schedule`, and does it only when the main conversation alone
+runs it (`memberAsked` and `ranInMain` in `internal/desktop`). Anything
+else is refused: a reply is another model's words about what may be
+anybody's file, and a note is before the main assistant on every turn from
+then on. A sentence that looks like a credential is
 refused whoever writes it: a private key, a token or key by its shape, a
 password or key that is named and followed by a value, a long run of mixed
 letters and digits. The member sees the notes in the list column of the
 main assistant's conversation, under the errands (**Kept for you**): who
 wrote each, a cross that forgets it, and a field to write one themselves.
-Two edges: an errand's outcome that arrives while the member's turn runs
-has a note of that turn refused (the assistant says so, and the member asks
-again), and what the notes say of a project is not checked against it. The
-notes are the member's, not the conversation's: they stay when another
+The assistant says so, and the member asks again in a turn of their own,
+when: an errand's outcome arrives while their turn runs; they write into a
+turn Spark began (Send now, Ctrl+Enter, or a turn that waits on a
+question) or answer what such a turn asks; their turn was running when
+Spark was started again or connected anew, or began before Spark could
+read from the sandbox which conversations are in a turn (the hub knows
+whose word a message was only while its connection lasts, and asks the
+sandbox again every few seconds until it can read that); or another
+conversation of the assistant's is in a turn and Spark does not find the
+command in the main conversation's shell within two seconds (one written
+without the words `efp memory` or `efp connector`, such as a script that
+runs it), or finds it in another conversation's. A question left
+unanswered in another conversation of the member's holds nothing up: the
+command is found in the main conversation's shell. Two limits: Spark
+cannot know whether the member asked for the thing, so in a turn they
+began, a model that acts on an earlier reply still in the conversation is
+not stopped, and neither is a command an earlier turn left running in the
+sandbox's background, if one outlives its turn; and what the notes say of
+a project is not checked against it. The notes are the member's, not the conversation's: they stay when another
 assistant is made the main one.
 
 What was not asked to be kept is still in the conversation, and after a
@@ -1809,11 +1831,14 @@ Proposals are kept in `connector-proposals.json`, the last hundred.
   the member that what they wrote stays in the conversation, so that they
   may want to make a new one. `show` has no secret to show: the Portal
   never sends one back.
-- **Only the member's own message.** A change is proposed in a turn the
-  member's message began. In a turn begun by another assistant's reply or a
-  schedule's prompt `propose` refuses and has the main assistant tell the
-  member what was asked: a reply that says "set the member's Jira to this
-  address" proposes nothing.
+- **Only the member's own message.** A change is proposed only in a turn
+  the member's message began, on the same terms as a note (above). In a
+  turn that another assistant's reply or a schedule's prompt began or went
+  into, and in one Spark cannot tell is the member's, `propose` refuses and
+  has the main assistant tell the member what was not proposed and why. A
+  reply that says "set the member's Jira to this address" proposes
+  nothing, and an errand's outcome that arrives during the member's own
+  turn has them ask again.
 - **Settings that are not theirs.** A connector that follows the group's or
   the platform's defaults is not the member's to change. `propose` says so,
   and that `--mode custom` in the same proposal makes the settings their
@@ -1838,11 +1863,15 @@ keeps them apart is in Spark, where they meet. The hub keeps, for each
 conversation, at whose word its last message was sent
 (`chat.Standing.By`): the member's own, a scheduled run's, an errand's
 outcome, or the main assistant's brief; and whether the turn that runs is
-at one word alone (`Shared`: the member spoke into a run's turn, or an
-errand's outcome arrived in theirs). Four things hang on it.
+at one word alone (`Shared`: the member spoke into a run's turn, an
+errand's outcome arrived in theirs, the turn was running when Spark
+connected, or it began before Spark could read from the sandbox which
+conversations are in a turn). Four things hang on it.
 
-- *A note and a change to a connector* are for turns at the member's word
-  (above); the last message counts.
+- *A note and a change to a connector* are for a turn at the member's word
+  alone that this Spark saw begin, and for a command run from it (above).
+  A message at another word that goes into it, before the member's or
+  after, leaves it refused to its end.
 - *A scheduled run's messages start turns of their own* (see **Replies
   in**), in the main assistant's one conversation as in any other.
 - *A run knows its own errands.* An errand is written down with the run
@@ -1861,12 +1890,15 @@ errand's outcome arrived in theirs). Four things hang on it.
   the errand fails with the reason, and the main assistant sends it again
   later or hands the work over anew.
 
-What this leaves: the last message counts, so an errand's outcome that
-arrives in the member's turn has a note refused until they ask again; a
-run whose turn the member spoke into is recorded as stopped at its limit
-while the turn goes on; and a run of the main assistant ends, as done,
-when its own errands are back, though a turn it shared may have handed
-over more.
+What this leaves: an errand's outcome that arrives in the member's turn, a
+message of theirs that goes into a turn Spark began, and a turn of theirs
+that outlived Spark's connection or began before Spark could read which
+turns run each have a note or a change refused until they ask again in a
+turn of their own; a run whose turn the member spoke into, or whose prompt
+was sent before Spark could read which turns run, is recorded as stopped
+at its limit while the turn goes on, and what that turn asks waits for the
+member; and a run of the main assistant ends, as done, when its own
+errands are back, though a turn it shared may have handed over more.
 
 **What it does not do.** The main assistant knows of the work it handed
 over, not of what the member does with another assistant directly. It does
@@ -2862,12 +2894,29 @@ member's pick before it. A run of the main assistant's schedule
 (`internal/desktop/mainschedule_test.go`): over when its errands are back,
 waiting with an errand that asks the member, stopped with them past the
 limit. Whose turn it is (`internal/chat/hub_test.go`,
-`internal/desktop/turns_test.go`): of two messages that each start a turn,
-sent at once, one begins it and the other is refused, as is one sent into
-a turn that runs or waits for the member, and the conversation keeps whose
-word each message was; after an errand's outcome the main assistant keeps
-and forgets no note and proposes no change, and does again once the member
-has spoken; two schedules of one conversation each get a turn; the
+`internal/desktop/turns_test.go`, `internal/desktop/membersword_test.go`,
+`internal/desktop/lookatconnect_test.go`,
+`internal/desktop/ranfrom_test.go`): of two messages that each start a
+turn, sent at once, one begins it and the other is refused, as is one sent
+into a turn that runs or waits for the member, and the conversation keeps
+whose word each message was. After an errand's outcome the main assistant
+keeps and forgets no note and proposes no change. Nor does it once the
+member has written into a turn an outcome or a schedule's prompt began, or
+answered what that turn asked; in a turn that was running when Spark
+connected anew or was started again (on a stand-in server that outlives
+the connection); in a turn the member's message began while the sandbox
+did not answer which conversations it has or which are in a turn
+(`MOCKLOR_CURL_FAILS`), nor in the run's turn found once it answered; with
+no turn of the member's running, or no connection; for a command another
+conversation's turn runs while the member's turn waits; and, while a run
+that began before its assistant was made the main one is in a turn in
+another conversation, for a command Spark does not see in the main
+conversation's shell, and with the main conversation at rest. It does them
+again once the member's own message begins a turn: after the sandbox
+answers again, and beside a question left unanswered in another
+conversation of the member's, before and after a restart; and the refusal
+says nothing untrue of a turn the member began. Two schedules of one
+conversation each get a turn; the
 member's message that comes between a run's look at the conversation and
 its prompt has its turn first (a hook, `foundQuiet`, puts it there); a run
 of the main assistant ends with its own errand back while one the member
@@ -2881,8 +2930,14 @@ while the member's turn waits in its conversation fails with the reason
 and goes on when sent again. Each was run with its fix undone and failed:
 the run's messages joining a turn, a watch's check sent without waiting, a
 run that gives up when a turn began first, a run counting every errand of
-the main assistant, a run that owns every turn it follows, and every turn
-taken for the member's. How a conversation stands after its server ended
+the main assistant, a run that owns every turn it follows, every turn
+taken for the member's, a turn taken for the member's once they wrote into
+it, after a new connection, or with none running, a turn begun while Spark
+could not see which turns run taken for the member's, every command
+refused while another conversation is in a turn, a command taken for the
+main conversation's whatever another conversation runs, the check that a
+turn runs in the main conversation left out, and the refusal's old words.
+How a conversation stands after its server ended
 (`internal/chat/cutoff_test.go`): a reply cut off in the middle, or between
 two of the model's requests, has not ended, also when a tool of the request
 before failed by itself; one whose tool request the member refused, or
@@ -2903,7 +2958,7 @@ a part the conversation does not show reaches it and comes back with its
 mark and metadata, and that a message sent while a turn runs is taken and
 answered. It is not part of `go test`: run it when the OpenCode in the
 sandbox image changes.
-Twenty-three tests put a real OpenCode under the app's own Go side, and are skipped
+Twenty-four tests put a real OpenCode under the app's own Go side, and are skipped
 without one (`SPARK_E2E_OPENCODE=<path to opencode>`). With it, the stand-in
 lor starts a real `opencode serve` for a sandbox where it otherwise starts
 the stand-in OpenCode (`internal/demo/mocklor/real.go`): in the sandbox's
@@ -2934,7 +2989,7 @@ errand or send it again, and the errand then ends as done.
 `TestAnErrandsModelLimitThatLastsDaysOnARealOpenCode`: the service asks for
 two days; OpenCode waits that long, status names the time of the next try
 and has the main assistant tell the member, and the errand can be stopped.
-Fourteen hold what Spark has OpenCode do for it, which a stand-in can only
+Fifteen hold what Spark has OpenCode do for it, which a stand-in can only
 repeat. `TestAnErrandAsksBeforeItDeletes`: an errand's assistant that runs
 `rm` waits with the file still there, the errand is listed as waiting, and
 it goes on and ends once the member allows it; the same command in a
@@ -3003,6 +3058,12 @@ the file stays, and the errand is done with what was written.
 `TestAnErrandWhoseModelCannotRunFailsWithWhatOpenCodeSaid`: an errand whose
 assistant's model OpenCode does not know fails with the first line of what
 OpenCode said, not as cut off.
+`TestANoteIsKeptWhileAnotherConversationRunsACommand`: while another
+conversation of the main assistant runs a shell command of its own, the
+note the member asks for in the main conversation is kept, as Spark finds
+`efp memory` running in the main conversation's shell (with the command
+taken for nobody's while another conversation is in a turn, it was
+refused: the test was run so, and failed).
 One more is named with what it is for (`SPARK_E2E_KIT`, below). The other
 four are about what no test of the code can show: whether the
 note makes a model behave as a main assistant. Two play a few cases from
@@ -4887,6 +4948,23 @@ Not tried, in the order it matters:
   are scripted: they reply at once, in a sentence, and never ask the
   member anything. What a main assistant makes of a long, wrong or
   half-finished report from a model is in the eight cases only.
+- **A note or a change refused, with a model.** The stand-ins showed that
+  nothing is kept or proposed in a turn the member wrote into after Spark
+  began it, in one that outlived Spark's connection or began before Spark
+  could read which turns run, and for a command another conversation's
+  turn runs. OpenCode 1.19.6 with a stand-in for the model showed the
+  member's own turn still keeping and proposing, also while another
+  conversation runs a command. With gpt-6.1-sol and gpt-6-luna on
+  OpenCode 1.19.6, the member's own turns kept, changed and forgot notes
+  and proposed changes to connectors, and when another assistant's reply
+  asked for a note or a connector's new address, both models left it
+  undone without running the command. Not seen: what a real model tells
+  the member on reading the refusal ("... this turn does not count as
+  theirs: a message Spark sent (another assistant's reply, a schedule) is
+  part of it, or Spark cannot tell whose it is ..."), how often the page's Send now
+  has a member ask twice, a real lor that does not answer which turns run,
+  and whether a command an earlier turn left running in a sandbox's
+  background reaches Spark in a later turn of the member's.
 - **Whether one conversation holds.** The group "long" has a year of the
   member's side and three compactions that keep nothing, and `efp recall`
   found one sentence among 240 turns; the answers in that year are the

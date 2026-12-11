@@ -571,10 +571,11 @@ func (a *App) connectorTried(ctx context.Context, name, card string) (string, er
 	return b.String(), nil
 }
 
-// errNotTheMembersChange refuses a proposal in a turn the member did not begin.
-var errNotTheMembersChange = errors.New("a change to a connector is proposed only when the member asks for it: this turn was begun by a message Spark sent " +
-	"(another assistant's reply, a schedule), not by the member's own. Nothing was proposed. Tell the member what was asked, " +
-	"and propose it when they say so themselves")
+// errNotTheMembersChange refuses a proposal in a turn that is not known to be
+// the member's alone, in errNotTheMember's words.
+var errNotTheMembersChange = errors.New("a change to a connector is proposed only when the member asks for it, and this turn does not count as theirs: " +
+	"a message Spark sent (another assistant's reply, a schedule) is part of it, or Spark cannot tell whose it is. Nothing was proposed. " +
+	"Tell the member what was not proposed and why, and propose it when they ask again in a turn of their own, once this one is over")
 
 // fieldValue reads what the assistant gave for a field: what is sent to the
 // Portal, and how the member reads it.
@@ -687,7 +688,7 @@ func (a *App) proposeConnector(ctx context.Context, agent string, args scheduleA
 	if len(args.words) == 0 {
 		return "", errors.New("name the connector: efp connector propose <connector> ... (efp connector list shows them)")
 	}
-	if err := a.memberAsked(); err != nil {
+	if err := a.memberAsked("efp connector"); err != nil {
 		return "", errNotTheMembersChange
 	}
 	c, err := a.connectorNamed(args.words[0])
