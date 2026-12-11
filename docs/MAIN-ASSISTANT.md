@@ -93,7 +93,11 @@ both sent the words as written, twelve times of twelve
 (`TestWordsOnStandardInputArriveAsWritten` holds both halves on a real
 OpenCode). Spark cannot see what a shell did to an argument, so it cannot
 refuse one that was changed: the argument form still works, for a model
-that writes it from habit, and is as unsafe as it was.
+that writes it from habit, and is as unsafe as it was. An argument and
+words on standard input together are refused, and nothing is sent. They are
+two answers to what to do: a model that meant the argument as the title, or
+named the assistant again after `--to`, had its words on standard input
+dropped without a word. A blank argument counts as none.
 
 An errand is a conversation of the assistant that works on it, named
 `<main assistant> · <title>` and marked in that assistant's list. Spark
@@ -107,7 +111,31 @@ of. An errand the member stopped in the other assistant's conversation says
 so there, and that it is started again only if the member asks: a model
 that read a bare "stopped" took the work up again. A message that arrives
 while the main assistant is in a turn is read in that turn. The outcome waits while the main assistant is not running, and
-Spark does not start it for that. Up to 8 errands run at once.
+Spark does not start it for that. A turn cut off with its assistant is not
+told as done. When the member stops the assistant in the Assistants view,
+or its sandbox or the computer restarts, in the middle of the turn, OpenCode
+keeps the reply as it was, with no error and no end. Once the assistant runs
+again, the errand fails with "the assistant stopped before the reply was
+done", and what was written by then goes with it. The same happens to one
+whose assistant stopped between two of the model's requests in the turn,
+also when a tool of the request before failed by itself (a file not found).
+If the member refused what the assistant asked, or dismissed its question,
+the turn ended there, and the errand is done. An errand whose conversation
+the sandbox does not give is read again after a wait that doubles each
+time, up to four minutes, and after eight reads that failed in a row it
+fails with "its conversation could not be read from the sandbox". A turn that OpenCode fails before a reply is begun, as it
+does when the assistant's model is one it cannot run, fails the errand with
+the first line of what OpenCode said ("ProviderModelNotFoundError: Model not
+found: …"); only the run of Spark that saw it fail knows that, and in a
+later run such an errand fails as cut off. An errand of the main
+assistant's that was under way when Spark ended is followed in the next
+run: its assistant is started once for it, as when work is handed to it. If
+the assistant does not start, the errand fails with the reason ("the
+assistant did not start again: …"). An assistant the member stops while it
+is started for the errand, or later in that run, is not started again for
+it; the errand is followed once the assistant runs. An errand of an
+assistant that is no longer the main one starts nothing. Up to 8 errands
+run at once.
 
 The conversation draws the outcome as an event of Spark's, not as a message
 of the member's (0.57.2): a line across the conversation that says which
@@ -187,10 +215,20 @@ nobody reads along, so the conversation of an errand is made with rules of
 its own (`errandRules` in `internal/desktop/errands.go`; OpenCode takes a
 `permission` list for one conversation, read after the assistant's own): a
 shell command that deletes or throws work away waits for the member before
-it runs. Those are `rm`, `rmdir`, `unlink`, `shred` and `truncate`, `find`
-with `-delete` or `-exec rm`, `xargs rm`, `git clean`, `git reset --hard`,
-`git checkout --` and `git checkout .`, `git restore` (not `--staged`), a
-forced `git push`, `git branch -D`, and `git stash drop` and `clear`. The
+it runs. Those are `rm`, `rmdir`, `unlink`, `shred` and `truncate` (also
+by their path, as `/bin/rm` or `\rm`, in quotes, and behind `command` or
+`env`), `find` with `-delete`, `-exec rm` or `-execdir rm` (also straight
+after `find`), `xargs rm`, `git clean`, `git reset --hard` (before or after
+the commit), `git checkout --`, `git checkout <commit> -- <path>` and `git
+checkout .`, `git restore` (not `--staged` alone: with `--worktree`, `--w`
+or `-W` as well it waits, `-W` also after up to three other letters, since
+it brings the files back too), a forced `git push` (`--force`, `-f`, also as
+`-uf`, `-qf` or `-vf`, or a `+` before the branch) and `git push --mirror`,
+`git branch -D` and a branch deleted by force in its other forms (`--delete
+--force`, `-d -f`, `-df`), and `git stash drop` and `clear`. Each git
+command waits also with `-C <folder>` or `-c <setting>` before it; a commit
+with them does not, and nor does any other git command after them that has
+`commit` as a word of its own (`git -C . clean -fd -e commit`). The
 same holds for what is deleted in a system a tool reaches: a branch or tag
 deleted on the remote (`git push --delete`, `git push origin :name`), what
 `gh` deletes on GitHub (`gh repo delete`, `gh release delete`, `gh pr close
@@ -198,13 +236,31 @@ deleted on the remote (`git push --delete`, `git push origin :name`), what
 deletes or terminates (`delete-*`, `terminate-*`, `aws s3 rm` and `rb`),
 each under the tool's own name and behind `efp`.
 OpenCode holds each command of a line to the rules by itself, so `ls && rm
-x` waits as `rm x` does. Everything else runs as in any conversation of
-that assistant, and the conversations the member has with it themselves are
+x` waits as `rm x` does. An errand's model is not offered subagents
+(OpenCode's `task` tool). OpenCode (1.19.6) gives a subagent a conversation
+of its own that keeps only the deny rules of the conversation that started
+it, not the ones that ask, so a file a subagent of an errand deleted was
+deleted unasked. For the same reason, a brief that begins with a command of
+OpenCode's or of the project's (`/review`) is sent as written and not run,
+since such a command may run as a subagent. A skill or an MCP prompt still
+runs. A conversation keeps the rules it was made with: an errand that goes
+on in one made by an earlier Spark goes on under those. Everything else
+runs as in any conversation of that assistant, and the conversations the member has with it themselves are
 as they were. The note asks the main assistant not to have anything deleted
 unasked; this is what holds when a model does it all the same, and one did
-(see [Tests](TESTS.md)). It is a tripwire and not a wall: a file removed from a script
-(`python -c "os.remove(...)"`) is not caught, and an assistant that removes
-a temporary file of its own in an errand waits as well.
+(see [Tests](TESTS.md)). It is a tripwire and not a wall. Not caught are: a file
+removed from a script or another program (`python -c "os.remove(...)"`,
+`bash cleanup.sh`); a command given to a shell as words or run by another
+command (`sh -c '...'`, `eval`, `timeout 5 rm`, `sudo rm`, `find -exec sh -c
+'...'`) or after a variable set before it (`FOO=1 rm`); an option in quotes
+(`git restore --staged "--worktree"`, `git push origin "+main"`); `git
+checkout <path>` and `git checkout <commit> <path>` without `--`, which read
+as a switch of branch; git's options before the command other than `-C` and
+`-c`; `-f` run together with letters other than `-uf`, `-qf` and `-vf` in
+`git push`; a long git option cut short other than `--w` (`git reset --h`);
+and a subagent the member starts with a command of their own in the errand's
+conversation. An assistant that removes a temporary file of its own in an
+errand waits as well.
 
 **What an errand is not asked about.** What an assistant creates, changes,
 merges or starts through a tool does not wait: a Jira ticket or a comment,

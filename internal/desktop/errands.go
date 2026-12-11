@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -64,25 +65,57 @@ const (
 // cluster, and what `aws` deletes or terminates. Each tool is held under its
 // own name and behind `efp`, the two ways an assistant runs it.
 //
-// It catches the usual way of doing these things and nothing else: a program
-// that deletes (python, a script of the project) is not held, and neither is
+// It catches the usual ways of doing these things and nothing else: a
+// program that deletes (python, a script of the project, a shell given the
+// command as words with sh -c or eval, rm run by timeout or after a
+// variable) is not held, nor is an option in quotes or git checkout of a
+// path without --, which reads as a switch of branch. Neither is
 // what an assistant creates, changes, merges or starts through a tool (a
 // ticket, a page, a pull request merged, a build that deploys): that is the
 // work errands are for, and holding each such command would have the member
 // answer for all of it. A conversation the member starts themselves has no
 // such rules.
-var errandAsks = append([]string{
-	"rm *", "rmdir *", "unlink *", "shred *", "truncate *",
-	"find * -delete*", "find * -exec rm*", "xargs rm*", "xargs * rm*",
-	"git clean*", "git reset --hard*", "git checkout -- *", "git checkout .", "git restore *",
-	"git push --force*", "git push -f*", "git push * --force*", "git push * -f*",
-	"git branch -D*", "git stash drop*", "git stash clear*",
+var errandAsks = slices.Concat(anyWay("rm", "rmdir", "unlink", "shred", "truncate"), []string{
+	"find -delete*", "find * -delete*", "find -exec rm*", "find * -exec rm*", "find -execdir rm*", "find * -execdir rm*",
+	"xargs rm*", "xargs * rm*",
+}, withGitOptions(
+	"git clean*", "git reset --hard*", "git reset * --hard*", "git checkout -- *", "git checkout * -- *", "git checkout .",
+	"git restore *",
+	"git push --force*", "git push -f*", "git push * --force*", "git push * -f*", "git push +*", "git push * +*",
+	"git push -uf*", "git push * -uf*", "git push -qf*", "git push * -qf*", "git push -vf*", "git push * -vf*",
+	"git push --mirror*", "git push * --mirror*",
+	"git branch -D*", "git branch * -D*", "git branch -df*", "git branch -fd*",
+	"git branch *-d* -f*", "git branch *-d* --f*", "git branch *-f* -d*", "git branch *-f* --d*",
+	"git stash drop*", "git stash clear*",
 	"git push --delete*", "git push -d *", "git push * --delete*", "git push * -d *", "git push * :*",
-}, behindEfp(
+), behindEfp(
 	"gh * delete*", "gh * --delete-branch*", "gh api * DELETE*",
 	"kubectl delete*", "kubectl * delete *",
 	"aws * delete-*", "aws * terminate-*", "aws s3 rm*", "aws s3 rb*",
-)...)
+))
+
+// anyWay is each command as it is usually run, by its path (/bin/rm, and
+// \rm, which OpenCode reads as /rm), in quotes, and behind command or env.
+func anyWay(commands ...string) []string {
+	var out []string
+	for _, c := range commands {
+		out = append(out, c+" *", "*/"+c+" *", `"`+c+`" *`, "'"+c+"' *", "command "+c+" *", "env "+c+" *", "env * "+c+" *")
+	}
+	return out
+}
+
+// withGitOptions is each git pattern as it is and with git's options before
+// the command that name a folder (-C) or a setting (-c).
+func withGitOptions(patterns ...string) []string {
+	out := make([]string, 0, 3*len(patterns))
+	for _, pattern := range patterns {
+		out = append(out, pattern)
+		if rest, ok := strings.CutPrefix(pattern, "git "); ok {
+			out = append(out, "git -C * "+rest, "git -c * "+rest)
+		}
+	}
+	return out
+}
 
 // behindEfp is each pattern as it is and behind `efp`.
 func behindEfp(patterns ...string) []string {
@@ -93,20 +126,35 @@ func behindEfp(patterns ...string) []string {
 	return out
 }
 
-// errandAllows are commands errandAsks would hold that take nothing away.
-// They come after: the last rule that matches decides.
-var errandAllows = []string{"git restore --staged *"}
+// errandAllows are commands errandAsks would hold that take nothing away:
+// what is staged is taken back, and the files are as they were; a commit
+// after -C or -c whose message holds a word such as clean or restore. They
+// come after: the last rule that matches decides.
+var errandAllows = append(withGitOptions("git restore --staged *"), "git -C * commit *", "git -c * commit *")
 
-// errandRules are the permission rules of an errand's conversation.
+// errandAsksAgain are what errandAllows let through that does take
+// something away: the same restore of the files themselves as well
+// (--worktree, which git takes cut short too, or -W alone or after other
+// letters), which throws away what was not committed. They come last.
+var errandAsksAgain = withGitOptions("git restore * --w*", "git restore * -W*", "git restore * -?W*", "git restore * -??W*", "git restore * -???W*")
+
+// errandRules are the permission rules of an errand's conversation. Its
+// model is not offered subagents (OpenCode's task tool): a subagent works in
+// a conversation of its own, which OpenCode (1.19.6) gives the rules of this
+// one that deny and none that ask, so what it deletes would be deleted
+// unasked.
 func errandRules() []opencode.Rule {
-	rules := make([]opencode.Rule, 0, len(errandAsks)+len(errandAllows))
+	rules := make([]opencode.Rule, 0, len(errandAsks)+len(errandAllows)+len(errandAsksAgain)+1)
 	for _, pattern := range errandAsks {
 		rules = append(rules, opencode.Rule{Permission: "bash", Pattern: pattern, Action: "ask"})
 	}
 	for _, pattern := range errandAllows {
 		rules = append(rules, opencode.Rule{Permission: "bash", Pattern: pattern, Action: "allow"})
 	}
-	return rules
+	for _, pattern := range errandAsksAgain {
+		rules = append(rules, opencode.Rule{Permission: "bash", Pattern: pattern, Action: "ask"})
+	}
+	return append(rules, opencode.Rule{Permission: "task", Pattern: "*", Action: "deny"})
 }
 
 const assistantHelp = `efp assistant: hand work to the member's other assistants. Each has a sandbox
@@ -493,18 +541,28 @@ func (a *App) sendErrand(main string, c hosttools.BuiltinCall, p scheduleArgs) (
 		return "", errors.New("that is you: do the work yourself, or hand it to another assistant")
 	}
 
-	brief := ""
-	switch {
-	case len(words) > 1:
-		return "", errors.New(`give what to do on standard input (efp assistant send <name> <<'WORDS'), or as one argument in quotes`)
-	case len(words) == 1 && words[0] != "-":
-		brief = words[0]
-	case c.Stdin != nil:
+	// Standard input is read whenever there is one: words there and an
+	// argument besides are two answers to what to do, and taking either
+	// would drop the other unsaid. One with nothing on it is none, as is a
+	// blank argument: efp passes on whatever was piped in.
+	piped := ""
+	if c.Stdin != nil {
 		data, err := io.ReadAll(io.LimitReader(c.Stdin, maxErrandBrief+1))
 		if err != nil {
 			return "", err
 		}
-		brief = string(data)
+		piped = string(data)
+	}
+	brief := piped
+	argued := len(words) == 1 && words[0] != "-" && strings.TrimSpace(words[0]) != ""
+	switch {
+	case len(words) > 1:
+		return "", errors.New(`give what to do on standard input (efp assistant send <name> <<'WORDS'), or as one argument in quotes`)
+	case argued && strings.TrimSpace(piped) != "":
+		return "", errors.New(`what to do was given twice, as an argument and on standard input, and nothing was sent: ` +
+			`give it on standard input alone (a title goes in --title; with --to, no assistant is named)`)
+	case argued:
+		brief = words[0]
 	}
 	brief = strings.TrimSpace(brief)
 	switch {
@@ -588,7 +646,7 @@ func (a *App) sendErrand(main string, c hosttools.BuiltinCall, p scheduleArgs) (
 		a.errandStarts = map[string]bool{}
 	}
 	a.errandStarts[e.ID] = true
-	delete(a.errandRead, e.ID)
+	a.followed(e.ID)
 	a.errandMu.Unlock()
 	if err := st.PutErrand(e); err != nil {
 		a.errandMu.Lock()
@@ -744,8 +802,10 @@ func (a *App) startErrand(st *store.Store, e store.Errand, info store.Agent, pro
 	}
 	// The brief begins a turn of its own. An errand that goes on does so in
 	// a conversation the member can open and talk in: while a turn of theirs
-	// runs there, or waits for them, more work is not put into it.
-	err = h.SendFor(byMain, true, session, prompt, info.Model, info.Effort)
+	// runs there, or waits for them, more work is not put into it. Its work
+	// is done in the conversation, under its rules: a brief that begins with
+	// a command that may run as a subagent is sent as written (SendHere).
+	err = h.SendHere(byMain, true, session, prompt, info.Model, info.Effort)
 	if errors.Is(err, chat.ErrInTurn) {
 		err = fmt.Errorf("the conversation of this errand is in a turn that is not yours: the member is talking to %s there. "+
 			"Nothing was sent. Send it again when that turn is over, or hand the work over anew", e.Agent)
@@ -989,8 +1049,10 @@ func (a *App) watchErrands(ctx context.Context) {
 
 // checkErrands looks at each errand that is not over, or not told of yet:
 // how its conversation stands, and whether the main assistant can be given
-// the outcome now. An assistant that is not running is not started for it:
-// what it was doing is found when it is connected again, and an outcome
+// the outcome now. The assistant of an errand of the main assistant's that
+// an earlier run of Spark left under way is started once, as it is when work
+// is handed to it; otherwise one that is not running is not started for an
+// errand: what it was doing is found when it is connected again. An outcome
 // waits for the main assistant to run.
 func (a *App) checkErrands() {
 	a.errandMu.Lock()
@@ -1044,6 +1106,18 @@ func (a *App) followErrand(st *store.Store, e store.Errand) bool {
 		// Spark ended while it was being sent.
 		return set(store.ErrandFailed, "Spark was closed before the work reached the assistant", "")
 	}
+	// Spark ended while it was under way, or switched its assistants (the
+	// demo mode, another lor) and back: nothing else starts its assistant,
+	// and the turn may have ended meanwhile, or been cut off. Only for the
+	// main assistant's own: one that is no longer the main one has nobody
+	// to hear of its errands.
+	if !a.follows(e.ID) {
+		if main, ok := st.Main(); ok && main.Name == e.From {
+			a.followed(e.ID)
+			go a.wakeErrand(st, e, a.runGen.Load())
+			return false
+		}
+	}
 	a.mu.Lock()
 	h := a.hubs[e.Agent]
 	a.mu.Unlock()
@@ -1072,17 +1146,10 @@ func (a *App) followErrand(st *store.Store, e store.Errand) bool {
 	case stand.Busy:
 		return e.State != store.ErrandWorking && set(store.ErrandWorking, "", "")
 	}
-	// Not in a turn. A conversation this run of Spark has not read says
-	// nothing yet of how its turn ended: read it once, and look again.
-	if stand.Reply == "" && stand.Error == "" && !stand.Stopped && !a.errandRead[e.ID] {
-		if a.errandRead == nil {
-			a.errandRead = map[string]bool{}
-		}
-		a.errandRead[e.ID] = true
-		if has, known := h.Has(e.Session); known && !has {
-			return set(store.ErrandFailed, "its conversation was deleted", "")
-		}
-		go func() { _, _ = h.Transcript(e.Session) }()
+	// Not in a turn. A conversation this connection has not read says
+	// nothing yet of how its turn ended: read it, and look again.
+	if !stand.Whole {
+		a.readErrand(st, h, e)
 		return false
 	}
 	reply := cutText(strings.TrimSpace(stand.Reply), maxErrandReply)
@@ -1091,8 +1158,186 @@ func (a *App) followErrand(st *store.Store, e store.Errand) bool {
 		return set(store.ErrandFailed, stand.Error, reply)
 	case stand.Stopped:
 		return set(store.ErrandStopped, "", reply)
+	case !stand.Ended && stand.Failed != "":
+		// OpenCode failed the turn with no reply to say it: a model it
+		// cannot run. Its first line says why; the rest is where in
+		// OpenCode it happened.
+		why, _, _ := strings.Cut(strings.TrimSpace(stand.Failed), "\n")
+		return set(store.ErrandFailed, cutText(strings.TrimSpace(why), maxErrandRetry), reply)
+	case !stand.Ended:
+		// Its server ended in the middle of the turn: the assistant was
+		// stopped, or its sandbox or this computer started again. What it
+		// had written by then goes with it.
+		return set(store.ErrandFailed, "the assistant stopped before the reply was done", reply)
 	}
 	return set(store.ErrandDone, "", reply)
+}
+
+// errandReadTries is how many reads of an errand's conversation fail in a
+// row before the errand fails; errandReadWaitMax is the longest wait between
+// two of them.
+const (
+	errandReadTries   = 8
+	errandReadWaitMax = 4 * time.Minute
+)
+
+// errandReadWait is the wait after the first read of an errand's
+// conversation that failed, doubled after each one that fails after it, up
+// to errandReadWaitMax. A test makes it less.
+var errandReadWait atomic.Int64
+
+func init() { errandReadWait.Store(int64(2 * followEvery)) }
+
+// readMiss is how the reads of an errand's conversation failed in a row: how
+// many, in which run of Spark, and when the next may be made.
+type readMiss struct {
+	gen   int64
+	count int
+	next  time.Time
+}
+
+// readErrand reads an errand's conversation from the sandbox, for
+// followErrand to look at again, one read at a time. One that is not there
+// any more ends the errand. A read that fails is made again after a wait
+// that grows with each one that fails, and after errandReadTries the errand
+// fails: the whole conversation is not fetched again every followEvery. The
+// caller holds errandMu.
+func (a *App) readErrand(st *store.Store, h *chat.Hub, e store.Errand) {
+	if a.errandRead[e.ID] {
+		return
+	}
+	gen := a.runGen.Load()
+	if miss, ok := a.errandMiss[e.ID]; ok && miss.gen == gen && time.Now().Before(miss.next) {
+		return
+	}
+	if a.errandRead == nil {
+		a.errandRead = map[string]bool{}
+	}
+	a.errandRead[e.ID] = true
+	go func() {
+		var err error
+		defer func() {
+			a.errandMu.Lock()
+			delete(a.errandRead, e.ID)
+			failed := a.missed(e.ID, gen, err)
+			a.errandMu.Unlock()
+			if failed {
+				a.endUnread(st, e)
+			}
+		}()
+		if has, known := h.Has(e.Session); known && !has {
+			changed := false
+			_, _, _ = st.UpdateErrand(e.ID, func(x *store.Errand) bool {
+				if x.Over() || x.Session != e.Session {
+					return false
+				}
+				x.State, x.Error, x.Ended = store.ErrandFailed, "its conversation was deleted", time.Now()
+				changed = true
+				return true
+			})
+			if changed {
+				a.emitErrands()
+			}
+			return
+		}
+		err = h.Read(e.Session)
+	}()
+}
+
+// missed counts a read of an errand's conversation made in run gen: err is
+// why it failed, nil when it did not. A read not made because the assistant
+// was not connected is not counted. It says the errand is to fail: the read
+// failed errandReadTries times in a row. The caller holds errandMu.
+func (a *App) missed(id string, gen int64, err error) bool {
+	if errors.Is(err, chat.ErrNotConnected) {
+		return false
+	}
+	miss, ok := a.errandMiss[id]
+	if err == nil || ok && miss.gen != gen {
+		delete(a.errandMiss, id)
+		miss = readMiss{}
+		if err == nil {
+			return false
+		}
+	}
+	miss.gen, miss.count = gen, miss.count+1
+	if miss.count >= errandReadTries {
+		delete(a.errandMiss, id)
+		return true
+	}
+	wait := time.Duration(errandReadWait.Load()) << (miss.count - 1)
+	if wait <= 0 || wait > errandReadWaitMax {
+		wait = errandReadWaitMax
+	}
+	miss.next = time.Now().Add(wait)
+	if a.errandMiss == nil {
+		a.errandMiss = map[string]readMiss{}
+	}
+	a.errandMiss[id] = miss
+	return false
+}
+
+// endUnread fails an errand whose conversation could not be read from the
+// sandbox errandReadTries times in a row.
+func (a *App) endUnread(st *store.Store, e store.Errand) {
+	changed := false
+	_, _, _ = st.UpdateErrand(e.ID, func(x *store.Errand) bool {
+		if x.Over() || x.Session != e.Session {
+			return false
+		}
+		x.State, x.Error, x.Ended = store.ErrandFailed, "its conversation could not be read from the sandbox", time.Now()
+		changed = true
+		return true
+	})
+	if changed {
+		a.emitErrands()
+	}
+}
+
+// follows says this run of Spark follows an errand: it was handed over or
+// went on in this run, or its assistant was started for it (wakeErrand).
+// The caller holds errandMu.
+func (a *App) follows(id string) bool {
+	gen, ok := a.errandLive[id]
+	return ok && gen == a.runGen.Load()
+}
+
+// followed marks an errand as one this run follows. The caller holds
+// errandMu.
+func (a *App) followed(id string) {
+	if a.errandLive == nil {
+		a.errandLive = map[string]int64{}
+	}
+	a.errandLive[id] = a.runGen.Load()
+}
+
+// wakeErrand starts the assistant of an errand that was under way when
+// Spark ended, as startErrand does, for followErrand to find out how its
+// turn stands. One that does not start ends the errand; one the member
+// stopped meanwhile does not, and its errand is followed once it runs.
+func (a *App) wakeErrand(st *store.Store, e store.Errand, gen int64) {
+	h, err := a.hub(e.Agent)
+	if err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), startWait+time.Minute)
+		err = hubReady(ctx, h)
+		cancel()
+	}
+	if err == nil || a.runGen.Load() != gen || errors.Is(err, errStopped) || errors.Is(err, context.Canceled) {
+		return
+	}
+	changed := false
+	_, _, _ = st.UpdateErrand(e.ID, func(x *store.Errand) bool {
+		if x.Over() {
+			return false
+		}
+		x.State, x.Ended = store.ErrandFailed, time.Now()
+		x.Error = fmt.Sprintf("the assistant did not start again: %v", err)
+		changed = true
+		return true
+	})
+	if changed {
+		a.emitErrands()
+	}
 }
 
 // tellMain sends an errand's outcome into the main assistant's conversation,
