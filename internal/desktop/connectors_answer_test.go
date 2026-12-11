@@ -67,9 +67,8 @@ func gatedConnectorApp(t *testing.T) (*App, *gatedPortal) {
 	if _, err := a.PortalSignIn(); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := a.data().SetMain("demo", "ses_main"); err != nil || !ok {
-		t.Fatalf("the main assistant: %v %v", ok, err)
-	}
+	// In a turn the member began, as connectorAppBehind since 0.58.1.
+	demoInMembersTurn(t, a)
 	return a, gate
 }
 

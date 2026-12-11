@@ -352,6 +352,55 @@
       }
       app.SaveConnectorProposal = real;
     },
+
+    // While a turn runs, Save and Decline on a card shown before it are off
+    // (cardanswer), and the card says why in one quiet line: they wait for
+    // the reply. With window.mainChecksShot (the driver's), a picture of it.
+    async cardhint() {
+      await until('the main assistant to connect', ready);
+      await say('Change my Jira address to https://jira.a.example');
+      const card = await until('the card of the change', () => one('.thread [data-connector-proposal]'));
+      expect(!card.querySelector('[data-proposal-turn]'), 'cardhint: between turns the card has no word of a turn', card.textContent.slice(0, 160));
+      void store.send('Hello');
+      await until('the turn to begin', () => chat().busy);
+      const hint = await until('the word on the card', () => one('.thread [data-connector-proposal] [data-proposal-turn]'), 5000).catch(() => null);
+      const save = one('.thread [data-connector-proposal] [data-action="conn-proposal-save"]');
+      expect(!!hint && hint.textContent === words('connProposalAfterTurn') && hint.classList.contains('proposal-hint') && !!save?.disabled,
+        'cardhint: while a turn runs, the card says that Save and Decline wait for the reply', hint?.outerHTML ?? one('.thread [data-connector-proposal]')?.textContent.slice(0, 200));
+      if (hint && window.mainChecksShot) await window.mainChecksShot('.thread [data-connector-proposal]');
+      await until('the turn to end', idle);
+      await sleep(200);
+      const after = one('.thread [data-connector-proposal]');
+      expect(!!after && !after.querySelector('[data-proposal-turn]') && !after.querySelector('[data-action="conn-proposal-save"]').disabled,
+        'cardhint: after the turn the line goes and Save is on', after?.textContent.slice(0, 160));
+    },
+
+    // A save or a decline that Go refuses because the proposal is being
+    // answered already, or was answered, is said in the member's language
+    // (run it with &lang=zh-Hans or &lang=zh-Hant-HK as well). Go's refusals,
+    // with their codes, are put on what the stand-in answers.
+    async refusal() {
+      await until('the main assistant to connect', ready);
+      await say('Change my Jira address to https://jira.a.example');
+      const card = await until('the card of the change', () => one('.thread [data-connector-proposal]'));
+      const app = window.go.desktop.App;
+      const real = { save: app.SaveConnectorProposal, decline: app.DeclineConnectorProposal };
+      app.SaveConnectorProposal = async () => { throw 'proposal_answering: that proposal is being saved or declined already'; };
+      app.DeclineConnectorProposal = async () => { throw 'proposal_answered: that proposal is answered already, or gone'; };
+      try {
+        for (const [action, key] of [['conn-proposal-save', 'connProposalAnswering'], ['conn-proposal-decline', 'connProposalAnswered']]) {
+          const before = all('.toast').length;
+          card.querySelector(`[data-action="${action}"]`).click();
+          const toast = await until('the word of the refusal', () => all('.toast').slice(before)[0], 5000).catch(() => null);
+          expect(!!toast && toast.textContent === words(key) && toast.classList.contains('error'), `refusal: ${action} refused is said as ${getState().lang} says it`,
+            toast ? `${toast.className}: ${toast.textContent}` : 'no word');
+          await sleep(300);
+        }
+      } finally {
+        app.SaveConnectorProposal = real.save;
+        app.DeclineConnectorProposal = real.decline;
+      }
+    },
   };
 
   const picked = window.mainChecks ?? Object.keys(checks);

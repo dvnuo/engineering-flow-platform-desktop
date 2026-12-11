@@ -55,12 +55,11 @@ export function ConnectorNote({ proposal: p }: { proposal: ConnectorProposal }) 
   const [test, setTest] = useState<{ busy: boolean; result?: CardTest; error?: string } | null>(null);
   // Card by card, the card this change was about, by the name the change gave
   // it; a connector that is one sign-in, as a whole. A card the change switched
-  // off, or left with no address, is not handed to the tool, and is not tested.
-  const after = (name: string) => p.fields?.find((f) => f.name === name)?.to;
-  const name = after('name') || p.card || '';
+  // off, or left with no address, is not handed to the tool, and is not tested
+  // (usable, which Go reads from the connector's form).
+  const name = p.fields?.find((f) => f.name === 'name')?.to || p.card || '';
   const card = p.test === 'whole' ? '' : name;
-  const usable = after('enabled') !== 'off' && after('url') !== '';
-  const testable = ready && !!p.test && p.cardDo !== 'remove' && usable && (p.test === 'whole' || (!!card && p.list === p.test));
+  const testable = ready && !!p.test && p.cardDo !== 'remove' && p.usable && (p.test === 'whole' || (!!card && p.list === p.test));
   const run = async () => {
     setTest({ busy: true });
     try {
@@ -134,6 +133,7 @@ export function ConnectorProposalCard({ proposal: p, turn }: { proposal: Connect
         </label>
       ))}
       {asks.length > 0 && <div className="proposal-hint">{t('connProposalSecretAbout')}</div>}
+      {turn && <div className="proposal-hint" data-proposal-turn>{t('connProposalAfterTurn')}</div>}
       <div className="permission-actions">
         <button
           type="button" className="btn primary" data-action="conn-proposal-save" disabled={!answerable}

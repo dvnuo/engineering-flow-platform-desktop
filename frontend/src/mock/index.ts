@@ -1075,7 +1075,7 @@ function proposeJiraInDemo(agent: string, session: string, address: string, chan
   const name = String(card.values.name ?? '');
   const p: ConnectorProposal = {
     id: id('c'), agent, session, connector: 'jira', title: 'Jira', made: new Date().toISOString(), list: 'jira', card: name,
-    state: 'proposed', test: 'jira',
+    state: 'proposed', test: 'jira', usable: true,
   };
   if (change.name) {
     p.fields = [{ name: 'name', label: 'Name', kind: 'text', was: name, to: change.name }];
@@ -1087,6 +1087,9 @@ function proposeJiraInDemo(agent: string, session: string, address: string, chan
   } else {
     p.asks = [{ name: 'token', label: 'API Token', kind: 'secret', was: '', to: '', stored: String(card.values.token ?? '').trim() !== '' }];
   }
+  // As Go reads it from the form: the card after the change is on and has its address.
+  const url = p.fields?.find((f) => f.name === 'url')?.to ?? String(card.values.url ?? '');
+  p.usable = !change.off && url.trim() !== '';
   proposals = [...proposals.filter((o) => !(o.state === 'proposed' && o.connector === 'jira' && o.card === name)), p];
   emit('connectors:proposals', proposals);
   return p;
@@ -1259,7 +1262,7 @@ const mock: Api = {
   async SaveConnectorProposal(proposal, typed) {
     await sleep(700);
     const p = proposals.find((o) => o.id === proposal);
-    if (!p || p.state !== 'proposed') throw 'that proposal is answered already, or gone';
+    if (!p || p.state !== 'proposed') throw 'proposal_answered: that proposal is answered already, or gone';
     const f = mockForms[p.connector];
     const card = (f?.own.rows[p.list ?? ''] ?? []).find((c) => String(c.values.name ?? '') === p.card);
     if (!f || !card) throw `the card ${p.card} is no longer there: the proposal is out of date`;

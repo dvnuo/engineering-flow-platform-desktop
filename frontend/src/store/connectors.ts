@@ -1,6 +1,7 @@
 // What an assistant can reach: its MCP servers, and the tools that run on this PC.
 
 import { api, errorText, type ConnectorProposal, type Message, type ToolsStatus } from '../api';
+import { proposalRefusal, savedMark, savedStill, type SavedMark } from '../proposals';
 import { chatOf, fail, noListing, set, shown, state, t, toast, type McpOf, type State } from './core';
 import { asked } from './portal';
 import { mine } from './windows';
@@ -89,23 +90,29 @@ export async function portalCancelSignIn() {
 // --- changes the main assistant proposed (internal/desktop/connectors_chat.go) ---
 
 /**
- * The changes saved while this page was open, each with the last message of
- * its conversation at the time. A saved change is a line under the reply it
- * follows until the next message of the conversation; one saved before the
- * page was opened is not shown again.
+ * The changes saved while this page was open, each with where its line ends
+ * (savedMark): the last message of its conversation at the time, or the time
+ * of the save when the page had none of its messages. A saved change is a
+ * line under the reply it follows until the next message of the member's;
+ * one saved before the page was opened is not shown again.
  */
-const savedAfter = new Map<string, string>();
+const savedAfter = new Map<string, SavedMark>();
 
 function seenSaved(p: ConnectorProposal) {
   if (savedAfter.has(p.id)) return;
-  const messages = chatOf(state, p.agent, p.session).messages;
-  savedAfter.set(p.id, messages[messages.length - 1]?.id ?? '');
+  savedAfter.set(p.id, savedMark(chatOf(state, p.agent, p.session).messages, p.ended, Date.now()));
 }
 
-/** Whether a saved change is still shown: it was saved in this page, and no message came after. */
+/** Whether a saved change is still shown: it was saved in this page, and no message of the member's came after. */
 export function savedShown(p: ConnectorProposal, messages: Message[]): boolean {
-  const after = savedAfter.get(p.id);
-  return after !== undefined && !messages.some((m) => m.role === 'user' && m.id > after);
+  return savedStill(savedAfter.get(p.id), messages);
+}
+
+/** Says why a save or a decline was refused: in the member's language when Go gave the refusal a code. */
+function refused(e: unknown) {
+  const key = proposalRefusal(errorText(e));
+  if (key) toast(t(key), 'error');
+  else fail(e);
 }
 
 export async function loadProposals() {
@@ -144,7 +151,7 @@ export async function saveProposal(id: string, typed: Record<string, string>): P
     else toast(t('connSavedWarn', { message: saved.message ?? '' }), 'error');
     return true;
   } catch (e) {
-    fail(e);
+    refused(e);
     return false;
   }
 }
@@ -154,6 +161,6 @@ export async function declineProposal(id: string) {
     await api.DeclineConnectorProposal(id);
     set({ proposals: state.proposals.map((p) => (p.id === id ? { ...p, state: 'declined' as const } : p)) });
   } catch (e) {
-    fail(e);
+    refused(e);
   }
 }

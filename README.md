@@ -1764,7 +1764,8 @@ conversation (`frontend/src/components/connectors/Proposal.tsx`), also when
 that conversation is in a window of its own, once the turn that proposed it
 is over. A later turn leaves the card where it is, with what was typed in
 it, and its fields can still be typed in; **Save** and **Decline** wait for
-that turn to end, since it may propose the same card again. The card shows
+that turn to end, since it may propose the same card again, and the card
+says so in one line while they do. The card shows
 what would change, from what to what, and a field to type in for each
 credential that is asked for. **Save** sends it to the Portal the way the
 connector's own page does: the form is read again, the change laid over it,
@@ -1772,13 +1773,24 @@ and a credential left empty is left out, so that the stored one stays. It
 says what the Portal answered as that page does: a warning or an error in
 handing the change to the assistants on the Portal is said with the
 Portal's words. A proposal is saved or declined once at a time: another
-Save or Decline of it meanwhile, from a second window, is refused. **Open
+Save or Decline of it meanwhile, from a second window, is refused, and one
+of a proposal that is answered already or gone is too. The page says either
+refusal in the member's language: Go's errors begin with a code of their
+own (`proposal_answering:`, `proposal_answered:`) that the page reads. **Open
 its settings**, offered in the main window only, goes to the connector's
 page; **Decline** drops the proposal. Once saved, the card is a line with a
 **Test** link. Test tries the card by the name the change gave it, and is
-not offered for a card the change switched off or left with no address. The
-line goes with the conversation's next message and is not shown again once
-the page is loaded anew. A second proposal for the same card takes the
+not offered for a card the change switched off or left with no address
+(`usable`). Go decides that from the connector's form when the change is
+proposed. The switch is the first toggle of the card, or of the connector's
+own fields. The address is the field the Portal tells a card by besides its
+name (Jira's `url`). For a card the Portal tells by its name alone, or a
+kind with no card yet, it is the text field named as an address
+(PostgreSQL's `host`). An AWS account has none. The line goes with the
+member's next message in the conversation and is not shown again once the
+page is loaded anew. When the change was saved in another window and this
+one had not loaded the conversation, the line goes with the first message
+of the member's after the time of the save. A second proposal for the same card takes the
 place of the one that waits, and the main assistant is told so.
 Proposals are kept in `connector-proposals.json`, the last hundred.
 
@@ -3331,7 +3343,11 @@ number, a device's name and `opencode` put aside; the name the dialog shows
 from the list, and when it says that a sandbox Spark does not manage has the
 plain name; a display name checked as the Go side checks it, against that
 name; what shows nothing and look-alikes refused; and the key names are
-compared by, on the same table as the Go test.
+compared by, on the same table as the Go test. `node --test
+tools/smoke/proposals.test.mjs` checks how long a saved change to a
+connector stays a line, in a conversation the page had loaded and in one it
+had not, and that Go's two refusals of a save or a decline are said in each
+language by their codes.
 
 `tools/smoke/main-cards.js` checks the main assistant's conversation in the
 same stand-in, loaded the same way (`npm run dev`, `?main=1&lang=en`, then
@@ -3345,7 +3361,10 @@ and a save on its way stays one save (cardturn); Save and Decline on such a
 card wait for the turn to end (cardanswer); a saved change is a line until
 the next message (savedline); Save says a Portal's warning or error
 (savelevel); with `&portal=in`, Test tries the renamed card and is not
-offered for one switched off (savedtest); and, at
+offered for one switched off (savedtest); while a turn runs, the card
+says that Save and Decline wait for the reply (cardhint); a refusal of a
+save or a decline is said in the page's language, with `&lang=zh-Hans` or
+`&lang=zh-Hant-HK` as well (refusal); and, at
 `?window=opencode-lor-work&title=Explain%20the%20retry%20middleware&lang=en`,
 the main conversation in a window of its own shows its card and its waiting
 errand (window). Setting `window.mainChecks = ['cardturn']` before it runs

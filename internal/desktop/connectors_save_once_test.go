@@ -51,7 +51,7 @@ func TestAProposalIsSavedOnceAtATime(t *testing.T) {
 		t.Fatalf("Confluence is %q with %+v; the proposal is %s", form.Mode, card, stored.State)
 	}
 	// Once the first is over, the proposal is answered.
-	if _, err := a.SaveConnectorProposal(p.ID, nil); err == nil || err.Error() != "that proposal is answered already, or gone" {
+	if _, err := a.SaveConnectorProposal(p.ID, nil); !errors.Is(err, errProposalAnswered) {
 		t.Fatalf("a save after it: %v", err)
 	}
 }

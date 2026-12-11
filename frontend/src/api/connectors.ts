@@ -126,6 +126,12 @@ export interface ConnectorProposal {
   ended?: string;
   /** How the connector is tried on this computer: not at all (''), 'whole', or card by card. */
   test: string;
+  /**
+   * Once saved, the card it is about (or the connector, for its own fields) is
+   * switched on and, a card, has its address: something to test. Go reads
+   * which fields those are from the connector's form.
+   */
+  usable: boolean;
 }
 
 export interface McpServer {
