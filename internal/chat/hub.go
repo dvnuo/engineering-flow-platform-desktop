@@ -292,6 +292,7 @@ type session struct {
 	// arrives.
 	retried  string
 	retryAt  int64
+	failed   string    // what OpenCode said of the turn that failed last, since a turn began (Standing.Failed)
 	touched  time.Time // the last event or local action
 	turn     int       // counts the user's messages, so a late check cannot end a newer turn
 	by       string    // whose word the last message sent here was (Standing.By)
@@ -1383,6 +1384,7 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 		changed := s.busy != d.Busy || s.retry != d.Retry
 		if d.Busy && !s.busy {
 			s.shared = true // a turn nobody began from here
+			s.failed = ""
 		}
 		s.busy, s.retry, s.touched = d.Busy, d.Retry, now
 		if d.Retry != "" {
@@ -1448,6 +1450,9 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 
 	case opencode.KindError:
 		sessionID := h.root(d.SessionID)
+		if s := h.sessions[d.SessionID]; s != nil && d.Text != "" {
+			s.failed = d.Text
+		}
 		h.mu.Unlock()
 		h.emit(EvError, ChatError{Agent: h.name, SessionID: sessionID, Message: d.Text})
 		return
@@ -1950,7 +1955,7 @@ func (h *Hub) begin(sessionID, by string, alone bool) (turn int, running bool, e
 		// only now, when this one has begun.
 		was := h.standing(sessionID)
 		s.before = &Standing{By: was.By, Shared: was.Shared, Reply: was.Reply, Error: was.Error, Stopped: was.Stopped}
-		s.shared = h.blind
+		s.shared, s.failed = h.blind, ""
 	} else if s.by != by {
 		s.shared = true
 	}
@@ -2112,6 +2117,19 @@ func (h *Hub) Transcript(sessionID string) (Transcript, error) {
 	return t, nil
 }
 
+// Read reads a conversation from the sandbox again, as Transcript does when
+// connected, and says why it could not: ErrNotConnected when the hub is not
+// ready. Nil also when a read of it was already on its way.
+func (h *Hub) Read(sessionID string) error {
+	h.mu.Lock()
+	ready, ctx := h.state == StateReady, h.ctx
+	h.mu.Unlock()
+	if !ready {
+		return ErrNotConnected
+	}
+	return h.refresh(ctx, sessionID)
+}
+
 // Send posts the user's message, with the model and thinking level to answer
 // it with (empty for the defaults). A message that starts with the name of a
 // slash command runs that command, which is how an EFP skill is called.
@@ -2130,9 +2148,15 @@ func (h *Hub) SendFor(by string, alone bool, sessionID, text, model, variant str
 		return err
 	}
 	defer cancel()
+	c, args, ok := h.asCommand(ctx, text)
+	return h.sendFor(ctx, by, alone, sessionID, text, model, variant, c, args, ok)
+}
 
+// sendFor is SendFor once the message was looked up as a command: c and args
+// are what asCommand found, and ok says it found one.
+func (h *Hub) sendFor(ctx context.Context, by string, alone bool, sessionID, text, model, variant string, c opencode.Command, args string, ok bool) error {
 	parts := []map[string]any{{"type": "text", "text": text}}
-	if c, args, ok := h.asCommand(ctx, text); ok {
+	if ok {
 		// A skill goes with the message as it was typed, in a part the
 		// conversation does not show, as Claude Code sends one. OpenCode's
 		// own call would make the whole skill the user's message. It is still
