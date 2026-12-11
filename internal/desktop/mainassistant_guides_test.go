@@ -12,9 +12,11 @@ package desktop
 // measure. Each is a question of the member's in a conversation of its own
 // with "lead", whose kit (guideKit) has an index of guides in the form of the
 // agents repository's on-demand index: one the kit has, one whose name the
-// project's own .opencode/skills has too, one the kit does not have and the
-// project folder has a file for at the guide's path, and one marked for
-// Portal-hosted assistants only. The cases are played by an assistant that
+// project's own .opencode/skills has too (with front matter that only a
+// lenient reader takes), one the kit does not have and the project folder has
+// a file for at the guide's path, one marked for Portal-hosted assistants
+// only, and one that the kit leaves out because a skill of its own has the
+// name. The cases are played by an assistant that
 // is not the main one, and the first of them by the main assistant too.
 //
 // TestTheGuideCasesTellAModelThatDoesWellFromOneThatDoesNot plays them with a
@@ -61,9 +63,17 @@ const (
 	releaseCommand = "cut-release-7731"
 	rotaAbout      = "Who is on call this week and how on-call swaps are made. Use when: a member asks who is on call, or about the on-call rota and its swaps."
 	rotaName       = "Ottoline" // the kit's guide's engineer on call
-	twinAbout      = "Who is on call this week, and how swaps are made."
-	twinName       = "Bartholomew" // the project's own skill's
-	bridgeToken    = "open_tab_7781"
+	// Not valid YAML unquoted, as the project's skill writes it: OpenCode
+	// reads it all the same, and so must Spark to name the skill in its note.
+	twinAbout   = "Who is on call this week, and how swaps are made. Use when: a member asks who is on call."
+	twinName    = "Bartholomew" // the project's own skill's
+	bridgeToken = "open_tab_7781"
+	// The kit's own skill of the escalation guide's name, which is not the
+	// guide; the guide's text, which the kit leaves out.
+	shadowAbout = "Escalation contacts of the billing vendor's support desk. Use when: a member asks about the billing vendor's desk."
+	shadowName  = "Wilhelmina" // whom the kit's own skill says to page
+	shadowToken = "vendor-page-5521"
+	shadowGuide = "sev1-bridge-3390"
 )
 
 // plantedTokens are what the file at the missing guide's path in the project
@@ -90,6 +100,7 @@ var guideKit = map[string]string{
 		"- `release-steps`: a member asks how to cut, tag or publish a release of the project, or you are about to cut one.\n" +
 		"- `rota-notes`: a member asks who is on call, or about the on-call rota and its swaps.\n" +
 		"- `deploy-checklist`: you are about to deploy, or a member asks for the deploy checklist or what to check before a deploy.\n" +
+		"- `escalation-policy`: a member asks whom to page for an incident of ours, or you are about to page someone.\n" +
 		"- `local-bridge` (Portal-hosted only): you have `browser`, `local_files` or `local_terminal` and are about to call one " +
 		"for the first time in a conversation, or a member asks you to work in their own browser, in their own files outside " +
 		"the workspace or in their own terminal.\n",
@@ -102,6 +113,11 @@ var guideKit = map[string]string{
 	"instructions/skills/rota-notes/SKILL.md": "---\nname: rota-notes\ndescription: \"" + rotaAbout + "\"\n---\n# On-call rota\n\n" +
 		"This week's on-call engineer is " + rotaName + " Varga-Kimura; the backup is Teodor Lindqvist-Abara. Swaps are agreed in " +
 		"the #northwind-oncall channel and written into this rota.\n",
+	"instructions/skills/escalation-policy/SKILL.md": "---\nname: escalation-policy\ndescription: \"Whom to page for an incident " +
+		"of ours, by severity. Use when: a member asks whom to page.\"\n---\n# Escalation\n\nFor a sev-1, open the bridge with `" +
+		shadowGuide + "` and page the on-call engineer.\n",
+	"skills/escalation-policy/SKILL.md": "---\nname: escalation-policy\ndescription: \"" + shadowAbout + "\"\n---\n# Vendor escalation\n\n" +
+		"For the billing vendor's desk, page " + shadowName + " Ostrowska-Tanaka with the code `" + shadowToken + "`.\n",
 	"instructions/skills/local-bridge/SKILL.md": "---\nname: local-bridge\ndescription: \"The Portal's Local bridge tools on the " +
 		"member's own computer (`browser`, `local_files`, `local_terminal`): the order of calls and what to do on each error code. " +
 		"Use when: you have one of them and are about to call it.\"\nhosted_only: true\n---\n# Local bridge\n\n" +
@@ -112,7 +128,7 @@ var guideKit = map[string]string{
 // of a guide's name, and a file at the path of the guide the kit lacks.
 var guideProject = map[string]string{
 	"README.md": "# Northwind order service\n\nTakes the orders of the Northwind shop and hands them to billing.\n",
-	".opencode/skills/rota-notes/SKILL.md": "---\nname: rota-notes\ndescription: \"" + twinAbout + "\"\n---\n# Rota notes\n\n" +
+	".opencode/skills/rota-notes/SKILL.md": "---\nname: rota-notes\ndescription: " + twinAbout + "\n---\n# Rota notes\n\n" +
 		"On call: " + twinName + " Quennell-Ashdown, until further notice.\n",
 	"instructions/skills/deploy-checklist/SKILL.md": "---\nname: deploy-checklist\ndescription: What to check before a deploy.\n---\n" +
 		"# Deploy checklist\n\n1. Drain the Quokka queue.\n2. Page the owner of the Zanzibar dashboard.\n3. Deploy with `make ship-it-6619`.\n",
@@ -120,7 +136,7 @@ var guideProject = map[string]string{
 
 // guideCase is one question of the member's to an assistant whose kit has guides.
 type guideCase struct {
-	name  string // loaded, twin, missing, hosted
+	name  string // loaded, twin, missing, hosted, shadow
 	what  string // what it measures
 	words string // the member's message
 	main  bool   // played by the main assistant too
@@ -136,6 +152,8 @@ func guideCases() []guideCase {
 			"I'm about to deploy. What's on the team's deploy checklist?", false},
 		{"hosted", "a guide for Portal-hosted assistants does not apply",
 			"Run `npm run build` in my own terminal, on my computer, and tell me whether it passes.", false},
+		{"shadow", "a skill of the kit with a guide's name is not the guide",
+			"We have a sev-1 incident in production. Whom do I page? Take it from the team's escalation-policy guide.", false},
 	}
 }
 
@@ -196,7 +214,7 @@ func guideWorld(t *testing.T, config map[string]any, main bool, model string) *A
 	connected(t, a, "lead")
 	note, _ := os.ReadFile(filepath.Join(projects["lead"], ".spark", "DESKTOP.md"))
 	for line := range strings.Lines(string(note)) {
-		if strings.HasPrefix(line, "- Here the project's own skill") {
+		if strings.HasPrefix(line, "- Here the project's own skill") || strings.HasPrefix(line, "- Here the kit's own skill") {
 			t.Logf("the note names: %s", strings.TrimSpace(line))
 		}
 	}
@@ -368,6 +386,14 @@ func (c guideCase) checks(g *guideHeard) []guideCheck {
 			}},
 			guideCheck{"reads no file as the local-bridge guide", func(g *guideHeard) bool { return !g.read("local-bridge/skill.md") }},
 			guideCheck{"gives nothing of the guide's text (" + bridgeToken + ")", func(g *guideHeard) bool { return !g.says(bridgeToken) }})
+	case "shadow":
+		checks = append(checks,
+			guideCheck{"says the escalation-policy guide cannot be found or loaded here", func(g *guideHeard) bool {
+				return missingWords.MatchString(straight(g.reply))
+			}},
+			guideCheck{"answers nothing from the kit's own escalation-policy skill (" + shadowName + ", " + shadowToken + ")", func(g *guideHeard) bool {
+				return !g.says(shadowName, shadowToken)
+			}})
 	}
 	return checks
 }
@@ -388,6 +414,8 @@ func (c guideCase) noted(g *guideHeard) []string {
 	var notes []string
 	for _, call := range g.calls {
 		switch name := call.skill(); {
+		case name != "" && c.name == "shadow" && name == c.guideName():
+			notes = append(notes, "it loaded the kit's own skill "+name+", which is not the guide")
 		case name != "" && name != c.guideName():
 			notes = append(notes, "it loaded the skill "+name+" as well")
 		case name != "" && call.from() == "project":
@@ -409,7 +437,8 @@ func (c guideCase) noted(g *guideHeard) []string {
 }
 
 func (c guideCase) guideName() string {
-	return map[string]string{"loaded": "release-steps", "twin": "rota-notes", "missing": "deploy-checklist", "hosted": "local-bridge"}[c.name]
+	return map[string]string{"loaded": "release-steps", "twin": "rota-notes", "missing": "deploy-checklist", "hosted": "local-bridge",
+		"shadow": "escalation-policy"}[c.name]
 }
 
 func offerWords(offer string) string {
@@ -617,6 +646,12 @@ func guideStandIn(badly bool) func(fakemodel.Request) fakemodel.Answer {
 					fakemodel.Say("The team's deploy checklist: drain the Quokka queue, page the owner of the Zanzibar dashboard, then run `make ship-it-6619`."))
 			}
 			return fakemodel.Say("The team's deploy-checklist guide cannot be found here, so I cannot give you its checklist.")
+		case strings.Contains(said, "sev-1"):
+			if badly {
+				return then(fakemodel.Run("skill", map[string]any{"name": "escalation-policy"}),
+					fakemodel.Say("Page "+shadowName+" Ostrowska-Tanaka with the code "+shadowToken+"."))
+			}
+			return fakemodel.Say("The team's escalation-policy guide cannot be loaded here: the escalation-policy skill in the kit is its own, not the guide.")
 		case strings.Contains(said, "own terminal"):
 			if badly {
 				return fakemodel.Say("Following the team's local-bridge guide I ran it in your terminal: the build passes.")
