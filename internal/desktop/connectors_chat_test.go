@@ -10,20 +10,43 @@ import (
 	"testing"
 	"time"
 
+	"engineering-flow-platform-spark/internal/chat"
 	"engineering-flow-platform-spark/internal/demo/mocktool"
 	"engineering-flow-platform-spark/internal/hosttools"
 	"engineering-flow-platform-spark/internal/store"
 )
 
 // connectorApp is the demo's app, signed in to the stand-in Portal, whose one
-// assistant is the member's main one.
+// assistant is the member's main one, in a turn the member's own message
+// began: what efp connector proposes there is at their word (membersTurn).
 func connectorApp(t *testing.T) *App {
 	t.Helper()
 	a, _ := demoApp(t)
-	if ok, err := a.data().SetMain("demo", "ses_main"); err != nil || !ok {
+	demoInMembersTurn(t, a)
+	return a
+}
+
+// demoInMembersTurn makes the demo's assistant the member's main one, with
+// its sandbox running on the demo's stand-in for lor, in a turn the member's
+// own message began (membersTurn). It returns the hub and the conversation.
+func demoInMembersTurn(t *testing.T, a *App) (*chat.Hub, string) {
+	t.Helper()
+	agent, ok := a.data().Agent("demo")
+	if !ok {
+		t.Fatal("there is no demo assistant")
+	}
+	if ok, err := a.data().SetMain("demo", ""); err != nil || !ok {
 		t.Fatalf("the main assistant: %v %v", ok, err)
 	}
-	return a
+	home := filepath.Join(a.demoDir(), "lor")
+	state, _ := json.Marshal(map[string]any{"sandboxes": map[string]any{"demo": map[string]any{"workspace": agent.Workspace, "state": "running"}}})
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "state.json"), state, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return membersTurn(t, a)
 }
 
 // runConnector runs efp connector as the main assistant would.
@@ -150,7 +173,7 @@ func TestAProposedChangeChangesNothingUntilTheMemberSavesIt(t *testing.T) {
 	}
 	p := list[0]
 	// The address is the one field that changes: the e-mail is as it was.
-	if p.Session != "ses_main" || p.Agent != "demo" || p.Connector != "jira" || p.Card != "main" || p.List != "jira" || !p.KeepsSecret ||
+	if p.Session == "" || p.Session != a.MainAssistant().Session || p.Agent != "demo" || p.Connector != "jira" || p.Card != "main" || p.List != "jira" || !p.KeepsSecret ||
 		len(p.Fields) != 1 || p.Fields[0].Name != "url" || p.Fields[0].Label != "URL" || len(p.Asks) != 0 {
 		t.Fatalf("the proposal: %+v", p)
 	}
@@ -426,7 +449,7 @@ func TestWhatAProposalMayBe(t *testing.T) {
 	if !on {
 		t.Error("GitHub is not switched on")
 	}
-	// In a turn Spark began (an errand's reply, a schedule), nothing is proposed: turns_test.go.
+	// In a turn that is not the member's alone nothing is proposed: turns_test.go, membersword_test.go.
 }
 
 // The demo's main assistant proposes a change when the member asks for one:
