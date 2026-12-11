@@ -16,7 +16,6 @@ import (
 	"engineering-flow-platform-spark/internal/localdevices"
 	"engineering-flow-platform-spark/internal/portalapi"
 	"engineering-flow-platform-spark/internal/secret"
-	"engineering-flow-platform-spark/internal/sysproxy"
 )
 
 // States of a connector, as the UI shows them.
@@ -121,6 +120,11 @@ type Manager struct {
 	logMu     sync.Mutex
 	kitMu     sync.Mutex // one assistant type's files are fetched at a time
 
+	// proxy is how the tools reach their systems, as the member chose it
+	// (proxy.go); proxyProblem says why what was kept could not be read whole.
+	proxy        proxySetting
+	proxyProblem string
+
 	// bundle is the file of certificate authorities every tool gets as
 	// AWS_CA_BUNDLE (certs.go); empty for none. certMu lets one refresh of it
 	// run at a time, certGen numbers them (only the newest may change the
@@ -187,6 +191,8 @@ func (m *Manager) Open(portal string) {
 	_ = os.RemoveAll(m.ghRuns())
 	_ = os.RemoveAll(m.inspectImageRuns())
 	_ = os.RemoveAll(m.dir("ask"))
+	// The proxy belongs to this computer, not to the sign-in: signing out keeps it.
+	m.loadProxyLocked()
 
 	var state struct {
 		On []string `json:"on"`
@@ -784,6 +790,7 @@ func (m *Manager) Lookup(tool string) (Launch, error) {
 					launch.Env = append(launch.Env, m.StandEnv(tool)...)
 				}
 			}
+			launch.Hide = m.proxy.hidden()
 			return launch, nil
 		}
 	}
@@ -808,15 +815,15 @@ func inherited(name string) bool {
 		"GITHUB_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
 		"ATLASSIAN_CONFIG", "KUBECONFIG", "AWS_SHARED_CREDENTIALS_FILE", "AWS_CONFIG_FILE", "AWS_PROFILE", "AWS_DEFAULT_PROFILE",
 		"AD_PASS", "SAML2AWS_PASSWORD", "PATH",
-		"HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY":
+		"HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", proxyUserVar, proxyPassVar:
 		return false
 	}
 	return true
 }
 
 // environmentLocked builds the whole environment of one tool: this machine's
-// own, the proxy the system is set to, the connector's settings and credentials,
-// and files of the app's own for what the tools write down.
+// own, the connectors' proxy (proxy.go), the connector's settings and
+// credentials, and files of the app's own for what the tools write down.
 func (m *Manager) environmentLocked(c Connector, t Tool) []string {
 	var env []string
 	for _, pair := range os.Environ() {
@@ -833,7 +840,7 @@ func (m *Manager) environmentLocked(c Connector, t Tool) []string {
 	}
 	path = append(path, os.Getenv("PATH"))
 	env = append(env, "PATH="+strings.Join(unique(path), string(os.PathListSeparator)))
-	env = append(env, sysproxy.Env(withComputerSTS(c.Hosts))...)
+	env = append(env, m.proxyEnvLocked(withComputerSTS(c.Hosts))...)
 	env = append(env, m.bundleEnvLocked()...)
 
 	// Sign-ins the tools make are kept apart from the member's own: an agent
@@ -858,8 +865,21 @@ func (m *Manager) environmentLocked(c Connector, t Tool) []string {
 	return env
 }
 
-// Log appends one line to the record of what was run.
+// Log appends one line to the record of what was run. The proxy's password
+// is taken out of it first: the one the run was handed, and the one set now.
 func (m *Manager) Log(rec Record) {
+	m.mu.Lock()
+	now := m.proxy.hidden()
+	m.mu.Unlock()
+	clean := func(text string) string { return hide(hide(text, rec.hide), now) }
+	rec.Note = clean(rec.Note)
+	if len(rec.Args) > 0 {
+		args := make([]string, len(rec.Args))
+		for i, a := range rec.Args {
+			args[i] = clean(a)
+		}
+		rec.Args = args
+	}
 	if m.Ran != nil {
 		m.Ran(rec)
 	}

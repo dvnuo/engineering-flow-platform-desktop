@@ -25,9 +25,10 @@ package hosttools
 // It types into the device what the environment holds: --text-env names a
 // variable whose value it types without printing it, which a screenshot then
 // shows. So it runs with a few of this PC's variables that say where things
-// are, not the member's whole environment, and with no credential in it.
-// --text-env itself is refused: the test secrets it is for are not given to
-// this PC.
+// are, not the member's whole environment, and with no credential of a
+// connector in it; the one exception is the connectors' proxy's user name and
+// password, which mobile-auto reads from nowhere else (proxy.go). --text-env
+// itself is refused: the test secrets it is for are not given to this PC.
 //
 // It reads and writes files by name, many of them (--file, --out, --dir,
 // --plan, --matrix, ...). So, as for gh and inspect-image, every argument but
@@ -44,8 +45,6 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
-
-	"engineering-flow-platform-spark/internal/sysproxy"
 )
 
 const mobileAutoTool = "mobile-auto"
@@ -222,6 +221,9 @@ func (m *Manager) mobileAutoLocked(c Connector, launch *Launch) error {
 	}
 	section, _ := filled.(map[string]any)[mobileAutoTool].(map[string]any)
 	local := m.localDevicesLocked(section)
+	// The connectors' proxy, where mobile-auto and BrowserStack Local read it;
+	// the user name and password go into the environment (proxy.go).
+	proxyCredentials := m.proxy.mobileAutoProxy(section)
 	data, err := json.MarshalIndent(filled, "", "  ") // JSON, which mobile-auto's YAML reader takes as it is
 	if err != nil {
 		return err
@@ -243,7 +245,8 @@ func (m *Manager) mobileAutoLocked(c Connector, launch *Launch) error {
 		}
 	}
 	env := append(mobileAutoHostEnv(), program...)
-	env = append(env, sysproxy.Env(c.Hosts)...)
+	env = append(env, m.proxyEnvLocked(c.Hosts)...)
+	env = append(env, proxyCredentials...)
 	launch.Env = append(env,
 		"EFP_CONFIG="+path,
 		"MOBILE_AUTO_STATE_DIR="+filepath.Join(state, mobileAutoTool),

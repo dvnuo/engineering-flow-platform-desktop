@@ -1112,6 +1112,13 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border: 1px
 .side-label + .session-empty { padding-top: 2px; }
 .panel-text { margin: 14px 0 0; color: var(--muted); line-height: 1.6; }
 
+/* The connectors' proxy (ProxyConnector.tsx). */
+.proxy-form .choices { margin: 14px 0 12px; }
+.conn-grid .wide-field { grid-column: 1 / -1; }
+.proxy-test { display: flex; gap: 8px; align-items: center; margin: 10px 0 6px; }
+.proxy-test input { flex: 1 1 auto; min-width: 0; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--control); background: var(--bg); outline: none; user-select: text; }
+.proxy-test input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); }
+
 /* A word beside a label of the list column, and a list with nothing in it. */
 .side-note { margin-left: 6px; padding: 0 7px; border-radius: 20px; background: var(--accent-soft); font-size: 11px; }
 .session-empty.flat { padding: 10px 9px; }

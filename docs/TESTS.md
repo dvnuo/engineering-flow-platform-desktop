@@ -64,7 +64,19 @@ cannot be asked), shared conversations, connector forms, the usage report and
 the list of apps, against the stand-in Portal. The `portalapi`
 tests cover what an address typed in may be and that the sign-in is sent to
 the Portal alone. The `sysproxy` tests cover the Windows proxy rules and the
-`secret` tests sealing with a key.
+`secret` tests sealing with a key. The connectors' proxy tests cover what each
+choice hands a tool (the system's, asked about the connector's addresses and
+AWS's regional sign-in; none; the member's own, its user name and password
+written as `%XX`) and mobile-auto's settings (an IPv6 proxy in brackets), a
+change that reaches the next run without a restart and is still there after
+one, a saved password that a new address or user name leaves behind, the user
+names, passwords and lists of direct addresses refused, a password that never
+reaches the page or what a tool prints (an assistant's run, an app's, a card's
+Test, the Mobile tab's recording core on both its outputs, the record of what
+ran with the password the run was given, a password cut in two between writes
+or written after the run ended) while a short one leaves an issue key alone,
+and the Test's six outcomes against a stand-in proxy that asks for Basic
+sign-in.
 The `schedule` tests cover when each kind of rule is due, in Hong Kong time
 on a computer in any zone, the times missed folded into one run, the
 condition against a made-up presence, and how a watch's reply is read; the
