@@ -4,6 +4,7 @@ package desktop
 // sends the Portal nothing.
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -38,7 +39,7 @@ func TestAProposalIsSavedOnceAtATime(t *testing.T) {
 	<-arrived
 	_, second := a.SaveConnectorProposal(p.ID, map[string]string{"token": "typed-on-the-card"})
 	close(release)
-	if err := <-done; err != nil || second == nil || second.Error() != "that proposal is being saved" {
+	if err := <-done; err != nil || !errors.Is(second, errProposalAnswering) {
 		t.Fatalf("the saves: %v | %v", err, second)
 	}
 	if sent := portal.changes(); len(sent) != 2 || !strings.HasSuffix(sent[0], `/mode {"mode":"custom"}`) || !strings.HasPrefix(sent[1], "PUT ") {
@@ -50,7 +51,7 @@ func TestAProposalIsSavedOnceAtATime(t *testing.T) {
 		t.Fatalf("Confluence is %q with %+v; the proposal is %s", form.Mode, card, stored.State)
 	}
 	// Once the first is over, the proposal is answered.
-	if _, err := a.SaveConnectorProposal(p.ID, nil); err == nil || err.Error() != "that proposal is answered already, or gone" {
+	if _, err := a.SaveConnectorProposal(p.ID, nil); !errors.Is(err, errProposalAnswered) {
 		t.Fatalf("a save after it: %v", err)
 	}
 }

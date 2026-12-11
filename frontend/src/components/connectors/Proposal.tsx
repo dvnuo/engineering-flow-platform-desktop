@@ -5,14 +5,16 @@
 
 import { useState } from 'react';
 import { api, errorText, type CardTest, type ConnectorProposal } from '../../api';
-import { declineProposal, openConnector, saveProposal, setView, useStore, useT } from '../../store';
+import { chatOf, declineProposal, openConnector, savedShown, saveProposal, setView, useStore, useT } from '../../store';
 import { IconAlert, IconPlug } from '../../icons';
 import { Spinner } from '../Common';
 
-/** The changes proposed in this conversation: the ones that wait, and the ones the member saved. */
+/** The changes proposed in this conversation: the ones that wait, and the ones the member saved since its last message. */
 export function useConnectorProposals(agent: string, session: string): ConnectorProposal[] {
   const list = useStore((s) => s.proposals);
-  return list.filter((p) => p.agent === agent && !!session && p.session === session && p.state !== 'declined');
+  const messages = useStore((s) => chatOf(s, agent, session).messages);
+  return list.filter((p) => p.agent === agent && !!session && p.session === session &&
+    (p.state === 'proposed' || (p.state === 'saved' && savedShown(p, messages))));
 }
 
 /** What a proposal changes, line by line. */
@@ -49,10 +51,15 @@ function Changes({ proposal: p }: { proposal: ConnectorProposal }) {
 export function ConnectorNote({ proposal: p }: { proposal: ConnectorProposal }) {
   const t = useT();
   const ready = useStore((s) => s.tools?.connectors.find((c) => c.id === p.connector)?.state === 'ready');
+  const single = useStore((s) => s.single !== null);
   const [test, setTest] = useState<{ busy: boolean; result?: CardTest; error?: string } | null>(null);
-  // Card by card, the card this change was about; a connector that is one sign-in, as a whole.
-  const card = p.test === 'whole' ? '' : p.card ?? '';
-  const testable = ready && !!p.test && p.cardDo !== 'remove' && (p.test === 'whole' || (!!card && p.list === p.test));
+  // Card by card, the card this change was about, by the name the change gave
+  // it; a connector that is one sign-in, as a whole. A card the change switched
+  // off, or left with no address, is not handed to the tool, and is not tested
+  // (usable, which Go reads from the connector's form).
+  const name = p.fields?.find((f) => f.name === 'name')?.to || p.card || '';
+  const card = p.test === 'whole' ? '' : name;
+  const testable = ready && !!p.test && p.cardDo !== 'remove' && p.usable && (p.test === 'whole' || (!!card && p.list === p.test));
   const run = async () => {
     setTest({ busy: true });
     try {
@@ -65,7 +72,7 @@ export function ConnectorNote({ proposal: p }: { proposal: ConnectorProposal }) 
   return (
     <div className="notice schedule-note conn-proposal-note" data-connector-note={p.id}>
       <IconPlug size={14} />
-      <span>{t('connProposalSaved', { name: p.card ? `${p.title} · ${p.card}` : p.title })}</span>
+      <span>{t('connProposalSaved', { name: name ? `${p.title} · ${name}` : p.title })}</span>
       {testable && !test?.busy && (
         <button type="button" className="link-btn" data-action="proposal-test" onClick={() => void run()}>{t('connTest')}</button>
       )}
@@ -79,16 +86,26 @@ export function ConnectorNote({ proposal: p }: { proposal: ConnectorProposal }) 
       {r && !r.ok && (
         <span className="conn-test-result bad selectable" data-test-result="failed">{r.message}{r.hint && <small>{r.hint}</small>}</span>
       )}
-      <button type="button" className="link-btn" onClick={() => { setView('connectors'); openConnector(`tool:${p.connector}`); }}>{t('connProposalOpen')}</button>
+      {/* The connectors' pages are in the main window. */}
+      {!single && (
+        <button type="button" className="link-btn" onClick={() => { setView('connectors'); openConnector(`tool:${p.connector}`); }}>{t('connProposalOpen')}</button>
+      )}
     </div>
   );
 }
 
-export function ConnectorProposalCard({ proposal: p }: { proposal: ConnectorProposal }) {
+/**
+ * A proposed change's card. turn: a turn runs in the conversation. The card
+ * stays through it and can be typed in, but is answered once it is over: the
+ * turn may propose the same card again, in place of this one.
+ */
+export function ConnectorProposalCard({ proposal: p, turn }: { proposal: ConnectorProposal; turn: boolean }) {
   const t = useT();
+  const single = useStore((s) => s.single !== null);
   const [busy, setBusy] = useState('');
   const [typed, setTyped] = useState<Record<string, string>>({});
   const asks = p.asks ?? [];
+  const answerable = !busy && !turn;
   const act = async (what: string, run: () => Promise<unknown>) => {
     setBusy(what);
     await run();
@@ -116,19 +133,22 @@ export function ConnectorProposalCard({ proposal: p }: { proposal: ConnectorProp
         </label>
       ))}
       {asks.length > 0 && <div className="proposal-hint">{t('connProposalSecretAbout')}</div>}
+      {turn && <div className="proposal-hint" data-proposal-turn>{t('connProposalAfterTurn')}</div>}
       <div className="permission-actions">
         <button
-          type="button" className="btn primary" data-action="conn-proposal-save" disabled={!!busy}
+          type="button" className="btn primary" data-action="conn-proposal-save" disabled={!answerable}
           onClick={() => void act('save', () => saveProposal(p.id, typed))}
         >
           {t('connProposalSave')}
         </button>
-        <button type="button" className="btn" data-action="conn-proposal-open" disabled={!!busy} onClick={() => { setView('connectors'); openConnector(`tool:${p.connector}`); }}>
-          {t('connProposalOpen')}
-        </button>
+        {!single && (
+          <button type="button" className="btn" data-action="conn-proposal-open" disabled={!!busy} onClick={() => { setView('connectors'); openConnector(`tool:${p.connector}`); }}>
+            {t('connProposalOpen')}
+          </button>
+        )}
         {busy && <Spinner />}
         <span className="grow" />
-        <button type="button" className="btn ghost" data-action="conn-proposal-decline" disabled={!!busy} onClick={() => void act('decline', () => declineProposal(p.id))}>
+        <button type="button" className="btn ghost" data-action="conn-proposal-decline" disabled={!answerable} onClick={() => void act('decline', () => declineProposal(p.id))}>
           {t('proposalDecline')}
         </button>
       </div>
