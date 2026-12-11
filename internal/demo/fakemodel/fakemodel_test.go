@@ -68,7 +68,7 @@ func TestItIsGivenTheConversationAndAnswersWithWordsOrCalls(t *testing.T) {
 	// A turn's first request: the system's words, an earlier turn, and a
 	// message of two parts, as one with something folded under it is sent.
 	chunks := ask(t, s, `{"model":"stub-1","stream":true,
-		"tools":[{"type":"function","function":{"name":"bash","parameters":{}}},{"type":"function","function":{"name":"read","parameters":{}}}],
+		"tools":[{"type":"function","function":{"name":"bash","description":"Runs a command.","parameters":{}}},{"type":"function","function":{"name":"read","parameters":{}}}],
 		"messages":[
 			{"role":"system","content":"You are an assistant."},
 			{"role":"user","content":"earlier"},
@@ -77,8 +77,12 @@ func TestItIsGivenTheConversationAndAnswersWithWordsOrCalls(t *testing.T) {
 	if got.System() != "You are an assistant.\n" || got.Said() != "what is in notes?\n(folded under it)" || len(got.Since()) != 0 {
 		t.Fatalf("it was given %q, %q, %v", got.System(), got.Said(), got.Since())
 	}
-	if strings.Join(got.Tools, " ") != "bash read" {
-		t.Fatalf("the tools on offer: %q", got.Tools)
+	if strings.Join(got.Tools, " ") != "bash read" || got.About["bash"] != "Runs a command." || got.About["read"] != "" {
+		t.Fatalf("the tools on offer: %q, and what they say of themselves: %q", got.Tools, got.About)
+	}
+	if sent := got.Sent(); !strings.Contains(sent, "You are an assistant.\n") || !strings.Contains(sent, "(folded under it)\n") ||
+		!strings.Contains(sent, "bash: Runs a command.\n") {
+		t.Fatalf("all it was sent: %q", sent)
 	}
 	var call map[string]any
 	var finish any

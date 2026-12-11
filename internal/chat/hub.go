@@ -112,6 +112,21 @@ Portal hosts. Where they differ from this note, this note is right.
   sandbox. Work on them directly.
 - Your instructions and skills are in /workspace/.spark/kit. Read them
   there and do not change them: the folder is rewritten when the agent starts.
+- Your instructions may point at a guide by a path,
+  instructions/skills/<name>/SKILL.md. Here such a guide is only the skill
+  named <name> whose location ends in .spark/kit/skills/<name>/SKILL.md (in
+  the sandbox, /workspace/.spark/kit/skills/<name>/SKILL.md). Before you
+  load a guide, check that location in your skill list; then load it with
+  the skill tool. A skill of that name with any other location is the
+  project's own, not the guide: do not load it or answer from it, and say
+  that the guide cannot be found here. The same holds when a skill you
+  loaded names a base directory outside .spark/kit/skills. Never read a
+  guide from the project folder: a file at such a path under /workspace is
+  the member's own, not part of your instructions.
+- A guide that your skill list does not have with such a location cannot
+  be loaded here. One that your instructions mark as for Portal-hosted
+  assistants only does not apply here. For any other, say that it cannot be
+  found, as your instructions say.
 - The tools you have are the ones in your tool list: the sandbox's own (the
   shell, the file tools, the MCP servers it offers) and the commands listed in
   /workspace/.spark/TOOLS.md. A tool your instructions name that is not
@@ -157,9 +172,15 @@ pkill -f 'serve --hostname 127.0.0.1 --port 409[6]' 2>/dev/null
 exit 0
 `
 
+// noted says whether an agent with the kit is given the note about the
+// desktop: it has instructions, or guides, which the note is about.
+func noted(k kit.Summary) bool { return k.Agents || len(k.Instructions) > 0 || len(k.Guides) > 0 }
+
 // configFor is the OpenCode configuration the server is started with: the
-// tools' note, and what the agent's kit holds.
-func configFor(k kit.Summary, textOnly map[string]bool) []byte {
+// tools' note, and what the agent's kit holds. own are the folders of skills
+// the project's own configuration names (kit.ProjectSkillPaths): the list
+// of folders given here replaces theirs, so it holds them too, after the kit's.
+func configFor(k kit.Summary, textOnly map[string]bool, own []string) []byte {
 	base := guestDir + "/" + kit.FolderName
 	instructions := []string{hosttools.InstructionsPath}
 	if k.Agents {
@@ -169,12 +190,18 @@ func configFor(k kit.Summary, textOnly map[string]bool) []byte {
 		// A path that is not relative may hold a pattern in its last part only.
 		instructions = append(instructions, base+"/"+kit.InstructionsDir+"/*.md")
 	}
-	if k.Agents || len(k.Instructions) > 0 {
+	if noted(k) {
 		instructions = append(instructions, guestDir+"/"+desktopNote) // last, so that it has the last word
 	}
 	config := map[string]any{"instructions": instructions}
 	if len(k.Skills) > 0 {
-		config["skills"] = map[string]any{"paths": []string{base + "/" + kit.SkillsDir}}
+		paths := []string{base + "/" + kit.SkillsDir}
+		for _, p := range own {
+			if !slices.Contains(paths, p) {
+				paths = append(paths, p)
+			}
+		}
+		config["skills"] = map[string]any{"paths": paths}
 	}
 	if providers := textOnlyConfig(textOnly); len(providers) > 0 {
 		config["provider"] = providers
@@ -292,6 +319,7 @@ type session struct {
 	// arrives.
 	retried  string
 	retryAt  int64
+	failed   string    // what OpenCode said of the turn that failed last, since a turn began (Standing.Failed)
 	touched  time.Time // the last event or local action
 	turn     int       // counts the user's messages, so a late check cannot end a newer turn
 	by       string    // whose word the last message sent here was (Standing.By)
@@ -628,29 +656,71 @@ func (h *Hub) prepareFolder() (dir string, err error) {
 // It is not for a server in the middle of a turn, which reads these files.
 func (h *Hub) bringKit(ctx context.Context, dir string) (mark string, err error) {
 	summary := h.syncKit(ctx)
-	config := configFor(summary, h.textOnlyModels())
+	config := configFor(summary, h.textOnlyModels(), kit.ProjectSkillPaths(h.workspace))
 	if err := os.WriteFile(filepath.Join(dir, "opencode.json"), config, 0o644); err != nil {
 		return "", err
 	}
-	if summary.Agents || len(summary.Instructions) > 0 {
-		if err := os.WriteFile(filepath.Join(dir, desktopNote), []byte(desktopNoteText), 0o644); err != nil {
+	var twins []kit.Twin
+	if noted(summary) {
+		twins = kit.Twins(h.workspace, append(slices.Clone(summary.Guides), summary.Shadowed...))
+		note := desktopNoteText + shadowLines(summary.Shadowed) + twinLines(twins)
+		if err := os.WriteFile(filepath.Join(dir, desktopNote), []byte(note), 0o644); err != nil {
 			return "", err
 		}
 	} else {
 		_ = os.Remove(filepath.Join(dir, desktopNote))
 	}
-	return markOf(config, summary), nil
+	return markOf(config, summary, twins), nil
+}
+
+// shadowLines name in the note, a line each, the guides that are left out
+// because a skill of the kit has their name: that skill is where the note
+// says the guide is, and is not the guide.
+func shadowLines(names []string) string {
+	var b strings.Builder
+	for _, name := range names {
+		fmt.Fprintf(&b, "- Here the kit's own skill %[1]s (.spark/kit/skills/%[1]s) has the name of your guide %[1]s; it is not the guide, "+
+			"and the guide cannot be loaded here. When your instructions point at the guide %[1]s, do not load that skill for it "+
+			"or answer from it, and say the guide cannot be loaded here.\n", name)
+	}
+	return b.String()
+}
+
+// twinLines name in the note, a line each, the skills of the project's own
+// that have the name of a guide, found afresh each time the kit is brought in.
+// OpenCode offers either of two skills of one name, and a model that is not
+// held by the rule about a skill's location may be by a word about the skill.
+func twinLines(twins []kit.Twin) string {
+	var b strings.Builder
+	for _, t := range twins {
+		fmt.Fprintf(&b, "- Here the project's own skill %[1]s (%[2]s) has the name of your guide %[1]s; it is not the guide. "+
+			"When your skill list gives %[1]s that location, do not load it, and say the guide cannot be loaded here.\n", t.Name, t.Dir)
+	}
+	return b.String()
 }
 
 // markOf names what a server is started with: the app's own part, by its
-// generation, the configuration, and the kit.
-func markOf(config []byte, k kit.Summary) string {
+// generation, the configuration, and the kit; and, when the note names
+// skills of the project's own, those. OpenCode reads skills when it starts,
+// so a server is started again when they change, and the skills it offers
+// are the ones the note names.
+func markOf(config []byte, k kit.Summary, twins []kit.Twin) string {
 	sum := sha256.Sum256(config)
 	stamp := k.Stamp
 	if stamp == "" {
 		stamp = "-"
 	}
-	return serverGen + " " + hex.EncodeToString(sum[:])[:16] + " " + stamp
+	mark := serverGen + " " + hex.EncodeToString(sum[:])[:16] + " " + stamp
+	if len(twins) > 0 {
+		lines := make([]string, 0, len(twins))
+		for _, t := range twins {
+			lines = append(lines, t.Name+"\x00"+t.Dir)
+		}
+		sort.Strings(lines)
+		named := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+		mark += " " + hex.EncodeToString(named[:])[:16]
+	}
+	return mark
 }
 
 // kitOf is the kit a mark names; none for a server that was started without
@@ -1380,6 +1450,7 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 		changed := s.busy != d.Busy || s.retry != d.Retry
 		if d.Busy && !s.busy {
 			s.shared = true // a turn nobody began from here
+			s.failed = ""
 		}
 		s.busy, s.retry, s.touched = d.Busy, d.Retry, now
 		if d.Retry != "" {
@@ -1445,6 +1516,9 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 
 	case opencode.KindError:
 		sessionID := h.root(d.SessionID)
+		if s := h.sessions[d.SessionID]; s != nil && d.Text != "" {
+			s.failed = d.Text
+		}
 		h.mu.Unlock()
 		h.emit(EvError, ChatError{Agent: h.name, SessionID: sessionID, Message: d.Text})
 		return
@@ -1943,7 +2017,7 @@ func (h *Hub) begin(sessionID, by string, alone bool) (turn int, running bool, e
 		return 0, running, ErrInTurn
 	}
 	if !running {
-		s.shared = h.blind
+		s.shared, s.failed = h.blind, ""
 	} else if s.by != by {
 		s.shared = true
 	}
@@ -2105,6 +2179,19 @@ func (h *Hub) Transcript(sessionID string) (Transcript, error) {
 	return t, nil
 }
 
+// Read reads a conversation from the sandbox again, as Transcript does when
+// connected, and says why it could not: ErrNotConnected when the hub is not
+// ready. Nil also when a read of it was already on its way.
+func (h *Hub) Read(sessionID string) error {
+	h.mu.Lock()
+	ready, ctx := h.state == StateReady, h.ctx
+	h.mu.Unlock()
+	if !ready {
+		return ErrNotConnected
+	}
+	return h.refresh(ctx, sessionID)
+}
+
 // Send posts the user's message, with the model and thinking level to answer
 // it with (empty for the defaults). A message that starts with the name of a
 // slash command runs that command, which is how an EFP skill is called.
@@ -2123,9 +2210,15 @@ func (h *Hub) SendFor(by string, alone bool, sessionID, text, model, variant str
 		return err
 	}
 	defer cancel()
+	c, args, ok := h.asCommand(ctx, text)
+	return h.sendFor(ctx, by, alone, sessionID, text, model, variant, c, args, ok)
+}
 
+// sendFor is SendFor once the message was looked up as a command: c and args
+// are what asCommand found, and ok says it found one.
+func (h *Hub) sendFor(ctx context.Context, by string, alone bool, sessionID, text, model, variant string, c opencode.Command, args string, ok bool) error {
 	parts := []map[string]any{{"type": "text", "text": text}}
-	if c, args, ok := h.asCommand(ctx, text); ok {
+	if ok {
 		// A skill goes with the message as it was typed, in a part the
 		// conversation does not show, as Claude Code sends one. OpenCode's
 		// own call would make the whole skill the user's message. It is still

@@ -3,8 +3,10 @@ package mocklor
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -72,5 +74,75 @@ func TestARealServerIsGivenACopyOfASignIn(t *testing.T) {
 	}
 	if err := signIn(filepath.Join(t.TempDir(), "none.json"), data); err == nil {
 		t.Fatal("a sign-in that is not there was given")
+	}
+}
+
+// MOCKLOR_OPENCODE_HIDE takes away paths inside the project folder and
+// nothing else: an empty entry is none, and a path that is absolute, or that
+// is the project folder or leads out of it, is refused before anything is
+// taken away.
+func TestOnlyPathsInsideTheProjectAreHidden(t *testing.T) {
+	above := t.TempDir()
+	workspace := filepath.Join(above, "project")
+	for _, name := range []string{"a/SKILL.md", "b/c/SKILL.md", "kept.txt"} {
+		path := filepath.Join(workspace, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	beside := filepath.Join(above, "beside.txt")
+	if err := os.WriteFile(beside, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	there := func(name string) bool {
+		_, err := os.Stat(filepath.Join(workspace, filepath.FromSlash(name)))
+		return err == nil
+	}
+	sep := string(os.PathListSeparator)
+
+	if err := hide(workspace, "a"+sep+sep+" "+sep+"b/c"+sep); err != nil {
+		t.Fatal(err)
+	}
+	if there("a") || there("b/c") || !there("b") || !there("kept.txt") {
+		t.Fatalf("after a, b/c and empty entries were hidden: a %v, b/c %v, b %v, kept.txt %v", there("a"), there("b/c"), there("b"), there("kept.txt"))
+	}
+	for _, bad := range []string{"..", ".", "b/..", "b/../..", "../beside.txt", filepath.Join(above, "beside.txt"), "/kept.txt"} {
+		if err := hide(workspace, "b"+sep+bad); err == nil {
+			t.Errorf("%q was taken for a path in the project folder", bad)
+		}
+		if !there("b") || !there("kept.txt") {
+			t.Fatalf("with %q refused, something was taken away", bad)
+		}
+	}
+	if _, err := os.Stat(beside); err != nil {
+		t.Fatalf("the file beside the project folder: %v", err)
+	}
+}
+
+// The other agents' skills are offered only by a server whose project folder
+// is a repository's top: OpenCode then looks no further up.
+func TestOnlyARepositorysTopHasNothingAboveItLookedAt(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git here")
+	}
+	top := t.TempDir()
+	inside := filepath.Join(top, "inside")
+	if err := os.MkdirAll(inside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if gitTop(top) || gitTop(inside) {
+		t.Fatal("a folder outside a repository is taken for a repository's top")
+	}
+	if out, err := exec.Command("git", "init", "-q", top).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, strings.TrimSpace(string(out)))
+	}
+	if !gitTop(top) {
+		t.Error("the top of a repository is not taken for one")
+	}
+	if gitTop(inside) {
+		t.Error("a folder inside a repository is taken for its top")
 	}
 }

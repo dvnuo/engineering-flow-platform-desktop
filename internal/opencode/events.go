@@ -120,6 +120,17 @@ const abortedName = "MessageAbortedError"
 // Aborted is the Message.Error value of a turn the user stopped.
 const Aborted = "aborted"
 
+// Rejected and Dismissed are the errors OpenCode (1.19.6) gives a tool call
+// whose request the user refused and a question the user dismissed, in
+// Part.Output: the two that end the turn there (its PermissionRejectedError
+// and QuestionRejectedError). A refusal with words for the model
+// ("... with the following feedback: ...") and a rule that denies the tool
+// do not end it.
+const (
+	Rejected  = "The user rejected permission to use this specific tool call."
+	Dismissed = "The user dismissed this question"
+)
+
 func errorText(e obj) string {
 	if e == nil {
 		return ""
