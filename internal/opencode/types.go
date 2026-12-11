@@ -96,6 +96,9 @@ type Part struct {
 	// Errand is the errand whose end the message tells, on the text of a
 	// message Spark sent for it (NoteParts).
 	Errand *ErrandMark `json:"errand,omitempty"`
+	// Schedule is the schedule and run that sent the message, on its text
+	// (MarkSchedule).
+	Schedule *ScheduleMark `json:"schedule,omitempty"`
 	// Pictures counts the pictures the part carries: a tool's result's, or
 	// the part itself as a picture file (pictures.go).
 	Pictures int `json:"-"`
@@ -383,6 +386,9 @@ func ParsePart(p obj) (part Part, ok bool) {
 		part.Text = str(p, "text")
 		if m := asObj(asObj(p["metadata"])[ErrandMeta]); kind == "text" && str(m, "id") != "" {
 			part.Errand = &ErrandMark{ID: str(m, "id"), Agent: str(m, "agent"), Title: str(m, "title"), State: str(m, "state"), Error: str(m, "error")}
+		}
+		if m := asObj(asObj(p["metadata"])[ScheduleMeta]); kind == "text" && str(m, "id") != "" {
+			part.Schedule = &ScheduleMark{ID: str(m, "id"), Run: str(m, "run"), Name: str(m, "name")}
 		}
 		return part, true
 	case "tool":

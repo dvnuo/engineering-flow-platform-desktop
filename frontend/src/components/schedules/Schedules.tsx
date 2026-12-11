@@ -230,7 +230,7 @@ function ScheduleHead({ schedule: s }: { schedule: ScheduleView }) {
 // --- the form ---
 
 /** The fields of a schedule the form edits, in the order the Go side gives them. */
-function inputOf(s: ScheduleView): ScheduleInput {
+export function inputOf(s: ScheduleView): ScheduleInput {
   return {
     id: s.id, name: s.name, agent: s.agent, prompt: s.prompt, model: s.model, effort: s.effort, files: s.files ?? [],
     app: s.app, task: s.task, session: s.session ?? '', rule: cleanRule(s.rule), on: s.on, wake: s.wake, when: s.when,

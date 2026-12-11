@@ -39,6 +39,15 @@ export interface Part {
   steps?: Step[];
   /** On the text of the message Spark sends when an errand ends: which errand, and how it ended. */
   errand?: ErrandMark;
+  /** On the text of the message Spark sends for a scheduled run: which schedule and run. */
+  schedule?: ScheduleMark;
+}
+
+/** The schedule and run a message of Spark's was sent for. */
+export interface ScheduleMark {
+  id: string;
+  run: string;
+  name: string;
 }
 
 /** An errand whose end a message of Spark's tells. */

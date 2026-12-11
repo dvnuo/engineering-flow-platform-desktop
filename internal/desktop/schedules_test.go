@@ -131,15 +131,15 @@ func TestWatchEndsWhenTheAssistantSaysItIsOver(t *testing.T) {
 	if run.Outcome != schedule.Done || run.Checks != 1 || !strings.HasPrefix(run.Status, "Build #483 passed") || !run.NextCheck.IsZero() {
 		t.Fatalf("the watch ended as %+v", run)
 	}
-	if s, _ := a.data().Schedule(saved.ID); s.On {
-		t.Fatal("a watch that is over is still on")
+	if s, _ := a.data().Schedule(saved.ID); s.On || s.EndedWhy != schedule.EndedDone || s.Ended.IsZero() {
+		t.Fatalf("a watch that is over: on=%v ended %q", s.On, s.EndedWhy)
 	}
-	// Started again by hand, it switches itself on.
+	// Started again by hand, it switches itself on, and has not ended.
 	if err := a.RunScheduleNow(saved.ID); err != nil {
 		t.Fatal(err)
 	}
-	if s, _ := a.data().Schedule(saved.ID); !s.On {
-		t.Fatal("a watch started by hand is off")
+	if s, _ := a.data().Schedule(saved.ID); !s.On || s.EndedWhy != "" || !s.Ended.IsZero() {
+		t.Fatalf("a watch started by hand: on=%v ended %q", s.On, s.EndedWhy)
 	}
 	waitRun(t, a, saved.ID, func(r schedule.Run) bool { return r.Over() })
 }

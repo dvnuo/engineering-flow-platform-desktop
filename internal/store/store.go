@@ -320,6 +320,25 @@ func (s *Store) UpdateSchedule(id string, change func(*schedule.Schedule) bool) 
 	return schedule.Schedule{}, false, nil
 }
 
+// RemoveSchedules removes the schedules drop picks, in one step, and says
+// how many went.
+func (s *Store) RemoveSchedules(drop func(schedule.Schedule) bool) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := s.schedulesLocked()
+	kept := list[:0]
+	for _, one := range list {
+		if !drop(one) {
+			kept = append(kept, one)
+		}
+	}
+	gone := len(list) - len(kept)
+	if gone == 0 {
+		return 0, nil
+	}
+	return gone, s.write("schedules.json", kept)
+}
+
 // RemoveSchedule forgets a scheduled conversation; the conversations of its
 // runs stay with their assistant.
 func (s *Store) RemoveSchedule(id string) error {

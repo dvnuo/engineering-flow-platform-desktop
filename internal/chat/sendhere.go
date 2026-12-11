@@ -18,5 +18,5 @@ func (h *Hub) SendHere(by string, alone bool, sessionID, text, model, variant st
 	if ok && c.Source != "skill" && c.Source != "mcp" {
 		return h.prompt(ctx, sessionID, by, alone, []map[string]any{{"type": "text", "text": text}}, model, variant)
 	}
-	return h.sendFor(ctx, by, alone, sessionID, text, model, variant, c, args, ok)
+	return h.sendFor(ctx, by, alone, sessionID, text, model, variant, c, args, ok, nil)
 }

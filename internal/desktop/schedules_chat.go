@@ -226,6 +226,9 @@ func (a *App) proposeAgain(agent string, s schedule.Schedule) (string, error) {
 	if _, _, err := a.data().UpdateSchedule(s.ID, func(x *schedule.Schedule) bool {
 		changed = !x.On && !x.Proposed
 		x.Proposed = x.Proposed || changed
+		if changed {
+			x.Unend() // resumed: a proposal again, not over
+		}
 		return changed
 	}); err != nil {
 		return "", err

@@ -2216,12 +2216,27 @@ func (h *Hub) SendFor(by string, alone bool, sessionID, text, model, variant str
 	}
 	defer cancel()
 	c, args, ok := h.asCommand(ctx, text)
-	return h.sendFor(ctx, by, alone, sessionID, text, model, variant, c, args, ok)
+	return h.sendFor(ctx, by, alone, sessionID, text, model, variant, c, args, ok, nil)
+}
+
+// SendRun is SendFor for the message of a scheduled run: mark goes with the
+// message's text, for the conversation to draw it as the run's event; the
+// model reads the same text as without it. A command other than a skill is
+// run by OpenCode and goes unmarked.
+func (h *Hub) SendRun(by string, alone bool, sessionID, text, model, variant string, mark opencode.ScheduleMark) error {
+	ctx, cancel, err := h.request()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	c, args, ok := h.asCommand(ctx, text)
+	return h.sendFor(ctx, by, alone, sessionID, text, model, variant, c, args, ok, &mark)
 }
 
 // sendFor is SendFor once the message was looked up as a command: c and args
-// are what asCommand found, and ok says it found one.
-func (h *Hub) sendFor(ctx context.Context, by string, alone bool, sessionID, text, model, variant string, c opencode.Command, args string, ok bool) error {
+// are what asCommand found, and ok says it found one. mark, when there is
+// one, marks the message as a scheduled run's.
+func (h *Hub) sendFor(ctx context.Context, by string, alone bool, sessionID, text, model, variant string, c opencode.Command, args string, ok bool, mark *opencode.ScheduleMark) error {
 	parts := []map[string]any{{"type": "text", "text": text}}
 	if ok {
 		// A skill goes with the message as it was typed, in a part the
@@ -2239,7 +2254,7 @@ func (h *Hub) sendFor(ctx context.Context, by string, alone bool, sessionID, tex
 		}
 		parts = opencode.SkillParts(c.Name, c.Template, args, strings.TrimSpace(text))
 	}
-	return h.prompt(ctx, sessionID, by, alone, parts, model, variant)
+	return h.prompt(ctx, sessionID, by, alone, opencode.MarkSchedule(parts, mark), model, variant)
 }
 
 // SendNote posts a message Spark sends that carries somebody's words: shown

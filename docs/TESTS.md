@@ -89,7 +89,20 @@ takes, the first use each day (due, waiting for the member, its days),
 against a confirmation, the assistant kept to its own schedules, a run that
 replies in its conversation with the line under its prompt and one that
 starts its own once that conversation is deleted, and the demo assistant's
-shell command found as the conversation a proposal came from.
+shell command found as the conversation a proposal came from. They also
+cover why a schedule is off (`schedules_ended_test.go`): a watch ends when
+its check says it is over or its hours run out, and is paused when it fails,
+a turn runs past its limit, the member switches it off or Spark left its run;
+a schedule for once ends with its one time; switching one on, from the form
+or by starting a watch by hand, and `efp schedule resume` clear it, and saving
+it off keeps it; one saved before 0.63.0 loads as not ended. Ended schedules
+the assistant set up from the chat are removed a week after they ended, at a
+set time, and no more than once an hour, while what the member made, what is
+paused and what is proposed stay. The `opencode` test
+`TestAScheduledRunsMessageIsMarkedAndSendsTheSameText` checks that a run's
+message, plain or calling a skill, is marked on the text it shows and reads
+back so, while what the model reads (the parts without their metadata) is
+the same as without the mark.
 The folder tests (`internal/desktop/agents_test.go`) run New agent and Add
 against the stand-in lor: a folder another assistant has is refused however
 its path is written (a separator at the end, through a folder and back out, a
@@ -926,7 +939,25 @@ compared by, on the same table as the Go test. `node --test
 tools/smoke/proposals.test.mjs` checks how long a saved change to a
 connector stays a line, in a conversation the page had loaded and in one it
 had not, and that Go's two refusals of a save or a decline are said in each
-language by their codes.
+language by their codes. `node --test tools/smoke/schedule-notes.test.mjs`
+checks what a conversation shows of the schedules proposed from it: a
+proposal, one on and one paused at its end, in their order; one that ended
+as a row among the turns, before the first turn that began after it ended,
+or after them all, several in one place by time; one saved before 0.63.0 as
+paused; and the words of each in each language. It also checks the
+messages of scheduled runs: a mixed run of a watch's checks (waiting ones
+folded, a done one, news, the member's message and an ended row breaking
+the folds, each run numbered), the latest check of a watch still going kept
+shown, runs sent before the mark told by their text in each language with
+the files after them, a member's words that only look like a run (a check's
+words with no run before, the line alone, quoted, with words after, another
+time, not a paragraph of its own, an errand's outcome), a fold broken by
+the member's message between the checks, the latest check kept shown where
+the schedules are not known, and a check's reply shown without its mark
+while the stored text keeps it. `TestAOnceScheduleThatRanBeforeLoadsAsEnded`
+checks that a schedule for once from before 0.63.0 that ran and whose time
+has passed reads as ended, and one that never ran, one still to come and a
+daily one do not.
 
 `tools/smoke/main-cards.js` checks the main assistant's conversation in the
 same stand-in, loaded the same way (`npm run dev`, `?main=1&lang=en`, then
