@@ -1306,15 +1306,33 @@ have, `efp assistant` (`internal/desktop/errands.go`; one of Spark's own, as
 | Command | What it does |
 | --- | --- |
 | `efp assistant list` | the member's other assistants: whether each is connected or in a turn, its project folder, and how its README begins; under one that has errands of the main assistant's under way, how many, and in how many of them a model call is being retried |
-| `efp assistant send <name> [--title "<a few words>"] [--file <path>]...`, the words on standard input | hands that assistant a piece of work, an **errand**, and returns at once; the files are copied from the main assistant's project into the other's `uploads` folder |
+| `efp assistant send <name> [--title "<a few words>"] [--file <path>]...`, the words on standard input | hands that assistant a piece of work, an **errand**, and returns at once; the files are copied from the main assistant's project into the other's `uploads` folder, which has to be a folder of that project: a link or a file in its place is refused |
 | `efp assistant send --to <errand>`, the words on standard input | goes on in an errand's conversation, with what was said there before |
 | `efp assistant status`, `efp assistant show <errand>` | the errands and how each stands, with a model call that is being retried and what to do about it; one of them with its reply |
-| `efp assistant fetch <errand> <path>...` | copies files of the other assistant's project into the main assistant's `uploads` folder |
+| `efp assistant fetch <errand> <path>...` | copies files of the other assistant's project into the main assistant's `uploads` folder, which has to be a folder of its project: a link or a file in its place is refused |
 | `efp assistant stop <errand>` | stops the turn |
 
 It has two more: `efp memory`, for what the member asks it to remember, and
 `efp recall`, for what was said earlier in its conversation (see **What it
 keeps** below).
+
+**Files of an errand.** What `send --file` and `fetch` copy stays in the two
+project folders. Each folder is opened as a root (`os.Root`,
+`internal/attach/across.go`), so a link or a junction that leads out of
+either is not followed, whether the sandbox put it there before the copy or
+while the copy runs. The path the model names may go through a link or a
+junction that stays in its project, and the project folder may be one the
+member reaches by a link. Inside a folder that is copied, links, junctions
+and pipes are left out. A pipe named itself is neither copied nor waited at.
+A file that is there and does not open (nobody may read it, or another
+program holds it) is said to be so, with the system's reason, and is not
+called missing. What the member attaches themselves still goes where their
+`uploads` folder leads.
+
+`efp assistant`, `efp memory`, `efp recall` and `efp connector` are off
+while another assistant's project folder is the main assistant's, holds it,
+lies in its `.spark` folder, or holds where that `.spark` folder leads when
+it is a link. They say why (see **Creating and starting sandboxes**).
 
 **Words go in on standard input.** The note and the help show an errand's
 words given so, and a note's:
@@ -1528,7 +1546,9 @@ four times of four. The note goes on with
 what the member asked it to remember (below), and ends with
 the member's other assistants (`mainRoster`): each by its name, its project
 folder and how that project's README begins (its heading and the first line
-of prose under it, badges and the like passed over), quoted as the
+of prose under it, badges and the like passed over, on one line whatever its
+lines end with; a README that is a link out of the project, a pipe or a
+folder is not read), quoted as the
 project's own words, and after them that what the member keeps with the
 main assistant is in its own folder, to be looked at first, and that a
 project, a folder or a file the member speaks of that is not there is one
@@ -2487,6 +2507,21 @@ the two share is the member's files, as two conversations of one assistant do:
 both can change the same file and the same git checkout, and the outer
 assistant's sandbox sees the inner one's `.spark` among its files.
 
+The outer sandbox can also write there, and Spark runs what is written into
+the inner one's `.spark/host` as the inner assistant. For the main assistant
+that would make its own commands another assistant's. So while another
+assistant's project folder is the main assistant's (in a list made before
+this check), holds it, lies in its `.spark` folder, or holds where that
+`.spark` folder leads when it is a link, `efp assistant`, `efp memory`,
+`efp recall` and `efp connector` are off for the main assistant. Each says
+why, and names that assistant as the Assistants view shows it. Folders are
+compared through links and junctions, another case and short names. Removing
+that assistant, or adding it again over another folder, turns them back on
+(`internal/desktop/mainfolder.go`). The outer sandbox can also put a link in
+place of the inner assistant's whole folder. Spark then reads and writes
+where the link leads for that assistant, the main assistant's fetch from it
+and the roster's README included.
+
 Assistants that shared a folder before this check go on as they were. Nothing
 is refused when Spark starts, and each keeps its folder when it is added
 again; a third assistant is refused that folder. Spark does not point such a
@@ -2774,9 +2809,28 @@ assistant has `efp assistant`, and gets and loses it with the mark, without a
 restart; an errand from the brief (with a file) to its outcome in the main
 assistant's one conversation, the reply folded under Spark's message, and
 files fetched back; the mark on that message, read back from OpenCode, and
-no model request that holds it; what an errand refuses (the main assistant itself, an
-assistant that is not there, a file outside the project by a path or a
-link, more than 8 at once); an errand that waits for the member, and one
+no model request that holds it; what an errand refuses (the main assistant
+itself, an assistant that is not there, a file outside the project by a path
+or a link, more than 8 at once, an `uploads` folder that is a link or a file
+on either side, a pipe); a file that is there and does not open, said so and
+not called missing; a link or a junction that stays in a project, or a
+project folder reached by one, followed; on Linux, a folder and a link out
+of the project that change places in one step while 300 fetches run, with
+nothing written or read outside (`internal/desktop/errand_files_*test.go`,
+`follow_links_test.go`, `unreadable_file_test.go`,
+`internal/attach/across*_test.go`); the roster with a README that is a link
+out (by a full path, a relative one, and through a folder that is a link), a
+pipe, a folder, and one that a link takes the place of 2000 times, a README
+whose lines end in a carriage return, a Unicode separator or another line
+end, and the README of a project folder reached by a link
+(`internal/desktop/project_about_*test.go`); the main assistant's own
+commands off while another assistant's folder is its own, holds it, lies in
+its `.spark` or holds where its `.spark` leads, through links and junctions
+too, with the other assistant named as the member calls it, and a request
+written into its `.spark/host` from the folder above, run by its Runner and
+refused (`internal/desktop/main_folder_test.go`) (links to folders are
+junctions on Windows, and the tests that need a link to a file skip where
+the computer makes none); an errand that waits for the member, and one
 stopped; an errand whose model is retried (status, show and the list say so
 from the first try that failed until the model answers, between two tries
 too, and "works on it" after; the errand ends as done; an assistant that is
@@ -4870,6 +4924,15 @@ Not tried, in the order it matters:
   assistants themselves, how long an errand takes with a sandbox to start,
   and how often they open an errand's conversation because the main
   assistant's account of it was not enough.
+- **Links and pipes a real sandbox makes.** The tests make the links, the
+  junctions, the pipes and the swaps on this machine, in the folders the
+  stand-ins use. On Windows 10, Go's `os.Root` refused each junction out of
+  a project folder that the tests made, before a copy and after the look.
+  Not seen: whether a link or a pipe made inside a real sandbox arrives in
+  the project folder as one, and as what on Windows; whether a real lor lets
+  one project folder hold another's; a symbolic link to a file on Windows,
+  which needs a right of its own; the swap tests anywhere but Linux; any of
+  it on a Mac.
 - The built app (the page was tried against its stand-in, not against the Go
   side), a real sandbox (in the tests above an assistant's files are at the
   machine's paths, not under `/workspace`, so files sent with an errand and
