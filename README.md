@@ -93,9 +93,11 @@ go tool wails build -ldflags "-X main.PortalURL=https://portal.example"
 
 The model a main assistant works with is named the same way
 (`-X main.MainModel=google-vertex/gemini-3.7-pro`, the pipeline's
-`DESKTOP_MAIN_MODEL`); a build that names none has GPT-6.1 Sol, and
+`DESKTOP_MAIN_MODEL`); a build that names no model has GPT-6.1 Sol, and
 `-X main.MainModel=none` has the platform's default (see The main
-assistant, Its model).
+assistant, Its model). When `DESKTOP_MAIN_MODEL` is left unset for the Mac
+release, it is left unset for the Windows build of the same version too, not
+set to `none`, as `tools/mac/release.sh` says.
 
 The frontend comes first because the app embeds `frontend\dist`. Behind a
 company proxy, point `GOPROXY` and npm's `registry` at it; every Go module,
@@ -1159,7 +1161,18 @@ the same way, for as long as to the check after them at most; one that
 cannot get in is left out and the watch looks again at the next. And the
 run refuses what a turn asks (**Asks: refuse**), and stops it at the limit,
 only while the turn is its own: once the member has spoken into it, what it
-asks waits for them, and the limit ends the run, not the turn.
+asks waits for them, and the limit ends the run, not the turn. A run's turn
+is over when the next turn of the conversation begins at another word,
+though the run did not look in between: the member's message, or another
+schedule's prompt, sent the moment the run's turn ended. What that turn
+asks, works and replies is not the run's, and the run does not tell of it.
+The run reads its own end from how the conversation stood when the next
+turn began (`chat.Standing.Before`): the reply, a watch's `[DONE]` or
+`[WAITING]` line, or a failure. When the member spoke into the run's turn
+and theirs was the last message sent into it, and the next turn began
+before the run looked, the run has no reply of its own to read: it is over
+with none, and a watch counts that check as not over, with no status. When
+the run looks first, it reads the reply of the turn the member spoke into.
 
 **When**: once at a date and time, every day, weekdays, some days of the
 week, every few hours from a time of day, the first use each day, or a cron
@@ -1205,7 +1218,10 @@ minutes before Spark saw it (Spark was not running, or the computer slept):
 run once when Spark is next up, for all the times missed together, or skip
 them. *When the assistant asks* for a permission or answers: wait for the
 member, who is told, or refuse each request; a schedule never allows
-anything by itself. *Longest run*, 60 minutes by default: past it the turn
+anything by itself. For a schedule of the main assistant, refusing also
+covers what the run's errands ask, as long as only the main assistant has
+spoken in that errand's turn. The member is not told of a request that was
+refused. *Longest run*, 60 minutes by default: past it the turn
 is stopped, and time spent waiting for the member does not count. *Tell me
 when it is done* is on unless the member switches it off; a failure and a
 run waiting for the member are always told. *Model* and *Thinking level* are
@@ -1703,12 +1719,22 @@ then the run is shown as running; the computer is kept awake while another
 assistant works for it, and may sleep while all that is left is an errand
 that waits for the member's answer; and the time the errands work counts
 against the schedule's limit as a turn's does: past it they are stopped,
-the run with them, and the member is told. Before, such a run was recorded
+the run with them, and the member is told. An errand the run's turn went on
+with (`efp assistant send --to`) is the run's as well, though it was first
+handed over before the run began. If an assistant that the run's errands
+need has been stopped for 15 seconds, the run fails, and its error names
+that assistant and the errand; if the main assistant itself stopped, the
+run fails as it does when its own turn's assistant stops. The errands are
+left as they are. An assistant connected anew is back sooner, and the run
+goes on. Before, such a run was recorded
 as done when the main assistant had only asked, and the member was told
 "The reply is ready" with nothing to read. A schedule's prompt is Spark's
 message and not the member's, as an errand's reply is: `efp memory` keeps
 nothing in such a turn, `efp connector propose` proposes nothing, and a
-deletion in an errand waits for the member as in any errand.
+request in the run's errand, a deletion among them, waits for the member as
+in any errand. When the schedule refuses each request, Spark refuses it,
+but only while the main assistant alone has spoken in that errand's turn.
+The member is not told of a refused request, and the run goes on.
 
 **The member's connectors.** A member who has signed in to the EFP Portal
 changes a connector by saying so: the main assistant proposes the change,
@@ -1783,14 +1809,15 @@ conversation, at whose word its last message was sent
 (`chat.Standing.By`): the member's own, a scheduled run's, an errand's
 outcome, or the main assistant's brief; and whether the turn that runs is
 at one word alone (`Shared`: the member spoke into a run's turn, or an
-errand's outcome arrived in theirs). Four things hang on it.
+errand's outcome arrived in theirs). Five things hang on it.
 
 - *A note and a change to a connector* are for turns at the member's word
   (above); the last message counts.
 - *A scheduled run's messages start turns of their own* (see **Replies
   in**), in the main assistant's one conversation as in any other.
 - *A run knows its own errands.* An errand is written down with the run
-  whose turn handed it over (`store.Errand.Run`; an outcome that comes back
+  whose turn handed it over, or went on with it by `efp assistant send --to`
+  (`store.Errand.Run`; an outcome that comes back
   carries the run's word, so what that turn hands over is the run's too). A
   run of the main assistant waits for those, counts their work against its
   limit and stops them there. What the member has the main assistant hand
@@ -1804,13 +1831,26 @@ errand's outcome arrived in theirs). Four things hang on it.
   talk in. While a turn of theirs runs or waits there, nothing is sent:
   the errand fails with the reason, and the main assistant sends it again
   later or hands the work over anew.
+- *A run's turn ends where the next begins.* The hub keeps, for each turn
+  begun from Spark, how the turn before it ended (`chat.Standing.Before`: at
+  whose word it was, whether it was shared, its reply, its error). A run
+  that looks every two seconds and finds the conversation in a turn at
+  another word, not shared with it, takes its own turn as over. It reads its
+  end from there and does not follow, refuse or stop the next turn, the
+  member's or another schedule's. Nor does it tell of it: while the window
+  is in the notification area, that turn is told of as in any conversation,
+  before the run has looked. Before, a run that started on the same tick as
+  another followed the other's turn and showed as waiting on its request.
 
 What this leaves: the last message counts, so an errand's outcome that
 arrives in the member's turn has a note refused until they ask again; a
 run whose turn the member spoke into is recorded as stopped at its limit
 while the turn goes on; and a run of the main assistant ends, as done,
 when its own errands are back, though a turn it shared may have handed
-over more.
+over more; and when the member spoke last into a run's turn and the next
+turn began before the run looked, the run has no reply of its own to read,
+so it is over with none and a watch counts that check as not over (a run
+that looks first reads the reply of the turn the member spoke into).
 
 **What it does not do.** The main assistant knows of the work it handed
 over, not of what the member does with another assistant directly. It does
@@ -1844,7 +1884,9 @@ conversations, open apps, terminals and the browser beside a conversation.
   notifications of a reply that is ready and of an assistant that asks for an
   answer or a permission, titled with the conversation's name; a click opens
   that conversation. Not of a conversation shown in a window of its own, nor
-  of one a scheduled run follows, which tells of itself.
+  of a turn a scheduled run follows, which tells of itself. A turn begun at
+  another word after the run's, the member's next message or another
+  schedule's prompt, is not the run's, and is told of.
 - **The icon's mark.** A notification is on the screen for a few seconds,
   and Windows shows none while the member presents or has asked not to be
   disturbed. So from the first thing the member is told of while the window
@@ -2830,7 +2872,7 @@ a part the conversation does not show reaches it and comes back with its
 mark and metadata, and that a message sent while a turn runs is taken and
 answered. It is not part of `go test`: run it when the OpenCode in the
 sandbox image changes.
-Sixteen tests put a real OpenCode under the app's own Go side, and are skipped
+Seventeen tests put a real OpenCode under the app's own Go side, and are skipped
 without one (`SPARK_E2E_OPENCODE=<path to opencode>`). With it, the stand-in
 lor starts a real `opencode serve` for a sandbox where it otherwise starts
 the stand-in OpenCode (`internal/demo/mocklor/real.go`): in the sandbox's
@@ -2850,6 +2892,9 @@ Spark's message. `TestAnOutcomeThatArrivesDuringATurnIsReadAtItsNextStep`
 sends an errand's outcome while the main assistant's turn runs a command:
 the model is given it when that command has ended, as the latest thing said
 to it, and not only when the turn is over.
+`TestAWatchReadsItsCheckOnARealOpenCode` has the member's message begin a
+turn the moment a watch's check has ended. The check's `[WAITING]` line is
+read from the turn before, whole, as OpenCode sent it by that turn's end.
 Two have the stand-in for the model service push back on the other
 assistant's calls as a service does that is asked too much (429, with a
 retry-after), and OpenCode do the rest.
@@ -4792,6 +4837,11 @@ Not tried, in the order it matters:
   assistants themselves, how long an errand takes with a sandbox to start,
   and how often they open an errand's conversation because the main
   assistant's account of it was not enough.
+- **A scheduled run's turn.** A run's end read from the turn before
+  (`chat.Standing.Before`) was seen with the stand-in OpenCode and with
+  OpenCode 1.19.6 and a stand-in model, not with a real model. Nor was a run
+  failing because an assistant stopped seen with a real sandbox's stop and
+  reconnect times.
 - The built app (the page was tried against its stand-in, not against the Go
   side), a real sandbox (in the tests above an assistant's files are at the
   machine's paths, not under `/workspace`, so files sent with an errand and
