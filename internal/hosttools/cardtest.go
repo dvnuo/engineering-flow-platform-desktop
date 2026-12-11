@@ -210,7 +210,7 @@ func (m *Manager) testCard(ctx context.Context, connector, name string, forAssis
 	if limit <= 0 {
 		limit = cardTestTime
 	}
-	rec := Record{Time: time.Now(), Agent: TestAgent, Tool: test.tool, Args: clip(args), Dir: dir}
+	rec := Record{Time: time.Now(), Agent: TestAgent, Tool: test.tool, Args: clip(args), Dir: dir, hide: launch.Hide}
 	started := time.Now()
 	defer func() {
 		rec.Millis = time.Since(started).Milliseconds()

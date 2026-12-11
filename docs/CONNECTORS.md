@@ -304,7 +304,8 @@ go once its idle time has passed. mobile-auto can type what a variable
 holds into a device (`--text-env`), where a screenshot shows it, so it runs
 with a few of this PC's variables that say where things are (the system,
 the member's folders, the temporary folder, `BROWSERSTACK_LOCAL_BINARY`), the
-PATH and the proxy, and no credential; `--text-env` itself is refused, as are
+PATH and the proxy, and no credential but the proxy's own user name and
+password when the member's proxy has them; `--text-env` itself is refused, as are
 `--config`, `auth login`, `auth logout` and the commands mobile-auto runs
 itself (`_keepalive`), wherever they come among the arguments. Its files stay in the project
 folder as for inspect-image: every argument but the text of a text option
@@ -340,14 +341,59 @@ WebDriverAgent bundle id from the connector's settings. iPhones and iOS
 simulators need a Mac with Xcode; on Windows the phones of this computer are
 Android ones alone (BrowserStack's iPhones are offered there as anywhere).
 
-**Network.** The tools use this PC's proxy settings (Windows' own, a proxy
-script included), turned into `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` for
-each tool; when the app itself was started with those variables, they win.
-So does the app when it talks to the Portal. For AWS the addresses asked
-about are the sign-in page, AWS's sign-in (`sts.amazonaws.com`) and that of
-each region the connector names, and the one of the region this computer
-names (`AWS_DEFAULT_REGION`), where an account with no region of its own
-signs in.
+**Network.** How the tools reach the network is the member's choice under
+Connectors > This computer > Proxy. The choice is kept on this computer
+(`tools\proxy.json` in the app's folder) and never sent to the Portal, whose
+own proxy setting belongs to its servers and is not used here. The next tool
+run follows a change, without a restart; a run already going on keeps what it
+started with.
+
+- **System proxy**, the default: this PC's proxy settings (Windows' own, a
+  proxy script included), turned into `HTTPS_PROXY`, `HTTP_PROXY` and
+  `NO_PROXY` for each tool; when the app itself was started with those
+  variables, they win. For AWS the addresses asked about are the sign-in
+  page, AWS's sign-in (`sts.amazonaws.com`) and that of each region the
+  connector names, and the one of the region this computer names
+  (`AWS_DEFAULT_REGION`), where an account with no region of its own signs in.
+- **No proxy**: every tool starts with `NO_PROXY=*` and no proxy variable,
+  and mobile-auto and BrowserStack Local are told not to look for one
+  (`disable_proxy_discovery`). The recording core behind the Mobile tab still
+  reads Windows' proxy setting by itself when it is given none.
+- **This proxy**: one HTTP proxy (`host:port`, an IPv6 address in brackets;
+  an `https://` or SOCKS proxy is refused, as mobile-auto and BrowserStack
+  Local take a plain HTTP host and port) for every address but `localhost`,
+  `127.0.0.1`, `::1` and the ones the member lists to reach directly: host
+  names, `.domain` or `*.domain` (kept as `.domain`) and single IP addresses.
+  Ranges (`10.0.0.0/8`, `10.*`) and `<local>` are refused: not every tool
+  reads them (the AWS CLI does not), so the same address would go two ways.
+  A user name and password, when the proxy asks for them, go into the proxy's
+  address in `HTTPS_PROXY` and `HTTP_PROXY`, each byte other than a letter, a
+  digit and `-._~` written as `%XX`. Both hold printable ASCII alone (the AWS
+  CLI cannot send other characters to a proxy), and the password neither
+  begins nor ends with a space (mobile-auto would take it off). mobile-auto
+  gets the proxy in its settings (`browserstack.http_proxy`,
+  `browserstack.local`) and the user name and password in `SPARK_PROXY_USER`
+  and `SPARK_PROXY_PASSWORD`. The password is sealed for this Windows account
+  and never shown again: an empty box keeps it, Remove the saved password
+  forgets it, and a new address or user name leaves it behind, so it goes to
+  no proxy but the one it was saved for. It is replaced by `••••••` in what a
+  tool prints, in the record of what ran and in what a Test says; one shorter
+  than eight characters only where it comes with its user name, so that it
+  does not take the digits out of an issue key.
+
+The app's own requests to the Portal and its updates follow the system's
+proxy whatever is chosen, and so does the browser beside a conversation; app
+publishing's requests to GitHub follow the choice, as the GitHub connector's
+`gh` does. With the System proxy choice they skip the proxy for the
+exceptions in Windows' setting, as the tools do, which the app's requests to
+the Portal do not. The section's Test reaches an address (one of the member's
+connectors' is filled in) the way a tool would with the setting as the form
+has it, saved or not, trusting what the tools trust (this computer's
+authorities and the file below), and says how it went: reached, with the
+answer's status; the proxy asked for a sign-in (407); the proxy refused to
+open the way there (403 or another 4xx); the proxy could not be reached; the
+proxy could not reach the address (502, 503 or 504, or no answer); or a
+certificate the tools do not trust.
 
 **Certificates.** The AWS CLI and the sign-in helper `aws-auth` starts
 (`adfs-assume`) are Python programs that carry a list of certificate

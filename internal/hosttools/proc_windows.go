@@ -3,6 +3,7 @@
 package hosttools
 
 import (
+	"os"
 	"os/exec"
 	"sync"
 	"syscall"
@@ -17,6 +18,17 @@ import (
 type process struct {
 	cmd *exec.Cmd
 	job windows.Handle
+}
+
+// dupFile is a second handle to f's file or pipe, which stays open when f is
+// closed.
+func dupFile(f *os.File) (*os.File, error) {
+	var dup windows.Handle
+	self := windows.CurrentProcess()
+	if err := windows.DuplicateHandle(self, windows.Handle(f.Fd()), self, &dup, 0, false, windows.DUPLICATE_SAME_ACCESS); err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(dup), f.Name()), nil
 }
 
 // start runs cmd without a console window, in a job that ends with it. With
