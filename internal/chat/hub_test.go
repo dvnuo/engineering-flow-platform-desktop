@@ -676,6 +676,43 @@ func TestWorksWithoutLiveEvents(t *testing.T) {
 	}
 }
 
+// While the list of conversations gets no answer, the connection stays blind
+// and the reconcile loop looks again; a look that waits out its time does not
+// hold the loop up, which is all that follows a turn whose events lor does
+// not pass through.
+func TestATurnIsFollowedWhileTheListOfConversationsHangs(t *testing.T) {
+	f := setup(t, "MOCKLOR_HOLD_STREAM=1", "MOCKLOR_CURL_HANGS=GET /session")
+	f.hub.mu.Lock()
+	blind := f.hub.blind
+	f.hub.mu.Unlock()
+	if !blind {
+		t.Fatal("the list of conversations answered, so this shows nothing")
+	}
+	s, err := f.hub.CreateSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.hub.Send(s.ID, "hello", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	for done := false; !done; {
+		if time.Since(began) > 10*time.Second {
+			t.Fatalf("the turn was not followed to its end within 10s while the list of conversations got no answer")
+		}
+		time.Sleep(50 * time.Millisecond)
+		f.rec.mu.Lock()
+		for _, e := range f.rec.events {
+			done = done || idle(s.ID)(e.name, e.payload)
+		}
+		f.rec.mu.Unlock()
+	}
+	tr, _ := f.hub.Transcript(s.ID)
+	if len(tr.Messages) != 2 || tr.Busy {
+		t.Fatalf("transcript: busy=%v %+v", tr.Busy, tr.Messages)
+	}
+}
+
 // A conversation can be started with permission rules of its own. A server
 // that refuses them gives a plain conversation, and the caller is told.
 func TestConversationWithRules(t *testing.T) {
