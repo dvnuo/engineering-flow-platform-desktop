@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1069,7 +1070,8 @@ var offeredSkillPattern = regexp.MustCompile(`(?s)<skill>\s*<name>(.*?)</name>\s
 func offeredSkills(told string) []offeredSkill {
 	var list []offeredSkill
 	for _, m := range offeredSkillPattern.FindAllStringSubmatch(told, -1) {
-		list = append(list, offeredSkill{m[1], m[2], strings.TrimPrefix(m[3], "file://")})
+		// The location is written as HTML text: OpenCode's own is "&lt;built-in&gt;".
+		list = append(list, offeredSkill{m[1], m[2], strings.TrimPrefix(html.UnescapeString(m[3]), "file://")})
 	}
 	return list
 }
