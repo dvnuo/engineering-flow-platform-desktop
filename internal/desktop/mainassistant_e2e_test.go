@@ -24,7 +24,7 @@ const (
 	envModel    = "SPARK_E2E_MODEL"           // a real model, as OpenCode names it: provider/model
 	envConfig   = "SPARK_E2E_OPENCODE_CONFIG" // a JSON file laid over the servers' configuration
 	envAuth     = "SPARK_E2E_OPENCODE_AUTH"   // the auth.json of an OpenCode that is signed in to the model's provider
-	envKit      = "SPARK_E2E_KIT"             // a folder of instructions and skills for the main assistant, laid out as README says
+	envKit      = "SPARK_E2E_KIT"             // a folder of instructions and skills for the main assistant, laid out as docs/INSTRUCTIONS-AND-SKILLS.md says
 )
 
 // realApp is an app whose assistants run on a real OpenCode (mocklor's

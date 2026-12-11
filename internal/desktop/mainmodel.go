@@ -19,8 +19,8 @@ import (
 //
 // The name comes from the platform and is not worked out here. What
 // OpenCode lists says a model's price, family and date, and none of them
-// says which model is the larger one a platform means (the README's Its
-// model has what the list of OpenCode 1.19.6 would have had Spark pick), and
+// says which model is the larger one a platform means (docs/MAIN-ASSISTANT.md,
+// Its model, has what the list of OpenCode 1.19.6 would have had Spark pick), and
 // the list is a catalogue's: it does not say that the platform's account
 // may use a model.
 var MainModel = ""
