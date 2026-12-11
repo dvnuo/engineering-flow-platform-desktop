@@ -650,6 +650,7 @@ export const en: typeof hans = {
   connTest: 'Test',
   connTestAbout: 'Sign in from this computer, with the connector\'s tool and the saved settings, the way the assistant does.',
   connTesting: 'Testing…',
+  connTestCopy: 'Copy details',
   connTestOk: 'Works from this computer.',
   connTestOkAs: 'Works from this computer: signed in as {who}.',
   connTestAnonymous: 'Works from this computer, without signing in (as a visitor).',
@@ -833,6 +834,8 @@ export const en: typeof hans = {
   keyFind: 'Find in the open chat',
   helpUndoNote: '/undo takes back the last message and its reply and puts the text back in the box; where OpenCode kept a snapshot of the turn, its file changes are undone too. Until you send the next message, /redo brings it back.',
   helpLeftOut: 'The /models, /themes and /sessions of the OpenCode terminal are menus and lists here. /connect and /share are left out: models are set up by the platform, and /share would upload the chat to a public service.',
+  diagExport: 'Export diagnostics…',
+  diagSaved: 'Saved to {path}. You can send this file to the person helping you.',
 
   schedules: 'Scheduled',
   scheduleNew: 'New schedule',

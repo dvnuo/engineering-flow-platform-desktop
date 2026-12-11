@@ -47,6 +47,7 @@ type ConnectorResult struct {
 	Err       string `json:"err"`
 	Exit      int    `json:"exit"`
 	Truncated bool   `json:"truncated"` // it printed more than an app is given
+	logID     string // the log of a run that failed (runlog.go); "" for none
 }
 
 // capped keeps the first max bytes written to it and counts the rest.
@@ -125,9 +126,11 @@ func (m *Manager) RunConnector(ctx context.Context, run ConnectorRun) (Connector
 // captured runs a tool for an app: its output kept in memory and capped, and
 // stopped when the app gives up or the time is up. rec learns how it ended.
 func captured(ctx context.Context, launch Launch, tool string, args []string, dir, stdin string,
-	timeout time.Duration, limit int, rec *Record) (ConnectorResult, error) {
+	timeout time.Duration, limit int, rec *Record) (ran ConnectorResult, err error) {
 	out := &capped{max: limit}
 	errOut := &capped{max: limit}
+	// A run that fails leaves its whole output on this computer (runlog.go).
+	defer func() { ran.logID = launch.keepCaptured(tool, args, dir, rec, out, errOut) }()
 	cmd := exec.Command(launch.Path, args...)
 	cmd.Dir, cmd.Env = dir, launch.Env
 	cmd.Stdout, cmd.Stderr = out, errOut

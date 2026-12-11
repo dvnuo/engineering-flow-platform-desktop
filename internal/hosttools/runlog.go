@@ -1,0 +1,777 @@
+package hosttools
+
+// What a failed run of a connector's tool leaves on this computer. A run fails
+// when its exit code is not 0, or when its JSON envelope says ok:false. Its
+// whole output then goes into a file of its own, logs/runs/<id>.log in
+// Spark's data folder, after the facts of this computer that a sign-in or a
+// request depends on: the AWS region, the certificate authorities the tool
+// was given, the proxy, which adfs-assume and saml2aws the tool would start,
+// and the builds of Spark and of the tool. aws-auth writes its own full log
+// of a command that fails into the folder AWS_AUTH_LOG_DIR names; what it
+// wrote during the run is added at the end.
+//
+// The file stays on this computer. The member hands it to whoever helps them:
+// a connector card's Copy details copies one (RunLog), and Export
+// diagnostics in Settings → Help puts them all in a zip
+// (internal/desktop/diagnostics.go).
+//
+// No credential goes into the file. Every credential of the connector, and
+// the password of a proxy in the tool's environment, is taken out of the
+// whole text in each form a tool prints one in: as it is, URL-escaped and in
+// base64 (credentialForms). Of the environment, the file gives the value of
+// a few variables only, a proxy as scheme://host:port, and the names of the
+// rest.
+//
+// Writing the file never changes the run: whatever goes wrong with it, the
+// run ends as it would have, and there is no file.
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"engineering-flow-platform-spark/internal/version"
+)
+
+const (
+	runLogMax   = 2 << 20 // the most one run log holds
+	runLogsKept = 50      // the newest run logs that are kept
+	// CopyMax is the most of one run log that Copy details hands over.
+	CopyMax = 200 << 10
+	// awsAuthLogVar names the folder where aws-auth writes its own full log of
+	// each command that fails. It is not an EFP_ name: the tools read every
+	// EFP_ variable as their configuration.
+	awsAuthLogVar   = "AWS_AUTH_LOG_DIR"
+	awsAuthLogsKept = 50
+	// credentialMark stands where a credential was taken out.
+	credentialMark = "••••••"
+	// shortestCredential is the shortest value that is taken out: a shorter
+	// one would take letters out of every answer.
+	shortestCredential = 6
+	// envelopeLook is how much of a run's output is read to see whether a
+	// run that ended with 0 said ok:false: an envelope that says so is short.
+	envelopeLook = 64 << 10
+)
+
+var hongKong = time.FixedZone("HKT", 8*3600)
+
+// runLogName is the name of a run log's file, which is also its id: the time
+// in UTC to the millisecond, the tool, and six hex digits.
+var runLogName = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}\.[0-9]{3}Z-[A-Za-z0-9_-]{1,64}-[0-9a-f]{6}\.log$`)
+
+// runLogMu lets one run log be written, and the folder be pruned, at a time.
+var runLogMu sync.Mutex
+
+// runFacts is what Lookup knows of a tool's run that the log of a failed one
+// says besides what the run itself tells.
+type runFacts struct {
+	logs      string   // the folder of the run logs
+	connector string   // the connector's id
+	title     string   // and its name
+	build     string   // the build of the tool on this computer: the start of its checksum
+	offered   string   // the build the EFP Portal offers
+	secrets   []string // the connector's credentials, which never go into the file
+	authLogs  string   // aws-auth's own log folder; "" for another tool
+}
+
+// runLogsDir is the folder of the run logs.
+func (m *Manager) runLogsDir() string { return filepath.Join(m.DataDir, "logs", "runs") }
+
+// factsLocked notes on a launch what the log of a failed run of t says
+// (runlog.go), and points aws-auth at the folder of its own logs.
+func (m *Manager) factsLocked(c Connector, t Tool, launch *Launch) {
+	f := &runFacts{logs: m.runLogsDir(), connector: c.ID, title: c.Title, offered: t.version(),
+		build: buildOf(m.BinDir, t.Name, m.paths[t.Name])}
+	for _, value := range c.Secrets {
+		f.secrets = append(f.secrets, value)
+	}
+	if t.Name == awsAuthTool {
+		dir := m.dir("state", "aws-auth-logs")
+		if os.MkdirAll(dir, 0o700) == nil {
+			f.authLogs = dir
+			launch.Env = append(withoutVars(launch.Env, awsAuthLogVar), awsAuthLogVar+"="+dir)
+		}
+	}
+	launch.facts = f
+}
+
+// buildOf is the build of a tool's program on disk: the name of its folder
+// under the tool's own, the start of its checksum (install.go).
+func buildOf(bin, tool, program string) string {
+	if program == "" {
+		return ""
+	}
+	rel, err := filepath.Rel(filepath.Join(bin, tool), program)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	build, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
+	return build
+}
+
+// ToolBuilds names the build of each tool on this computer, for a summary of
+// it: the start of the tool's checksum, as its folder is named.
+func (m *Manager) ToolBuilds() map[string]string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	builds := map[string]string{}
+	for name, path := range m.paths {
+		if build := buildOf(m.BinDir, name, path); build != "" {
+			builds[name] = build
+		}
+	}
+	return builds
+}
+
+// HideCredentials takes every credential of the member's connectors out of
+// text, in each form a run log leaves out (credentialForms).
+func (m *Manager) HideCredentials(text string) string {
+	m.mu.Lock()
+	var values []string
+	if m.profile != nil {
+		for _, c := range m.profile.Connectors {
+			for _, value := range c.Secrets {
+				values = append(values, value)
+			}
+		}
+	}
+	m.mu.Unlock()
+	return hideForms(text, credentialForms(values))
+}
+
+// keptRun is one run as it ended.
+type keptRun struct {
+	agent, tool, path, dir, note string
+	args, env                    []string
+	started                      time.Time
+	exit                         int
+	out, err                     []byte
+	cut                          bool // the run kept only the start of what the tool printed
+}
+
+// keepCaptured keeps the log of a run of captured that failed, from the
+// output it kept in memory; it returns the log's id, "" for none.
+func (l Launch) keepCaptured(tool string, args []string, dir string, rec *Record, out, errOut *capped) string {
+	if l.facts == nil {
+		return ""
+	}
+	return l.facts.keep(keptRun{agent: rec.Agent, tool: tool, path: l.Path, dir: dir, note: rec.Note, args: args, env: l.Env,
+		started: rec.Time, exit: rec.Exit, out: out.buf.Bytes(), err: errOut.buf.Bytes(), cut: out.over || errOut.over})
+}
+
+// keepAnswer keeps the log of an agent's request that failed, from the answer
+// the runner wrote. It is read before the exit code is written: the sandbox
+// removes the request's folder once it has read that.
+func (l Launch) keepAnswer(req, tool string, args []string, dir string, rec *Record, exit int, note string) {
+	if l.facts == nil {
+		return
+	}
+	outPath, errPath := filepath.Join(req, "out"), filepath.Join(req, "err")
+	if exit == 0 {
+		// Most runs go well: the start of the answer says whether this one did.
+		out, _ := readHead(outPath, envelopeLook)
+		errOut, _ := readHead(errPath, envelopeLook)
+		if !failedRun(0, out, errOut) {
+			return
+		}
+	}
+	out, errOut := readEnds(outPath, runLogMax), readEnds(errPath, runLogMax)
+	l.facts.keep(keptRun{agent: rec.Agent, tool: tool, path: l.Path, dir: dir, note: note, args: args, env: l.Env,
+		started: rec.Time, exit: exit, out: out, err: errOut})
+}
+
+// failedRun says whether a run failed: its exit code is not 0, its JSON
+// envelope says ok:false, or aws-auth says AWS did not confirm a sign-in
+// (verified: false), which a card's Test shows as a failure too. Of an
+// output, only the start is read: an envelope that says ok:false is short.
+func failedRun(exit int, out, errOut []byte) bool {
+	if exit != 0 {
+		return true
+	}
+	env, ok := readEnvelope(string(out[:min(len(out), envelopeLook)]))
+	if !ok {
+		env, ok = readEnvelope(string(errOut[:min(len(errOut), envelopeLook)]))
+	}
+	return ok && (!env.OK || env.Data["verified"] == false)
+}
+
+// keep writes the log of a run that failed and returns its id; "" for a run
+// that went well, or a log that could not be written.
+func (f *runFacts) keep(run keptRun) (id string) {
+	if f == nil || !failedRun(run.exit, run.out, run.err) {
+		return ""
+	}
+	defer func() {
+		if recover() != nil {
+			id = ""
+		}
+	}()
+	text := f.text(run)
+	if f.authLogs != "" {
+		text += awsAuthLogs(f.authLogs, run.started)
+	}
+	forms := credentialForms(append(slices.Clone(f.secrets), proxyCredentials(run.env)...))
+	text = clipMiddle(hideForms(text, forms), runLogMax)
+	return writeRunLog(f.logs, run.tool, []byte(text))
+}
+
+// text is the log of a run: what ran, where and how it ended, the facts of
+// the environment, and everything the tool printed.
+func (f *runFacts) text(run keptRun) string {
+	var b strings.Builder
+	line := func(label, value string) { fmt.Fprintf(&b, "%-12s %s\n", label+":", value) }
+	b.WriteString("Spark: a connector's tool that failed\n\n")
+	line("Time", run.started.In(hongKong).Format("2006-01-02 15:04:05.000")+" Hong Kong (UTC+8)")
+	line("Spark", version.Number)
+	line("Tool build", f.buildText(run.tool))
+	line("OS", runtime.GOOS+"/"+runtime.GOARCH)
+	line("Assistant", run.agent)
+	line("Connector", f.connector+" ("+f.title+")")
+	line("Tool", run.path)
+	quoted := make([]string, len(run.args))
+	for i, a := range run.args {
+		quoted[i] = strconv.Quote(a)
+	}
+	line("Args", strings.Join(quoted, " "))
+	line("Folder", run.dir)
+	line("Exit code", strconv.Itoa(run.exit))
+	line("Duration", fmt.Sprintf("%.3f s", time.Since(run.started).Seconds()))
+	if run.note != "" {
+		line("Note", run.note)
+	}
+	b.WriteString("\n")
+	b.WriteString(environmentFacts(run.env))
+	printed := func(what string, data []byte) {
+		if len(data) == 0 {
+			fmt.Fprintf(&b, "\n--- %s: nothing ---\n", what)
+			return
+		}
+		fmt.Fprintf(&b, "\n--- %s (%d bytes) ---\n", what, len(data))
+		b.Write(data)
+		if data[len(data)-1] != '\n' {
+			b.WriteString("\n")
+		}
+		fmt.Fprintf(&b, "--- end of %s ---\n", strings.ToLower(what))
+	}
+	printed("Standard output", run.out)
+	printed("Standard error", run.err)
+	if run.cut {
+		b.WriteString("\nThe tool printed more than the run keeps: the output above is its start.\n")
+	}
+	return b.String()
+}
+
+// buildText says which build of the tool ran, next to the one the EFP Portal offers.
+func (f *runFacts) buildText(tool string) string {
+	switch {
+	case f.build == "":
+		return "not known"
+	case f.offered == "" || f.build == f.offered:
+		return tool + " " + f.build + ", the build the EFP Portal offers"
+	}
+	return tool + " " + f.build + "; the EFP Portal offers " + f.offered
+}
+
+// environmentFacts says what a tool's environment held: the values a sign-in
+// or a request depends on, a proxy without its user name and password, the
+// programs aws-auth starts as the tool's PATH finds them, and the names of
+// the other variables, without their values.
+func environmentFacts(env []string) string {
+	key := func(name string) string {
+		if runtime.GOOS == "windows" {
+			return strings.ToUpper(name) // Windows reads a variable's name in any case
+		}
+		return name
+	}
+	values := map[string]string{}
+	var names []string
+	for _, pair := range env {
+		name, value, ok := strings.Cut(pair, "=")
+		if !ok || name == "" {
+			continue
+		}
+		if _, seen := values[key(name)]; !seen {
+			names = append(names, name)
+		}
+		values[key(name)] = value // the last one counts, as for the process
+	}
+	sort.Slice(names, func(i, j int) bool { return strings.ToUpper(names[i]) < strings.ToUpper(names[j]) })
+
+	var b strings.Builder
+	b.WriteString("Environment (values of these only):\n")
+	// A name in another case is the same variable on Windows and another one
+	// elsewhere, where the tools read both: each that is set is shown.
+	given := map[string]func(string) string{
+		"AWS_DEFAULT_REGION": func(v string) string { return v },
+		"AWS_REGION":         func(v string) string { return v },
+		"AWS_CA_BUNDLE":      fileFacts,
+		"HTTPS_PROXY":        proxyShown,
+		"HTTP_PROXY":         proxyShown,
+		"ALL_PROXY":          proxyShown,
+		"NO_PROXY":           noProxyShown,
+	}
+	for _, want := range []string{"AWS_DEFAULT_REGION", "AWS_REGION", "AWS_CA_BUNDLE", "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY"} {
+		set := false
+		for _, name := range names {
+			if strings.ToUpper(name) == want {
+				set = true
+				fmt.Fprintf(&b, "  %s=%s\n", name, given[want](values[key(name)]))
+			}
+		}
+		if !set && want != "ALL_PROXY" {
+			fmt.Fprintf(&b, "  %s is not set\n", want)
+		}
+	}
+	var others []string
+	for _, name := range names {
+		if given[strings.ToUpper(name)] == nil {
+			others = append(others, name)
+		}
+	}
+	for _, program := range []string{"adfs-assume", "saml2aws"} {
+		if found := findOnPath(program, values[key("PATH")], values[key("PATHEXT")]); found != "" {
+			fmt.Fprintf(&b, "  %s on the tool's PATH: %s\n", program, found)
+		} else {
+			fmt.Fprintf(&b, "  %s on the tool's PATH: not found\n", program)
+		}
+	}
+	b.WriteString("Other variables (names only):\n")
+	b.WriteString(wrapped(others, "  ", 100))
+	return b.String()
+}
+
+// fileFacts says where a file is, how large it is and what its checksum is.
+func fileFacts(path string) string {
+	file, err := os.Open(path)
+	if err != nil {
+		return path + " (cannot be read: " + reasonOf(err) + ")"
+	}
+	defer file.Close()
+	sum := sha256.New()
+	size, err := io.Copy(sum, file)
+	if err != nil {
+		return path + " (cannot be read: " + reasonOf(err) + ")"
+	}
+	return fmt.Sprintf("%s (%d bytes, sha256 %x)", path, size, sum.Sum(nil))
+}
+
+// reasonOf is why a file could not be read, without the path, which is said already.
+func reasonOf(err error) string {
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		return pathErr.Err.Error()
+	}
+	return err.Error()
+}
+
+// proxyShown is a proxy's address as scheme://host:port: never its user name
+// or password.
+func proxyShown(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "(empty)"
+	}
+	if u, err := url.Parse(value); err == nil && u.Scheme != "" && u.Host != "" {
+		return u.Scheme + "://" + u.Host
+	}
+	// Without a scheme, which the tools read as http://.
+	if u, err := url.Parse("http://" + value); err == nil && u.Host != "" {
+		return u.Host + " (no scheme)"
+	}
+	return "(set, but not an address)"
+}
+
+// noProxyShown is the list of addresses reached directly, without anything
+// in one of them that could be a user name or password.
+func noProxyShown(value string) string {
+	var hosts []string
+	for _, entry := range strings.Split(value, ",") {
+		entry = strings.TrimSpace(entry)
+		if i := strings.LastIndex(entry, "@"); i >= 0 {
+			entry = entry[i+1:]
+		}
+		if entry != "" {
+			hosts = append(hosts, entry)
+		}
+	}
+	return strings.Join(hosts, ",")
+}
+
+// proxyCredentials are the user names and passwords of the proxies in a
+// tool's environment, together, and the passwords alone: what a tool that
+// prints its environment or a verbose request would show.
+func proxyCredentials(env []string) []string {
+	var values []string
+	for _, pair := range env {
+		name, value, ok := strings.Cut(pair, "=")
+		if !ok {
+			continue
+		}
+		switch strings.ToUpper(name) {
+		case "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY":
+		default:
+			continue
+		}
+		u, err := url.Parse(strings.TrimSpace(value))
+		if (err != nil || u.Host == "") && !strings.Contains(value, "://") {
+			u, err = url.Parse("http://" + strings.TrimSpace(value))
+		}
+		if err != nil || u.User == nil {
+			continue
+		}
+		password, has := u.User.Password()
+		if !has || password == "" {
+			continue
+		}
+		user := u.User.Username()
+		values = append(values, password, user+":"+password, u.User.String())
+	}
+	return values
+}
+
+// findOnPath is the program of that name the tool would start: the first one
+// in the folders of its PATH, with the endings of PATHEXT on Windows.
+func findOnPath(name, path, pathext string) string {
+	endings := []string{""}
+	if runtime.GOOS == "windows" {
+		if pathext == "" {
+			pathext = ".COM;.EXE;.BAT;.CMD"
+		}
+		endings = nil
+		for _, e := range strings.Split(pathext, ";") {
+			if e = strings.TrimSpace(e); e != "" {
+				endings = append(endings, strings.ToLower(e))
+			}
+		}
+	}
+	for _, dir := range filepath.SplitList(path) {
+		if dir == "" {
+			continue
+		}
+		for _, ending := range endings {
+			candidate := filepath.Join(dir, name+ending)
+			info, err := os.Stat(candidate)
+			if err != nil || !info.Mode().IsRegular() {
+				continue
+			}
+			if runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0 {
+				continue
+			}
+			return candidate
+		}
+	}
+	return ""
+}
+
+// wrapped lists names separated by commas, in lines of about width characters.
+func wrapped(names []string, indent string, width int) string {
+	if len(names) == 0 {
+		return indent + "(none)\n"
+	}
+	var b strings.Builder
+	line := indent
+	for i, name := range names {
+		item := name
+		if i < len(names)-1 {
+			item += ","
+		}
+		if len(line) > len(indent) && len(line)+1+len(item) > width {
+			b.WriteString(line + "\n")
+			line = indent
+		}
+		if len(line) > len(indent) {
+			line += " "
+		}
+		line += item
+	}
+	b.WriteString(line + "\n")
+	return b.String()
+}
+
+// awsAuthLogs is what aws-auth wrote into its own log folder since the run
+// began: its full log of each command that failed. A tools package from
+// before it writes nothing there, and there is nothing to add. The folder
+// keeps the newest awsAuthLogsKept files.
+func awsAuthLogs(dir string, started time.Time) string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	// A file system keeps times coarser than the clock: a second's grace.
+	since := started.Add(-time.Second)
+	type logFile struct {
+		name string
+		size int64
+		time time.Time
+	}
+	var all, found []logFile
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		file := logFile{name: e.Name(), size: info.Size(), time: info.ModTime()}
+		all = append(all, file)
+		if !file.time.Before(since) {
+			found = append(found, file)
+		}
+	}
+	sort.Slice(found, func(i, j int) bool { return found[i].name < found[j].name })
+	var b strings.Builder
+	for _, file := range found {
+		data, err := readHead(filepath.Join(dir, file.name), runLogMax)
+		if err != nil {
+			continue
+		}
+		fmt.Fprintf(&b, "\n--- aws-auth's own log: %s (%d bytes) ---\n", file.name, file.size)
+		b.Write(data)
+		if len(data) > 0 && data[len(data)-1] != '\n' {
+			b.WriteString("\n")
+		}
+		if int64(len(data)) < file.size {
+			fmt.Fprintf(&b, "[... the last %d bytes of this file are left out ...]\n", file.size-int64(len(data)))
+		}
+		fmt.Fprintf(&b, "--- end of %s ---\n", file.name)
+	}
+	if len(all) > awsAuthLogsKept {
+		sort.Slice(all, func(i, j int) bool { return all[i].time.After(all[j].time) })
+		for _, old := range all[awsAuthLogsKept:] {
+			_ = os.Remove(filepath.Join(dir, old.name))
+		}
+	}
+	return b.String()
+}
+
+// readHead reads at most n bytes from the start of a file.
+func readHead(path string, n int) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return io.ReadAll(io.LimitReader(file, int64(n)))
+}
+
+// credentialForms are the ways the given credentials show in what a tool
+// prints, longest first: each value of shortestCredential bytes or more as it
+// is, URL-escaped, and in base64. Base64 is written for the value alone and
+// for the value inside a longer text, such as a Basic sign-in of
+// user:token, at each of the three places a value can start in it.
+func credentialForms(values []string) []string {
+	var forms []string
+	add := func(form string) {
+		if len(form) >= shortestCredential && !slices.Contains(forms, form) {
+			forms = append(forms, form)
+		}
+	}
+	for _, value := range values {
+		if len(value) < shortestCredential {
+			continue
+		}
+		add(value)
+		add(url.QueryEscape(value))
+		add(strings.ReplaceAll(url.QueryEscape(value), "+", "%20"))
+		add(url.PathEscape(value))
+		add(percentEvery(value))
+		for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding, base64.RawStdEncoding, base64.RawURLEncoding} {
+			add(enc.EncodeToString([]byte(value)))
+		}
+		for _, enc := range []*base64.Encoding{base64.RawStdEncoding, base64.RawURLEncoding} {
+			for shift := 0; shift < 3; shift++ {
+				if inside := base64Inside(enc, value, shift); len(inside) >= 8 {
+					add(inside)
+				}
+			}
+		}
+	}
+	slices.SortStableFunc(forms, func(a, b string) int { return len(b) - len(a) })
+	return forms
+}
+
+// percentEvery writes every byte but a letter, a digit and -._~ as %XX.
+func percentEvery(s string) string {
+	const hexDigits = "0123456789ABCDEF"
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '-' || c == '.' || c == '_' || c == '~' {
+			b.WriteByte(c)
+			continue
+		}
+		b.WriteByte('%')
+		b.WriteByte(hexDigits[c>>4])
+		b.WriteByte(hexDigits[c&15])
+	}
+	return b.String()
+}
+
+// base64Inside is the part of a value's base64 that is the same wherever in
+// a longer text the value starts, shift bytes after a multiple of three: the
+// characters that hold a bit of the bytes around it are left out.
+func base64Inside(enc *base64.Encoding, value string, shift int) string {
+	encoded := enc.EncodeToString(append(make([]byte, shift), value...))
+	// The bits of the bytes before the value end in the first characters.
+	skip := []int{0, 2, 3}[shift]
+	end := len(encoded)
+	if (shift+len(value))%3 != 0 {
+		end-- // and the last character holds bits of the byte after it
+	}
+	if skip >= end {
+		return ""
+	}
+	return encoded[skip:end]
+}
+
+// hideForms is text with every one of forms put out of sight.
+func hideForms(text string, forms []string) string {
+	for _, form := range forms {
+		if strings.Contains(text, form) {
+			text = strings.ReplaceAll(text, form, credentialMark)
+		}
+	}
+	return text
+}
+
+// clipMiddle keeps the start and the end of a text longer than max bytes,
+// with a line between them that says how much was cut.
+func clipMiddle(text string, max int) string {
+	if len(text) <= max {
+		return text
+	}
+	room := max - len(cutNote) - 20
+	head := room / 2
+	for head > 0 && !utf8.RuneStart(text[head]) {
+		head--
+	}
+	start := len(text) - (room - room/2)
+	for start < len(text) && !utf8.RuneStart(text[start]) {
+		start++
+	}
+	return text[:head] + fmt.Sprintf(cutNote, start-head) + text[start:]
+}
+
+// cutNote stands where the middle of a text was cut out.
+const cutNote = "\n\n[... %d bytes cut here: the start and the end are kept ...]\n\n"
+
+// readEnds reads a file whole when it is max bytes or less, and otherwise
+// its start and its end, max bytes in all, with a note of what was cut:
+// what a tool printed may be far more than a log keeps.
+func readEnds(path string, max int) []byte {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || info.Size() <= int64(max) {
+		data, _ := io.ReadAll(io.LimitReader(file, int64(max)))
+		return data
+	}
+	head := make([]byte, max/2)
+	n, _ := io.ReadFull(file, head)
+	tail := make([]byte, max-max/2)
+	k, _ := file.ReadAt(tail, info.Size()-int64(len(tail)))
+	cut := fmt.Sprintf(cutNote, info.Size()-int64(n)-int64(k))
+	return slices.Concat(head[:n], []byte(cut), tail[:k])
+}
+
+// writeRunLog writes one run log, readable by the member alone, and keeps the
+// newest runLogsKept; it returns the log's id, "" when it could not be written.
+func writeRunLog(dir, tool string, data []byte) string {
+	runLogMu.Lock()
+	defer runLogMu.Unlock()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return ""
+	}
+	_ = os.Chmod(dir, 0o700)
+	if !safeName(tool) {
+		tool = "tool"
+	}
+	var random [3]byte
+	_, _ = rand.Read(random[:])
+	id := time.Now().UTC().Format("20060102T150405.000Z") + "-" + tool + "-" + hex.EncodeToString(random[:]) + ".log"
+	path := filepath.Join(dir, id)
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return ""
+	}
+	_, werr := file.Write(data)
+	if cerr := file.Close(); werr != nil || cerr != nil {
+		_ = os.Remove(path)
+		return ""
+	}
+	pruneRunLogs(dir, runLogsKept)
+	return id
+}
+
+// pruneRunLogs removes all but the newest keep run logs. Their names start
+// with the time, so the newest sort last. Any other file is left alone.
+func pruneRunLogs(dir string, keep int) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	var logs []string
+	for _, e := range entries {
+		if e.Type().IsRegular() && runLogName.MatchString(e.Name()) {
+			logs = append(logs, e.Name())
+		}
+	}
+	if len(logs) <= keep {
+		return
+	}
+	sort.Strings(logs)
+	for _, name := range logs[:len(logs)-keep] {
+		_ = os.Remove(filepath.Join(dir, name))
+	}
+}
+
+// runLogPath is the file of the run log of that id: a file of the run logs'
+// folder alone, never one elsewhere.
+func runLogPath(dir, id string) (string, error) {
+	if !runLogName.MatchString(id) || filepath.Base(id) != id || filepath.IsAbs(id) {
+		return "", errors.New("that is not the log of a run")
+	}
+	path := filepath.Join(dir, id)
+	if filepath.Dir(path) != filepath.Clean(dir) {
+		return "", errors.New("that is not the log of a run")
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", errors.New("the log of that run is no longer on this computer: Spark keeps the newest 50")
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("that is not the log of a run")
+	}
+	return path, nil
+}
+
+// RunLog is the text of the log of a failed run, by its id, as Copy details
+// hands it over: CopyMax bytes at most, its start and its end.
+func (m *Manager) RunLog(id string) (string, error) {
+	path, err := runLogPath(m.runLogsDir(), id)
+	if err != nil {
+		return "", err
+	}
+	data, err := readHead(path, runLogMax+(64<<10))
+	if err != nil {
+		return "", err
+	}
+	return clipMiddle(string(data), CopyMax), nil
+}

@@ -66,6 +66,8 @@ export interface ConnectorBody {
 /** How a test on this computer ended: of one card, or of a connector that is one sign-in. */
 export interface CardTest {
   ok: boolean;
+  /** Names the log of a test that failed, which RunLog reads for Copy details; absent when none was kept. */
+  logId?: string;
   /** Whom the instance took the member for, when it says. */
   who?: string;
   /** It answered, but as to a visitor who did not sign in. */

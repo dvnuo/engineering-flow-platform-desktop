@@ -207,6 +207,10 @@ export interface Api {
   CopyText(text: string): Promise<void>;
   /** Puts a PNG picture the page drew (in base64) on the clipboard, where the page's engine does not let the page do so. */
   CopyPicture(data: string): Promise<void>;
+  /** The log of a connector's run that failed, by the id its card's Test gave: its start and its end, about 200 KB at most. */
+  RunLog(id: string): Promise<string>;
+  /** Asks where to save Spark's logs and a summary as a zip, and saves them: where the file is, empty when the member cancelled. */
+  ExportDiagnostics(): Promise<string>;
   /** Where a file or a folder of the project folder is on this computer. */
   LocalPath(agent: string, path: string): Promise<string>;
   /** A picture of the project folder as a data: address, an SVG picture too: the page draws it as a PNG for the clipboard. */

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -49,6 +50,7 @@ func awsAuth(args []string, has func(...string) bool, say func(any) int, fail fu
 		for _, a := range demoAccounts {
 			if want == a["name"] || want == a["account_id"] {
 				if os.Getenv(AWSPasswordEnv) == "rejected" {
+					authLog(args, rejectedSignIn(a["profile"].(string), a["account_id"].(string)))
 					return fail("auth_failed", "Error: Invalid username or password"), true
 				}
 				id := a["account_id"].(string)
@@ -83,6 +85,42 @@ func awsAuth(args []string, has func(...string) bool, say func(any) int, fail fu
 			"expires_at": time.Now().Add(15 * time.Minute).UTC().Format(time.RFC3339)}), true
 	}
 	return 0, false
+}
+
+// AuthLogVar names the folder where aws-auth writes its own full log of each
+// command that fails: Spark sets it, and adds what is written there to the
+// log of the run (internal/hosttools/runlog.go).
+const AuthLogVar = "AWS_AUTH_LOG_DIR"
+
+// authLog writes aws-auth's own log of a command that failed, as aws-auth
+// does: the whole of what the sign-in said, of which the envelope keeps the
+// first 1000 characters.
+func authLog(args []string, said string) {
+	dir := os.Getenv(AuthLogVar)
+	if dir == "" {
+		return
+	}
+	text := "aws-auth " + strings.Join(args, " ") + "\n" + said
+	name := time.Now().UTC().Format("20060102T150405.000000000Z") + "-login.log"
+	_ = os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600)
+}
+
+// rejectedSignIn is what adfs-assume says, in the demo, of a sign-in the
+// company's directory rejected: longer than the envelope keeps.
+func rejectedSignIn(profile, account string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "adfs-assume --profile %s --account %s --region ap-east-1\n", profile, account)
+	b.WriteString("[demo] Opening https://sts.demo.example/adfs/ls/IdpInitiatedSignOn.aspx?loginToRp=urn:amazon:webservices\n")
+	b.WriteString("[demo] The sign-in page answered 200 with a form: posting the user name and the password\n")
+	for i := 1; i <= 12; i++ {
+		fmt.Fprintf(&b, "[demo] Step %02d of the directory's answer: no SAML assertion yet, the form asks again\n", i)
+	}
+	b.WriteString("Traceback (most recent call last):\n")
+	b.WriteString("  File \"adfs_assume/cli.py\", line 214, in main\n")
+	b.WriteString("  File \"adfs_assume/saml.py\", line 88, in assertion\n")
+	b.WriteString("adfs_assume.errors.SignInRejected: the directory said: Invalid username or password\n")
+	b.WriteString("Error: Invalid username or password\n")
+	return b.String()
 }
 
 // awsWords are the service and the command of an AWS command line: the first

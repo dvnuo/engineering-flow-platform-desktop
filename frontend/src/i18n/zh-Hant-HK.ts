@@ -652,6 +652,7 @@ export const hant: typeof hans = {
   connTest: '測試',
   connTestAbout: '在這部電腦上用連接器的工具和已儲存的設定登入，和助手使用它的方式一樣。',
   connTesting: '正在測試…',
+  connTestCopy: '複製詳情',
   connTestOk: '在這部電腦上可用。',
   connTestOkAs: '在這部電腦上可用：已登入為 {who}。',
   connTestAnonymous: '在這部電腦上可用，但沒有登入（以訪客身份）。',
@@ -835,6 +836,8 @@ export const hant: typeof hans = {
   keyFind: '在目前對話中尋找',
   helpUndoNote: '/undo 會復原最後一則訊息和它的回覆，並把文字放回輸入框；OpenCode 為這一輪留有快照時，檔案的改動也會一併還原。傳送下一則訊息之前可以用 /redo 重做。',
   helpLeftOut: '/models、/themes、/sessions 在這裏是介面上的選單和清單。/connect 和 /share 沒有提供：模型由平台統一設定，/share 會把對話上載到公開服務。',
+  diagExport: '匯出診斷資料…',
+  diagSaved: '已儲存到 {path}。可以把這個檔案傳給協助你的人。',
 
   schedules: '定時對話',
   scheduleNew: '新增定時對話',

@@ -834,6 +834,10 @@ button.session-group:hover { color: var(--text); }
 .close-ask .check input { margin: 0; }
 .close-ask .check small { color: var(--faint); font-size: 12px; }
 .foot-note { display: inline-flex; align-items: center; gap: 8px; color: var(--faint); font-size: 12px; }
+/* Export diagnostics in Help: where the zip went may be a long path. */
+.foot-note.diagnostics { min-width: 0; }
+.diag-note { min-width: 0; line-height: 1.45; overflow-wrap: anywhere; color: var(--muted); }
+.diag-note.bad { color: var(--bad); }
 .lead { color: var(--muted); margin-bottom: 12px; line-height: 1.55; }
 
 .field { display: block; margin-bottom: 12px; }
@@ -901,6 +905,7 @@ button.session-group:hover { color: var(--text); }
 .conn-test-result.ok { color: var(--ok); }
 .conn-test-result.bad { color: var(--bad); }
 .conn-test-result small { display: block; margin-top: 2px; color: var(--faint); font-size: 12px; }
+.conn-test-details .link-btn { padding: 0; color: var(--muted); }
 .conn-choices { display: flex; flex-wrap: wrap; gap: 6px; }
 .conn-choice { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 999px; font-size: 12.5px; cursor: pointer; }
 .conn-choice.on { border-color: var(--focus); background: var(--accent-soft); }

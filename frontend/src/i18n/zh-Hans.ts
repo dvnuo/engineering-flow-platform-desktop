@@ -650,6 +650,7 @@ export const hans = {
   connTest: '测试',
   connTestAbout: '在这台电脑上用连接器的工具和已保存的设置登录，和助手使用它的方式一样。',
   connTesting: '正在测试…',
+  connTestCopy: '复制详情',
   connTestOk: '在这台电脑上可用。',
   connTestOkAs: '在这台电脑上可用：已登录为 {who}。',
   connTestAnonymous: '在这台电脑上可用，但没有登录（以访客身份）。',
@@ -833,6 +834,8 @@ export const hans = {
   keyFind: '在当前对话中查找',
   helpUndoNote: '/undo 撤销最后一条消息和它的回复，并把文字放回输入框；OpenCode 为这一轮留有快照时，文件改动也一并还原。发出下一条消息之前可以用 /redo 恢复。',
   helpLeftOut: '/models、/themes、/sessions 在这里是界面上的菜单和列表。/connect 和 /share 没有提供：模型由平台统一配置，/share 会把对话上传到公开服务。',
+  diagExport: '导出诊断信息…',
+  diagSaved: '已保存到 {path}。可以把这个文件发给协助你的人。',
 
   // Scheduled conversations.
   schedules: '定时对话',

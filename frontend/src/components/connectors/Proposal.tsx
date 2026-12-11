@@ -8,6 +8,7 @@ import { api, errorText, type CardTest, type ConnectorProposal } from '../../api
 import { chatOf, declineProposal, openConnector, savedShown, saveProposal, setView, useStore, useT } from '../../store';
 import { IconAlert, IconPlug } from '../../icons';
 import { Spinner } from '../Common';
+import { CopyDetails } from './ConnectorForm';
 
 /** The changes proposed in this conversation: the ones that wait, and the ones the member saved since its last message. */
 export function useConnectorProposals(agent: string, session: string): ConnectorProposal[] {
@@ -84,7 +85,9 @@ export function ConnectorNote({ proposal: p }: { proposal: ConnectorProposal }) 
         </span>
       )}
       {r && !r.ok && (
-        <span className="conn-test-result bad selectable" data-test-result="failed">{r.message}{r.hint && <small>{r.hint}</small>}</span>
+        <span className="conn-test-result bad selectable" data-test-result="failed">
+          {r.message}{r.hint && <small>{r.hint}</small>}{r.logId && <CopyDetails logId={r.logId} />}
+        </span>
       )}
       {/* The connectors' pages are in the main window. */}
       {!single && (

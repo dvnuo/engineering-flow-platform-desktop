@@ -22,7 +22,7 @@
 
 import type {
   AgentChoice, AgentView, Api, AppCard, AppDraft, AppList, AppOpening, AppRelease, AppTask, AppVisibility, Attachment,
-  ConnectorForm, ConnectorProposal, Environment, Errand, ErrandMark, FormField, FormItem, FormRows, FormValue, MainView, ManagedApp, ManagedView, McpServer, Message, Note, Part,
+  CardTest, ConnectorForm, ConnectorProposal, Environment, Errand, ErrandMark, FormField, FormItem, FormRows, FormValue, MainView, ManagedApp, ManagedView, McpServer, Message, Note, Part,
   Permission, Published, PublishReady, PublishStep, QuestionRequest, SearchHit, SearchResult, Session,
   Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState, WindowTarget,
 } from '../api';
@@ -33,6 +33,7 @@ import { demoBrowser } from './browser';
 import { demoMobile } from './mobile';
 import { demoSchedules, proposeInDemo, scheduledCall } from './schedules';
 import { emit, handlers, id, lorAt, none, query, sleep, type Handler } from './core';
+import { demoDiagnostics, withLog } from './diagnostics';
 import { mockForms } from './forms';
 import { splitPastes } from '../pastedText';
 import { splitQuotes } from '../quotes';
@@ -1152,6 +1153,35 @@ function putUpdate(patch: Partial<UpdateState>) {
   emit('update:state', update);
 }
 
+/** A card's Test in the stand-in, as the connector's tool answers it. */
+async function testInDemo(id: string, instance: string): Promise<CardTest> {
+  await sleep(900);
+  const row = toolRows.find((c) => c.id === id);
+  if (!row?.test || !mockForms[id]) throw `Spark has no test for ${id}`;
+  if (row.state !== 'ready') throw `${id} is switched off. The member can switch the ${row.title} connector on in Spark, under Connectors`;
+  // The tool reads the saved cards, the switched-off ones left out, as the Portal hands them over.
+  const f = mockForms[id];
+  if (row.test === 'whole') {
+    if (instance) throw `${id} is tested as a whole: it has no cards`;
+    const password = Object.entries(f.own.values).find(([name]) => /password|token|key/.test(name))?.[1];
+    return String(password ?? '').trim() ? { ok: true } : { ok: false, message: `${row.title} needs its credentials.`, hint: 'Set them above and save.' };
+  }
+  if (id === 'aws') {
+    // As aws-auth: it signs in to the account, and AWS says which role that is.
+    const account = (f.own.rows.aws_accounts ?? []).find((c) => c.values.enabled !== false && String(c.values.name ?? '').trim() === instance.trim());
+    if (!account) return { ok: false, message: `No AWS account is named ${instance}.`, hint: 'Run aws-auth account list --json.' };
+    if (!/^\d{12}$/.test(String(account.values.account_id ?? ''))) return { ok: false, message: 'The sign-in page offered no role for this account.', hint: 'Check the account id and the role on this card.' };
+    return { ok: true, who: `arn:aws:sts::${account.values.account_id}:assumed-role/${account.values.role || 'ADFS-ReadOnly'}/demo.member` };
+  }
+  const card = ((f.mode === 'system' ? f.group : f.own).rows[id] ?? [])
+    .find((c) => c.values.enabled !== false && String(c.values.url ?? '').trim() && String(c.values.name ?? '').trim() === instance.trim());
+  if (!card) return { ok: false, message: `No ${id} instance is named ${instance}.`, hint: `Run ${id} auth list --json to see the instances.` };
+  if (/fail/i.test(String(card.values.url)) || !String(card.values.token ?? '').trim()) {
+    return { ok: false, message: `${row.title} answered 401 Unauthorized: the credentials were refused.`, hint: 'Check the API token and the email on this card.' };
+  }
+  return { ok: true, who: 'Demo Member' };
+}
+
 const mock: Api = {
   async Environment() {
     const boot = query.get('boot');
@@ -1281,31 +1311,12 @@ const mock: Api = {
     emit('connectors:proposals', proposals);
   },
   async TestConnectorCard(id, instance) {
-    await sleep(900);
+    // A test that failed has a log, which Copy details copies (diagnostics.ts).
     const row = toolRows.find((c) => c.id === id);
-    if (!row?.test || !mockForms[id]) throw `Spark has no test for ${id}`;
-    if (row.state !== 'ready') throw `${id} is switched off. The member can switch the ${row.title} connector on in Spark, under Connectors`;
-    // The tool reads the saved cards, the switched-off ones left out, as the Portal hands them over.
-    const f = mockForms[id];
-    if (row.test === 'whole') {
-      if (instance) throw `${id} is tested as a whole: it has no cards`;
-      const password = Object.entries(f.own.values).find(([name]) => /password|token|key/.test(name))?.[1];
-      return String(password ?? '').trim() ? { ok: true } : { ok: false, message: `${row.title} needs its credentials.`, hint: 'Set them above and save.' };
-    }
-    if (id === 'aws') {
-      // As aws-auth: it signs in to the account, and AWS says which role that is.
-      const account = (f.own.rows.aws_accounts ?? []).find((c) => c.values.enabled !== false && String(c.values.name ?? '').trim() === instance.trim());
-      if (!account) return { ok: false, message: `No AWS account is named ${instance}.`, hint: 'Run aws-auth account list --json.' };
-      if (!/^\d{12}$/.test(String(account.values.account_id ?? ''))) return { ok: false, message: 'The sign-in page offered no role for this account.', hint: 'Check the account id and the role on this card.' };
-      return { ok: true, who: `arn:aws:sts::${account.values.account_id}:assumed-role/${account.values.role || 'ADFS-ReadOnly'}/demo.member` };
-    }
-    const card = ((f.mode === 'system' ? f.group : f.own).rows[id] ?? [])
-      .find((c) => c.values.enabled !== false && String(c.values.url ?? '').trim() && String(c.values.name ?? '').trim() === instance.trim());
-    if (!card) return { ok: false, message: `No ${id} instance is named ${instance}.`, hint: `Run ${id} auth list --json to see the instances.` };
-    if (/fail/i.test(String(card.values.url)) || !String(card.values.token ?? '').trim()) {
-      return { ok: false, message: `${row.title} answered 401 Unauthorized: the credentials were refused.`, hint: 'Check the API token and the email on this card.' };
-    }
-    return { ok: true, who: 'Demo Member' };
+    const tool = id === 'aws' ? 'aws-auth' : row?.tools[0]?.name ?? id;
+    const args = row?.test === 'whole' ? ['--json', 'auth', 'test']
+      : id === 'aws' ? ['login', `--account=${instance}`, '--json'] : [`--instance=${instance}`, '--json', 'auth', 'test'];
+    return withLog(id, row?.title ?? id, tool, args, await testInDemo(id, instance));
   },
   async SaveSettings(s) {
     if (s.lorPath && !/(\.exe|\/lor)$/i.test(s.lorPath)) throw `${s.lorPath} is not a file`;
@@ -1875,6 +1886,7 @@ const mock: Api = {
     return demoFolder(path);
   },
   ...demoTerminals(emit),
+  ...demoDiagnostics(),
   async OpenExternal(url) { window.open(url, '_blank', 'noreferrer'); },
   // A window of one conversation is a browser tab here, with a demo of its
   // own: it finds the conversation by its title.

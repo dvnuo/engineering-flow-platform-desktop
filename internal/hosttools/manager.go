@@ -762,6 +762,7 @@ func (m *Manager) Lookup(tool string) (Launch, error) {
 				return Launch{}, fmt.Errorf("%s is not on this PC yet. The member can switch the %s connector off and on in Spark to fetch it", tool, c.Title)
 			}
 			launch := Launch{Path: m.paths[tool], Env: m.environmentLocked(c, t)}
+			m.factsLocked(c, t, &launch) // for the log of a run that fails (runlog.go)
 			switch tool {
 			case ghTool:
 				if err := m.ghLocked(c, &launch); err != nil {
