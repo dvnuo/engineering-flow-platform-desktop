@@ -144,8 +144,20 @@ from the first try that failed until the model answers, between two tries
 too, and "works on it" after; the errand ends as done; an assistant that is
 not connected has no retry; what OpenCode reports is cut to a line; a next
 try two days off is told with its time and is the member's to hear of); the
-errands a Spark that ended left, and those of an assistant
-removed or of a main assistant that no longer is one; and that nothing
+errands a Spark that ended left (one being sent fails; one under way has its
+assistant started once and ends as its turn did: done, cut off, or failed
+because the assistant did not start; one whose assistant the member stops
+while it is started for it stays under way, and is done once the assistant
+runs; one of a main assistant that no longer is one starts nothing); an
+errand cut off with its assistant, in the middle of a request or between
+two, also after a tool that failed by itself (failed, with what was written
+by then); one whose conversation the sandbox does not give (read again
+after longer waits each time, then failed; `MOCKLOR_CURL_FAILS` makes the
+stand-in's reads of an address that holds its text time out); one whose turn ended before its
+assistant stopped (done); and those of an assistant removed or of a main
+assistant that no longer is one; what to do given both as an argument and on
+standard input (refused, nothing sent; a blank argument counts as none); and
+that nothing
 makes a second conversation with the main assistant. The notes
 (`internal/desktop/memory_test.go`): kept, listed, forgotten and changed
 through `efp memory` and from the page, written into the main assistant's
@@ -231,7 +243,12 @@ could not see which turns run taken for the member's, every command
 refused while another conversation is in a turn, a command taken for the
 main conversation's whatever another conversation runs, the check that a
 turn runs in the main conversation left out, and the refusal's old words.
-What an errand is allowed
+How a conversation stands after its server ended
+(`internal/chat/cutoff_test.go`): a reply cut off in the middle, or between
+two of the model's requests, has not ended, also when a tool of the request
+before failed by itself; one whose tool request the member refused, or
+whose question the member dismissed, has. This is known only once the
+conversation has been read in that connection. What an errand is allowed
 (`internal/desktop/once_test.go`, against a stand-in that keeps an "always"
 as OpenCode does): an errand's request is marked as one that "always"
 cannot answer, when the errand starts and when it goes on; an "always" sent
@@ -247,7 +264,7 @@ a part the conversation does not show reaches it and comes back with its
 mark and metadata, and that a message sent while a turn runs is taken and
 answered. It is not part of `go test`: run it when the OpenCode in the
 sandbox image changes.
-Eighteen tests put a real OpenCode under the app's own Go side, and are skipped
+Twenty-five tests put a real OpenCode under the app's own Go side, and are skipped
 without one (`SPARK_E2E_OPENCODE=<path to opencode>`). With it, the stand-in
 lor starts a real `opencode serve` for a sandbox where it otherwise starts
 the stand-in OpenCode (`internal/demo/mocklor/real.go`): in the sandbox's
@@ -333,7 +350,7 @@ errand or send it again, and the errand then ends as done.
 `TestAnErrandsModelLimitThatLastsDaysOnARealOpenCode`: the service asks for
 two days; OpenCode waits that long, status names the time of the next try
 and has the main assistant tell the member, and the errand can be stopped.
-Eight hold what Spark has OpenCode do for it, which a stand-in can only
+Fifteen hold what Spark has OpenCode do for it, which a stand-in can only
 repeat. `TestAnErrandAsksBeforeItDeletes`: an errand's assistant that runs
 `rm` waits with the file still there, the errand is listed as waiting, and
 it goes on and ends once the member allows it; the same command in a
@@ -368,6 +385,40 @@ not in a conversation made for a main assistant.
 with a sum in dollars, a command between backticks and both kinds of
 quotes in them, arrive as written when the model's shell gives them on
 standard input, and changed when it gives the same words in double quotes.
+`TestWhatAnErrandAsksAboutInOtherForms` runs in a repository with work that
+is staged and not committed. 13 commands in forms the first test does not
+have wait: `find -delete` and `find -exec rm -rf {} +` straight after
+`find`, `-execdir rm`, `git restore --staged` with `--worktree` (on a file
+and on `.`), `--w`, `-W`, `-SW` or `-qW`, `git reset HEAD --hard`, `git
+checkout HEAD -- .`, `git push origin +main` and `git push +main`. Six
+beside them do not: `git status`, `find . -name '*.csv'`, `git checkout
+-b`, `git reset --soft`, and `git restore --staged` with and without `-q`.
+The work is still there at the end.
+`TestWhatAnErrandAsksAboutInMoreSpellings` runs 30 more in such a
+repository with a branch and a remote as well. 23 wait, and the member's
+refusal leaves the work, the branch and the remote as they were: `-qSW` and
+`-SqW` after `git restore --staged`; `git -C .` before `reset --hard`,
+`checkout -- .`, `restore`, `restore --staged -W` and `clean -fd`, and `git
+-c <setting> reset --hard`; `git push -uf`, `-qf` and `--mirror`; a branch
+deleted by force as `--delete --force`, `-d -f`, `-fd` and `--force
+--delete`; and `rm` behind `env` (also after a setting), behind `command`,
+by its path, after a backslash, in quotes, and by its path after `find
+-exec` and `xargs`. Seven do not wait: `git -C . status` and `log`, `git -C
+. restore --staged`, a commit after `-C` whose message says clean and
+restore, `git push --dry-run --follow-tags`, `git branch --list` and `echo
+rm`. `TestAnErrandIsNotOfferedSubagents`: an errand's model is not offered
+the `task` tool, and calling it anyway starts no subagent and deletes
+nothing. `TestAnErrandsBriefIsNotRunAsASubagent`: a brief that begins with
+`/review` arrives as written, and the errand waits before it deletes.
+`TestAnErrandCutOffOnARealOpenCodeFails`: an errand's assistant is stopped,
+and its server ended, while one of the errand's commands runs. The errand
+is not over while the assistant is stopped, and fails with what was written
+once the assistant runs again. `TestAnErrandTheMemberRefusesIsDone`: the
+member refuses what an errand asks before it deletes; the turn ends there,
+the file stays, and the errand is done with what was written.
+`TestAnErrandWhoseModelCannotRunFailsWithWhatOpenCodeSaid`: an errand whose
+assistant's model OpenCode does not know fails with the first line of what
+OpenCode said, not as cut off.
 `TestANoteIsKeptWhileAnotherConversationRunsACommand`: while another
 conversation of the main assistant runs a shell command of its own, the
 note the member asks for in the main conversation is kept, as Spark finds
