@@ -178,9 +178,35 @@ assistant has `efp assistant`, and gets and loses it with the mark, without a
 restart; an errand from the brief (with a file) to its outcome in the main
 assistant's one conversation, the reply folded under Spark's message, and
 files fetched back; the mark on that message, read back from OpenCode, and
-no model request that holds it; what an errand refuses (the main assistant itself, an
-assistant that is not there, a file outside the project by a path or a
-link, more than 8 at once); an errand that waits for the member, and one
+no model request that holds it; what an errand refuses (the main assistant
+itself, an assistant that is not there, a file outside the project by a path
+or a link, more than 8 at once, an `uploads` folder that is a link or a file
+on either side, a pipe); a file that is there and does not open, said so and
+not called missing; a link or a junction that stays in a project, or a
+project folder reached by one, followed; on Linux, a folder and a link out
+of the project that change places in one step while 300 fetches run, with
+nothing written or read outside; a project folder in another made a link out
+of it by the outer sandbox, with the fetch, the send and the README refused
+and nothing read or written outside; the whole of a project folder reached
+by a junction not sent into a folder in it, and refused at once; a project
+folder that does not open, said so without its path
+(`internal/desktop/errand_files_*test.go`, `follow_links_test.go`,
+`unreadable_file_test.go`, `nested_folder_test.go`,
+`internal/attach/across*_test.go`); the roster with a README that is a link
+out (by a full path, a relative one, and through a folder that is a link), a
+pipe, a folder, and one that a link takes the place of 2000 times, a README
+whose lines end in a carriage return, a Unicode separator or another line
+end, and the README of a project folder reached by a link
+(`internal/desktop/project_about_*test.go`); the main assistant's own
+commands off while another assistant's folder is its own, holds it, lies in
+its `.spark` or holds where its `.spark` leads, through links and junctions
+too, and with the main assistant's folder made a link out by the sandbox
+that holds it as Spark's list writes the two, with the other assistant named
+as the member calls it and quoted as that name is, and a request written
+into its `.spark/host` from the folder above, run by its Runner and refused
+(`internal/desktop/main_folder_test.go`) (links to folders are junctions on
+Windows, and the steps that need a link to a file are left out where the
+computer makes none); an errand that waits for the member, and one
 stopped; an errand whose model is retried (status, show and the list say so
 from the first try that failed until the model answers, between two tries
 too, and "works on it" after; the errand ends as done; an assistant that is
