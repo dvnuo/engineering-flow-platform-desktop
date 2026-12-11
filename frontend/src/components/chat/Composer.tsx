@@ -16,6 +16,7 @@ import { ComposerFile } from './Images';
 import { PasteChip, pasteLabel } from './PastedText';
 import { Quoted } from './Quote';
 import { changedEnd, useUndoStep } from './typing';
+import { shownName } from '../../names';
 import { errandEvent } from '../../errandEvents';
 
 const noCommands: Command[] = [];
@@ -516,7 +517,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
         )}
         <textarea
           ref={area} rows={1} value={text} spellCheck={false}
-          placeholder={waits ? t('placeholderBusy', { keys: nowKeys }) : t('placeholder', { agent: agent.name })}
+          placeholder={waits ? t('placeholderBusy', { keys: nowKeys }) : t('placeholder', { agent: shownName(agent) })}
           onChange={(e) => change(e.target.value)}
           onKeyDown={onKeyDown}
           onPaste={onPaste}

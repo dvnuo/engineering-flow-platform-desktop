@@ -3,8 +3,9 @@ import type { AgentView, Errand, Note, SearchHit, SearchResult, Session } from '
 import { api } from '../../api';
 import {
   addNote, agentOf, chatKey, connect, fail, forgetNote, inOrder, mainShown, moveSession, newChat, openDialog, openErrand, openFound, openMain, openSession, openWindow, orderByTime,
-  pinSession, refreshAgents, renameSession, selectAgent, sessionTitle, splitPinned, stopAgent, toggleFold, unpinSession, useStore, useT, type Chat, type SessionsOf,
+  pinSession, refreshAgents, renameSession, selectAgent, sessionTitle, shownOf, splitPinned, stopAgent, toggleFold, unpinSession, useStore, useT, type Chat, type SessionsOf,
 } from '../../store';
+import { shownName, whoIs } from '../../names';
 import type { Key } from '../../i18n';
 import {
   IconAlert, IconBox, IconCheck, IconChevron, IconClock, IconEdit, IconFolder, IconMore, IconPlay, IconPlus, IconPower, IconPushpin, IconRefresh, IconSearch,
@@ -201,14 +202,15 @@ function ErrandMark({ state }: { state: Errand['state'] }) {
 function ErrandRow({ e }: { e: Errand }) {
   const t = useT();
   const retry = useStore((s) => (e.state === 'working' && s.chats[chatKey(e.agent, e.session)]?.retry) || '');
+  const who = useStore((s) => shownOf(s, e.agent));
   return (
     <div
       className="session errand" data-errand={e.id} data-state={e.state} onClick={() => openErrand(e)}
-      title={`${e.title}\n${e.agent} · ${retry ? t('retrying', { reason: retry }) : t(errandLabel[e.state])}${e.error ? `\n${e.error}` : ''}`}
+      title={`${e.title}\n${who} · ${retry ? t('retrying', { reason: retry }) : t(errandLabel[e.state])}${e.error ? `\n${e.error}` : ''}`}
     >
       <ErrandMark state={e.state} />
       <span className="session-title">{e.title}</span>
-      <span className="errand-who">{e.agent}</span>
+      <span className="errand-who">{who}</span>
     </div>
   );
 }
@@ -300,6 +302,7 @@ function MainPane({ name }: { name: string }) {
           disabled: agent.sandbox === 'missing' },
     { label: t('openFolder'), icon: <IconFolder size={16} />, onSelect: () => void api.OpenWorkspace(name).catch(fail) },
     { label: t('kitMenu'), icon: <IconBox size={16} />, onSelect: () => openDialog({ kind: 'kit', name }) },
+    { label: t('renameAgent'), icon: <IconEdit size={16} />, onSelect: () => openDialog({ kind: 'rename-agent', name }) },
     { label: t('mainLeave'), icon: <IconSparkles size={16} />, onSelect: () => openDialog({ kind: 'main-assistant', name, leave: true }) },
     { label: t('removeAgent'), icon: <IconTrash size={16} />, danger: true,
       onSelect: () => openDialog({ kind: 'remove-agent', name, sandbox: agent.sandbox }) },
@@ -312,12 +315,12 @@ function MainPane({ name }: { name: string }) {
         {demo && <span className="badge">{t('demoBadge')}</span>}
         <span className="grow" />
       </div>
-      <div className="agent selected main-row">
-        <div className="agent-row" onClick={openMain} title={`${agent.name}\n${agent.workspace}\n${t(stateLabel(agent))}`}>
+      <div className="agent selected main-row" data-agent={agent.name}>
+        <div className="agent-row" onClick={openMain} title={`${whoIs(agent)}\n${agent.workspace}\n${t(stateLabel(agent))}`}>
           <span className={`dot ${agent.state}${agent.state === 'stopped' && agent.sandbox === 'missing' ? ' error' : ''}`} />
-          <span className="agent-name">{agent.name}</span>
+          <span className="agent-name">{shownName(agent)}</span>
           <ActivityMark activity={activity} />
-          <Menu items={items} className="icon-btn sm row-more" align="left" title={agent.name}><IconMore size={16} /></Menu>
+          <Menu items={items} className="icon-btn sm row-more" align="left" title={shownName(agent)}><IconMore size={16} /></Menu>
         </div>
       </div>
       {/* Its one conversation, by what was said in it. */}
@@ -400,12 +403,13 @@ function AgentItem({ agent, selected, found, cursor }: { agent: AgentView; selec
           disabled: agent.sandbox === 'missing' },
     { label: t('openFolder'), icon: <IconFolder size={16} />, onSelect: () => void api.OpenWorkspace(agent.name).catch(fail) },
     { label: t('kitMenu'), icon: <IconBox size={16} />, onSelect: () => openDialog({ kind: 'kit', name: agent.name }) },
+    { label: t('renameAgent'), icon: <IconEdit size={16} />, onSelect: () => openDialog({ kind: 'rename-agent', name: agent.name }) },
     { label: t('makeMain'), icon: <IconSparkles size={16} />, onSelect: () => openDialog({ kind: 'main-assistant', name: agent.name }) },
     { label: t('removeAgent'), icon: <IconTrash size={16} />, danger: true,
       onSelect: () => openDialog({ kind: 'remove-agent', name: agent.name, sandbox: agent.sandbox }) },
   ];
   return (
-    <div className={`agent${selected ? ' selected' : ''}`}>
+    <div className={`agent${selected ? ' selected' : ''}`} data-agent={agent.name}>
       <div
         className="agent-row" aria-expanded={selected ? !folded : undefined}
         onClick={() => {
@@ -414,14 +418,14 @@ function AgentItem({ agent, selected, found, cursor }: { agent: AgentView; selec
           // As selecting it did: a stopped one whose sandbox runs connects.
           if (agent.state === 'stopped' && agent.sandbox === 'running') void connect(agent.name);
         }}
-        title={`${agent.name}\n${agent.workspace}\n${t(stateLabel(agent))}`}
+        title={`${whoIs(agent)}\n${agent.workspace}\n${t(stateLabel(agent))}`}
       >
         <span className={`dot ${agent.state}${agent.state === 'stopped' && agent.sandbox === 'missing' ? ' error' : ''}`} />
-        <span className="agent-name">{agent.name}</span>
+        <span className="agent-name">{shownName(agent)}</span>
         {/* Its conversations are listed under it when it is selected and not folded, each with its own mark. */}
         {(!selected || folded) && <ActivityMark activity={activity} />}
         {selected && <span className={`fold-mark${folded ? '' : ' open'}`} title={t(folded ? 'unfold' : 'fold')}><IconChevron size={13} /></span>}
-        <Menu items={items} className="icon-btn sm row-more" align="left" title={agent.name}><IconMore size={16} /></Menu>
+        <Menu items={items} className="icon-btn sm row-more" align="left" title={shownName(agent)}><IconMore size={16} /></Menu>
       </div>
       {/* A search shows what it found even in a folded list. */}
       {selected && (found

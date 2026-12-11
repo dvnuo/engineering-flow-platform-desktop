@@ -2,7 +2,7 @@
 // tried there, and the Preview tab.
 
 import { api, errorText, type BrowserProfile, type BrowserState, type Preview } from '../api';
-import { set, state, t, toast, type Panel, type PreviewSource, type State, type Trial } from './core';
+import { set, shown, state, t, toast, type Panel, type PreviewSource, type State, type Trial } from './core';
 
 // --- the panel beside the conversation: files, preview, terminal ---
 
@@ -41,7 +41,7 @@ export function revealBrowser(agent: string, waits: boolean) {
   if (state.view === 'agents' && state.agent === agent) {
     if (state.panel !== 'browser') set({ panel: 'browser' });
   } else if (waits) {
-    toast(t('browserWaits', { name: agent }));
+    toast(t('browserWaits', { name: shown(agent) }));
   }
 }
 
@@ -67,7 +67,7 @@ export function putBrowserProfiles(list: BrowserProfile[] | null) {
 
 /** The assistant signed in with a sign-in the member saved: a note says so. */
 export function onBrowserSigned({ agent, name, site }: { agent: string; name: string; site: string }) {
-  toast(t('browserSigned', { name: agent, login: name, site }));
+  toast(t('browserSigned', { name: shown(agent), login: name, site }));
 }
 
 /** Changes part of the app tried beside a conversation. */

@@ -7,7 +7,7 @@
 import { api, type AgentView, type Errand, type MainView, type Note } from '../api';
 import { loadMenus, selectAgent } from './agents';
 import { loadSessions, moveDraft } from './chats';
-import { agentOf, chatKey, fail, set, state, t, toast, type State } from './core';
+import { agentOf, chatKey, fail, set, shown, state, t, toast, type State } from './core';
 import { openWindow } from './windows';
 
 /** The main assistant, when there is one. */
@@ -83,9 +83,9 @@ export async function setMainAssistant(name: string, session = ''): Promise<bool
   }
   if (name) {
     openMain();
-    toast(t('mainMade', { name }));
+    toast(t('mainMade', { name: shown(name) }));
   } else if (before) {
-    toast(t('mainLeft', { name: before }));
+    toast(t('mainLeft', { name: shown(before) }));
   }
   return true;
 }
@@ -99,7 +99,7 @@ export function openErrand(e: Errand) {
   // Work that has no conversation yet has nothing to open: the assistant's
   // new conversation is not it, and would not follow when it starts.
   if (!e.session) {
-    toast(t(e.state === 'starting' ? 'errandNotYet' : 'errandNoChat', { name: e.agent }));
+    toast(t(e.state === 'starting' ? 'errandNotYet' : 'errandNoChat', { name: shown(e.agent) }));
     return;
   }
   // A window of one conversation keeps it: the errand's opens in a window of its own.

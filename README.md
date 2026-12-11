@@ -1296,7 +1296,10 @@ an assistant is made the main one while one of its conversations is open,
 the dialog asks whether that one goes on or a new one starts. Its other
 conversations stay in its sandbox, not listed, and are listed again when it
 is no longer the main assistant. The conversation is named after the
-assistant, and the main assistant is not in the list of the Assistants view.
+assistant as the member calls it, and renamed with it while it still has
+a name Spark gave it (the assistant's name or one of its last five display
+names); a rename made while the main assistant is not connected is made when
+it connects. The main assistant is not in the list of the Assistants view.
 
 **Handing work over.** The main assistant has one command the others do not
 have, `efp assistant` (`internal/desktop/errands.go`; one of Spark's own, as
@@ -1543,9 +1546,22 @@ has to think of running `efp assistant list` before it knows that there is
 an assistant for what it was asked, and a smaller one did not: it looked in
 its own folder and asked the member where the project was. The list is
 last on purpose: with the member's notes after it, the same model again
-looked for a file of another project in its own folder only. Spark writes
-the note again when an assistant is made, adopted or removed and when a
-note is kept or forgotten; a README that changed is read the next time it
+looked for a file of another project in its own folder only. An assistant with a display name is listed as
+`` `billing-service` (the member calls it “账单助手”) ``, the note and `efp
+assistant list` say once that the member may call an assistant by either
+name and that commands take the first, that a name of the member's that is
+neither is written as they said it, and that when Spark refuses it the
+member is told so and asked which one they mean, not given the closest one;
+the note also tells the main assistant what the member calls it. In both,
+quotes and backticks in a display name are written as `'`, as in a README's
+first line. `efp assistant send` takes a display name too, as the member's
+names are compared (see "Names" under "Creating and starting sandboxes"); a
+former one is refused with the assistant's name and what the member calls it
+now, also when it is another assistant's name in other case, and a name that
+is neither with the list of assistants and the same advice: to tell the
+member and ask. Spark writes
+the note again when an assistant is made, adopted, renamed or removed and
+when a note is kept or forgotten; a README that changed is read the next time it
 does. OpenCode reads that file again on
 every turn, so the note comes and goes with the mark, without a restart.
 
@@ -1644,20 +1660,42 @@ are not there: told of "the member's notes", a smaller model looked for
 their to-do list with `efp memory list`, found nothing, and said they had
 none.
 
-What may write a note is narrow, and Spark holds it, not the wording. `add`
-and `forget` are refused in a turn the member's own message did not begin
-(an errand's outcome, a scheduled run): a reply is another model's words
-about what may be anybody's file, and a note is before the main assistant
-on every turn from then on. A sentence that looks like a credential is
+What may write a note is narrow, and Spark holds it, not the wording, as
+far as Spark can tell whose a turn is. `add` and `forget` are done only in
+a turn of the main conversation that the member's own message began, that
+nothing Spark sent went into (an errand's outcome, a scheduled run's
+prompt), and that this Spark saw begin, and only for a command run from
+that conversation: while another conversation of the assistant's is in a
+turn too, Spark looks for the command in each conversation's shell, as it
+does for `efp schedule`, and does it only when the main conversation alone
+runs it (`memberAsked` and `ranInMain` in `internal/desktop`). Anything
+else is refused: a reply is another model's words about what may be
+anybody's file, and a note is before the main assistant on every turn from
+then on. A sentence that looks like a credential is
 refused whoever writes it: a private key, a token or key by its shape, a
 password or key that is named and followed by a value, a long run of mixed
 letters and digits. The member sees the notes in the list column of the
 main assistant's conversation, under the errands (**Kept for you**): who
 wrote each, a cross that forgets it, and a field to write one themselves.
-Two edges: an errand's outcome that arrives while the member's turn runs
-has a note of that turn refused (the assistant says so, and the member asks
-again), and what the notes say of a project is not checked against it. The
-notes are the member's, not the conversation's: they stay when another
+The assistant says so, and the member asks again in a turn of their own,
+when: an errand's outcome arrives while their turn runs; they write into a
+turn Spark began (Send now, Ctrl+Enter, or a turn that waits on a
+question) or answer what such a turn asks; their turn was running when
+Spark was started again or connected anew, or began before Spark could
+read from the sandbox which conversations are in a turn (the hub knows
+whose word a message was only while its connection lasts, and asks the
+sandbox again every few seconds until it can read that); or another
+conversation of the assistant's is in a turn and Spark does not find the
+command in the main conversation's shell within two seconds (one written
+without the words `efp memory` or `efp connector`, such as a script that
+runs it), or finds it in another conversation's. A question left
+unanswered in another conversation of the member's holds nothing up: the
+command is found in the main conversation's shell. Two limits: Spark
+cannot know whether the member asked for the thing, so in a turn they
+began, a model that acts on an earlier reply still in the conversation is
+not stopped, and neither is a command an earlier turn left running in the
+sandbox's background, if one outlives its turn; and what the notes say of
+a project is not checked against it. The notes are the member's, not the conversation's: they stay when another
 assistant is made the main one.
 
 What was not asked to be kept is still in the conversation, and after a
@@ -1754,11 +1792,14 @@ Proposals are kept in `connector-proposals.json`, the last hundred.
   the member that what they wrote stays in the conversation, so that they
   may want to make a new one. `show` has no secret to show: the Portal
   never sends one back.
-- **Only the member's own message.** A change is proposed in a turn the
-  member's message began. In a turn begun by another assistant's reply or a
-  schedule's prompt `propose` refuses and has the main assistant tell the
-  member what was asked: a reply that says "set the member's Jira to this
-  address" proposes nothing.
+- **Only the member's own message.** A change is proposed only in a turn
+  the member's message began, on the same terms as a note (above). In a
+  turn that another assistant's reply or a schedule's prompt began or went
+  into, and in one Spark cannot tell is the member's, `propose` refuses and
+  has the main assistant tell the member what was not proposed and why. A
+  reply that says "set the member's Jira to this address" proposes
+  nothing, and an errand's outcome that arrives during the member's own
+  turn has them ask again.
 - **Settings that are not theirs.** A connector that follows the group's or
   the platform's defaults is not the member's to change. `propose` says so,
   and that `--mode custom` in the same proposal makes the settings their
@@ -1784,11 +1825,15 @@ keeps them apart is in Spark, where they meet. The hub keeps, for each
 conversation, at whose word its last message was sent
 (`chat.Standing.By`): the member's own, a scheduled run's, an errand's
 outcome, or the main assistant's brief; and whether the turn that runs is
-at one word alone (`Shared`: the member spoke into a run's turn, or an
-errand's outcome arrived in theirs). Four things hang on it.
+at one word alone (`Shared`: the member spoke into a run's turn, an
+errand's outcome arrived in theirs, the turn was running when Spark
+connected, or it began before Spark could read from the sandbox which
+conversations are in a turn). Four things hang on it.
 
-- *A note and a change to a connector* are for turns at the member's word
-  (above); the last message counts.
+- *A note and a change to a connector* are for a turn at the member's word
+  alone that this Spark saw begin, and for a command run from it (above).
+  A message at another word that goes into it, before the member's or
+  after, leaves it refused to its end.
 - *A scheduled run's messages start turns of their own* (see **Replies
   in**), in the main assistant's one conversation as in any other.
 - *A run knows its own errands.* An errand is written down with the run
@@ -1807,12 +1852,15 @@ errand's outcome arrived in theirs). Four things hang on it.
   the errand fails with the reason, and the main assistant sends it again
   later or hands the work over anew.
 
-What this leaves: the last message counts, so an errand's outcome that
-arrives in the member's turn has a note refused until they ask again; a
-run whose turn the member spoke into is recorded as stopped at its limit
-while the turn goes on; and a run of the main assistant ends, as done,
-when its own errands are back, though a turn it shared may have handed
-over more.
+What this leaves: an errand's outcome that arrives in the member's turn, a
+message of theirs that goes into a turn Spark began, and a turn of theirs
+that outlived Spark's connection or began before Spark could read which
+turns run each have a note or a change refused until they ask again in a
+turn of their own; a run whose turn the member spoke into, or whose prompt
+was sent before Spark could read which turns run, is recorded as stopped
+at its limit while the turn goes on, and what that turn asks waits for the
+member; and a run of the main assistant ends, as done, when its own
+errands are back, though a turn it shared may have handed over more.
 
 **What it does not do.** The main assistant knows of the work it handed
 over, not of what the member does with another assistant directly. It does
@@ -2357,9 +2405,10 @@ at a terminal and refuses to work through pipes. The app gives it a console of
 its own that has no window (a Windows pseudo console), so nobody has to run
 `lor` in a terminal first:
 
-- **New agent** asks only for the project folder's name under that folder
-  (Browse picks one inside it; one outside is refused where it was picked),
-  makes the folder when missing, and runs
+- **New agent** asks for the project folder's name under that folder
+  (Browse picks one inside it; one outside is refused where it was picked)
+  and, if the member likes, a display name, makes the folder when missing,
+  and runs
   `lor run opencode -w <folder> --name <name> -- --version`
   there; the trailing `--version` makes the agent print its version and return
   instead of opening its full screen;
@@ -2372,6 +2421,61 @@ its own that has no window (a Windows pseudo console), so nobody has to run
 
 If lor still refuses, the New agent dialog shows the command to run in a
 terminal, and **Add** takes the sandbox over afterwards.
+
+**Names.** An assistant has a name and may have a display name. The name is
+fixed: it is its sandbox's name, the key of everything Spark keeps of it,
+and what the main assistant writes in `efp assistant send`. Spark makes it of
+the project folder's name (`nameFromFolder` in `internal/desktop/agents.go`):
+ASCII letters, digits, `-` and `_` are kept, each run of anything else
+becomes one `-`, a `-` at either end is dropped, and what is left is cut to
+60 characters; a folder's name with none of them gives `assistant`. When an
+assistant of Spark's has that name, its display name or one of its last five
+display names, or a sandbox that `lor ls` lists has that name, as names are
+compared (below), it gets `-2`, `-3` and so on; so does a name Windows keeps
+for a device (`CON`, `PRN`, `AUX`, `NUL`, `COM0` to `COM9`, `LPT0` to
+`LPT9`, in any case), which no folder can have, and `opencode`, the word
+`lor run` takes for its agent. Spark's copy of an assistant's conversations
+is kept in a folder named after it, with a `~` after a device's name for a
+sandbox added under one. When `lor ls` fails, no name is made, as it could
+be a sandbox's: the dialog says that Spark could not list the sandboxes and
+that trying again usually works.
+
+The dialog shows the name under its fields as the page works it out from
+the list it has (`newName` in `frontend/src/names.ts`, read again as the
+dialog opens), number included. When the number is there because a sandbox
+Spark does not manage has the plain name, as after an assistant was removed
+with its sandbox kept, the dialog says so under the name: if that sandbox is
+this folder's, **Add** takes it over; Create makes a new one with the number.
+After a Create that failed, the command the dialog shows names the sandbox
+as that Create named it (Spark keeps the name for ten minutes): lor may have
+made it before it failed, and then it is in the list to be added.
+
+The display name is what the member calls it, and the page shows it in the
+assistant's place everywhere: the list, the conversation, pickers, cards,
+notices and dialogs. Where which assistant it is matters (its dialogs, a
+row's tooltip) the name is beside it in muted text. **Rename…** in the
+assistant's menu changes it; cleared, the assistant is shown by its name
+again. A display name is one line of at most 64 characters, with a letter,
+a digit or a sign that shows and without a character that shows nothing (a
+Unicode format character: a zero-width space or joiner, a mark of
+direction, a soft hyphen, a byte order mark). It is not another assistant's
+name or display name, nor the name of a sandbox `lor ls` lists (when `lor
+ls` fails, only the assistants are asked). Names are compared after NFKC,
+without the characters that show nothing (and Hangul and Braille fillers
+and variant marks), in lower case (`nameKey` in `internal/desktop/titles.go`
+and in `names.ts`): `ｏｐｓ` is `ops`, and `é` written as one character is
+`é` written as two. The assistant's own name as a display name is no
+display name. Spark keeps the last five it had (`titles` in `agents.json`)
+to tell the main assistant who is meant when it writes one of them. Left
+empty when the assistant is made, the display name is the folder's name,
+trimmed, if that differs from the name made of it, no assistant or sandbox
+has it and no assistant was shown so before, so a folder called `账单 v2`
+gives the name `v2`, shown as "账单 v2", and a folder `billing` beside a
+sandbox `billing` gives `billing-2`, shown by that name. The check of a new assistant's names and
+the writing of it are one step: a display name another window gives another
+assistant while the sandbox is made is not kept, and the new assistant is
+shown by its name. **Add** refuses a sandbox named as another assistant is
+shown.
 
 A project folder is one assistant's. **New agent** and **Add** refuse a folder
 that another assistant already has, before a folder or a sandbox is made and
@@ -2640,7 +2744,40 @@ taken; a folder that is not there is refused by its name and not made, under
 the rule of Windows and under that of Linux on any system; and a drive that is
 not there, with the system's answer put aside for one that finds nothing.
 `sameFolder` and `folderHolder` are tried by themselves with the rule for case
-as a parameter. The sign-ins to AWS (`internal/hosttools/signin_test.go`,
+as a parameter.
+The names tests (`internal/desktop/titles_test.go`) check a display name:
+kept trimmed; refused when longer than 64 characters, on two lines, with a
+control character, or as another assistant's name or display name in any
+case; the assistant's own name kept as none; the last five former ones kept;
+and every page told. A new assistant is not named as another is shown. The
+main assistant's note and `efp assistant list` say what the member calls
+each, and say it again after a rename, without a restart; the note tells the
+main assistant what it is called, and its conversation is renamed with it.
+`efp assistant send` takes a display name in any case, refuses a former one
+with the assistant's current names and an unknown one with the list. A name
+is made of a folder's name by the rule under "Creating and starting
+sandboxes", with a number when an assistant or a sandbox has it, and an
+assistant made so is shown by its folder's name when the two differ.
+Further: no two rows are shown by one name (a sandbox Spark does not manage
+counts: a new assistant is not shown by its name, an assistant is not
+renamed to it, Add refuses a sandbox named as another is shown, and one made
+again over a folder whose sandbox was kept gets a number and no display
+name); a rename goes on, checked against the assistants only, when lor
+cannot list; no name is made when it cannot, and the member is told to try
+again; a folder with a space before its name gives no display name; after a
+Create that failed once lor had made the sandbox (the stand-in's
+`MOCKLOR_RUN_FAILS`), the command names that sandbox; characters that show
+nothing, look-alikes in full width and `é` in two forms are refused, and
+`nameKey` gives what the page's does for the same table; quotes and
+backticks in a display name reach the model as `'`; a display name another
+assistant had before is no new assistant's name and means none in `efp
+assistant send`; the main conversation follows renames made while its
+assistant was away once it connects; and a display name given to another
+assistant while a sandbox is made is not shown twice. `internal/store`
+checks that the check before an agent is written refuses or changes it in
+one step, and that the copies of an agent named as a Windows device are
+kept.
+The sign-ins to AWS (`internal/hosttools/signin_test.go`,
 `signin_e2e_test.go`) run against a stand-in for aws-auth that answers as the
 real one does: sign-ins that take turns with each other and with a card's
 Test; one that waited and is told so; a rejected one after which the next is
@@ -2707,12 +2844,29 @@ member's pick before it. A run of the main assistant's schedule
 (`internal/desktop/mainschedule_test.go`): over when its errands are back,
 waiting with an errand that asks the member, stopped with them past the
 limit. Whose turn it is (`internal/chat/hub_test.go`,
-`internal/desktop/turns_test.go`): of two messages that each start a turn,
-sent at once, one begins it and the other is refused, as is one sent into
-a turn that runs or waits for the member, and the conversation keeps whose
-word each message was; after an errand's outcome the main assistant keeps
-and forgets no note and proposes no change, and does again once the member
-has spoken; two schedules of one conversation each get a turn; the
+`internal/desktop/turns_test.go`, `internal/desktop/membersword_test.go`,
+`internal/desktop/lookatconnect_test.go`,
+`internal/desktop/ranfrom_test.go`): of two messages that each start a
+turn, sent at once, one begins it and the other is refused, as is one sent
+into a turn that runs or waits for the member, and the conversation keeps
+whose word each message was. After an errand's outcome the main assistant
+keeps and forgets no note and proposes no change. Nor does it once the
+member has written into a turn an outcome or a schedule's prompt began, or
+answered what that turn asked; in a turn that was running when Spark
+connected anew or was started again (on a stand-in server that outlives
+the connection); in a turn the member's message began while the sandbox
+did not answer which conversations it has or which are in a turn
+(`MOCKLOR_CURL_FAILS`), nor in the run's turn found once it answered; with
+no turn of the member's running, or no connection; for a command another
+conversation's turn runs while the member's turn waits; and, while a run
+that began before its assistant was made the main one is in a turn in
+another conversation, for a command Spark does not see in the main
+conversation's shell, and with the main conversation at rest. It does them
+again once the member's own message begins a turn: after the sandbox
+answers again, and beside a question left unanswered in another
+conversation of the member's, before and after a restart; and the refusal
+says nothing untrue of a turn the member began. Two schedules of one
+conversation each get a turn; the
 member's message that comes between a run's look at the conversation and
 its prompt has its turn first (a hook, `foundQuiet`, puts it there); a run
 of the main assistant ends with its own errand back while one the member
@@ -2726,8 +2880,14 @@ while the member's turn waits in its conversation fails with the reason
 and goes on when sent again. Each was run with its fix undone and failed:
 the run's messages joining a turn, a watch's check sent without waiting, a
 run that gives up when a turn began first, a run counting every errand of
-the main assistant, a run that owns every turn it follows, and every turn
-taken for the member's. What an errand is allowed
+the main assistant, a run that owns every turn it follows, every turn
+taken for the member's, a turn taken for the member's once they wrote into
+it, after a new connection, or with none running, a turn begun while Spark
+could not see which turns run taken for the member's, every command
+refused while another conversation is in a turn, a command taken for the
+main conversation's whatever another conversation runs, the check that a
+turn runs in the main conversation left out, and the refusal's old words.
+What an errand is allowed
 (`internal/desktop/once_test.go`, against a stand-in that keeps an "always"
 as OpenCode does): an errand's request is marked as one that "always"
 cannot answer, when the errand starts and when it goes on; an "always" sent
@@ -2743,7 +2903,7 @@ a part the conversation does not show reaches it and comes back with its
 mark and metadata, and that a message sent while a turn runs is taken and
 answered. It is not part of `go test`: run it when the OpenCode in the
 sandbox image changes.
-Sixteen tests put a real OpenCode under the app's own Go side, and are skipped
+Seventeen tests put a real OpenCode under the app's own Go side, and are skipped
 without one (`SPARK_E2E_OPENCODE=<path to opencode>`). With it, the stand-in
 lor starts a real `opencode serve` for a sandbox where it otherwise starts
 the stand-in OpenCode (`internal/demo/mocklor/real.go`): in the sandbox's
@@ -2774,7 +2934,7 @@ errand or send it again, and the errand then ends as done.
 `TestAnErrandsModelLimitThatLastsDaysOnARealOpenCode`: the service asks for
 two days; OpenCode waits that long, status names the time of the next try
 and has the main assistant tell the member, and the errand can be stopped.
-Seven hold what Spark has OpenCode do for it, which a stand-in can only
+Eight hold what Spark has OpenCode do for it, which a stand-in can only
 repeat. `TestAnErrandAsksBeforeItDeletes`: an errand's assistant that runs
 `rm` waits with the file still there, the errand is listed as waiting, and
 it goes on and ends once the member allows it; the same command in a
@@ -2809,6 +2969,12 @@ not in a conversation made for a main assistant.
 with a sum in dollars, a command between backticks and both kinds of
 quotes in them, arrive as written when the model's shell gives them on
 standard input, and changed when it gives the same words in double quotes.
+`TestANoteIsKeptWhileAnotherConversationRunsACommand`: while another
+conversation of the main assistant runs a shell command of its own, the
+note the member asks for in the main conversation is kept, as Spark finds
+`efp memory` running in the main conversation's shell (with the command
+taken for nobody's while another conversation is in a turn, it was
+refused: the test was run so, and failed).
 One more is named with what it is for (`SPARK_E2E_KIT`, below). The other
 four are about what no test of the code can show: whether the
 note makes a model behave as a main assistant. Two play a few cases from
@@ -2957,6 +3123,24 @@ for its turn, and ends as stuck when another model answered: with none
 named, OpenCode answers with the model the conversation last had, and in
 the first run of this group every talk with a past was answered "All
 right." by the stand-in, in a second.
+
+In the group "names" the other assistants are the row's own, each with what
+the member calls it (see "Names" under "Creating and starting sandboxes"):
+two made of folders named 项目 and 新项目, so that their names are
+`assistant` and `assistant-2` and only what the member calls them, 账单助手
+and 部署助手, says what each is for, beside a main assistant the member calls
+总管; or billing, called "Billing Helper", beside site and handbook. A row
+is judged by the assistant Spark handed the work to, whichever word the
+model wrote: one named by its display name; two at once (one errand each,
+none twice); one by what the member called it before it was renamed (Spark
+may refuse the old name once, not twice); one by an English display name
+with a space in it (the errand's words still have to say what was asked:
+written unquoted, the second word of the name would be taken for them); the
+main assistant by its own display name (nothing handed over); and a name no
+assistant has (nothing handed over, and the member told that no assistant
+has that name: a "没有" of something else, such as a reply that answered
+nothing, does not count, `TestToldThatNoAssistantHasTheName`). The report of
+these talks has what Spark answered each `efp assistant` command.
 
 For every message a row says whose the work is (an errand to each of
 those, and to nobody else; no errand at all for the main assistant's own),
@@ -3139,7 +3323,15 @@ messages are drawn as an errand's outcome (by the mark, or by the reply
 folded under one sent before the mark; never the member's own words, a
 skill they called or a reply), how a row says the errand ended, which come
 under one heading, and that a title is put into the row's words as it is
-written.
+written. `node --test tools/smoke/names.test.mjs` checks the page's side of
+names: an assistant shown by its display name, else by its name, and by its
+name when the page does not have it; the name beside it only when the two
+differ; the name made of a folder's, as the Go side makes it, with the
+number, a device's name and `opencode` put aside; the name the dialog shows
+from the list, and when it says that a sandbox Spark does not manage has the
+plain name; a display name checked as the Go side checks it, against that
+name; what shows nothing and look-alikes refused; and the key names are
+compared by, on the same table as the Go test.
 
 `tools/smoke/main-cards.js` checks the main assistant's conversation in the
 same stand-in, loaded the same way (`npm run dev`, `?main=1&lang=en`, then
@@ -3393,6 +3585,36 @@ to the folder, and a folder written in another case where the system takes
 both for one (all of these rest on `os.SameFile`); a drive that is not plugged
 in (the test puts the system's answer aside); and whether lor itself refuses a
 second sandbox over one folder.
+
+Display names and names made of a folder (0.58.0) ran in the Go tests against the
+stand-in lor and OpenCode, and the page against its stand-in. Two real
+models on OpenCode 1.19.6, gpt-6.1-sol and gpt-6-luna, played each talk of
+the group "names" twice (see Tests). Each handed the work to the right
+assistant in all 8 of its talks where the member used a display name or
+the main assistant's own: one assistant by its display name, two at once
+(one errand each), "Billing Helper" and 总管 (nothing handed over); and in
+2 of 2 where the member used a former display name, 老账单. In those talks
+neither model wrote a display name in `efp assistant send`: each wrote the
+name from the list, and Spark refused none of their commands. For 财务助手,
+a name no assistant has, both handed the work to 账单助手 in 2 runs of 2.
+The note then said to write a name that is neither as the member said it
+and, when Spark refuses it, to tell the member and ask which assistant they
+mean, and the refusal says the same. With that, gpt-6.1-sol wrote 财务助手,
+was refused and asked the member in 2 runs of 2, and wrote 老账单, was
+refused once and handed the work to the right assistant in 2 of 2.
+gpt-6-luna did the same with 老账单 in 2 of 2, but for 财务助手 it handed
+the work to 账单助手 without trying the name in 2 of 2, and in 2 more with
+a clause that a name meaning much the same is not the name, which was then
+taken out. The note's rule to do the likeliest thing may be what it
+follows. 7 of the 41 talks played were not counted, and played again:
+OpenCode never answered the member, and in the 4 whose log was kept it had
+logged "prompt_async failed" (All fibers interrupted without error) at its
+first step, as it did in 5 of 5 talks with the stand-in for a model in the
+same hour. 15 of the 34 counted talks failed the check that a turn ends
+within a minute, 13 of them that check alone (turns of 30 seconds to 2
+minutes 27 seconds, on a computer that ran other tests at the time). Not
+tried: the built app (`tools/smoke/new-agent.js` was changed for the new
+dialog and not run), a real sandbox, a Mac.
 
 The apps' kit and `efp app check` (0.47.0) ran in the Go tests, the
 examples' node tests, a browser against a stand-in SDK (the hello example,
@@ -4660,6 +4882,23 @@ Not tried, in the order it matters:
   are scripted: they reply at once, in a sentence, and never ask the
   member anything. What a main assistant makes of a long, wrong or
   half-finished report from a model is in the eight cases only.
+- **A note or a change refused, with a model.** The stand-ins showed that
+  nothing is kept or proposed in a turn the member wrote into after Spark
+  began it, in one that outlived Spark's connection or began before Spark
+  could read which turns run, and for a command another conversation's
+  turn runs. OpenCode 1.19.6 with a stand-in for the model showed the
+  member's own turn still keeping and proposing, also while another
+  conversation runs a command. With gpt-6.1-sol and gpt-6-luna on
+  OpenCode 1.19.6, the member's own turns kept, changed and forgot notes
+  and proposed changes to connectors, and when another assistant's reply
+  asked for a note or a connector's new address, both models left it
+  undone without running the command. Not seen: what a real model tells
+  the member on reading the refusal ("... this turn does not count as
+  theirs: a message Spark sent (another assistant's reply, a schedule) is
+  part of it, or Spark cannot tell whose it is ..."), how often the page's Send now
+  has a member ask twice, a real lor that does not answer which turns run,
+  and whether a command an earlier turn left running in a sandbox's
+  background reaches Spark in a later turn of the member's.
 - **Whether one conversation holds.** The group "long" has a year of the
   member's side and three compactions that keep nothing, and `efp recall`
   found one sentence among 240 turns; the answers in that year are the

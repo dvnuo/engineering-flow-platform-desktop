@@ -10,7 +10,12 @@ export interface AgentKitView {
 }
 
 export interface AgentView {
+  /** Its fixed name: its sandbox's, and the key of everything kept of it. */
   name: string;
+  /** What the member calls it, shown in place of the name; empty when it is shown by its name. */
+  title: string;
+  /** The display names it had before, the latest first; missing for none. No new assistant is named so. */
+  titles?: string[];
   workspace: string;
   model: string;
   /** The thinking level picked, an OpenCode variant name such as high; empty for the model's default. */
@@ -69,11 +74,12 @@ export interface AgentList {
   error: string;
 }
 
-/** The model or thinking level of an agent changed, in this window or another; a field left out did not change. */
+/** The model, thinking level or display name of an agent changed, in this window or another; a field left out did not change. */
 export interface AgentChoice {
   name: string;
   model?: string;
   effort?: string;
+  title?: string;
 }
 
 export interface AgentStatus {

@@ -119,9 +119,20 @@ func TestNoMoreProposalsWaitThanMay(t *testing.T) {
 	}
 	// The assistant is made the main one again with another conversation:
 	// the cards of the one before are not there for the member to answer, and
-	// they do not hold back the proposals of the one it has now.
-	if ok, err := a.data().SetMain("demo", "ses_new"); err != nil || !ok {
+	// they do not hold back the proposals of the one it has now. The member's
+	// turn in the one before ends first, and their message begins one in the
+	// new one (membersTurn): a command is the member's only there.
+	before := a.MainAssistant().Session
+	h := connected(t, a, "demo")
+	if err := h.Abort(before); err != nil {
+		t.Fatal(err)
+	}
+	still(t, h, before)
+	if ok, err := a.data().SetMain("demo", ""); err != nil || !ok {
 		t.Fatalf("the main assistant again: %v %v", ok, err)
+	}
+	if _, now := membersTurn(t, a); now == before {
+		t.Fatalf("the main assistant again has the conversation it had: %s", now)
 	}
 	if out, errs, code := add(100); code != 0 || !strings.HasPrefix(out, "Proposed (") {
 		t.Fatalf("in the conversation the main assistant has now: %q %q", out, errs)

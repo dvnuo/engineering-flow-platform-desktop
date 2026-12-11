@@ -36,6 +36,7 @@ import { emit, handlers, id, lorAt, none, query, sleep, type Handler } from './c
 import { mockForms } from './forms';
 import { splitPastes } from '../pastedText';
 import { splitQuotes } from '../quotes';
+import { checkTitle, newName, sameName, shownName, trimSpace } from '../names';
 import { assistantTypes, checkKit, kitStatus, kitView, mockList, mockSources } from './kit';
 import { samplePage, trialPage } from './pages';
 
@@ -58,9 +59,9 @@ const environment = (): Environment => ({
 const notMain = { main: false, mainSession: '' };
 
 export let agents: AgentView[] = query.get('empty') ? [] : [
-  { name: 'opencode-lor-work', workspace: 'C:\\workspace\\lor-work', model: '', effort: '', kit: { kind: 'folder', folder: 'C:\\workspace\\team-kit' }, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {}, ...notMain, main: query.get('main') === '1' },
-  { name: 'opencode-billing-service', workspace: 'C:\\workspace\\billing-service', model: '', effort: '', kit: none, managed: true, sandbox: 'stopped', state: 'stopped', detail: '', fields: {}, ...notMain },
-  { name: 'scratch-sandbox', workspace: '', model: '', effort: '', kit: none, managed: false, sandbox: 'stopped', state: 'stopped', detail: '', fields: { workspace: 'C:\\workspace\\scratch' }, ...notMain },
+  { name: 'opencode-lor-work', title: '', workspace: 'C:\\workspace\\lor-work', model: '', effort: '', kit: { kind: 'folder', folder: 'C:\\workspace\\team-kit' }, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {}, ...notMain, main: query.get('main') === '1' },
+  { name: 'opencode-billing-service', title: '', workspace: 'C:\\workspace\\billing-service', model: '', effort: '', kit: none, managed: true, sandbox: 'stopped', state: 'stopped', detail: '', fields: {}, ...notMain },
+  { name: 'scratch-sandbox', title: '', workspace: '', model: '', effort: '', kit: none, managed: false, sandbox: 'stopped', state: 'stopped', detail: '', fields: { workspace: 'C:\\workspace\\scratch' }, ...notMain },
 ];
 
 interface Conversation {
@@ -356,11 +357,11 @@ function newConversation(agent: string, title: string): Conversation {
   return c;
 }
 
-/** The main assistant's one conversation, made when there is none; it is called after the assistant. */
+/** The main assistant's one conversation, made when there is none; it is called after the assistant, as the member calls it. */
 function mainConversation(agent: string): Conversation {
   const known = conversations(agent).get(agents.find((a) => a.name === agent)?.mainSession ?? '');
   if (known) return known;
-  const c = newConversation(agent, agent);
+  const c = newConversation(agent, shownName(agents.find((a) => a.name === agent) ?? { name: agent }));
   agents = agents.map((a) => (a.name === agent ? { ...a, mainSession: c.session.id } : a));
   emit('chat:session', { agent, session: c.session, removed: false });
   emit('main:changed', mainView());
@@ -508,7 +509,7 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
     const others = agents.filter((a) => a.managed && !a.main);
     await stream('reasoning', zh ? '这件事交给别的助手做：先看有哪些助手，再用 efp assistant send 交办，不等它。' : 'This goes to another assistant: see who there is, then hand it over with efp assistant send, without waiting.');
     await tool('bash', 'efp assistant list', others.length
-      ? others.map((a) => `${a.name}  ${a.state === 'ready' ? 'connected' : 'stopped (Spark starts it for an errand)'}\n    project: ${a.workspace}`).join('\n') + '\n'
+      ? others.map((a) => `${a.name}${a.title ? ` (the member calls it “${a.title}”)` : ''}  ${a.state === 'ready' ? 'connected' : 'stopped (Spark starts it for an errand)'}\n    project: ${a.workspace}`).join('\n') + '\n'
       : 'The member has no other assistant.\n');
     if (c.stop) {
       // stopped meanwhile
@@ -901,7 +902,7 @@ function appCall(method: string, params: Record<string, unknown>): unknown {
     case 'spark.browser.reload': return { tab: Number(params.tab) || 1, profile: 'shared', url: 'https://example.com/', title: 'Demo page', loading: false, window: false };
     case 'spark.browser.window': case 'spark.browser.close': return {};
     case 'spark.browser.command': return { output: `Did: efp browser ${((params.args as string[]) ?? []).join(' ')}` };
-    case 'spark.assistant.list': return { assistants: [{ id: 'opencode-lor-work', name: 'opencode-lor-work', connected: true }] };
+    case 'spark.assistant.list': return { assistants: [{ id: 'opencode-lor-work', name: shownName(agents[0] ?? { name: 'opencode-lor-work' }), connected: true }] };
     case 'spark.assistant.start': return { assistant: String(params.assistant), conversation: `ses_app_${++appSessions}` };
     case 'spark.assistant.reply': return { busy: false, waiting: false, text: 'The refresh waits on instance i-0abc: its health check fails.' };
   }
@@ -1323,12 +1324,32 @@ const mock: Api = {
     return `${start || 'C:\\workspace'}${sep}picked-project`;
   },
   async ListAgents() { return { agents, error: '' }; },
-  async CreateCommand(name, workspace) { return `lor run opencode -w ${workspace} --name ${name}`; },
-  async CreateAgent(name, workspace, kit) {
+  async CreateCommand(name, workspace) {
+    // As the Go side: the name the last Create made for the folder, else one made now.
+    return `lor run opencode -w ${workspace} --name ${name || lastMade.get(workspace) || nameForFolder(workspace)}`;
+  },
+  async CreateAgent(name, workspace, title, kit) {
     const choice = checkKit(kit);
+    // As the Go side: a name made of the folder's when none is given (with a number when an assistant, a display name
+    // it has or had, or a sandbox has it), and the folder's name shown when it differs and nothing has it.
+    const folder = trimSpace(workspace.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '');
+    const made = !name.trim();
+    name = made ? nameForFolder(workspace) : name.trim();
+    if (agents.some((a) => a.managed && a.name === name)) throw `an assistant named "${name}" already exists`;
+    const shownAs = agents.find((a) => a.managed && a.title && sameName(a.title, name));
+    if (shownAs) throw `another assistant is shown as "${shownAs.title}"; rename that one first, or choose another name`;
+    const checked = checkTitle(agents, name, title);
+    if ('error' in checked) throw checked.error;
+    let shown = checked.title;
+    if (!shown && made && folder && folder !== name && !agents.some((a) => (a.titles ?? []).some((x) => sameName(x, folder)))) {
+      const auto = checkTitle(agents, name, folder);
+      if ('title' in auto) shown = auto.title;
+    }
+    if (made) lastMade.set(workspace, name);
     await sleep(1800);
     if (/fail/.test(name)) throw 'lor run: exit status 1: this command needs an interactive terminal';
-    const view: AgentView = { name, workspace, model: '', effort: '', kit: choice, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {}, ...notMain };
+    lastMade.delete(workspace);
+    const view: AgentView = { name, title: shown, workspace, model: '', effort: '', kit: choice, managed: true, sandbox: 'running', state: 'stopped', detail: '', fields: {}, ...notMain };
     agents = [...agents, view];
     void startAgent(name);
     return view;
@@ -1498,6 +1519,9 @@ const mock: Api = {
   async AdoptAgent(name, workspace) {
     await sleep(900);
     if (!/scratch/.test(workspace)) throw `${workspace} is not the project folder of sandbox ${name}`;
+    // As the Go side: not a sandbox named as another assistant is shown.
+    const shownAs = agents.find((a) => a.managed && a.name !== name && a.title && sameName(a.title, name));
+    if (shownAs) throw `another assistant is shown as "${shownAs.title}"; rename that one first, or choose another name`;
     agents = agents.map((a) => (a.name === name ? { ...a, managed: true, workspace } : a));
     void startAgent(name);
     return agents.find((a) => a.name === name)!;
@@ -1528,6 +1552,20 @@ const mock: Api = {
   },
   async SetAgentModel(name, model) { setChoice({ name, model }); },
   async SetAgentEffort(name, effort) { setChoice({ name, effort: effort.trim() }); },
+  async SetAgentTitle(name, title) {
+    await sleep(200);
+    const agent = agents.find((a) => a.name === name && a.managed);
+    if (!agent) throw `no assistant named "${name}"`;
+    // As the Go side: checked against the assistants and the sandboxes Spark does not manage; the last five kept.
+    const checked = checkTitle(agents, name, title);
+    if ('error' in checked) throw checked.error;
+    if (checked.title !== agent.title) {
+      const titles = formerTitles(agent.title, checked.title, agent.titles ?? []);
+      agents = agents.map((a) => (a.name === name ? { ...a, titles } : a));
+    }
+    setChoice({ name, title: checked.title });
+    return agents.find((a) => a.name === name)!;
+  },
   async ListSessions(agent) {
     const lead = agents.find((a) => a.name === agent);
     const list = [...conversations(agent).values()].map((c) => c.session).sort((a, b) => b.updated - a.updated)
@@ -1884,15 +1922,35 @@ const mock: Api = {
   }),
 };
 
-// A model or thinking level picked is told to every page, as the app's main
+// A model, thinking level or display name picked is told to every page, as the app's main
 // process tells the main window and the windows of one conversation. Here the
 // windows are browser tabs, each with a demo of its own, so a picked choice
 // also goes to the other tabs.
 const choices = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('efp-demo-agent-choice');
 
+/** The name the Go side makes of a folder's name, with a number when it is taken (nameForFolder). */
+function nameForFolder(workspace: string): string {
+  return newName(agents, workspace.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '').name;
+}
+
+/** The name the last Create made for each folder, which a command for a terminal names as the Go side's does. */
+const lastMade = new Map<string, string>();
+
+/** The display names an assistant had before, as the Go side keeps them (formerTitles): the latest first, each once, at most five. */
+function formerTitles(was: string, now: string, before: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const title of [was, ...before]) {
+    if (!title || sameName(title, now) || out.some((x) => sameName(x, title))) continue;
+    out.push(title);
+    if (out.length === 5) break;
+  }
+  return out;
+}
+
 function keepChoice(c: AgentChoice) {
   agents = agents.map((a) => (a.name === c.name ? {
     ...a, ...(c.model !== undefined ? { model: c.model } : {}), ...(c.effort !== undefined ? { effort: c.effort } : {}),
+    ...(c.title !== undefined ? { title: c.title } : {}),
   } : a));
   emit('agent:choice', c);
 }

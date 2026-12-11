@@ -3,7 +3,7 @@
 import { api, errorText, type AppCard, type AppDraft, type AppList, type AppVisibility, type PublishStep } from '../api';
 import { selectAgent } from './agents';
 import { setDraft } from './composer';
-import { agentOf, chatKey, fail, set, state, t, toast } from './core';
+import { agentOf, chatKey, fail, set, shown, state, t, toast } from './core';
 import { loadApps } from './portal';
 
 // --- Spark apps: open full-page in the Apps view (apphost.ts carries their calls) ---
@@ -121,7 +121,7 @@ export async function makeApp(agent: string, name: string, what: string) {
   const made = await api.AppNew(agent, name, what);
   set({ making: [made, ...state.making.filter((d) => d.id !== made.id)], dialog: null });
   handTo(agent, t('appNewPrompt', { path: made.path, what: what.trim() || name.trim() }));
-  toast(t('appNewMade', { name: made.name, agent }));
+  toast(t('appNewMade', { name: made.name, agent: shown(agent) }));
 }
 
 /** Goes back to the assistant an app is made with, to change it. */
