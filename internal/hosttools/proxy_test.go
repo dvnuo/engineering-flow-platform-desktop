@@ -734,11 +734,11 @@ func TestTheRecordHidesThePasswordItsRunWasGiven(t *testing.T) {
 		}
 		answered <- err
 	}()
-	for i := 0; ; i++ {
+	for started := time.Now(); ; {
 		if _, err := os.Stat(filepath.Join(gate, "started")); err == nil {
 			break
 		}
-		if i == 400 {
+		if time.Since(started) > time.Minute {
 			t.Fatal("the tool did not start")
 		}
 		time.Sleep(25 * time.Millisecond)

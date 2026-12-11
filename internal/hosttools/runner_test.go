@@ -226,7 +226,7 @@ func helper(args []string) int {
 		time.Sleep(time.Minute)
 	case "gate": // say it has started, then wait until the test lets it end
 		_ = os.WriteFile(filepath.Join(args[1], "started"), nil, 0o600)
-		for i := 0; i < 400; i++ {
+		for started := time.Now(); time.Since(started) < time.Minute; {
 			if _, err := os.Stat(filepath.Join(args[1], "go")); err == nil {
 				break
 			}
