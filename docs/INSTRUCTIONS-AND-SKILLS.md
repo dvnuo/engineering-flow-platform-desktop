@@ -14,17 +14,55 @@ sources, and one mechanism behind both.
 ## Where they come from
 
 **A folder on this computer**, for anyone. It is laid out like this, and
-needs only one of the three:
+needs only one of these:
 
 ```
-AGENTS.md                  what the agent is told
-instructions/*.md          more of the same, one subject a file
-skills/<name>/SKILL.md     one folder a skill, with whatever the skill needs
+AGENTS.md                            what the agent is told
+instructions/*.md                    more of the same, one subject a file
+instructions/skills/<name>/SKILL.md  a guide: part of the instructions, loaded when needed
+skills/<name>/SKILL.md               one folder a skill, with whatever the skill needs
 ```
 
 The skill folders may also sit at the top of the folder, as they do in a
 skills repository, so a checkout of one can be picked as it is. Names are
 found in any case (`agents.md`, `skill.md`).
+
+A guide is a part of the instructions that an agent loads only when its
+instructions say it needs it: a folder under `instructions/skills` that
+holds `SKILL.md` (or `skill.md`), as the agent settings repository lays
+them out. An assistant the Portal hosts reads a guide as a file, at the
+path its instructions give. Here a guide is a skill named as its folder,
+read after the skills folder's own. It is copied to
+`.spark\kit\skills\<name>` with the other skills and nowhere under the
+instructions, so the model is sent its name and description with the list
+of skills, and its text only when it loads it with the skill tool. A guide
+is left out, and the dialog lists it under what was left out with its path
+(`instructions/skills/<name>`) and the reason, when:
+
+- a skill of the skills folder has its name (the skill stays). That skill
+  is then where the note says the guide is, so the note says, on a line of
+  its own, that the kit's own skill of that name is not the guide and that
+  the guide cannot be loaded here;
+- its front matter says `hosted_only: true`, which marks a guide for
+  assistants the Portal hosts (`yes`, `on`, `y` and `1` count as true, and
+  the key is found in any case and with a dash or a space for the
+  underscore), or gives `hosted_only` a value that is neither true nor
+  false;
+- its folder's name is not a skill's name as it stands (lower case, digits
+  and single dashes, at most 64 characters), since the instructions name a
+  guide by its folder; the `name` its front matter gives is not used;
+- its folder's name is one Windows keeps for a device (`con`, `prn`, `aux`,
+  `nul`, `com0` to `com9`, `lpt0` to `lpt9`), which only a Mac or Linux
+  folder can have;
+- it would be refused as a skill: no front matter, or front matter that is
+  not YAML. A description with a colon and a space in it has to be in
+  quotes, though OpenCode itself reads such a file.
+
+As with skills, a hidden folder, a folder that is a link and a `SKILL.md`
+that is not a file are not read, and are not listed. A `SKILL.md` below the
+top of a guide's folder is not copied, and is listed: OpenCode would offer
+it as a skill of its own. A file at the top of `instructions` is an
+instruction as before, and `instructions/skills` is none.
 
 Beside them, the folder may say how a conversation starts, as the agent
 settings repository does for the Portal's chat:
@@ -79,7 +117,11 @@ starts with the copy from last time and the dialog says why.
 **What the app does with them.** Each time the agent starts, the app copies
 the source into `<project>\.spark\kit` and starts the agent's OpenCode
 with a configuration (`.spark\opencode.json`) that names the
-instruction files and the skills folder. The skills themselves are never
+instruction files and the skills folder. OpenCode keeps one list of folders
+of skills, and Spark's would replace the one the project's own configuration
+gives (`skills.paths` in `opencode.json`, `opencode.jsonc` and the same in
+`.opencode`), so Spark's list holds those folders too, after the kit's. The
+skills themselves are never
 changed; the copy is, where OpenCode needs it: a skill's file is written as
 `SKILL.md` with a `name` (lower case, digits and dashes, at most 64
 characters) and a `description`, whatever else its front matter holds. A
@@ -89,10 +131,57 @@ folder with more than 5000 files or 128 MB is refused, so that a home folder
 picked by mistake is not copied into a project. A copy that holds the same
 files already is left untouched; one that was changed in the project folder
 is written again. With
-instructions, the agent also gets a short note of the app's own
-(`.spark\DESKTOP.md`) that says where it is running and that tools its
-instructions name but its tool list lacks do not exist here: instructions
-written for assistants the Portal hosts are used unchanged.
+instructions or guides, the agent also gets a short note of the app's own
+(`.spark\DESKTOP.md`). It says where the agent is running, and that tools
+its instructions name but its tool list lacks do not exist here. It also
+says that a guide its instructions give as
+`instructions/skills/<name>/SKILL.md` is here only the skill `<name>` whose
+location ends in `.spark/kit/skills/<name>/SKILL.md` (in the sandbox,
+`/workspace/.spark/kit/skills/<name>/SKILL.md`); that the location is to be
+checked in the skill list before the guide is loaded with the skill tool;
+that a skill of that name with any other location is the project's own and
+not the guide, is not to be loaded or answered from, and the guide is then
+said not to be found here, as when a skill that was loaded names a base
+directory outside `.spark/kit/skills`; that a guide is never read from the
+project folder; and that a guide the skill list does not have with such a
+location cannot be loaded here, does not apply when the instructions mark it
+for Portal-hosted assistants only, and is otherwise said to be missing. The
+note gives the location by its end: the path a sandbox's OpenCode shows has
+not been seen, and an OpenCode the tests run on this computer shows it under
+the project folder, on Windows with `\` between its parts. Instructions written
+for assistants the Portal hosts are used unchanged. The note is written
+again each time the kit is brought in, and its text is no part of what
+decides whether OpenCode is started again, but for the skills it names of
+the project's own (below).
+
+OpenCode (1.19.6) also offers the skills a project folder holds itself:
+every `SKILL.md`, in any case, however deep, in `.opencode/skill`,
+`.opencode/skills`, `.claude/skills` and `.agents/skills`, and in the
+folders the project's own configuration names under `skills.paths`. It
+follows links to folders (`npx skills add` links `.claude/skills/<name>` to
+`.agents/skills/<name>`), and searches `node_modules` too. It skips hidden
+folders under `.opencode` and in the configuration's folders, but not under
+`.claude/skills` and `.agents/skills`. It names a skill by the `name` in its
+front matter, which it reads leniently: front matter that is not valid YAML,
+such as an unquoted value with `: ` in it or one that starts with a
+backtick, it puts right and reads again, and an opening `---` may have more
+after it on its line. One with a guide's name may be offered in place of the
+guide, and its location then shows that it is not the guide. Each time the
+kit is brought in, Spark searches the project folder as OpenCode does,
+through links (a link back into a folder it lies in is not followed round
+again) and reading front matter as leniently: where it is not valid YAML, the
+name is taken from its `name:` line. The note names every such skill on a
+line of its own, with its folder: it has the name of the guide and is not
+the guide, and when the skill list gives the guide's name that location, the
+skill is not to be loaded and the guide is said not to be had here. The same
+goes for a skill of the project's own with the name of a guide that the kit
+left out for a skill of its own. The line is there only while such a skill
+is. OpenCode reads skills when it starts, so the skills the note names are
+part of what decides whether it is started again: the skills it offers are
+then the ones the note names. OpenCode also reads skills in the home folder
+and in every folder above the project up to its git repository's top (or the
+file system's, outside a repository); in a sandbox those are the sandbox's
+own and `/`, which Spark cannot see.
 
 **When a change takes hold.** OpenCode reads instructions and skills when it
 starts. Saving a source, pressing Update now, or connecting to an agent

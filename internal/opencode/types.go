@@ -45,6 +45,10 @@ type Message struct {
 	// Usage is what the model request behind an assistant message used, once
 	// the message has ended; nil before that and for the user's messages.
 	Usage *Usage `json:"-"`
+	// Finish is why that request ended, in OpenCode's words: "tool-calls"
+	// when the model called tools and the turn goes on with a request after
+	// them. Empty while it runs.
+	Finish string `json:"-"`
 }
 
 // Usage is what one model request used. OpenCode makes one assistant message
@@ -323,6 +327,9 @@ func ApplyInfo(msg *Message, info obj) {
 	}
 	if summary, _ := info["summary"].(bool); summary { // a user message's summary is an object, of its changes
 		msg.Summary = true
+	}
+	if v := str(info, "finish"); v != "" {
+		msg.Finish = v
 	}
 	if v := num(info, "cost"); v > 0 {
 		msg.Cost = v

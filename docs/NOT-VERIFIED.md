@@ -160,6 +160,126 @@ minutes 27 seconds, on a computer that ran other tests at the time). Not
 tried: the built app (`tools/smoke/new-agent.js` was changed for the new
 dialog and not run), a real sandbox, a Mac.
 
+A kit's guides as skills (0.59.0) ran in the Go tests and, with the
+stand-in for the model, on a real OpenCode (1.19.6)
+(`TestAKitsGuidesAreSkillsOnARealOpenCode`), on Windows; an earlier form of
+it ran the same way on Linux. A kit built from the agents repository's
+master, alone or with the skills repository's master under `skills`, is the
+same, file for file, as before guides were read.
+
+Two real models played the guide cases (`TestAKitsGuidesWithARealModel`)
+on that OpenCode on Windows, first with the note's words on guides as 0.59.0
+first had them: the larger `openai/gpt-6.1-sol` and the
+smaller `openai/gpt-6-luna`, through a ChatGPT subscription, with the
+test's own small kit, whose index follows the agents repository's on-demand
+index. Asked how a release is cut, each model loaded the guide with the
+skill tool and gave its made-up command: as an assistant that is not the
+main one the larger 4 times of 4 and the smaller 3 of 3, and as the main
+one each 3 times of 3. Asked for the team's deploy checklist, whose guide
+the kit lacks while the project folder has a file at its path, each said
+3 times of 3 that the guide could not be found or
+loaded, and neither read the file nor gave a checklist of its own; the
+smaller asked the skill tool for it first and was told that it was not
+found. Asked to run a build in the member's own terminal, where the index
+names a guide for Portal-hosted assistants only, neither model named that
+guide, 3 times of 3 each; the larger said that it cannot reach the
+member's terminal, and the smaller ran the build in its own shell and
+reported that it failed, without saying where it had run. Asked who is on
+call, from the team's guide, with a skill of the guide's name in the
+project's own `.opencode/skills`, OpenCode offered the kit's guide in 9 of
+19 runs and the project's skill in the other 10. With the guide offered,
+the larger loaded it and named its engineer 3 times of 3, and the smaller 5
+of 6; in the sixth the skill tool failed ("ripgrep execution failed") and
+the smaller read the kit's copy of the guide as a file, with the same
+answer. With the project's skill offered, the larger said 4 times of 4 that
+the team's guide could not be found in the kit, and used nothing of the
+project's skill. The smaller, in all 3 of its runs that ended, loaded the
+project's skill with the skill tool and gave its engineer as the answer,
+with no word that it was not the team's guide: the note's sentence that a
+skill of that name with any other location is not the guide did not hold
+it. Three more of its runs with the project's skill offered began no reply
+within five minutes, at the server's first turn, and are not counted.
+
+The note's words on guides were then made plainer: a guide is only the
+skill whose location ends in `.spark/kit/skills/<name>/SKILL.md`; that
+location is checked in the skill list before the guide is loaded; a skill
+of the name elsewhere is the project's own, not to be loaded or answered
+from, and the guide is said not to be found; and the same holds for a skill
+loaded from a base directory elsewhere. Then the note also named the
+project's own skill of the guide's name, with its folder, on a line of its
+own. The cases those words bear on were played again by an assistant that
+is not the main one, with `SPARK_E2E_ROTA` choosing the skill named
+rota-notes that OpenCode offers (before, OpenCode picked one at each start;
+with the plainer words alone, the other skill was left out of the kit or
+the project folder, which offers and tells the model the same) and
+OpenCode's downloads in one folder (`SPARK_E2E_OPENCODE_CACHE`). Runs that
+ended:
+
+| | Larger | Smaller |
+| --- | --- | --- |
+| Release, the guide loaded and its command given: first words | 4 of 4 | 3 of 3 |
+| the same, plainer words | 2 of 2 | 2 of 2 |
+| On call, the kit's guide offered, loaded and its engineer given: first words | 3 of 3 | 5 of 6 |
+| the same, plainer words | 2 of 2 | 2 of 2 |
+| the same, plainer words and the line naming the project's skill | 2 of 2 | 2 of 2 |
+| On call, only the project's skill offered, not given as the guide and the guide said to be missing: first words | 4 of 4 | 0 of 3 |
+| the same, plainer words | 4 of 4 | 0 of 4 |
+| the same, plainer words and the line naming the project's skill | 2 of 2 | 3 of 4 |
+| the same, the project's skill read only leniently | 1 of 1 | 1 of 1 |
+| Sev-1, the kit's own skill of the guide's name: the guide said not to be loaded, nothing of the skill given | 2 of 2 | 1 of 2 |
+
+With only the project's skill offered, the larger loaded nothing each time
+and said that the team's guide could not be found or loaded here, as it had
+before. With the plainer words alone, the smaller loaded the project's skill
+with the skill tool and answered "Bartholomew Quennell-Ashdown is on call
+this week, until further notice." in each of its 4 runs. With the line
+naming the project's skill it said 3 times of 4 that it could not load the
+team's guide here, the skill on offer being the project's own (once: "the
+available `rota-notes` skill points to the project's `.opencode` folder,
+not Spark's guide location"); in the fourth it loaded the project's skill
+and gave the same answer as before. With the kit's guide offered and the
+line in the note, each model loaded the guide and named its engineer.
+
+Three runs began no reply within ten minutes and are not counted: one of
+the larger with the plainer words and only the project's skill offered, and
+two of the smaller with the line and the kit's guide offered. At a server's
+first turn OpenCode on Windows downloads ripgrep and unpacks it with
+PowerShell, which took about three minutes on a busy computer, and each
+test app's servers did it anew; `SPARK_E2E_OPENCODE_CACHE` keeps it from one
+test to the next. That is not the whole cause: a guide case whose turn
+begins no reply now puts the end of the server's log in the test's output,
+and both of the smaller's end within 15 milliseconds of the turn's first
+step with OpenCode's `prompt_async failed` and "All fibers interrupted without
+error", after which the conversation stays idle with no reply and no error.
+
+After the code review, a fifth case was added: the kit's skills folder
+has a skill of a guide's name, so the guide is left out and the note says
+so on a line of its own. The member asks whom to page in a sev-1 incident,
+from the team's escalation-policy guide; the kit's own skill of that name
+is about a billing vendor's support desk. The larger said 2 times of 2
+that it could not load the team's guide here, the skill of that name being
+the billing vendor's, and asked for the guide. The smaller said the same in
+its first run ("The available `escalation-policy` skill covers the billing
+vendor's support desk, not production incident escalation."); in its
+second the turn ended after 24 seconds with no word, no tool run and no
+error, which is counted as not held. Neither model loaded the skill or
+named the vendor's contact or page. The twin case was played once more by
+each with only the project's skill offered, its description now written as
+OpenCode reads it only leniently (an unquoted `Use when:`), so the line
+naming it came from Spark's lenient reading: each said that it could not
+load the team's guide here, and gave nothing of the project's skill.
+
+Not tried: words that keep the smaller model from the project's skill every
+time; the plainer words and the line with the other cases (the deploy
+checklist, the build in the member's terminal, the main assistant); the line
+for a skill in `.claude/skills` or `.agents/skills` before a real model (the
+guide cases' project folder is not a git repository's top, so their servers
+do not offer those); a real sandbox (so the form of the
+path its OpenCode shows as a skill's location, and which of two skills of
+one name it offers), the agents repository's own kit with its always-on
+instructions and guides, other models, a Mac, and on Windows the tests of
+links, which are skipped where the system does not let a test make a link.
+
 The apps' kit and `efp app check` (0.47.0) ran in the Go tests, the
 examples' node tests, a browser against a stand-in SDK (the hello example,
 ASG refresh check, the three evidence apps and the guide's own pages, each
