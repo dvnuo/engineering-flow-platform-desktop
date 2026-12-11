@@ -987,6 +987,8 @@ export const en: typeof hans = {
   scheduleEndedDone: 'Follow-up ended: “{name}”, done {at}',
   scheduleEndedOnce: 'Follow-up ended: “{name}”, ran its one time {at}',
   scheduleEndedLimit: 'Follow-up ended: “{name}”, its time ran out {at}',
+  scheduleRunEvent: 'Scheduled follow-up “{name}” · run {n} · {at}',
+  scheduleRunsFolded: 'Checked {count} times, latest {at}, still waiting',
   proposalOpen: 'Open',
   scheduleEveryHours: 'Every (hours)',
   scheduleFrom: 'From',

@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent } from 'react';
 import { api, type AgentView, type Attachment, type Command, type Errand, type Message, type Part, type Permission, type QuestionRequest, type Session } from '../../api';
 import {
   abort, againOf, agentOf, asSent, asTyped, asWritten, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, loadTranscript, mainShown,
@@ -29,10 +29,10 @@ import { stateLabel } from '../agents/Sidebar';
 import { shownName, whoIs } from '../../names';
 import { DiffView, Markdown, Reasoning, TodoCard, ToolRow, useToolLabel, WorkGroup } from './Tools';
 import { ProposalCard, ScheduleEndedRow, ScheduleNote, useProposals } from '../schedules/Proposal';
-import { endNotes, placeEnded } from '../../scheduleNotes';
+import { endNotes, planTurns, type RunEvent } from '../../scheduleNotes';
 import { ConnectorNote, ConnectorProposalCard, useConnectorProposals } from '../connectors/Proposal';
 import { errandEvent, errandRuns } from '../../errandEvents';
-import { ErrandEventRow, ErrandEventsHead } from './ErrandEvent';
+import { ErrandEventRow, ErrandEventsHead, ScheduleFold, ScheduleRunRow } from './ErrandEvent';
 
 export function ChatView() {
   const t = useT();
@@ -293,6 +293,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   // What the agent waits for is brought into view, from where the view is
   // going: the message held at the top, while one is.
   const proposals = useProposals(agent.name, useStore((s) => s.session));
+  const schedules = useStore((s) => s.schedules.data?.schedules) ?? [];
   const changes = useConnectorProposals(agent.name, useStore((s) => s.session));
   useEffect(() => {
     if (!chat.busy) for (const c of changes) if (c.state === 'proposed') cardsShown.add(c.id);
@@ -432,8 +433,9 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   const turns = turnsOf(shown);
   // What came of errands, sent by Spark, is drawn as events, those that come one after another under one heading.
   const runs = errandRuns(turns.map((turn) => ({ event: !!errandEvent(turn.user), replies: turn.replies.length })));
-  // A schedule proposed here that ended is a row at the time it ended, among the turns.
-  const ended = placeEnded(chat.loaded ? proposals : [], turns.map((turn) => (turn.user ?? turn.replies[0])?.created ?? 0));
+  // A schedule proposed here that ended is a row at the time it ended, among the turns; a scheduled run's message is
+  // an event, and a watch's checks that found it still waiting fold into one row.
+  const plan = planTurns(turns, chat.loaded ? proposals : [], schedules.filter((s) => s.agent === agent.name));
   const editable = agent.sandbox !== 'missing';
   // A copy from a reply holds its turn and ends before what came next: the
   // next message, shown or undone; none when the turn is the last.
@@ -459,21 +461,27 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
               {agent.state === 'starting' && <Spinner />}
             </div>
           )}
-          {turns.map((turn, i) => {
-            // A message on its way starts a turn of its own; the one before it is over.
-            const latest = i === turns.length - 1 && chat.pending.length === 0;
-            return (
-              <Fragment key={turn.key}>
-                {ended[i].map((s) => <ScheduleEndedRow key={s.id} schedule={s} />)}
+          {plan.items.map((item) => {
+            if (item.kind === 'ended') return <ScheduleEndedRow key={`ended-${item.schedule.id}`} schedule={item.schedule} />;
+            const turnView = (i: number) => {
+              const turn = turns[i];
+              // A message on its way starts a turn of its own; the one before it is over.
+              const latest = i === turns.length - 1 && chat.pending.length === 0;
+              return (
                 <TurnView
-                  user={turn.user} replies={turn.replies} live={chat.busy && latest} run={runs[i]}
+                  key={turn.key} user={turn.user} replies={turn.replies} live={chat.busy && latest} run={runs[i]} sched={plan.events[i]}
                   again={latest && !chat.busy && editable && chat.pending.length === 0} editable={editable}
                   forkAt={editable && !agent.main ? after(turn.replies[turn.replies.length - 1]) : null}
                 />
-              </Fragment>
+              );
+            };
+            if (item.kind === 'turn') return turnView(item.index);
+            return (
+              <ScheduleFold key={`fold-${turns[item.indexes[0]].key}`} count={item.indexes.length} latest={item.latest}>
+                {item.indexes.map(turnView)}
+              </ScheduleFold>
             );
           })}
-          {ended[turns.length].map((s) => <ScheduleEndedRow key={s.id} schedule={s} />)}
           {undone > 0 && !chat.busy && (
             <div className="notice">
               <span>{t('undone', { count: String(undone) })}</span>
@@ -648,21 +656,28 @@ function piecesOf(replies: Message[]): Piece[] {
 const sameList = (a: Message[], b: Message[]) => a.length === b.length && a.every((m, i) => m === b[i]);
 
 const TurnView = memo(
-  function TurnView(props: { user?: Message; replies: Message[]; live: boolean; again: boolean; editable: boolean; forkAt: string | null; run: number }) {
-    // A turn Spark began with what came of an errand: the event, and no asking it again, which would send Spark's words as the member's.
+  function TurnView(props: {
+    user?: Message; replies: Message[]; live: boolean; again: boolean; editable: boolean; forkAt: string | null; run: number; sched?: RunEvent;
+  }) {
+    // A turn Spark began with what came of an errand, or a scheduled run's message: the event, and no asking it again,
+    // which would send Spark's words as the member's.
     const event = errandEvent(props.user);
+    const sched = event ? undefined : props.sched;
     return (
       <>
         {props.run > 1 && <ErrandEventsHead count={props.run} />}
-        {props.user && (event ? <ErrandEventRow message={props.user} event={event} /> : <UserMessage message={props.user} editable={props.editable} />)}
+        {props.user && (event
+          ? <ErrandEventRow message={props.user} event={event} />
+          : sched ? <ScheduleRunRow message={props.user} event={sched} /> : <UserMessage message={props.user} editable={props.editable} />)}
         {props.replies.length > 0 && (
-          <Reply user={props.user} replies={props.replies} live={props.live} again={props.again && !event} forkAt={props.forkAt} />
+          <Reply user={props.user} replies={props.replies} live={props.live} again={props.again && !event && !sched} forkAt={props.forkAt} />
         )}
       </>
     );
   },
   (a, b) => a.user === b.user && sameList(a.replies, b.replies) && a.live === b.live && a.again === b.again &&
-    a.editable === b.editable && a.forkAt === b.forkAt && a.run === b.run,
+    a.editable === b.editable && a.forkAt === b.forkAt && a.run === b.run &&
+    a.sched?.key === b.sched?.key && a.sched?.n === b.sched?.n && a.sched?.name === b.sched?.name,
 );
 
 const textOf = (m: Message, join: string) => m.parts.filter((p) => p.type === 'text').map((p) => p.text ?? '').join(join);

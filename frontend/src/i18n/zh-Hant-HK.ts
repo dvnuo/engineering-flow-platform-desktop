@@ -989,6 +989,8 @@ export const hant: typeof hans = {
   scheduleEndedDone: '跟進已結束「{name}」：已完成，{at}',
   scheduleEndedOnce: '跟進已結束「{name}」：唯一一次已運行，{at}',
   scheduleEndedLimit: '跟進已結束「{name}」：時間已用完，{at}',
+  scheduleRunEvent: '定時跟進「{name}」· 第 {n} 次 · {at}',
+  scheduleRunsFolded: '已檢查 {count} 次，最近一次 {at}，仍在等待',
   proposalOpen: '查看',
   scheduleEveryHours: '每隔（小時）',
   scheduleFrom: '由',

@@ -221,7 +221,7 @@ export function demoSchedules(host: ScheduleHost) {
       ],
     },
   ];
-  // Set up from one conversation: on, paused, and ended between its second and third turns (mock/index.ts).
+  // Set up from one conversation: on, paused, and a watch that replied there and ended before its last turn (mock/index.ts).
   const followUps = host.seeded('opencode-lor-work', 'Release 4.2 follow-ups');
   if (followUps && query.get('schedules') !== 'none') {
     const from = { ...blank, agent: 'opencode-lor-work', origin: followUps, chat: true, when: '' as const, idleMinutes: 10, missed: '' as const, asks: '' as const, notify: true, limitMinutes: 60 };
@@ -236,8 +236,8 @@ export function demoSchedules(host: ScheduleHost) {
       },
       {
         ...from, id: 'sch_490', name: 'release-build #490', prompt: 'Check whether build #490 of release-build has finished.',
-        rule: { kind: 'watch', at: '', every: 10, for: 12 }, on: false, ended: ago(48 - 0.025), endedWhy: 'done', created: ago(48), last: ago(48), runs: [
-          { id: 'run_490', started: ago(48), ended: ago(48 - 0.025), outcome: 'done', checks: 4, status: 'Build #490 passed.' },
+        rule: { kind: 'watch', at: '', every: 10, for: 12 }, on: false, ended: ago(48 - 56 / 60), endedWhy: 'done', created: ago(48), last: ago(48), runs: [
+          { id: 'run_490', started: ago(48 - 5 / 60), ended: ago(48 - 56 / 60), outcome: 'done', checks: 6, status: 'Build #490 passed.' },
         ],
       },
     );

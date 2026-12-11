@@ -14,6 +14,7 @@ import (
 
 	"engineering-flow-platform-spark/internal/chat"
 	"engineering-flow-platform-spark/internal/computer"
+	"engineering-flow-platform-spark/internal/opencode"
 	"engineering-flow-platform-spark/internal/platform"
 	"engineering-flow-platform-spark/internal/schedule"
 	"engineering-flow-platform-spark/internal/store"
@@ -783,14 +784,16 @@ func (r *scheduleRun) again(h *chat.Hub, session string) error {
 
 // send uses the schedule's model and thinking level, or with none picked,
 // the assistant's as they are now. The message begins a turn of its own, at
-// the run's word, or is not sent (chat.ErrInTurn).
+// the run's word, or is not sent (chat.ErrInTurn). It is marked as the run's
+// (opencode.ScheduleMark), which the conversation draws as an event; the
+// model reads the text alone.
 func (r *scheduleRun) send(h *chat.Hub, session, text string) error {
 	model, effort := r.s.Model, r.s.Effort
 	if model == "" {
 		agent, _ := r.st.Agent(r.s.Agent)
 		model, effort = r.a.modelFor(agent), agent.Effort
 	}
-	return h.SendFor(r.word(), true, session, text, model, effort)
+	return h.SendRun(r.word(), true, session, text, model, effort, opencode.ScheduleMark{ID: r.s.ID, Run: r.id, Name: r.s.Name})
 }
 
 // wait waits for a watch's next check. It says false when the watch ended

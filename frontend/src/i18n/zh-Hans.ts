@@ -988,6 +988,8 @@ export const hans = {
   scheduleEndedDone: '跟进已结束「{name}」：已完成，{at}',
   scheduleEndedOnce: '跟进已结束「{name}」：唯一一次已运行，{at}',
   scheduleEndedLimit: '跟进已结束「{name}」：时间已用完，{at}',
+  scheduleRunEvent: '定时跟进「{name}」· 第 {n} 次 · {at}',
+  scheduleRunsFolded: '已检查 {count} 次，最近一次 {at}，仍在等待',
   proposalOpen: '查看',
   scheduleEveryHours: '每隔（小时）',
   scheduleFrom: '从',

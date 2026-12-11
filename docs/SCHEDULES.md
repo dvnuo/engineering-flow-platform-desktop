@@ -77,6 +77,29 @@ set up from the chat is removed a week after it ended (`endedKeep`), when
 Spark starts and then at most once an hour; what the member made in
 Scheduled, and what is paused or proposed, is never removed.
 
+**A run's message in the conversation.** The message Spark sends for a run,
+its prompt or a watch's next check, carries a mark in its text part's
+metadata (`sparkSchedule`: the schedule's id, the run's id and its name;
+`opencode.MarkSchedule`), which the model never receives: it reads the same
+text as without it. The conversation draws such a message as an event row,
+not as the member's bubble: *Scheduled follow-up “release-build #490” · run 3
+· 12/9, 14:29*, the number counting the schedule's messages in that
+conversation; a click shows the text that was sent. A message sent before
+0.63.0 is told by its text: a paragraph of its own that is the line under a
+scheduled prompt in one of the three languages, after the prompt, followed
+by nothing but a watch's brief and the attached files; or, after such a run,
+a watch's check in its fixed words. A message of the member's that only
+looks like one (the line alone, quoted, with words after it, with another
+time) stays theirs. For undo, recall and share the row is the member's
+message, as an errand's outcome is, and it has no Regenerate. A watch's
+checks that found it still waiting (`[WAITING]`) fold into one row when two
+or more come one after another: *Checked 5 times, latest 12/9, 14:49, still
+waiting*, which opens to each run and its reply. A check that said it is
+over, one with no mark (news), the member's message, another schedule's run
+and the row of a schedule that ended break a fold, and the latest check of
+a watch still going stays shown. The *Follow-up ended* row comes after the
+last run. All of this is the page's (`frontend/src/scheduleNotes.ts`).
+
 ## A schedule's settings
 
 **Replies in**: the conversation it was set up in (the default for one made

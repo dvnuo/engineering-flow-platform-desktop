@@ -98,7 +98,11 @@ or by starting a watch by hand, and `efp schedule resume` clear it, and saving
 it off keeps it; one saved before 0.63.0 loads as not ended. Ended schedules
 the assistant set up from the chat are removed a week after they ended, at a
 set time, and no more than once an hour, while what the member made, what is
-paused and what is proposed stay.
+paused and what is proposed stay. The `opencode` test
+`TestAScheduledRunsMessageIsMarkedAndSendsTheSameText` checks that a run's
+message, plain or calling a skill, is marked on the text it shows and reads
+back so, while what the model reads (the parts without their metadata) is
+the same as without the mark.
 The folder tests (`internal/desktop/agents_test.go`) run New agent and Add
 against the stand-in lor: a folder another assistant has is refused however
 its path is written (a separator at the end, through a folder and back out, a
@@ -940,7 +944,15 @@ checks what a conversation shows of the schedules proposed from it: a
 proposal, one on and one paused at its end, in their order; one that ended
 as a row among the turns, before the first turn that began after it ended,
 or after them all, several in one place by time; one saved before 0.63.0 as
-paused; and the words of each in each language.
+paused; and the words of each in each language. It also checks the
+messages of scheduled runs: a mixed run of a watch's checks (waiting ones
+folded, a done one, news, the member's message and an ended row breaking
+the folds, each run numbered), the latest check of a watch still going kept
+shown, runs sent before the mark told by their text in each language with
+the files after them, a member's words that only look like a run (a check's
+words with no run before, the line alone, quoted, with words after, another
+time, not a paragraph of its own, an errand's outcome), and a fold broken by
+the member's message between the checks.
 
 `tools/smoke/main-cards.js` checks the main assistant's conversation in the
 same stand-in, loaded the same way (`npm run dev`, `?main=1&lang=en`, then

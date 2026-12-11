@@ -474,7 +474,10 @@ button.session-group:hover { color: var(--text); }
 .msg.event:is(.event-failed, .event-old) :is(.event-icon, .event-time) { margin-top: 2px; }
 .event-time { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
 /* A schedule proposed in the conversation that ended: a row as quiet as an errand's, with its Open link. */
-.msg.event.schedule-ended .event-icon { color: var(--faint); }
+.msg.event:is(.schedule-ended, .schedule-run) .event-icon { color: var(--faint); }
+/* A watch's checks that found it still waiting, folded into one row; opened, each run under it. */
+.schedule-fold-body { margin: 0 0 6px 12px; padding-left: 12px; border-left: 2px solid var(--border); }
+.schedule-fold + .msg.event, .msg.event + .schedule-fold > .msg.event { margin-top: 0; }
 .msg.event.schedule-ended .link-btn { flex: none; color: var(--muted); }
 .event-body { margin: 4px 0 8px 24px; max-height: 360px; overflow: auto; padding: 8px 14px; border: 1px solid var(--border); border-radius: 12px; line-height: 1.65; animation: unfold 0.16s ease-out; }
 .event-run-head { margin: 12px 0 2px; padding: 0 6px; color: var(--faint); }

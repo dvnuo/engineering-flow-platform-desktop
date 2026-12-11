@@ -144,13 +144,38 @@ function seed() {
     });
     return sid;
   };
-  // Schedules were set up from this one (mock/schedules.ts): one on, one paused, one that ended between the second and third turns.
-  talk('opencode-lor-work', 'Release 4.2 follow-ups', 2 * day, [
-    ['Watch release-build #490 and tell me when it is done. Also remind me each Monday to write the release notes.',
-      'I proposed two schedules: a watch on build #490, and the Monday reminder. Confirm them on their cards.'],
-    ['Did #490 pass?', 'Not yet: the watch checks every 10 minutes and tells you when it is over.'],
-    ['Add a daily smoke check on staging too, but keep it paused until the freeze ends.', 'Proposed. Once you confirm it, switch it off in Scheduled until the freeze ends.'],
-  ]);
+  // Schedules were set up from this one (mock/schedules.ts): one on, one paused, and a watch that replied here, waiting
+  // five times and then done; it ended before the member's last message.
+  {
+    const sid = id('ses');
+    const base = Date.now() - 2 * day;
+    const minute = 60_000;
+    const messages: Message[] = [];
+    const say = (at: number, words: string, answer: string, mark?: { id: string; run: string; name: string }) => {
+      messages.push({ id: id('msg'), sessionId: sid, role: 'user', created: at, completed: 0, parts: [{ id: id('prt'), type: 'text', text: words, ...(mark ? { schedule: mark } : {}) }] });
+      messages.push({
+        id: id('msg'), sessionId: sid, role: 'assistant', created: at + 2000, completed: at + 9000, model: 'google-vertex/gemini-3.7-flash', tokens: 1800,
+        context: 16000 + messages.length * 900, parts: [{ id: id('prt'), type: 'text', text: answer }],
+      });
+    };
+    say(base, 'Watch release-build #490 and tell me when it is done. Also remind me each Monday to write the release notes, and add a daily smoke check on staging, paused until the freeze ends.',
+      'I proposed three schedules: a watch on build #490, the Monday reminder and the smoke check. Confirm them on their cards.');
+    const mark = { id: 'sch_490', run: 'run_490', name: 'release-build #490' };
+    const stamp = new Date(base + 5 * minute + 8 * 3600_000).toISOString().slice(0, 16).replace('T', ' ');
+    const day3 = new Date(base + 5 * minute).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'Asia/Hong_Kong' });
+    const prompt = `Check whether build #490 of release-build has finished.\n\n(Sent by the schedule “release-build #490”, ${stamp} ${day3}, Hong Kong time.)` +
+      '\n\n---\nSpark asks this again every 10 minutes, in this conversation, until you say it is over. Each time, check it now; do not wait or loop inside one reply. ' +
+      'End your reply with one line: `[DONE]` and one sentence on the result once it is over (whatever the result, or if you cannot check it at all), or `[WAITING]` and one sentence on where it stands.';
+    const again = 'Check it again now, and end with the `[DONE]` or `[WAITING]` line as before.';
+    const stages = ['is compiling', 'is compiling', 'is running the unit tests', 'is running the unit tests', 'is running the integration tests'];
+    stages.forEach((stage, k) => say(base + (5 + k * 10) * minute, k ? again : prompt, `Build #490 ${stage}.\n\n[WAITING] Build #490 ${stage}.`, mark));
+    say(base + 55 * minute, again, 'Build #490 passed: 1,212 tests, 0 failures.\n\n[DONE] Build #490 passed.', mark);
+    say(base + 70 * minute, 'Good. Draft the release notes from the merged PRs.', 'Here is a first draft, grouped by area.');
+    conversations('opencode-lor-work').set(sid, {
+      session: { id: sid, title: 'Release 4.2 follow-ups', created: base, updated: base + 70 * minute }, messages, busy: false, stop: false,
+      waiting: new Map(), permissions: [], asking: new Map(), questions: [],
+    });
+  }
   talk('opencode-lor-work', 'Nginx 反向代理与 WebSocket', 3 * day, [
     ['帮我看看 nginx 的反向代理配置，WebSocket 一直连不上。',
       '问题在于没有转发 `Upgrade` 和 `Connection` 头。在 `location /ws/` 里加上：\n\n```nginx\nproxy_http_version 1.1;\nproxy_set_header Upgrade $http_upgrade;\nproxy_set_header Connection "upgrade";\nproxy_read_timeout 3600s;\n```\n\n改完后执行 `nginx -s reload`。'],
