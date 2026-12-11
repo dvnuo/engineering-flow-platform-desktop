@@ -664,6 +664,45 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
         '其他文件：`output/flow.mmd`、`output/summary.md`、`output/chart.svg`、`output/deck.pptx`、`src/server.go:5`。',
       ].join('\n'));
     }
+  } else if (!lead && /old builds|旧构建|舊構建/i.test(text)) {
+    // An errand that writes what it found, takes a few steps, then asks the member two things at once:
+    // a question and a permission, both answered from the main assistant's conversation.
+    await stream('text', 'I read the release checklist and listed the build folders. build/2026-10 and build/2026-11 are older than the last release; before I touch them, two things need your word.');
+    await tool('read', 'docs/RELEASE.md', '# Release checklist\n');
+    await tool('bash', 'ls build', '2026-10\n2026-11\n2026-12\n');
+    await tool('glob', 'build/**/manifest.json', 'build/2026-12/manifest.json\n');
+    const request: QuestionRequest = {
+      id: id('que'), sessionId,
+      questions: [{
+        text: 'Keep a copy of the old builds before they go?', header: 'Old builds', custom: true,
+        options: [{ label: 'Archive them', description: 'Zip them into archive/ first' }, { label: 'Delete them', description: 'Nothing is kept' }],
+      }],
+    };
+    const permission: Permission = {
+      id: id('per'), sessionId, tool: 'bash', title: 'bash', patterns: ['rm -rf build/2026-10 build/2026-11'], detail: 'rm -rf build/2026-10 build/2026-11',
+      once: ofErrand(agent, sessionId),
+    };
+    const part: Part = { id: id('prt'), type: 'tool', tool: 'question', status: 'running', summary: request.questions[0].text };
+    reply.parts.push(part);
+    push([part]);
+    const answered = new Promise<string[][] | null>((resolve) => {
+      c.questions.push(request);
+      c.asking.set(request.id, resolve);
+      emit('chat:question', { agent, sessionId, question: request });
+    });
+    const allowed = new Promise<boolean>((resolve) => {
+      c.permissions.push(permission);
+      c.waiting.set(permission.id, (answer) => resolve(answer !== 'reject'));
+      emit('chat:permission', { agent, sessionId, permission });
+    });
+    const answers = await answered;
+    c.questions = c.questions.filter((q) => q.id !== request.id);
+    emit('chat:question-resolved', { agent, sessionId, id: request.id });
+    part.status = answers ? 'completed' : 'error';
+    part.output = answers ? `"${request.questions[0].text}"="${answers[0].join(', ')}"` : 'The user dismissed this question';
+    push([part]);
+    const removed = await allowed;
+    if (!c.stop) await stream('text', removed ? `Done: ${answers ? answers[0].join(', ') : 'no answer'}; the old builds are gone.` : 'I left the old builds as they are.');
   } else if (/push|commit|提交|推送/i.test(text)) {
     await stream('reasoning', '推送会改动远端仓库，按策略要先问用户。');
     await tool('bash', 'git status --short', ' M src/server.go\n M src/server_test.go\n');

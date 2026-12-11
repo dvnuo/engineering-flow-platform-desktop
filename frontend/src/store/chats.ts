@@ -399,9 +399,9 @@ export async function replyPermission(id: string, response: 'once' | 'always' | 
   }
 }
 
-/** Answers what the agent asked: one list of answers per question. */
-export async function replyQuestion(id: string, answers: string[][]) {
-  const { agent, session } = state;
+/** Answers what the agent asked: one list of answers per question; in the conversation shown, or in the one named (an errand's). */
+export async function replyQuestion(id: string, answers: string[][], at?: { agent: string; session: string }) {
+  const { agent, session } = at ?? state;
   try {
     await api.ReplyQuestion(agent, id, answers);
     updateChat(agent, session, (c) => ({ ...c, questions: c.questions.filter((q) => q.id !== id) }));
@@ -411,9 +411,9 @@ export async function replyQuestion(id: string, answers: string[][]) {
   }
 }
 
-/** Dismisses what the agent asked, which ends the turn. */
-export async function rejectQuestion(id: string) {
-  const { agent, session } = state;
+/** Dismisses what the agent asked, which ends the turn; in the conversation shown, or in the one named. */
+export async function rejectQuestion(id: string, at?: { agent: string; session: string }) {
+  const { agent, session } = at ?? state;
   try {
     await api.RejectQuestion(agent, id);
     updateChat(agent, session, (c) => ({ ...c, questions: c.questions.filter((q) => q.id !== id) }));

@@ -777,6 +777,18 @@ button.session-group:hover { color: var(--text); }
 .errand-waits .permission-head { color: var(--primary); }
 .errand-ask { margin-bottom: 9px; }
 .errand-ask-tool { margin-bottom: 6px; }
+.errand-waits .question { margin: 0 0 9px; }
+/* What the errand's assistant was doing: one line, unfolded to its last words and steps. */
+.errand-doing { margin: 2px 0 4px; font-size: 12.5px; color: var(--muted); }
+.errand-doing-head { display: flex; align-items: flex-start; gap: 4px; width: 100%; border: none; background: none; padding: 1px 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.errand-doing-head > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.errand-doing-head svg { flex: none; margin-top: 3px; transition: transform 0.12s; }
+.errand-doing.open .errand-doing-head svg { transform: rotate(90deg); }
+.errand-doing-body { margin: 4px 0 6px 16px; padding: 7px 12px; border: 1px solid var(--border); border-radius: 10px; max-height: 260px; overflow: auto; font-size: 13px; color: var(--text); user-select: text; animation: unfold 0.16s ease-out; }
+.errand-doing-steps { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 12px; }
+.errand-doing-steps li { display: flex; gap: 8px; min-width: 0; }
+.errand-doing-steps li > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.errand-doing-steps .tool-name { flex: none; }
 .proposal .permission-head { color: var(--primary); }
 .proposal .permission-tool { font-family: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proposal-prompt { font-family: inherit; max-height: 120px; }
@@ -1261,6 +1273,13 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border: 1px
 .side-panel.narrow .panel-tab:not(.on) > span { display: none; }
 .side-panel.narrow .panel-tab:not(.on) { padding: 0 8px; }
 .panel-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+/* The Errand tab: an errand's conversation, read only. */
+.alongside { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.alongside-head { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--border); font-size: 13px; min-width: 0; }
+.alongside-head > span:not(.tag) { flex: 1 1 auto; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alongside-thread { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 0 16px; }
+.alongside-thread .column { padding: 0 16px; user-select: text; }
+.alongside-thread .msg { font-size: 14px; }
 .panel-note { padding: 18px 16px; color: var(--muted); font-size: 13px; line-height: 1.55; }
 .icon-btn.on { background: var(--accent-soft); color: var(--text); }
 body.resizing { cursor: col-resize; user-select: none; }

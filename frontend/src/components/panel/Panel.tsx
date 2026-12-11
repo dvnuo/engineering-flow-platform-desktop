@@ -3,14 +3,17 @@
 // terminal in the assistant's sandbox, and the assistant's browser (in the
 // main window, on a computer that has its engine); a fifth, App, while an app
 // the assistant makes is tried beside it (Trial.tsx), and Mobile while the
-// BrowserStack connector is on (Mobile.tsx), in the main window. Its width is kept.
+// BrowserStack connector is on (Mobile.tsx), in the main window; Errand beside
+// the main assistant's conversation, read only, once the member asked to see
+// an errand's conversation there (Alongside.tsx). Its width is kept.
 // Escape closes it, but not from the terminal, which takes Escape itself, nor
 // from the app, whose own keys come first.
 
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import type { AgentView } from '../../api';
 import { closePanel, getState, openPanel, useStore, useT, type Panel } from '../../store';
-import { IconEye, IconFiles, IconGlobe, IconGrid, IconPhone, IconTerminal, IconX } from '../../icons';
+import { IconEye, IconFiles, IconGlobe, IconGrid, IconPhone, IconSparkles, IconTerminal, IconX } from '../../icons';
+import { AlongsideTab } from './Alongside';
 import { BrowserTab } from './Browser';
 import { FilesTab } from './Files';
 import { MobileTab, useMobileOn } from './Mobile';
@@ -26,13 +29,14 @@ function keptWidth(): number {
   return Number.isFinite(kept) && kept >= MIN_WIDTH ? kept : 520;
 }
 
-const TABS: { panel: Panel; label: 'panelFiles' | 'panelPreview' | 'panelTerminal' | 'panelBrowser' | 'panelApp' | 'panelMobile'; icon: typeof IconFiles }[] = [
+const TABS: { panel: Panel; label: 'panelFiles' | 'panelPreview' | 'panelTerminal' | 'panelBrowser' | 'panelApp' | 'panelMobile' | 'panelErrand'; icon: typeof IconFiles }[] = [
   { panel: 'files', label: 'panelFiles', icon: IconFiles },
   { panel: 'preview', label: 'panelPreview', icon: IconEye },
   { panel: 'terminal', label: 'panelTerminal', icon: IconTerminal },
   { panel: 'browser', label: 'panelBrowser', icon: IconGlobe },
   { panel: 'mobile', label: 'panelMobile', icon: IconPhone },
   { panel: 'app', label: 'panelApp', icon: IconGrid },
+  { panel: 'errand', label: 'panelErrand', icon: IconSparkles },
 ];
 
 export function SidePanel({ agent }: { agent: AgentView }) {
@@ -44,8 +48,12 @@ export function SidePanel({ agent }: { agent: AgentView }) {
   const browsing = useStore((s) => s.env?.browser === true && !s.single);
   // The Mobile tab, while the BrowserStack connector is on: its Inspector is served to the main window.
   const mobile = useMobileOn();
-  const panel = (shown === 'app' && !trying) || (shown === 'browser' && !browsing) || (shown === 'mobile' && !mobile) ? null : shown;
-  const tabs = TABS.filter((x) => (x.panel !== 'app' || trying) && (x.panel !== 'browser' || browsing) && (x.panel !== 'mobile' || mobile));
+  // The Errand tab, beside the conversation of the main assistant that handed the errand over.
+  const alongside = useStore((s) => s.alongside?.from === agent.name);
+  const panel = (shown === 'app' && !trying) || (shown === 'browser' && !browsing) || (shown === 'mobile' && !mobile) || (shown === 'errand' && !alongside)
+    ? null : shown;
+  const tabs = TABS.filter((x) => (x.panel !== 'app' || trying) && (x.panel !== 'browser' || browsing) && (x.panel !== 'mobile' || mobile) &&
+    (x.panel !== 'errand' || alongside));
   const [width, setWidth] = useState(keptWidth);
   const aside = useRef<HTMLElement>(null);
   // The terminal stays drawn while another tab is shown, so that a program
@@ -133,6 +141,7 @@ export function SidePanel({ agent }: { agent: AgentView }) {
         {panel === 'browser' && <BrowserTab key={`browser:${agent.name}`} agent={agent} />}
         {mobile && (mobileOpen || panel === 'mobile') && <MobileTab key={`mobile:${agent.name}`} agent={agent} shown={panel === 'mobile'} />}
         {panel === 'app' && <TrialTab />}
+        {panel === 'errand' && <AlongsideTab />}
       </div>
     </aside>
   );
