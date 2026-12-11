@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"sync"
 
+	"engineering-flow-platform-spark/internal/attach"
 	"engineering-flow-platform-spark/internal/chat"
 	"engineering-flow-platform-spark/internal/terminal"
 )
@@ -143,6 +144,9 @@ func (a *App) startTerminal(agent string, cols, rows int) (TerminalView, error) 
 	}
 	// The helper goes where the sandbox sees it: the app's own folder in the project.
 	dir := filepath.Join(info.Workspace, chat.FolderName)
+	if err := attach.RealFolder(dir); err != nil {
+		return TerminalView{}, fmt.Errorf("the project's %s folder %w: remove it from the project folder, then open the terminal again", chat.FolderName, err)
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return TerminalView{}, fmt.Errorf("prepare %s in the project folder: %w", chat.FolderName, err)
 	}

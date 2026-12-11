@@ -362,9 +362,9 @@ started with.
   and mobile-auto and BrowserStack Local are told not to look for one
   (`disable_proxy_discovery`). The recording core behind the Mobile tab still
   reads Windows' proxy setting by itself when it is given none.
-- **This proxy**: one HTTP proxy (`host:port`, an IPv6 address in brackets;
-  an `https://` or SOCKS proxy is refused, as mobile-auto and BrowserStack
-  Local take a plain HTTP host and port) for every address but `localhost`,
+- **This proxy**: one HTTP proxy (`host:port` or `http://host:port`, an IPv6
+  address in brackets), or one reached over TLS (`https://host:port`, kept
+  with its scheme); a SOCKS proxy is refused. It serves every address but `localhost`,
   `127.0.0.1`, `::1` and the ones the member lists to reach directly: host
   names, `.domain` or `*.domain` (kept as `.domain`) and single IP addresses.
   Ranges (`10.0.0.0/8`, `10.*`) and `<local>` are refused: not every tool
@@ -376,7 +376,11 @@ started with.
   begins nor ends with a space (mobile-auto would take it off). mobile-auto
   gets the proxy in its settings (`browserstack.http_proxy`,
   `browserstack.local`) and the user name and password in `SPARK_PROXY_USER`
-  and `SPARK_PROXY_PASSWORD`. The password is sealed for this Windows account
+  and `SPARK_PROXY_PASSWORD`. mobile-auto and BrowserStack Local reach a
+  proxy over plain HTTP alone: with an `https://` one the proxy fields that
+  came from the Portal are taken out and none are written, and the page says
+  that the Mobile tab and BrowserStack Local need an `http://` proxy. The
+  password is sealed for this Windows account
   and never shown again: an empty box keeps it, Remove the saved password
   forgets it, and a new address or user name leaves it behind, so it goes to
   no proxy but the one it was saved for. It is replaced by `••••••` in what a
@@ -387,7 +391,8 @@ started with.
 The app's own requests to the Portal and its updates follow the system's
 proxy whatever is chosen, and so does the browser beside a conversation; app
 publishing's requests to GitHub follow the choice, as the GitHub connector's
-`gh` does. With the System proxy choice they skip the proxy for the
+`gh` does, and trust what the Test trusts, for the address and for an
+`https://` proxy alike. With the System proxy choice they skip the proxy for the
 exceptions in Windows' setting, as the tools do, which the app's requests to
 the Portal do not. The section's Test reaches an address (one of the member's
 connectors' is filled in) the way a tool would with the setting as the form
@@ -395,8 +400,12 @@ has it, saved or not, trusting what the tools trust (this computer's
 authorities and the file below), and says how it went: reached, with the
 answer's status; the proxy asked for a sign-in (407); the proxy refused to
 open the way there (403 or another 4xx); the proxy could not be reached; the
-proxy could not reach the address (502, 503 or 504, or no answer); or a
-certificate the tools do not trust.
+proxy could not reach the address (502, 503 or 504, or no answer); a
+certificate the tools do not trust; or, for an `https://` proxy, that it
+speaks plain HTTP: its TLS handshake failed before any certificate came (the
+first answer was not TLS, the connection ended, or an alert came). That one
+offers a button that changes the address to `http://`; nothing is saved until
+Save.
 
 **Certificates.** The AWS CLI and the sign-in helper `aws-auth` starts
 (`adfs-assume`) are Python programs that carry a list of certificate

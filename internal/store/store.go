@@ -81,6 +81,10 @@ type Agent struct {
 	// MainRuled is the conversation Spark gave the main assistant's rules,
 	// from which they are taken again when it is that no longer.
 	MainRuled string `json:"mainRuled,omitempty"`
+	// Stopped says the member stopped its sandbox with Spark's Stop, and
+	// nothing has started it since. An errand left under way does not start
+	// it again when Spark starts.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 // Store reads and writes JSON files under one folder.

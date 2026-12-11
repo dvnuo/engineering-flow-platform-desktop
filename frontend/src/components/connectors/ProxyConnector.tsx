@@ -118,6 +118,7 @@ function ProxyPanel({ view }: { view: ProxyView }) {
                 data-field="proxy-address" required
               />
               <small>{t('proxyAddressHint')}</small>
+              {/^\s*https:\/\//i.test(form.address) && <small data-note="proxy-https-mobile">{t('proxyHttpsMobile')}</small>}
             </label>
             <label className="field">
               <span>{t('proxyUser')}</span>
@@ -160,13 +161,16 @@ function ProxyPanel({ view }: { view: ProxyView }) {
         <li>{t('proxyNoteNext')}</li>
         <li>{t('proxyNoteOwn')}</li>
       </ul>
-      <ProxyTry view={view} form={form} blocked={!!problem} />
+      <ProxyTry view={view} form={form} blocked={!!problem} useHttp={() => patch({ address: form.address.trim().replace(/^https:\/\//i, 'http://') })} />
     </section>
   );
 }
 
-/** The Test: an address reached through the setting as the form has it. */
-function ProxyTry({ view, form, blocked }: { view: ProxyView; form: Form; blocked: boolean }) {
+/**
+ * The Test: an address reached through the setting as the form has it.
+ * useHttp changes the form's https:// proxy to http://; nothing is saved until Save.
+ */
+function ProxyTry({ view, form, blocked, useHttp }: { view: ProxyView; form: Form; blocked: boolean; useHttp: () => void }) {
   const t = useT();
   const [address, setAddress] = useState(view.suggest);
   const [ran, setRan] = useState<{ busy: boolean; result?: ProxyTest; error?: string } | null>(null);
@@ -191,12 +195,12 @@ function ProxyTry({ view, form, blocked }: { view: ProxyView; form: Form; blocke
         />
         <button type="submit" className="btn small" data-action="proxy-test" disabled={ran?.busy || !address.trim() || blocked}>{t('connTest')}</button>
       </form>
-      {ran && <TestSaid ran={ran} />}
+      {ran && <TestSaid ran={ran} useHttp={useHttp} />}
     </>
   );
 }
 
-function TestSaid({ ran }: { ran: { busy: boolean; result?: ProxyTest; error?: string } }) {
+function TestSaid({ ran, useHttp }: { ran: { busy: boolean; result?: ProxyTest; error?: string }; useHttp: () => void }) {
   const t = useT();
   if (ran.busy) return <p className="conn-test-result" data-test-result="busy">{t('proxyTesting')}</p>;
   if (ran.error) return <p className="conn-test-result bad selectable" data-test-result="error">{ran.error}</p>;
@@ -210,11 +214,15 @@ function TestSaid({ ran }: { ran: { busy: boolean; result?: ProxyTest; error?: s
     case 'proxy_unreachable': words = t('proxyTestProxyDown', vars); break;
     case 'no_route': words = r.via ? t(r.status ? 'proxyTestNoRouteStatus' : 'proxyTestNoRoute', vars) : t('proxyTestNoRouteDirect', vars); break;
     case 'certificate': words = t('proxyTestCertificate', vars); break;
+    case 'proxy_is_http': words = t('proxyTestIsHttp', vars); break;
     default: words = t('proxyTestFailed', vars);
   }
   return (
     <p className={`conn-test-result selectable${r.outcome === 'reached' ? ' ok' : ' bad'}`} data-test-result={r.outcome}>
       {words}
+      {r.outcome === 'proxy_is_http' && (
+        <>{' '}<button type="button" className="link-btn" data-action="proxy-use-http" onClick={useHttp}>{t('proxyUseHttp')}</button></>
+      )}
       {r.detail && <small>{r.detail}</small>}
     </p>
   );

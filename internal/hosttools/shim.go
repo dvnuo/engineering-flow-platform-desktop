@@ -31,6 +31,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"engineering-flow-platform-spark/internal/attach"
 )
 
 // Names inside the app's folder in the project, <project>/.spark.
@@ -154,6 +156,13 @@ type Command struct {
 // them reaches the agent with no restart.
 func WriteCommands(folder string, commands []Command, notes ...string) error {
 	bin := filepath.Join(folder, BinDir)
+	// The sandbox writes these folders: one it made a link or a junction
+	// would have the scripts written, and other files removed, where it leads.
+	for _, dir := range []string{folder, bin, filepath.Join(folder, RequestsDir)} {
+		if err := attach.RealFolder(dir); err != nil {
+			return fmt.Errorf("the project's .spark folder, or a folder in it, %w", err)
+		}
+	}
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		return err
 	}

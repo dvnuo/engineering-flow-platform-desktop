@@ -111,14 +111,15 @@ folder of an assistant that is not there now: it stays that assistant's, and a
 refused New agent does not make it. When not even the drive is there, the
 whole paths are compared as names.
 
-A folder inside another assistant's folder, or one that holds it, is not
-refused, so a repository can have one assistant and a package in it another.
-Each has a `.spark` of its own there, so no tool call is answered twice. What
-the two share is the member's files, as two conversations of one assistant do:
-both can change the same file and the same git checkout, and the outer
-assistant's sandbox sees the inner one's `.spark` among its files.
+A folder inside another assistant's folder, or one that holds it, is refused
+too, as New agent and as Add (since 0.62.0): the outer assistant's sandbox
+would see the inner one's `.spark` among its files and write it. The two are
+compared as written and with their links and junctions followed, without
+regard to case on Windows and on a Mac, and the refusal names the other
+assistant and its folder. A list made before this may hold such assistants;
+they go on as they were, under the guards below.
 
-The outer sandbox can also write there, and Spark runs what is written into
+The outer sandbox of such a pair can write there, and Spark runs what is written into
 the inner one's `.spark/host` as the inner assistant. For the main assistant
 that would make its own commands another assistant's. So while another
 assistant's project folder is the main assistant's (in a list made before

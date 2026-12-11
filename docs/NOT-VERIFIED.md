@@ -44,6 +44,18 @@ conversation in its own window (the card shows in the main window only; its
 proposal is confirmed in Scheduled), a real morning's first use after
 sign-in, a Mac.
 
+The 0.62.0 decisions ran in the Go tests against stand-ins (an `https://`
+proxy from `httptest`, the stand-in lor and OpenCode, a junction made with
+`mklink /J`), and the errand rule for `git -C … clean … commit` on a real
+OpenCode with the stand-in model; the Proxy page's new line and button were
+built but not seen. Not tried: a real `https://` company proxy and one that
+speaks plain HTTP; mobile-auto and BrowserStack Local with an `https://` proxy
+(they are given none, and may find the system's); a junction or link made by
+a real sandbox in Lorica; Spark started after the member stopped an
+assistant on a real Lorica, and after a real restart of the computer; a
+`lor stop` outside Spark, which Spark cannot tell from a restart; the
+not-begun wording read by a real model (no real-model test reaches it); a Mac.
+
 The logs of tools that fail, Copy details and Export diagnostics ran in the
 Go tests against the stand-in Portal and stand-in tools (aws-auth's own log
 written by the stand-in), and in the page against its stand-in (a card's

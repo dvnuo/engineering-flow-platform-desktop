@@ -96,11 +96,33 @@ its path is written (a separator at the end, through a folder and back out, a
 link), with no sandbox made, nothing written and no command offered; another
 folder is taken; an assistant is added again over its own folder; a removed
 assistant's folder is free again; a folder inside another's, or around it, is
-taken; a folder that is not there is refused by its name and not made, under
+refused (as written, in other letters where case does not count, and through
+a link; by New agent and by Add, naming the other assistant), and one beside
+it whose name begins with the other's is taken; a folder that is not there is refused by its name and not made, under
 the rule of Windows and under that of Linux on any system; and a drive that is
 not there, with the system's answer put aside for one that finds nothing.
 `sameFolder` and `folderHolder` are tried by themselves with the rule for case
 as a parameter.
+The 0.62.0 tests: `TestAnHTTPSProxy` (`internal/hosttools`) reaches an
+address through an `https://` CONNECT proxy stand-in (`httptest.NewTLSServer`)
+trusted through the tools' list of authorities, gets `proxy_is_http` from a
+plain-HTTP proxy saved as `https://`, and checks the tools' variables and
+`ProxyFor` keep the scheme; `TestMobileAutoIsToldTheProxyInItsOwnSettings`
+checks mobile-auto gets no proxy fields for an `https://` one.
+`TestALinkedSparkFolderIsNotWrittenThrough` makes `.spark`, and then its
+`host` folder, a junction (a symbolic link off Windows) and checks that no
+commands are written and nothing where it leads is removed or answered.
+`TestAcrossRefusesAFileOverTheFolderLimit` (`internal/attach`) makes a file
+of 500 MB and one byte with `Truncate`, which writes none of it.
+In `internal/desktop`: `TestTheMembersOwnFilesAreNotCopiedThroughALinkedUploadsFolder`
+and `TestAnAssistantWhoseSparkFolderIsALinkDoesNotStart` use a junction on
+Windows; `TestAnErrandWhoseTurnNeverBeganIsToldAsNotBegun` takes the reply
+out of a stand-in conversation (`fakeopencode.NotBegun`);
+`TestAnErrandOfAnAssistantTheMemberStoppedIsStoppedWhenSparkStarts` stops an
+assistant with Stop, ends the run and checks the sandbox stays stopped with
+the stand-in lor, then that one stopped as by a restart is started; and
+`TestWhatAnErrandAsksAboutInMoreSpellings` (a real OpenCode) has
+`git -C . clean -fdx -e commit .` wait for the member.
 The names tests (`internal/desktop/titles_test.go`) check a display name:
 kept trimmed; refused when longer than 64 characters, on two lines, with a
 control character, or as another assistant's name or display name in any

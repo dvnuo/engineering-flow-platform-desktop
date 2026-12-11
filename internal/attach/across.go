@@ -35,6 +35,8 @@ var (
 	// ErrNotFolder: the folder the copy goes into is a link, a junction or
 	// no folder.
 	ErrNotFolder = errors.New("is a link or not a folder, and Spark does not follow it")
+	// ErrTooLarge: it is a file larger than a folder copy may be.
+	ErrTooLarge = errors.New("is too large")
 )
 
 // NotOpened is what is there and could not be opened, for the reason Err
@@ -204,6 +206,10 @@ func Across(from Project, rel string, to Project, dir string) (name string, fold
 	}
 	if !info.IsDir() && !info.Mode().IsRegular() {
 		return "", false, fmt.Errorf("%s %w", rel, ErrNotFile)
+	}
+	// One file is held to the size a folder is (maxFolderBytes).
+	if !info.IsDir() && info.Size() > maxFolderBytes {
+		return "", false, fmt.Errorf("%w: it is larger than %d MB, the most Spark copies at once; choose a smaller file", ErrTooLarge, maxFolderBytes>>20)
 	}
 	dst, err := openInto(to, dir)
 	if err != nil {

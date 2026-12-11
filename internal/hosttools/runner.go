@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"engineering-flow-platform-spark/internal/attach"
 )
 
 // Exit codes the app itself answers with, next to whatever a tool returns.
@@ -164,10 +166,16 @@ func (r *Runner) silence() time.Duration {
 // folder that came with a copied project must not start anything.
 func (r *Runner) Run(ctx context.Context) {
 	dir := filepath.Join(r.Folder, RequestsDir)
-	_ = os.MkdirAll(dir, 0o755)
-	if old, err := os.ReadDir(dir); err == nil {
-		for _, e := range old {
-			_ = os.RemoveAll(filepath.Join(dir, e.Name()))
+	// The sandbox writes .spark and its request folder: one it made a link
+	// or a junction leads elsewhere on this computer, and nothing is
+	// removed, read or answered there. It is looked at again each time.
+	safe := func() bool { return attach.RealFolder(r.Folder) == nil && attach.RealFolder(dir) == nil }
+	if safe() {
+		_ = os.MkdirAll(dir, 0o755)
+		if old, err := os.ReadDir(dir); err == nil && safe() {
+			for _, e := range old {
+				_ = os.RemoveAll(filepath.Join(dir, e.Name()))
+			}
 		}
 	}
 
@@ -181,6 +189,9 @@ func (r *Runner) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		}
+		if !safe() {
+			continue
 		}
 		entries, err := os.ReadDir(dir)
 		if err != nil {

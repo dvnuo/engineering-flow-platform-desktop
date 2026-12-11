@@ -644,10 +644,73 @@ func TestProxyTestSaysHowItEnded(t *testing.T) {
 	for _, c := range []struct {
 		in      hosttools.ProxyInput
 		address string
-	}{{manual, ""}, {manual, "ftp://example.com"}, {manual, "https://me:x@example.com"}, {hosttools.ProxyInput{Mode: hosttools.ProxyManual, Address: "https://" + proxyAt}, "https://example.com"}} {
+	}{{manual, ""}, {manual, "ftp://example.com"}, {manual, "https://me:x@example.com"}, {hosttools.ProxyInput{Mode: hosttools.ProxyManual, Address: "socks5://" + proxyAt}, "https://example.com"}} {
 		if got, err := d.m.TestProxy(context.Background(), c.in, c.address); err == nil {
 			t.Errorf("%q was tried: %+v", c.address, got)
 		}
+	}
+}
+
+// An https:// proxy is reached over TLS, with the authorities the Test
+// trusts: the tools get it as it is written, with its scheme, and so do
+// Spark's own requests for a connector. A proxy that speaks plain HTTP,
+// saved as https://, is told as that.
+func TestAnHTTPSProxy(t *testing.T) {
+	site := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	defer site.Close()
+	routes := map[string]string{"example.com:443": site.Listener.Addr().String()}
+	secure := httptest.NewTLSServer(&connectProxy{routes: routes})
+	defer secure.Close()
+	plain := httptest.NewServer(&connectProxy{routes: routes})
+	defer plain.Close()
+	standInSystem(t)
+	d := newDesk(t)
+	d.signIn()
+	d.switchOn("jira")
+	d.m.WaitCertificates()
+	// httptest gives every server one certificate, for 127.0.0.1 and example.com.
+	bundle := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(bundle, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: site.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d.m.SetBundle(bundle)
+	try := func(in hosttools.ProxyInput) hosttools.ProxyTest {
+		t.Helper()
+		got, err := d.m.TestProxy(context.Background(), in, "https://example.com/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if data, _ := json.Marshal(got); proxyLeak(string(data)) != "" {
+			t.Fatalf("the page is shown the password: %s", data)
+		}
+		return got
+	}
+
+	secureAt := secure.Listener.Addr().String()
+	if got := try(manualProxy("https://" + secureAt)); got.Outcome != hosttools.ProxyReached || got.Status != http.StatusNoContent || got.Via != "https://"+secureAt {
+		t.Fatalf("through an https:// proxy: %+v", got)
+	}
+	plainAt := plain.Listener.Addr().String()
+	if got := try(manualProxy("HTTPS://" + plainAt)); got.Outcome != hosttools.ProxyIsHTTP || got.Via != "https://"+plainAt || got.Detail == "" {
+		t.Fatalf("a plain HTTP proxy saved as https://: %+v", got)
+	}
+	if got := try(manualProxy("http://" + plainAt)); got.Outcome != hosttools.ProxyReached {
+		t.Fatalf("the same proxy as http://: %+v", got)
+	}
+
+	// The tools, and Spark's own requests, get it with its scheme.
+	v := d.saveProxy(manualProxy("https://Proxy.Test:3129"))
+	if v.Address != "https://proxy.test:3129" {
+		t.Fatalf("%+v", v)
+	}
+	address := strings.Replace(testProxyAddress("proxy.test:3129"), "http://", "https://", 1)
+	want := map[string]string{"HTTPS_PROXY": address, "HTTP_PROXY": address, "NO_PROXY": "localhost,127.0.0.1,::1,.corp.example,10.1.2.3"}
+	if got := d.proxyOf("jira"); !maps.Equal(got, want) {
+		t.Fatalf("%v\nwant %v", got, want)
+	}
+	req, _ := http.NewRequest(http.MethodGet, "https://api.github.com/user", nil)
+	if u, err := d.m.ProxyFor(req); err != nil || u == nil || u.Scheme != "https" || u.Host != "proxy.test:3129" {
+		t.Fatalf("Spark's own request goes through %v, %v", u, err)
 	}
 }
 

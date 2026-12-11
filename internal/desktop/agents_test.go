@@ -273,30 +273,68 @@ func TestARefusedFolderThatIsNotThereIsNotMade(t *testing.T) {
 	}
 }
 
-// A folder inside another assistant's folder, or one that holds it, is a
-// folder of its own: each has its own .spark, so no tool call is answered
-// twice. What the two share there is the member's files.
-func TestAFolderInsideAnotherAssistantsFolderIsNotRefused(t *testing.T) {
+// A folder inside another assistant's folder, or one that holds it, is
+// refused, both ways, as written, in another case where case does not count,
+// and through a link; the refusal names the other assistant. A sandbox made
+// over one is not added either. One beside it is free.
+func TestAFolderInsideAnotherAssistantsFolderIsRefused(t *testing.T) {
 	a, root := folderApp(t)
 	repo := filepath.Join(root, "repo")
 	if _, err := a.CreateAgent("repo", repo, "", store.KitChoice{}); err != nil {
 		t.Fatal(err)
 	}
 	connected(t, a, "repo")
-	if _, err := a.CreateAgent("package", filepath.Join(repo, "packages", "app"), "", store.KitChoice{}); err != nil {
-		t.Fatalf("a folder inside another assistant's folder was refused: %v", err)
+	inside := map[string]string{"as written": filepath.Join(repo, "packages", "app")}
+	if caselessFolders {
+		inside["in other letters"] = filepath.Join(strings.ToUpper(repo), "packages")
 	}
-	connected(t, a, "package")
-
+	if link := filepath.Join(root, "to-repo"); folderLink(t, repo, link) {
+		inside["through a link"] = filepath.Join(link, "packages")
+	}
+	for what, folder := range inside {
+		_, err := a.CreateAgent("package", folder, "", store.KitChoice{})
+		if err == nil || !strings.Contains(err.Error(), `lies inside the project folder of the assistant "repo"`) {
+			t.Errorf("%s: a folder inside another assistant's folder: %v", what, err)
+		}
+		if command := a.CreateCommand("package", folder); command != "" {
+			t.Errorf("%s: a command is offered for it: %s", what, command)
+		}
+	}
 	inner := filepath.Join(root, "group", "inner")
 	if _, err := a.CreateAgent("inner", inner, "", store.KitChoice{}); err != nil {
 		t.Fatal(err)
 	}
 	connected(t, a, "inner")
-	if _, err := a.CreateAgent("group", filepath.Dir(inner), "", store.KitChoice{}); err != nil {
-		t.Fatalf("a folder that holds another assistant's folder was refused: %v", err)
+	for what, folder := range map[string]string{"its parent": filepath.Dir(inner), "in other letters": strings.ToUpper(filepath.Dir(inner))} {
+		if what == "in other letters" && !caselessFolders {
+			continue
+		}
+		_, err := a.CreateAgent("group", folder, "", store.KitChoice{})
+		if err == nil || !strings.Contains(err.Error(), `holds the project folder of the assistant "inner"`) {
+			t.Errorf("%s: a folder that holds another assistant's folder: %v", what, err)
+		}
 	}
-	connected(t, a, "group")
+	// A sandbox made in a terminal over a folder inside is not added.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	stray := filepath.Join(repo, "stray")
+	if err := os.MkdirAll(stray, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.lor().Create(ctx, lorica.CreateOptions{Name: "stray", Workspace: stray}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.AdoptAgent("stray", stray); err == nil || !strings.Contains(err.Error(), `"repo"`) {
+		t.Errorf("a sandbox over a folder inside another assistant's was added: %v", err)
+	}
+	if _, stored := a.data().Agent("stray"); stored {
+		t.Fatal("the refused sandbox is in the list")
+	}
+	// A folder beside it, whose name begins with the other's, is free.
+	if _, err := a.CreateAgent("beside", repo+"-tools", "", store.KitChoice{}); err != nil {
+		t.Fatalf("a folder beside another assistant's was refused: %v", err)
+	}
+	connected(t, a, "beside")
 }
 
 // What exists is one folder when the system says so; what does not exist yet

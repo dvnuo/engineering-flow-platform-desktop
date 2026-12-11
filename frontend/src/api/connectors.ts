@@ -108,7 +108,7 @@ export interface ProxyInput {
 }
 
 /** How a try of the proxy ended. */
-export type ProxyOutcome = 'reached' | 'proxy_auth' | 'proxy_unreachable' | 'proxy_refused' | 'no_route' | 'certificate' | 'failed';
+export type ProxyOutcome = 'reached' | 'proxy_auth' | 'proxy_unreachable' | 'proxy_refused' | 'no_route' | 'certificate' | 'proxy_is_http' | 'failed';
 
 export interface ProxyTest {
   outcome: ProxyOutcome;

@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"engineering-flow-platform-spark/internal/attach"
 	"engineering-flow-platform-spark/internal/hosttools"
 	"engineering-flow-platform-spark/internal/kit"
 	"engineering-flow-platform-spark/internal/lorica"
@@ -618,9 +619,13 @@ func (h *Hub) keep() {
 }
 
 // ownFolder makes the app's folder in the project and keeps it out of the
-// project's version control.
+// project's version control. One that the sandbox made a link or a junction
+// is refused: what Spark writes there would land where it leads.
 func (h *Hub) ownFolder() (string, error) {
 	dir := filepath.Join(h.workspace, FolderName)
+	if err := attach.RealFolder(dir); err != nil {
+		return "", fmt.Errorf("the project's %s folder %w: remove it from the project folder, then start the assistant again", FolderName, err)
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}

@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"context"
+	"encoding/base64"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -175,20 +177,78 @@ func TestAnErrandsFilesGoIntoTheOthersUploadsFolderAndNowhereElse(t *testing.T) 
 	}
 }
 
-// The member's own attaching is not changed by this: what they pick goes where
-// their uploads folder leads, as it always went.
-func TestTheMembersOwnFilesGoWhereTheirUploadsFolderLeads(t *testing.T) {
+// junctionOrLink makes link lead to the folder target: a junction on
+// Windows, which the sandbox can make in the project with no right of its
+// own, else a symbolic link.
+func junctionOrLink(t *testing.T, target, link string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+			t.Fatalf("no junction: %v %s", err, out)
+		}
+		return
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// What the member attaches is not copied through an uploads folder the
+// sandbox made a link or a junction: it would land elsewhere on this
+// computer. The member is told in plain words, with no path of this
+// computer's.
+func TestTheMembersOwnFilesAreNotCopiedThroughALinkedUploadsFolder(t *testing.T) {
 	a, _, hand := mainApp(t)
 	elsewhere, picked := t.TempDir(), filepath.Join(t.TempDir(), "notes.txt")
 	writeFiles(t, filepath.Dir(picked), map[string]string{"notes.txt": "mine"})
-	if !folderLink(t, elsewhere, filepath.Join(hand, "uploads")) {
-		t.Fatal("this computer makes no links here")
+	junctionOrLink(t, elsewhere, filepath.Join(hand, "uploads"))
+	refused := func(what string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "the project's uploads folder is a link or a junction") ||
+			strings.Contains(err.Error(), hand) || strings.Contains(err.Error(), elsewhere) {
+			t.Errorf("%s: %v", what, err)
+		}
 	}
 	got, err := a.AttachPaths("hand", []string{picked})
-	if err != nil || len(got) != 1 || got[0].Path != "/workspace/uploads/notes.txt" {
-		t.Fatalf("attached %+v, %v", got, err)
+	refused("a file", err)
+	if len(got) != 0 {
+		t.Errorf("attached %+v", got)
 	}
-	if data, _ := os.ReadFile(filepath.Join(elsewhere, "notes.txt")); string(data) != "mine" {
-		t.Errorf("the member's file is not where their folder leads: %v", holds(t, elsewhere))
+	_, err = a.AttachPaths("hand", []string{filepath.Dir(picked)})
+	refused("a folder", err)
+	_, err = a.AttachData("hand", "pasted.txt", base64.StdEncoding.EncodeToString([]byte("pasted")))
+	refused("what was pasted", err)
+	if found := holds(t, elsewhere); len(found) != 0 {
+		t.Fatalf("the member's files were written where the link leads: %v", found)
+	}
+	// A file of the project is named where it is, as before.
+	writeFiles(t, hand, map[string]string{"in/project.txt": "here"})
+	if got, err := a.AttachPaths("hand", []string{filepath.Join(hand, "in", "project.txt")}); err != nil || len(got) != 1 || got[0].Path != "/workspace/in/project.txt" {
+		t.Fatalf("a file of the project: %+v, %v", got, err)
+	}
+}
+
+// An assistant whose .spark folder the sandbox made a link or a junction is
+// not started: Spark would write its commands, and answer requests, where it
+// leads. The member reads why, with no path of this computer's.
+func TestAnAssistantWhoseSparkFolderIsALinkDoesNotStart(t *testing.T) {
+	a, _, hand := mainApp(t)
+	elsewhere := t.TempDir()
+	writeFiles(t, elsewhere, map[string]string{"host/keep/file.txt": "the member's"})
+	junctionOrLink(t, elsewhere, filepath.Join(hand, ".spark"))
+	h, err := a.hub("hand")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = hubReady(context.Background(), h)
+	if err == nil || !strings.Contains(err.Error(), "the project's .spark folder is a link or a junction") ||
+		strings.Contains(err.Error(), hand) || strings.Contains(err.Error(), elsewhere) {
+		t.Fatalf("an assistant whose .spark is a link: %v", err)
+	}
+	if found := holds(t, elsewhere); strings.Join(found, ",") != "host,host/keep,host/keep/file.txt" {
+		t.Fatalf("Spark wrote where the link leads: %v", found)
+	}
+	if _, err := a.startTerminal("hand", 80, 24); err == nil || !strings.Contains(err.Error(), "is a link or a junction") {
+		t.Fatalf("the terminal: %v", err)
 	}
 }
