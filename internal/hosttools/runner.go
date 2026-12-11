@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,6 +43,40 @@ type Launch struct {
 	// connector's settings as they are (aws-auth's): it says which sign-in an
 	// assistant asks for is not run, and is told how each one ended (signin.go).
 	SignIns *signIns
+	// Hide are the forms of the proxy's password the tool was given, which
+	// are taken out of what it prints (redact.go); empty for none.
+	Hide []string
+}
+
+// hidingWait is how long a tool that was handed a password may leave its
+// output open after it ended (a program it started and left running): its
+// output then passes through a redactor, which waits for the end of it.
+const hidingWait = 5 * time.Second
+
+// redacted sets cmd's output to stdout and stderr, through redactors when
+// the launch hides something; the func passes on what the redactors held
+// back, and is called once the tool has ended.
+func redacted(cmd *exec.Cmd, launch Launch, stdout, stderr io.Writer) (flush func()) {
+	if len(launch.Hide) == 0 {
+		cmd.Stdout, cmd.Stderr = stdout, stderr
+		return func() {}
+	}
+	out, errOut := newRedactor(stdout, launch.Hide), newRedactor(stderr, launch.Hide)
+	cmd.Stdout, cmd.Stderr = out, errOut
+	cmd.WaitDelay = hidingWait
+	return func() {
+		out.Flush()
+		errOut.Flush()
+	}
+}
+
+// exitOf is how a tool ended, as Wait says it: an output a program it left
+// running kept open past hidingWait is no failure of the tool's.
+func exitOf(cmd *exec.Cmd, err error) error {
+	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
+		return nil
+	}
+	return err
 }
 
 // Record is one line of the log of what was run.
@@ -54,6 +89,11 @@ type Record struct {
 	Exit   int       `json:"exit"`
 	Millis int64     `json:"ms"`
 	Note   string    `json:"note,omitempty"` // why it was refused or ended early
+
+	// hide are the forms of the proxy's password the run was handed
+	// (Launch.Hide): they are taken out of the record even when the setting
+	// has changed by the time it is written.
+	hide []string
 }
 
 // Runner answers the requests of one agent.
@@ -243,6 +283,7 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 	if launch.Cleanup != nil {
 		defer launch.Cleanup()
 	}
+	rec.hide = launch.Hide
 
 	dir := r.dirOf(req)
 	rec.Dir = dir
@@ -301,7 +342,10 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 
 	cmd := exec.Command(launch.Path, args...)
 	cmd.Dir, cmd.Env = dir, launch.Env
-	cmd.Stdout, cmd.Stderr = out, errOut
+	// What the tool prints goes straight into the answer, which the sandbox
+	// reads as it grows; through a redactor when it was handed a password.
+	flush := redacted(cmd, launch, out, errOut)
+	defer flush()
 	if in, err := os.Open(filepath.Join(req, "stdin")); err == nil {
 		defer in.Close()
 		cmd.Stdin = in
@@ -315,7 +359,7 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 	defer proc.release()
 
 	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	go func() { done <- exitOf(cmd, cmd.Wait()) }()
 	deadline := time.NewTimer(r.timeout())
 	defer deadline.Stop()
 	look := time.NewTicker(r.poll())
@@ -325,12 +369,14 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 	stop := func(code int, why string) (int, string) {
 		proc.kill()
 		<-done
+		flush()
 		fmt.Fprintf(errOut, "efp: %s\n", why)
 		return code, why
 	}
 	for {
 		select {
 		case err := <-done:
+			flush()
 			if err != nil && tool == ghTool {
 				ghHint(errOut)
 			}

@@ -33,6 +33,16 @@ import (
 // environment. For a provider that is signed in to and has no key (a ChatGPT
 // subscription), MOCKLOR_OPENCODE_AUTH names the file `opencode auth login`
 // wrote (auth.json in OpenCode's data folder): every server gets a copy.
+// What the servers download is kept in MOCKLOR_OPENCODE_CACHE when that
+// names a folder, and otherwise under MOCKLOR_HOME.
+//
+// Each server has a home folder of its own there too. A server is offered the
+// skills of the other agents' folders of the project (.claude/skills,
+// .agents/skills), as a sandbox's OpenCode is, only when the project folder
+// is the top of a git repository: otherwise OpenCode would also offer those of
+// every folder above it, which on this machine may be the person's home. A
+// test that needs them makes its project folder a repository first. In the
+// skills it offers, this is where a server here differs from a sandbox's.
 
 func realOpenCode() string { return os.Getenv("MOCKLOR_OPENCODE") }
 
@@ -54,13 +64,32 @@ func serveReal(program, name, workspace string, stderr io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
+	if err := hide(workspace, os.Getenv("MOCKLOR_OPENCODE_HIDE")); err != nil {
+		return fail(err)
+	}
 	own := filepath.Join(home(), name+".opencode")
+	// A home folder of its own, which on Windows is USERPROFILE. OpenCode
+	// offers the skills of the home's .claude/skills and .agents/skills, and
+	// reads its .opencode and .claude/CLAUDE.md; those of this machine's home
+	// may be the person's own, and a model is sent the name and description
+	// of every skill on offer.
+	ownHome := filepath.Join(own, "home")
+	if err := os.MkdirAll(ownHome, 0o755); err != nil {
+		return fail(err)
+	}
+	// What it downloads, ripgrep and what it runs a model provider with, is
+	// the same for every sandbox. MOCKLOR_OPENCODE_CACHE names a folder for it
+	// that outlasts MOCKLOR_HOME, so that it is downloaded once for many runs.
+	cache := os.Getenv("MOCKLOR_OPENCODE_CACHE")
+	if cache == "" {
+		cache = filepath.Join(home(), "opencode-cache")
+	}
 	if from := os.Getenv("MOCKLOR_OPENCODE_AUTH"); from != "" {
 		if err := signIn(from, filepath.Join(own, "data")); err != nil {
 			return fail(err)
 		}
 	}
-	env := setEnv(os.Environ(), map[string]string{
+	set := map[string]string{
 		"PATH":                          filepath.Join(folder, "bin") + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"EFP_DESKTOP_HOME":              folder, // where the tools' commands find Spark (internal/hosttools/shim.go)
 		"OPENCODE_CONFIG_CONTENT":       string(config),
@@ -69,9 +98,21 @@ func serveReal(program, name, workspace string, stderr io.Writer) int {
 		"XDG_DATA_HOME":                 filepath.Join(own, "data"),
 		"XDG_CONFIG_HOME":               filepath.Join(own, "config"),
 		"XDG_STATE_HOME":                filepath.Join(own, "state"),
-		// What it downloads to run a model provider is the same for every sandbox.
-		"XDG_CACHE_HOME": filepath.Join(home(), "opencode-cache"),
-	})
+		"XDG_CACHE_HOME":                cache,
+		"HOME":                          ownHome,
+		"USERPROFILE":                   ownHome,
+	}
+	// OpenCode also offers the skills of .claude/skills and .agents/skills in
+	// every folder from the project folder up to the top of its git
+	// repository, or of the file system in a folder that is in none. Above a
+	// sandbox's /workspace there is only /; above a test's folder there may be
+	// the person's home. Unless the project folder is a repository's top, where
+	// OpenCode stops, the other agents' skills are not offered at all, the
+	// project's own included, which a sandbox's OpenCode offers.
+	if !gitTop(workspace) {
+		set["OPENCODE_DISABLE_EXTERNAL_SKILLS"] = "true"
+	}
+	env := setEnv(os.Environ(), set)
 
 	cmd := exec.Command(program, "serve", "--hostname", "127.0.0.1", "--port", strconv.Itoa(port))
 	cmd.Dir, cmd.Env = workspace, env
@@ -102,6 +143,46 @@ func serveReal(program, name, workspace string, stderr io.Writer) int {
 	_ = os.WriteFile(filepath.Join(home(), name+".pid"), []byte(strconv.Itoa(cmd.Process.Pid)), 0o600)
 	_ = cmd.Wait()
 	return 0
+}
+
+// hide takes away the paths in the project folder that list names, apart by
+// the list separator, just before the server starts (MOCKLOR_OPENCODE_HIDE):
+// a test has the server miss something that Spark saw there. An empty entry
+// is no path; one that is absolute, or that is the project folder or leads
+// out of it, is refused, and nothing is taken away.
+func hide(workspace, list string) error {
+	var paths []string
+	for _, rel := range filepath.SplitList(list) {
+		if strings.TrimSpace(rel) == "" {
+			continue
+		}
+		local := filepath.Clean(filepath.FromSlash(rel))
+		if !filepath.IsLocal(local) || local == "." {
+			return fmt.Errorf("MOCKLOR_OPENCODE_HIDE: %q is not a path inside the project folder", rel)
+		}
+		paths = append(paths, filepath.Join(workspace, local))
+	}
+	for _, path := range paths {
+		if err := os.RemoveAll(path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// gitTop says whether dir is the top of a git repository, where OpenCode
+// stops looking upward for a project's files.
+func gitTop(dir string) bool {
+	out, err := exec.Command("git", "-C", dir, "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		return false
+	}
+	top, err := os.Stat(strings.TrimSpace(string(out)))
+	if err != nil {
+		return false
+	}
+	here, err := os.Stat(dir)
+	return err == nil && os.SameFile(top, here)
 }
 
 // signIn gives a server the sign-in of an OpenCode on this machine, in the

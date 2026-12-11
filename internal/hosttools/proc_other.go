@@ -3,6 +3,7 @@
 package hosttools
 
 import (
+	"os"
 	"os/exec"
 	"sync"
 	"syscall"
@@ -10,6 +11,19 @@ import (
 
 // process is a started tool together with everything it starts in turn.
 type process struct{ cmd *exec.Cmd }
+
+// dupFile is a second descriptor of f's file or pipe, which stays open when f
+// is closed, and is not handed to the programs started meanwhile.
+func dupFile(f *os.File) (*os.File, error) {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	fd, err := syscall.Dup(int(f.Fd()))
+	if err != nil {
+		return nil, err
+	}
+	syscall.CloseOnExec(fd)
+	return os.NewFile(uintptr(fd), f.Name()), nil
+}
 
 // start runs cmd in a process group of its own, so that it can be stopped
 // whole. What it starts keeps running after it ends: the group is only

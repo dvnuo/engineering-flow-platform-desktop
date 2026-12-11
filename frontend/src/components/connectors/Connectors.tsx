@@ -7,17 +7,19 @@
 // up there, as command-line tools the app itself runs on the member's own
 // network; those switches belong to this PC. Last, what belongs to this
 // computer alone: the browser beside a conversation, whose settings and
-// saved sign-ins are never sent to the Portal (BrowserConnector.tsx).
+// saved sign-ins are never sent to the Portal (BrowserConnector.tsx), and the
+// proxy the connectors' tools go through (ProxyConnector.tsx).
 
 import { useEffect } from 'react';
 import { api, type AgentView, type McpServer, type ToolConnector, type ToolsStatus } from '../../api';
 import {
-  agentOf, connect, loadMcp, loadTools, openConnector, openDialog, portalCancelSignIn, portalSignIn, portalSignOut,
+  agentOf, connect, loadMcp, loadProxy, loadTools, openConnector, openDialog, portalCancelSignIn, portalSignIn, portalSignOut,
   refreshTools, selectAgent, setMcp, setToolConnector, useStore, useT, type McpOf,
 } from '../../store';
 import type { Key } from '../../i18n';
 import { IconAlert, IconChevronDown, IconPlug, IconRefresh } from '../../icons';
 import { BROWSER, BrowserConnector } from './BrowserConnector';
+import { PROXY, ProxyConnector } from './ProxyConnector';
 import { AgentShown, megabytes, Menu, Spinner } from '../Common';
 import { shownName, whoIs } from '../../names';
 import { ConnectorSettings } from './ConnectorForm';
@@ -87,6 +89,7 @@ export function ConnectorsPane() {
   const open = useOpen();
   const hasBrowser = useStore((s) => s.env?.browser === true);
   const browserOff = useStore((s) => s.env?.settings.noBrowser === true);
+  const proxyMode = useStore((s) => s.proxy?.mode);
   const managed = agents.filter((a) => a.managed);
   const name = agent?.name ?? '';
   // "MCP servers of {agent}", with the picker where the name goes.
@@ -135,15 +138,20 @@ export function ConnectorsPane() {
         {ready && mcp?.loaded && mcp.list.length === 0 && !mcp.error && <div className="session-empty">{t('connectorsNone')}</div>}
         {!ready && <div className="session-empty">{t('connectorsNeedAgent')}</div>}
 
+        <div className="side-label"><span>{t('thisComputer')}</span></div>
         {hasBrowser && (
-          <>
-            <div className="side-label"><span>{t('thisComputer')}</span></div>
-            <div className={`nav-row${open === BROWSER ? ' open' : ''}`} data-connector={BROWSER} onClick={() => openConnector(BROWSER)}>
-              <span className={`dot ${browserOff ? 'stopped' : 'ready'}`} />
-              <span className="agent-name">{t('browserConnector')}</span>
-            </div>
-          </>
+          <div className={`nav-row${open === BROWSER ? ' open' : ''}`} data-connector={BROWSER} onClick={() => openConnector(BROWSER)}>
+            <span className={`dot ${browserOff ? 'stopped' : 'ready'}`} />
+            <span className="agent-name">{t('browserConnector')}</span>
+          </div>
         )}
+        <div className={`nav-row${open === PROXY ? ' open' : ''}`} data-connector={PROXY} onClick={() => openConnector(PROXY)}>
+          <span className="dot ready" />
+          <span className="agent-name">{t('proxyConnector')}</span>
+          {proxyMode && proxyMode !== 'system' && (
+            <span className="side-note">{t(proxyMode === 'none' ? 'proxyNoneShort' : 'proxyManualShort')}</span>
+          )}
+        </div>
 
         <div className="side-label">
           <span>{t('portal')}</span>
@@ -178,11 +186,12 @@ export function ConnectorsView() {
   const connector = tools?.connectors.find((c) => toolId(c.id) === open);
   const server = mcp?.list.find((s) => mcpId(s.name) === open);
   const isMcp = open.startsWith('mcp:');
-  const isLocal = open === BROWSER;
+  const isLocal = open === BROWSER || open === PROXY;
   const hasBrowser = useStore((s) => s.env?.browser === true);
 
   useEffect(() => {
     void loadTools();
+    void loadProxy();
   }, []);
   useEffect(() => {
     if (ready) void loadMcp(name);
@@ -201,7 +210,8 @@ export function ConnectorsView() {
       <Header title={t('connectors')} agent={isMcp && agent?.managed ? agent : undefined} />
       <div className="page">
         <div className="page-inner">
-          {isLocal && <BrowserConnector />}
+          {open === BROWSER && <BrowserConnector />}
+          {open === PROXY && <ProxyConnector />}
           {!isMcp && !isLocal && !tools && <Spinner />}
           {!isMcp && !isLocal && tools && !connector && <PortalPanel tools={tools} />}
           {connector && <ToolPanel connector={connector} />}
