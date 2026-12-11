@@ -5,6 +5,7 @@ package desktop
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"io"
@@ -303,5 +304,68 @@ func TestAnAwsAuthRunThatWroteItsOwnLogIsKept(t *testing.T) {
 	}
 	if strings.Contains(text, "an older command's log") || strings.Contains(text, "another aws-auth's log") {
 		t.Errorf("the log holds a log of aws-auth's from before the run or of another run:\n%s", text)
+	}
+}
+
+// A mobile-auto run that fails writes its own log into the folder
+// EFP_TOOL_LOG_DIR names, as every tool does (the stand-in writes it as the
+// tools do). The log of the run holds it, and the zip of Export diagnostics
+// holds that log; a log the same process wrote under another tool's name is
+// left out.
+func TestAMobileAutoRunThatWroteItsOwnLogHasItAttached(t *testing.T) {
+	a, _ := demoApp(t)
+	switchedOn(t, a, "browserstack")
+	t.Setenv(mocktool.MobileFailEnv, "1")
+	got, err := a.TestConnectorCard("browserstack", "")
+	if err != nil || got.OK || got.LogID == "" {
+		t.Fatalf("the test: %+v %v", got, err)
+	}
+	text, err := a.RunLog(got.LogID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Connector:   browserstack (BrowserStack)\n", "EFP_TOOL_LOG_DIR",
+		"\n--- mobile-auto's own log: mobile-auto-", "-auth-test-", "mobile-auto --json auth test\n",
+		"[demo] BrowserStack answered 504 after 30 s\n",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the log lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "another tool's log") || strings.Contains(text, "browser's own log") {
+		t.Errorf("the log holds another tool's log:\n%s", text)
+	}
+	if strings.Contains(text, "AWS_AUTH_LOG_DIR") {
+		t.Errorf("a tool other than aws-auth is handed AWS_AUTH_LOG_DIR:\n%s", text)
+	}
+	toolLogs, _ := os.ReadDir(filepath.Join(a.demoDir(), "tools", "state", "aws-auth-logs"))
+	if len(toolLogs) != 2 {
+		t.Errorf("the tools' own log folder holds %d files", len(toolLogs))
+	}
+
+	var zipped bytes.Buffer
+	if err := writeDiagnostics(&zipped, a.toolbox(), true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	r, err := zip.NewReader(bytes.NewReader(zipped.Bytes()), int64(zipped.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, f := range r.File {
+		if f.Name != "logs/runs/"+got.LogID {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _ := io.ReadAll(rc)
+		rc.Close()
+		found = strings.Contains(string(data), "\n--- mobile-auto's own log: mobile-auto-")
+	}
+	if !found {
+		t.Errorf("the zip lacks the run's log with mobile-auto's own log")
 	}
 }

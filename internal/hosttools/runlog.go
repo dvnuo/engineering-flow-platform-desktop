@@ -6,11 +6,12 @@ package hosttools
 // Spark's data folder, after the facts of this computer that a sign-in or a
 // request depends on: the AWS region, the certificate authorities the tool
 // was given, the proxy, which adfs-assume and saml2aws the tool would start,
-// and the builds of Spark and of the tool. aws-auth writes its own full log
-// of a command that fails into the folder AWS_AUTH_LOG_DIR names; what it
-// wrote during the run is added at the end, and makes a log of the run even
-// when the run ended well (a sign-in AWS did not confirm, one account of
-// login --all that failed).
+// and the builds of Spark and of the tool. A tool such as aws-auth,
+// mobile-auto or browser writes its own full log of a command that fails into
+// the folder EFP_TOOL_LOG_DIR names (aws-auth reads AWS_AUTH_LOG_DIR first);
+// what the tool that ran wrote there during the run is added at the end, and
+// makes a log of the run even when the run ended well (a sign-in AWS did not
+// confirm, one account of login --all that failed).
 //
 // The file stays on this computer. The member hands it to whoever helps them:
 // a connector card's Copy details copies one (RunLog), and Export
@@ -56,14 +57,12 @@ const (
 	runLogsKept = 50      // the newest run logs that are kept
 	// CopyMax is the most of one run log that Copy details hands over.
 	CopyMax = 200 << 10
-	// awsAuthLogVar names the folder where aws-auth writes its own full log of
-	// each command that fails. It is not an EFP_ name: the tools read every
-	// EFP_ variable as their configuration.
+	// toolLogVar names the folder where a tool writes its own full log of each
+	// command that fails. The tools read it as that folder, not as a setting.
+	toolLogVar = "EFP_TOOL_LOG_DIR"
+	// awsAuthLogVar names the same folder for aws-auth, which reads it before
+	// toolLogVar. A tools build older than toolLogVar reads only this one.
 	awsAuthLogVar = "AWS_AUTH_LOG_DIR"
-	// awsAuthLogFiles are the names of aws-auth's own logs in that folder:
-	// aws-auth-<UTC time>-<command>-<pid>.log, so that they sort oldest
-	// first. aws-auth keeps the newest 20 itself.
-	awsAuthLogFiles = "aws-auth-*.log"
 	// credentialMark stands where a credential was taken out.
 	credentialMark = "••••••"
 	// shortestCredential is the shortest value that is taken out: a shorter
@@ -92,14 +91,15 @@ type runFacts struct {
 	build     string   // the build of the tool on this computer: the start of its checksum
 	offered   string   // the build the EFP Portal offers
 	secrets   []string // the connector's credentials, which never go into the file
-	authLogs  string   // aws-auth's own log folder; "" for another tool
-	// authBefore are aws-auth's own logs as they were before the run: a log
+	tool      string   // the tool that runs, whose own logs are read
+	toolLogs  string   // the folder of the tools' own logs; "" when it cannot be made
+	// logsBefore are the tool's own logs as they were before the run: a log
 	// that is not among them, or that changed, was written during it.
-	authBefore map[string]authLogStamp
+	logsBefore map[string]toolLogStamp
 }
 
-// authLogStamp is how one of aws-auth's own logs stood.
-type authLogStamp struct {
+// toolLogStamp is how one of a tool's own logs stood.
+type toolLogStamp struct {
 	modified time.Time
 	size     int64
 }
@@ -108,22 +108,35 @@ type authLogStamp struct {
 func (m *Manager) runLogsDir() string { return filepath.Join(m.DataDir, "logs", "runs") }
 
 // factsLocked notes on a launch what the log of a failed run of t says
-// (runlog.go), and points aws-auth at the folder of its own logs.
+// (runlog.go), and the folder of the tools' own logs: every tool writes
+// there, each under its own name (toolLogName).
 func (m *Manager) factsLocked(c Connector, t Tool, launch *Launch) {
 	f := &runFacts{logs: m.runLogsDir(), connector: c.ID, title: c.Title, offered: t.version(),
-		build: buildOf(m.BinDir, t.Name, m.paths[t.Name])}
+		build: buildOf(m.BinDir, t.Name, m.paths[t.Name]), tool: t.Name}
 	for _, value := range c.Secrets {
 		f.secrets = append(f.secrets, value)
 	}
-	if t.Name == awsAuthTool {
-		dir := m.dir("state", "aws-auth-logs")
-		if os.MkdirAll(dir, 0o700) == nil {
-			f.authLogs = dir
-			f.authBefore = authLogStamps(dir)
-			launch.Env = append(withoutVars(launch.Env, awsAuthLogVar), awsAuthLogVar+"="+dir)
-		}
+	// The folder keeps the name it had when only aws-auth wrote there.
+	dir := m.dir("state", "aws-auth-logs")
+	if os.MkdirAll(dir, 0o700) == nil {
+		f.toolLogs = dir
+		f.logsBefore = toolLogStamps(dir, t.Name)
 	}
 	launch.facts = f
+}
+
+// withToolLogs points the tool at the folder of the tools' own logs. It comes
+// after the tool's own environment, which for mobile-auto and gh starts
+// afresh (mobileauto.go, gh.go).
+func (l *Launch) withToolLogs() {
+	if l.facts == nil || l.facts.toolLogs == "" {
+		return
+	}
+	dir := l.facts.toolLogs
+	l.Env = append(withoutVars(l.Env, toolLogVar, awsAuthLogVar), toolLogVar+"="+dir)
+	if l.facts.tool == awsAuthTool {
+		l.Env = append(l.Env, awsAuthLogVar+"="+dir)
+	}
 }
 
 // buildOf is the build of a tool's program on disk: the name of its folder
@@ -231,7 +244,7 @@ func (l Launch) keepAnswer(req, tool string, args []string, dir string, rec *Rec
 		return
 	}
 	outPath, errPath := filepath.Join(req, "out"), filepath.Join(req, "err")
-	if exit == 0 && len(l.facts.newAuthLogs(pid)) == 0 {
+	if exit == 0 && len(l.facts.newToolLogs(pid)) == 0 {
 		// Most runs go well: the start of the answer says whether this one did.
 		out, _ := readHead(outPath, envelopeLook)
 		errOut, _ := readHead(errPath, envelopeLook)
@@ -261,8 +274,8 @@ func failedRun(tool string, exit int, out, errOut []byte) bool {
 }
 
 // keep writes the log of a run that failed and returns its id; "" for a run
-// that went well, or a log that could not be written. An aws-auth run that
-// wrote a log of its own failed too, whatever it answered.
+// that went well, or a log that could not be written. A run whose tool wrote
+// a log of its own failed too, whatever it answered.
 func (f *runFacts) keep(run keptRun) (id string) {
 	if f == nil {
 		return ""
@@ -272,7 +285,7 @@ func (f *runFacts) keep(run keptRun) (id string) {
 			id = ""
 		}
 	}()
-	written := f.newAuthLogs(run.pid)
+	written := f.newToolLogs(run.pid)
 	if !run.failed && !failedRun(run.tool, run.exit, run.out, run.err) && len(written) == 0 {
 		return ""
 	}
@@ -284,7 +297,7 @@ func (f *runFacts) keep(run keptRun) (id string) {
 	if run.errCut {
 		run.err = clearAfter(run.err, forms)
 	}
-	text := f.text(run, forms) + authLogsText(f.authLogs, written, forms)
+	text := f.text(run, forms) + toolLogsText(f.tool, f.toolLogs, written, forms)
 	text = clipMiddle(hideForms(text, forms), runLogMax)
 	return writeRunLog(f.logs, run.tool, []byte(text))
 }
@@ -578,43 +591,56 @@ func wrapped(names []string, indent string, width int) string {
 	return b.String()
 }
 
-// authLogStamps are aws-auth's own logs in dir as they stand.
-func authLogStamps(dir string) map[string]authLogStamp {
+// toolLogStamps are tool's own logs in dir as they stand.
+func toolLogStamps(dir, tool string) map[string]toolLogStamp {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
-	stamps := map[string]authLogStamp{}
+	stamps := map[string]toolLogStamp{}
 	for _, e := range entries {
-		if ok, _ := filepath.Match(awsAuthLogFiles, e.Name()); !ok {
+		if _, ok := toolLogPid(tool, e.Name()); !ok {
 			continue
 		}
 		if info, err := e.Info(); err == nil && info.Mode().IsRegular() {
-			stamps[e.Name()] = authLogStamp{modified: info.ModTime(), size: info.Size()}
+			stamps[e.Name()] = toolLogStamp{modified: info.ModTime(), size: info.Size()}
 		}
 	}
 	return stamps
 }
 
-// authLogPid finds the process id in the name of one of aws-auth's own logs:
-// aws-auth-<UTC time>-<command>-<pid>.log, with -2 and on before .log when
-// the name was taken.
-var authLogPid = regexp.MustCompile(`^aws-auth-[0-9]{8}T[0-9]{6}\.[0-9]{3}Z-.+?-([0-9]+)(?:-[0-9]+)?\.log$`)
+// toolLogName is the name of one of a tool's own logs:
+// <tool>-<UTC time>-<command>-<pid>.log, with -2 and on before .log when the
+// name was taken, so that they sort oldest first. Each tool keeps its newest
+// few itself. The time right after the tool's name tells aws's logs from
+// aws-auth's.
+var toolLogName = regexp.MustCompile(`^([a-z0-9][a-z0-9-]*?)-[0-9]{8}T[0-9]{6}\.[0-9]{3}Z-.+?-([0-9]+)(?:-[0-9]+)?\.log$`)
 
-// newAuthLogs are the names of aws-auth's own logs that the run's process pid
-// wrote, oldest first: its full log of each command that failed. Another
-// aws-auth that ran meanwhile wrote under its own pid. An aws-auth from
-// before AWS_AUTH_LOG_DIR writes none.
-func (f *runFacts) newAuthLogs(pid int) []string {
-	if f == nil || f.authLogs == "" || pid <= 0 {
+// toolLogPid finds the process id in the name of one of tool's own logs; ok
+// is false for a name that is not one.
+func toolLogPid(tool, name string) (pid string, ok bool) {
+	m := toolLogName.FindStringSubmatch(name)
+	if m == nil || m[1] != tool {
+		return "", false
+	}
+	return m[2], true
+}
+
+// newToolLogs are the names of the logs of its own that the run's tool wrote
+// as process pid, oldest first: its full log of each command that failed.
+// Another run of the tool that ran meanwhile wrote under its own pid, and
+// another tool under its own name. A tool from before EFP_TOOL_LOG_DIR
+// writes none, aws-auth from before AWS_AUTH_LOG_DIR none either.
+func (f *runFacts) newToolLogs(pid int) []string {
+	if f == nil || f.toolLogs == "" || pid <= 0 {
 		return nil
 	}
 	var names []string
-	for name, now := range authLogStamps(f.authLogs) {
-		if m := authLogPid.FindStringSubmatch(name); m == nil || m[1] != strconv.Itoa(pid) {
+	for name, now := range toolLogStamps(f.toolLogs, f.tool) {
+		if p, _ := toolLogPid(f.tool, name); p != strconv.Itoa(pid) {
 			continue
 		}
-		if before, ok := f.authBefore[name]; !ok || !before.modified.Equal(now.modified) || before.size != now.size {
+		if before, ok := f.logsBefore[name]; !ok || !before.modified.Equal(now.modified) || before.size != now.size {
 			names = append(names, name)
 		}
 	}
@@ -622,9 +648,9 @@ func (f *runFacts) newAuthLogs(pid int) []string {
 	return names
 }
 
-// authLogsText is aws-auth's own logs of the run, each whole up to
-// runLogMax bytes, to go after what the run printed.
-func authLogsText(dir string, names []string, forms []string) string {
+// toolLogsText is tool's own logs of the run, each whole up to runLogMax
+// bytes, to go after what the run printed.
+func toolLogsText(tool, dir string, names []string, forms []string) string {
 	var b strings.Builder
 	for _, name := range names {
 		path := filepath.Join(dir, name)
@@ -639,7 +665,7 @@ func authLogsText(dir string, names []string, forms []string) string {
 		if int64(len(data)) < info.Size() {
 			data = clearAfter(data, forms)
 		}
-		fmt.Fprintf(&b, "\n--- aws-auth's own log: %s (%d bytes) ---\n", name, info.Size())
+		fmt.Fprintf(&b, "\n--- %s's own log: %s (%d bytes) ---\n", tool, name, info.Size())
 		b.Write(data)
 		if len(data) > 0 && data[len(data)-1] != '\n' {
 			b.WriteString("\n")
