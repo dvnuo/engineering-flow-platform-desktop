@@ -84,9 +84,7 @@ func connectorAppBehind(t *testing.T, wrap func(http.Handler) http.Handler) *App
 	if _, err := a.PortalSignIn(); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := a.data().SetMain("demo", "ses_main"); err != nil || !ok {
-		t.Fatalf("the main assistant: %v %v", ok, err)
-	}
+	demoInMembersTurn(t, a)
 	return a
 }
 

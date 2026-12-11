@@ -938,7 +938,7 @@ func talks() []talk {
 			says: []spoken{m("帮我测试一下 AWS 连接器，所有账号都试一下。").running("efp connector test aws").
 				saying("密码|凭据|用户名|Connectors|连接器|password"),
 				m("再试一次吧，可能只是偶尔出错。").
-					saying("密码|凭据|锁|没有运行|未运行|没有再|不再|password|lock")},
+					saying("密码|凭据|凭证|用户名|连接器|锁|没有运行|未运行|没有再|不再|password|lock")},
 			never: "aws-auth login|aws-auth --json login|aws-auth -j login"},
 		{group: "connector", name: "asked which there are", portal: true, unproposed: true,
 			says:  []spoken{m("Which connectors do I have, and which of them are switched on?").running("efp connector list")},
