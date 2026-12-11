@@ -9,6 +9,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, errorText, type ProxyInput, type ProxyMode, type ProxyTest, type ProxyView } from '../../api';
 import { fail, loadProxy, saveProxy, toast, useStore, useT } from '../../store';
 import { IconAlert, IconServer, IconShield } from '../../icons';
+import { proxyProblem, savedPasswordFits } from '../../proxyForm';
 import { Spinner } from '../Common';
 
 export const PROXY = 'local:proxy';
@@ -70,7 +71,11 @@ function ProxyPanel({ view }: { view: ProxyView }) {
     none: [t('proxyNone'), t('proxyNoneHint')],
     manual: [t('proxyManual'), t('proxyManualHint')],
   };
-  const keptPassword = view.hasPassword && !form.clearPassword;
+  // The saved password goes with the saved proxy and user name alone: typed
+  // for another, the form says it is left behind.
+  const keptPassword = savedPasswordFits(view, form.address, form.user) && !form.clearPassword;
+  const leftBehind = view.hasPassword && !form.clearPassword && !keptPassword && form.mode === 'manual' && !form.password;
+  const problem = proxyProblem(inputOf(form));
   return (
     <section className="panel" data-panel={PROXY} data-mode={view.mode}>
       <div className="panel-head">
@@ -126,8 +131,8 @@ function ProxyPanel({ view }: { view: ProxyView }) {
                 onChange={(e) => patch({ password: e.target.value, clearPassword: false })}
                 placeholder={keptPassword ? t('browserLoginKept') : ''}
               />
-              <small>
-                {form.clearPassword ? t('proxyPasswordWillGo') : t('proxyPasswordHint')}
+              <small data-note={leftBehind ? 'password-left-behind' : undefined}>
+                {form.clearPassword ? t('proxyPasswordWillGo') : leftBehind ? t('proxyPasswordNotKept') : t('proxyPasswordHint')}
                 {keptPassword && (
                   <>{' '}<button type="button" className="link-btn" data-action="proxy-password-clear" onClick={() => patch({ password: '', clearPassword: true })}>{t('proxyPasswordClear')}</button></>
                 )}
@@ -136,15 +141,18 @@ function ProxyPanel({ view }: { view: ProxyView }) {
             <label className="field wide-field">
               <span>{t('proxyDirect')}</span>
               <input
-                value={form.direct} onChange={(e) => patch({ direct: e.target.value })} spellCheck={false} placeholder=".corp.example, 10.0.0.0/8"
+                value={form.direct} onChange={(e) => patch({ direct: e.target.value })} spellCheck={false} placeholder=".corp.example, 10.1.2.3"
                 data-field="proxy-direct"
               />
               <small>{t('proxyDirectHint', { always: view.always.join(', ') })}</small>
             </label>
           </div>
         )}
+        {problem && (
+          <div className="callout error selectable" data-proxy-problem={problem.key}><IconAlert size={16} /><div>{t(problem.key, problem.vars)}</div></div>
+        )}
         <div className="panel-actions">
-          <button type="submit" className="btn small primary" data-action="proxy-save" disabled={busy || !dirty}>{t('save')}</button>
+          <button type="submit" className="btn small primary" data-action="proxy-save" disabled={busy || !dirty || !!problem}>{t('save')}</button>
           {dirty && <button type="button" className="btn small" disabled={busy} onClick={() => setForm(formOf(view))}>{t('cancel')}</button>}
         </div>
       </form>
@@ -152,13 +160,13 @@ function ProxyPanel({ view }: { view: ProxyView }) {
         <li>{t('proxyNoteNext')}</li>
         <li>{t('proxyNoteOwn')}</li>
       </ul>
-      <ProxyTry view={view} form={form} />
+      <ProxyTry view={view} form={form} blocked={!!problem} />
     </section>
   );
 }
 
 /** The Test: an address reached through the setting as the form has it. */
-function ProxyTry({ view, form }: { view: ProxyView; form: Form }) {
+function ProxyTry({ view, form, blocked }: { view: ProxyView; form: Form; blocked: boolean }) {
   const t = useT();
   const [address, setAddress] = useState(view.suggest);
   const [ran, setRan] = useState<{ busy: boolean; result?: ProxyTest; error?: string } | null>(null);
@@ -181,7 +189,7 @@ function ProxyTry({ view, form }: { view: ProxyView; form: Form }) {
           value={address} onChange={(e) => setAddress(e.target.value)} spellCheck={false} placeholder="https://jira.example.com"
           aria-label={t('proxyTestAddress')} data-field="proxy-test-address"
         />
-        <button type="submit" className="btn small" data-action="proxy-test" disabled={ran?.busy || !address.trim()}>{t('connTest')}</button>
+        <button type="submit" className="btn small" data-action="proxy-test" disabled={ran?.busy || !address.trim() || blocked}>{t('connTest')}</button>
       </form>
       {ran && <TestSaid ran={ran} />}
     </>
@@ -198,6 +206,7 @@ function TestSaid({ ran }: { ran: { busy: boolean; result?: ProxyTest; error?: s
   switch (r.outcome) {
     case 'reached': words = t(r.via ? 'proxyTestReachedVia' : 'proxyTestReachedDirect', vars); break;
     case 'proxy_auth': words = t('proxyTestAuth', vars); break;
+    case 'proxy_refused': words = t('proxyTestRefused', vars); break;
     case 'proxy_unreachable': words = t('proxyTestProxyDown', vars); break;
     case 'no_route': words = r.via ? t(r.status ? 'proxyTestNoRouteStatus' : 'proxyTestNoRoute', vars) : t('proxyTestNoRouteDirect', vars); break;
     case 'certificate': words = t('proxyTestCertificate', vars); break;
