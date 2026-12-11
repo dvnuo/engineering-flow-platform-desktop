@@ -18,8 +18,8 @@ func TestTheRosterQuotesAREADMEOfTheProjectOnly(t *testing.T) {
 	if _, err := a.SetMainAssistant("lead", ""); err != nil {
 		t.Fatal(err)
 	}
-	// A made-up token, put together here so that no file holds one whole.
-	token := "https://alice:" + "ghp_" + strings.Repeat("a", 36) + "@github.com"
+	// An address with a stand-in for a token in it (standins_test.go).
+	token := withPassword("https", "alice", standInToken, "github.com")
 	outside := t.TempDir()
 	writeFiles(t, outside, map[string]string{".git-credentials": token + "\n", "docs/README.md": "# Secrets\n\n" + token + "\n"})
 	writeFiles(t, hand, map[string]string{"docs/intro.md": "# Billing\n\nInvoices.\n"})

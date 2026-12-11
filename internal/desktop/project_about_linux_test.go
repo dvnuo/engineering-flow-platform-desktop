@@ -18,8 +18,8 @@ func TestAREADMEThatALinkTakesThePlaceOfIsNotReadThrough(t *testing.T) {
 		t.Fatal(err)
 	}
 	outside := t.TempDir()
-	// A made-up token, put together here so that no file holds one whole.
-	writeFiles(t, outside, map[string]string{"credentials": "ghp_" + strings.Repeat("a", 36) + "\n"})
+	// A stand-in for a token (standins_test.go).
+	writeFiles(t, outside, map[string]string{"credentials": standInToken + "\n"})
 	writeFiles(t, hand, map[string]string{"README.md": "# Billing\n\nInvoices.\n"})
 	readme := filepath.Join(hand, "README.md")
 	if err := os.Symlink(filepath.Join(outside, "credentials"), readme+".swap"); err != nil {
