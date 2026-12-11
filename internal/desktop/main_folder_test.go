@@ -121,6 +121,23 @@ func TestTheMainAssistantsCommandsAreOffWhileAnotherFolderHoldsItsOwn(t *testing
 		}
 	}
 
+	// The Assistants view shows the other assistant by its display name, so
+	// that is the one to remove it by; the model is told both.
+	place("lead", notes)
+	place("hand", team)
+	if _, _, err := a.data().UpdateAgent("hand", func(x *store.Agent) { x.Title = "Billing desk" }); err != nil {
+		t.Fatal(err)
+	}
+	for name, got := range runMainOnly(t, a, "lead") {
+		if got.code == 0 || !strings.Contains(got.errs, "the assistant \"hand\" (the member calls it “Billing desk”) ("+team+") holds yours") ||
+			!strings.Contains(got.errs, "removing \"Billing desk\" in Spark's Assistants view") {
+			t.Errorf("efp %s with hand called Billing desk: exit %d, %q", name, got.code, got.errs)
+		}
+	}
+	if _, _, err := a.data().UpdateAgent("hand", func(x *store.Agent) { x.Title = "" }); err != nil {
+		t.Fatal(err)
+	}
+
 	// A folder inside the main assistant's, one beside it, one that only
 	// begins with the same letters, and none at all (the folder Spark runs in
 	// is not taken for it), leave its commands on.

@@ -32,9 +32,11 @@ func (a *App) mainOnly(agent, notMain string) error {
 	if !found {
 		return nil
 	}
-	return fmt.Errorf("off while the project folder of the assistant %q (%s) %s: that assistant could run this command as you. "+
+	// The Assistants view shows the other assistant by what the member calls
+	// it (titles.go).
+	return fmt.Errorf("off while the project folder of the assistant %q%s (%s) %s: that assistant could run this command as you. "+
 		"Tell the member; removing %q in Spark's Assistants view, or adding it again over another folder, turns it back on",
-		other.Name, other.Workspace, how, other.Name)
+		other.Name, calledNote(other), other.Workspace, how, shownName(other))
 }
 
 // folderOverMain finds another assistant whose sandbox writes the main
