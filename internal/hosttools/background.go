@@ -1,6 +1,7 @@
 package hosttools
 
 import (
+	"os"
 	"os/exec"
 	"sync"
 )
@@ -38,6 +39,15 @@ func (m *Manager) StartBackground(tool string, args []string, dir string, extraE
 			return nil, err
 		}
 	}
+	// What it says on its error output ends up in what the member is told
+	// when it fails: without the proxy's password (redact.go). A file (the
+	// end of a pipe setup made) is left as it is: exec closes it once the
+	// tool has started.
+	flush := func() {}
+	if _, isFile := cmd.Stderr.(*os.File); cmd.Stderr != nil && !isFile && len(launch.Hide) > 0 {
+		said := newRedactor(cmd.Stderr, launch.Hide)
+		cmd.Stderr, cmd.WaitDelay, flush = said, hidingWait, said.Flush
+	}
 	proc, err := start(cmd, launch.Hold)
 	if err != nil {
 		if launch.Cleanup != nil {
@@ -47,7 +57,8 @@ func (m *Manager) StartBackground(tool string, args []string, dir string, extraE
 	}
 	b := &Background{Cmd: cmd, proc: proc, cleanup: launch.Cleanup, done: make(chan struct{})}
 	go func() {
-		b.err = cmd.Wait()
+		b.err = exitOf(cmd, cmd.Wait())
+		flush()
 		proc.release()
 		if b.cleanup != nil {
 			b.cleanup()

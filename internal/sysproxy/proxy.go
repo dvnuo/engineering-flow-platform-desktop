@@ -1,8 +1,9 @@
 // Package sysproxy finds the proxy this computer uses for an address: the
 // variables the app was started with, or else the system's own setting
 // (Windows' Internet Options through WinHTTP, a Mac's network settings as
-// `scutil --proxy` prints them). The tools Spark runs and its own requests to
-// the Portal go the same way.
+// `scutil --proxy` prints them). Spark's own requests to the Portal go this
+// way, and so do the connectors' tools unless the member picked another way
+// for them (internal/hosttools, proxy.go).
 package sysproxy
 
 import (
@@ -195,6 +196,13 @@ func noProxyList(bypass string) []string {
 		}
 	}
 	return out
+}
+
+// NoProxyEntries turns a list of addresses to reach directly, written the way
+// Windows writes its exceptions or the way NO_PROXY takes them, into NO_PROXY
+// entries; an item of neither form gives none.
+func NoProxyEntries(list string) []string {
+	return unique(noProxyList(list))
 }
 
 // wildcardRange turns "10.*" or "192.168.*" into the range it means.

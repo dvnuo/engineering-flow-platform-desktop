@@ -130,7 +130,8 @@ func captured(ctx context.Context, launch Launch, tool string, args []string, di
 	errOut := &capped{max: limit}
 	cmd := exec.Command(launch.Path, args...)
 	cmd.Dir, cmd.Env = dir, launch.Env
-	cmd.Stdout, cmd.Stderr = out, errOut
+	// The proxy's password is taken out before anything is kept (redact.go).
+	flush := redacted(cmd, launch, out, errOut)
 	cmd.Stdin = strings.NewReader(stdin)
 	proc, err := start(cmd, nil)
 	if err != nil {
@@ -139,10 +140,11 @@ func captured(ctx context.Context, launch Launch, tool string, args []string, di
 	}
 	defer proc.release()
 	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	go func() { done <- exitOf(cmd, cmd.Wait()) }()
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 	result := func(exit int) ConnectorResult {
+		flush()
 		rec.Exit = exit
 		return ConnectorResult{Out: out.buf.String(), Err: errOut.buf.String(), Exit: exit, Truncated: out.over || errOut.over}
 	}

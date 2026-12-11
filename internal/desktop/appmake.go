@@ -170,7 +170,8 @@ func (a *App) publisher(ctx context.Context) (publisher, error) {
 	if info.ServiceAccount == "" {
 		return publisher{}, errors.New("the EFP Portal does not say which account reads app repositories, so it could not read this one. An administrator can check the Portal's apps settings")
 	}
-	g := &apppublish.GitHub{Host: host, Token: token, API: a.githubAPI(host), HTTP: portalClient()}
+	// GitHub is the GitHub connector's: it is reached the way the connector's gh would be.
+	g := &apppublish.GitHub{Host: host, Token: token, API: a.githubAPI(host), HTTP: connectorClient(m)}
 	account, err := g.Login(ctx)
 	if err != nil {
 		return publisher{}, err
