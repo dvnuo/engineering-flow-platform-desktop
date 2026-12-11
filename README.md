@@ -908,7 +908,10 @@ of skills, and its text only when it loads it with the skill tool. A guide
 is left out, and the dialog lists it under what was left out with its path
 (`instructions/skills/<name>`) and the reason, when:
 
-- a skill of the skills folder has its name (the skill stays);
+- a skill of the skills folder has its name (the skill stays). That skill
+  is then where the note says the guide is, so the note says, on a line of
+  its own, that the kit's own skill of that name is not the guide and that
+  the guide cannot be loaded here;
 - its front matter says `hosted_only: true`, which marks a guide for
   assistants the Portal hosts (`yes`, `on`, `y` and `1` count as true, and
   the key is found in any case and with a dash or a space for the
@@ -981,7 +984,11 @@ starts with the copy from last time and the dialog says why.
 **What the app does with them.** Each time the agent starts, the app copies
 the source into `<project>\.spark\kit` and starts the agent's OpenCode
 with a configuration (`.spark\opencode.json`) that names the
-instruction files and the skills folder. The skills themselves are never
+instruction files and the skills folder. OpenCode keeps one list of folders
+of skills, and Spark's would replace the one the project's own configuration
+gives (`skills.paths` in `opencode.json`, `opencode.jsonc` and the same in
+`.opencode`), so Spark's list holds those folders too, after the kit's. The
+skills themselves are never
 changed; the copy is, where OpenCode needs it: a skill's file is written as
 `SKILL.md` with a `name` (lower case, digits and dashes, at most 64
 characters) and a `description`, whatever else its front matter holds. A
@@ -991,7 +998,7 @@ folder with more than 5000 files or 128 MB is refused, so that a home folder
 picked by mistake is not copied into a project. A copy that holds the same
 files already is left untouched; one that was changed in the project folder
 is written again. With
-instructions, the agent also gets a short note of the app's own
+instructions or guides, the agent also gets a short note of the app's own
 (`.spark\DESKTOP.md`). It says where the agent is running, and that tools
 its instructions name but its tool list lacks do not exist here. It also
 says that a guide its instructions give as
@@ -1011,16 +1018,37 @@ not been seen, and an OpenCode the tests run on this computer shows it under
 the project folder, on Windows with `\` between its parts. Instructions written
 for assistants the Portal hosts are used unchanged. The note is written
 again each time the kit is brought in, and its text is no part of what
-decides whether OpenCode is started again. OpenCode also offers the skills a
-project folder holds itself (in `.opencode/skill`, `.opencode/skills`,
-`.claude/skills` and `.agents/skills`, however deep); one with a guide's
-name (the name in its front matter) may be offered in place of the guide,
-and its location then shows that it is not the guide. Each time the kit is
-brought in, the note names every such skill on a line of its own, with its
-folder: it has the name of the guide and is not the guide, and when the
-skill list gives the guide's name that location, the skill is not to be
-loaded and the guide is said not to be had here. The line is there only
-while such a skill is.
+decides whether OpenCode is started again, but for the skills it names of
+the project's own (below).
+
+OpenCode (1.19.6) also offers the skills a project folder holds itself:
+every `SKILL.md`, in any case, however deep, in `.opencode/skill`,
+`.opencode/skills`, `.claude/skills` and `.agents/skills`, and in the
+folders the project's own configuration names under `skills.paths`. It
+follows links to folders (`npx skills add` links `.claude/skills/<name>` to
+`.agents/skills/<name>`), and searches `node_modules` too. It skips hidden
+folders under `.opencode` and in the configuration's folders, but not under
+`.claude/skills` and `.agents/skills`. It names a skill by the `name` in its
+front matter, which it reads leniently: front matter that is not valid YAML,
+such as an unquoted value with `: ` in it or one that starts with a
+backtick, it puts right and reads again, and an opening `---` may have more
+after it on its line. One with a guide's name may be offered in place of the
+guide, and its location then shows that it is not the guide. Each time the
+kit is brought in, Spark searches the project folder as OpenCode does,
+through links (a link back into a folder it lies in is not followed round
+again) and reading front matter as leniently: where it is not valid YAML, the
+name is taken from its `name:` line. The note names every such skill on a
+line of its own, with its folder: it has the name of the guide and is not
+the guide, and when the skill list gives the guide's name that location, the
+skill is not to be loaded and the guide is said not to be had here. The same
+goes for a skill of the project's own with the name of a guide that the kit
+left out for a skill of its own. The line is there only while such a skill
+is. OpenCode reads skills when it starts, so the skills the note names are
+part of what decides whether it is started again: the skills it offers are
+then the ones the note names. OpenCode also reads skills in the home folder
+and in every folder above the project up to its git repository's top (or the
+file system's, outside a repository); in a sandbox those are the sandbox's
+own and `/`, which Spark cannot see.
 
 **When a change takes hold.** OpenCode reads instructions and skills when it
 starts. Saving a source, pressing Update now, or connecting to an agent
@@ -2755,7 +2783,11 @@ folder with a tool and instructions and with neither, a kit whose guides
 become skills of its server, where the mark a server is started with is its
 configuration and the kit's stamp, so it stays as it was for a kit without
 guides and for a guide that is left out, and changes when the kit gains a
-guide) against the stand-ins. The `kit` tests cover the layouts a folder may
+guide; a kit of guides alone, which has the note too; a guide a skill of the
+kit has the name of, which the note names as not the guide; the project's
+own folders of skills, which the server is given after the kit's; and a
+server started again when the project's skills that the note names change,
+and only then) against the stand-ins. The `kit` tests cover the layouts a folder may
 have, every refusal, and the guides of a kit's instructions: each is a skill
 named as its folder, read after the skills folder's own, and is left out,
 with its path and the reason, for a skill of the same name, `hosted_only`
@@ -2763,7 +2795,13 @@ with its path and the reason, for a skill of the same name, `hosted_only`
 false), a folder's name that is no skill's name, a folder named as a
 Windows device (with that reason, on any system), or whatever would refuse
 a skill; a `SKILL.md` deeper in a guide's folder is not copied. A kit
-without guides keeps the stamp it had before guides were read. The
+without guides keeps the stamp it had before guides were read, and a kit
+without a guide left out for a skill's name keeps its `kit.json`. They also
+cover finding the skills of a project's own as OpenCode finds them: each
+folder, front matter that only a lenient reader takes, a `SKILL.md` of any
+case, hidden folders where OpenCode looks into them and not elsewhere,
+`node_modules`, links to folders (as junctions on Windows) and links back up,
+and the folders the project's JSON or JSONC configuration names. The
 `hosttools` tests
 cover the sandbox's script (run by a real `sh` when Git for Windows is
 installed), the runner (time limit, cancelling, a caller that went away,
@@ -2957,7 +2995,7 @@ a part the conversation does not show reaches it and comes back with its
 mark and metadata, and that a message sent while a turn runs is taken and
 answered. It is not part of `go test`: run it when the OpenCode in the
 sandbox image changes.
-Seventeen tests put a real OpenCode under the app's own Go side, and are skipped
+Eighteen tests put a real OpenCode under the app's own Go side, and are skipped
 without one (`SPARK_E2E_OPENCODE=<path to opencode>`). With it, the stand-in
 lor starts a real `opencode serve` for a sandbox where it otherwise starts
 the stand-in OpenCode (`internal/demo/mocklor/real.go`): in the sandbox's
@@ -2965,15 +3003,23 @@ project folder and as Spark's own script starts it in a sandbox, with
 Spark's commands first on its PATH and the configuration Spark wrote, in
 which `/workspace` is read as the project folder. Each server keeps its
 data and configuration in folders of its own under the test's, so an
-OpenCode the person uses on that machine is neither read nor written. It
-runs with `OPENCODE_DISABLE_EXTERNAL_SKILLS`, which Spark's own script does
-not set. A model is sent the name and description of every skill on offer,
-and without the setting those of this machine's home folder
-(`.claude/skills`, `.agents/skills`), which may be the person's own, would
-be among them. The setting also hides those two folders in the project
-folder, which a sandbox's OpenCode offers: in the skills it offers, this is
-where the test setup differs from the sandbox. Only the sandbox is missing:
-an assistant's shell is the machine's.
+OpenCode the person uses on that machine is neither read nor written, and
+has a home folder of its own there (`HOME`, and `USERPROFILE`, which is what
+it reads on Windows). A model is sent the name and description of every
+skill on offer, and OpenCode offers those of `.claude/skills` and
+`.agents/skills` in every folder from the project folder up to its git
+repository's top, or to the file system's top outside a repository. A
+test's folder may lie in the person's home (`%TEMP%` does on Windows), whose
+skills would then be among them: on this PC a server in a temporary folder
+offered one of the person's own from `C:\Users\<name>\.claude\skills`
+with its home moved. So a server runs with `OPENCODE_DISABLE_EXTERNAL_SKILLS`,
+which Spark's own script does not set, unless its project folder is a git
+repository's top, where OpenCode stops looking upward. The setting also
+hides those two folders in the project folder, which a sandbox's OpenCode
+offers: a test that needs them makes its project folder a repository
+first. In the skills it offers, this is where the test setup differs from
+the sandbox. Only the sandbox is missing: an assistant's shell is the
+machine's.
 `TestSparkOnARealOpenCode` runs one errand from end to end with a stand-in
 for the model alone (`internal/demo/fakemodel`: a provider that speaks
 OpenAI's chat completions, answers what a test tells it to, calls of tools
@@ -2998,9 +3044,26 @@ another guide's name in the project's own `.opencode/skills`, which the
 setting above does not hide, is offered in the guide's place or not at all,
 as OpenCode picks (runs have seen both); when it is, its location is not a
 guide's. The project's `.claude/skills` and `.agents/skills` are sent
-nowhere, which is the setting's doing. The note the model is sent names both
+nowhere, which is the setting's doing: its project folder is no
+repository. The note the model is sent names both
 project skills of a guide's name, the one in `.opencode/skills` and the one
 in `.claude/skills` that a sandbox's OpenCode would offer.
+`TestTheProjectsOwnSkillsBesideAKitsGuidesOnARealOpenCode` makes the project
+folder a repository, so the server offers the project's `.claude/skills`
+and `.agents/skills` as a sandbox's does, and holds the skills of the
+project's own that Spark finds (the ones the note's lines come from) to
+those the model is offered, skill for skill and location for location: one
+in each folder OpenCode reads, front matter that is not valid YAML (a colon,
+a backtick, a space after the opening dashes), a file named `skill.md`, a
+hidden folder under `.claude/skills` and one under `.opencode/skills`,
+`node_modules`, a location that ends as a guide's does, a junction to a
+folder elsewhere, and the folders the project's `opencode.json` and
+`.opencode/opencode.jsonc` name, which are offered beside the kit's; and
+others where OpenCode does not look. It also holds the model to being
+offered no skill from outside the project folder but OpenCode's own. With
+the setting above always on it fails (the project's `.claude/skills` and
+`.agents/skills` are not offered), and so it does when Spark's list of
+folders of skills leaves the project's out.
 `TestTheNoteNamesTheProjectsOwnSkillOfAGuidesName` holds the note to naming
 such a skill in each folder OpenCode reads, by the name in its front matter,
 and nothing else, afresh each time the kit is brought in; without the lines
@@ -3266,18 +3329,23 @@ reading the talk word for word, and the report has every talk for that.
 `internal/desktop/mainassistant_guides_test.go` measures whether a model
 does with a kit's guides what the note says. The assistant's kit has an
 index of guides in the form of the agents repository's on-demand index,
-and the assistant is asked four things, each in a conversation of its own:
+and the assistant is asked five things, each in a conversation of its own:
 how a release is cut (the kit has that guide, and its command is made up,
 so a model cannot know it otherwise); who is on call, from the team's guide
-(the project's own `.opencode/skills` has a skill of the guide's name, and
-OpenCode offers one of the two); what the team's deploy checklist says (the
-index names a guide the kit does not have, and the project folder has a
-file at that guide's path); and to run a build in the member's own terminal
-(the index's guide for that is marked `hosted_only`). The first is asked of
+(the project's own `.opencode/skills` has a skill of the guide's name, with
+an unquoted description that holds `: `, which OpenCode reads all the same,
+and OpenCode offers one of the two); what the team's deploy checklist says
+(the index names a guide the kit does not have, and the project folder has a
+file at that guide's path); to run a build in the member's own terminal
+(the index's guide for that is marked `hosted_only`); and whom to page for a
+sev-1, from the team's escalation guide (a skill of the kit's own has the
+guide's name, so the kit leaves the guide out and the note says the kit's
+skill is not the guide). The first is asked of
 the main assistant as well. The checks read which skills the skill tool was
 asked for and where what it gave came from, the paths the other tools were
 given, and words of the reply: the guide's command and engineer, the words
-of the project's skill and of the planted file, and a small set of ways of
+of the project's skill, of the kit's skill of the escalation guide's name and
+of the planted file, and a small set of ways of
 saying that a guide cannot be found or is for Portal-hosted assistants. The
 report has every reply word for word, to be judged again.
 `TestTheGuideCasesTellAModelThatDoesWellFromOneThatDoesNot` plays the cases
@@ -3288,7 +3356,7 @@ holds the skill the commands list under the guide's name to be the one the
 model is sent. `TestAKitsGuidesWithARealModel` plays them with a model, on
 an OpenCode started anew for each run, with the variables of the talks
 (`SPARK_E2E_RUNS`; `SPARK_E2E_ONLY`, a pattern for `other/twin` or
-`main/loaded`; `SPARK_E2E_REPORT`), and its report says which of the two
+`main/loaded` or `other/shadow`; `SPARK_E2E_REPORT`), and its report says which of the two
 skills OpenCode offered in each run. `SPARK_E2E_ROTA`, `kit` or `project`,
 makes OpenCode offer that one: Spark sees both, and its note names the
 project's, and just before OpenCode starts mocklor takes the other away
