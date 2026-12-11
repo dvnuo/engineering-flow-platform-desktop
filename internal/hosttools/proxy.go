@@ -264,9 +264,10 @@ func (p proxySetting) with(in ProxyInput) (proxySetting, error) {
 	}
 	if in.Password != "" {
 		out.Password = in.Password
-	} else if address != p.Address || user != p.User {
+	} else if proxyHostPort(address) != proxyHostPort(p.Address) || user != p.User {
 		// The one kept goes with the proxy and the user name it was saved
-		// for: it is not handed to another.
+		// for: it is not handed to another. The same proxy reached over
+		// http:// in place of https:// (proxy_is_http) keeps it.
 		out.Password = ""
 	}
 	out.Address, out.User, out.Direct = address, user, direct
@@ -274,6 +275,14 @@ func (p proxySetting) with(in ProxyInput) (proxySetting, error) {
 		return proxySetting{}, errors.New("a password needs the user name it goes with: type the user name, or remove the password")
 	}
 	return out, nil
+}
+
+// proxyHostPort is a kept proxy address without its scheme.
+func proxyHostPort(address string) string {
+	if _, rest, ok := strings.Cut(address, "://"); ok {
+		return rest
+	}
+	return address
 }
 
 // printableASCII says whether s holds printable ASCII alone, a space to ~: what
