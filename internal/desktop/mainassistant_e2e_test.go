@@ -29,7 +29,7 @@ const (
 	envModel    = "SPARK_E2E_MODEL"           // a real model, as OpenCode names it: provider/model
 	envConfig   = "SPARK_E2E_OPENCODE_CONFIG" // a JSON file laid over the servers' configuration
 	envAuth     = "SPARK_E2E_OPENCODE_AUTH"   // the auth.json of an OpenCode that is signed in to the model's provider
-	envKit      = "SPARK_E2E_KIT"             // a folder of instructions and skills for the main assistant, laid out as README says
+	envKit      = "SPARK_E2E_KIT"             // a folder of instructions and skills for the main assistant, laid out as docs/INSTRUCTIONS-AND-SKILLS.md says
 	// A folder for what OpenCode downloads (ripgrep, a provider's packages),
 	// kept from one test to the next: without it every app's servers download
 	// it anew, and on Windows unpacking ripgrep can hold a first turn for minutes.

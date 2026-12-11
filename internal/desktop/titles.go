@@ -277,8 +277,8 @@ func calledNote(agent store.Agent) string {
 // is neither. example is the name of one of them. Without the last two
 // sentences both real models handed what the member asked of a "财务助手"
 // they do not have to the "账单助手"; with them the larger one tried the
-// name and asked the member, the smaller one still did not (see "Not
-// verified yet" in the README).
+// name and asked the member, the smaller one still did not (see
+// docs/NOT-VERIFIED.md).
 func eitherName(example string) string {
 	return "The member may call an assistant by either name: in commands write the first, as in `efp assistant send " + example + "`. " +
 		"A name they use that is neither, write as they said it: Spark knows what they called each assistant before. " +
