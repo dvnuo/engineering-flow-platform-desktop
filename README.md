@@ -212,7 +212,7 @@ in [Tests](docs/TESTS.md). Without Lorica, the app offers a demo
 | Document | What it covers |
 | --- | --- |
 | [Using Spark](docs/USING.md) | who it is for, the window, conversations, questions, slash commands, closing the window, languages |
-| [Connectors and tools on this PC](docs/CONNECTORS.md) | MCP servers, the Portal's connectors, signing in, how an agent calls a tool, credentials, network |
+| [Connectors and tools on this PC](docs/CONNECTORS.md) | MCP servers, the Portal's connectors, signing in, how an agent calls a tool, credentials, network, the logs of a tool that fails |
 | [Instructions and skills](docs/INSTRUCTIONS-AND-SKILLS.md) | a folder on this computer or an assistant type of the Portal, and how an agent gets them |
 | [The main assistant](docs/MAIN-ASSISTANT.md) | its one conversation, errands, its note and model, what it keeps, its connectors, whose turn it is |
 | [Scheduled conversations](docs/SCHEDULES.md) | the Scheduled view, schedules set up from a conversation, their settings, runs and notices |

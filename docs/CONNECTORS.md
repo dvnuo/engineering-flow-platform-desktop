@@ -8,6 +8,7 @@ in a sandbox.
 
 - [Connectors](#connectors)
 - [Tools on this PC](#tools-on-this-pc)
+- [When a tool fails](#when-a-tool-fails)
 
 ## Connectors
 
@@ -116,7 +117,8 @@ exit code. There is no question before a tool runs: a connector that is
 switched on may be used. Exit codes of the app's own: 124 the tool ran over
 30 minutes, 126 refused (not signed in, connector off, unknown tool), 130
 cancelled. Every call is one line in `%APPDATA%\Spark\logs\tools.log`
-(arguments, exit code, duration; never output).
+(arguments, exit code, duration; never output). A call that fails also
+leaves a log of its own with all it printed ([When a tool fails](#when-a-tool-fails)).
 
 **The app's folder is not the project's.** `.spark\TOOLS.md` says that
 too, in a paragraph of its own that every agent gets, one with no connector
@@ -369,3 +371,61 @@ replaces a program's list, and one without the public authorities would
 refuse every address the network leaves as it is. A member who set
 `AWS_CA_BUNDLE` themself keeps theirs. The Go tools read the system's store
 already and need none of this.
+
+## When a tool fails
+
+**A log of each run that fails.** A run of a connector's tool fails when its
+exit code is not 0 or its JSON answer says `ok: false` (for aws-auth also a
+sign-in AWS did not confirm). Each such run leaves one file in
+`%APPDATA%\Spark\logs\runs` (on a Mac, `logs/runs` in Spark's own folder),
+named by when it ran (UTC), the tool and a short random id: an assistant's
+command, an app's call, a card's Test, the AWS console sign-in and Image
+analysis alike. A run that goes well leaves none. The log has:
+
+- the time in Hong Kong, Spark's version, the build of the tool that ran
+  next to the one the Portal offers, the system, the assistant, the
+  connector, the tool's path, its arguments, the folder it ran in, the exit
+  code and how long it took;
+- the environment the tool was given: `AWS_DEFAULT_REGION` and
+  `AWS_REGION`; `AWS_CA_BUNDLE` with the file's size and SHA-256;
+  `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` as scheme, host and port
+  only; where the tool's `PATH` finds `adfs-assume` and `saml2aws`; and
+  the names of the other variables, without their values;
+- all the tool printed, standard output and standard error.
+
+**What a log never holds.** Every credential Spark gave the tool for that
+connector (each token and password of six characters or more) shows as
+`••••••`, as it is, URL-escaped and in base64, also inside a longer base64
+text such as a Basic sign-in of `user:token`; so do a proxy's user name and
+password. A log is 2 MB at most: a longer one keeps its start and its end and
+says how much was cut between them. The newest 50 logs are kept. The folder
+and the files are the member's alone (modes 0700 and 0600 where the system
+has them). A log that cannot be written changes nothing about the run, and
+the assistant is given what it was given before.
+
+**aws-auth's own log.** The sign-in helper `adfs-assume` says far more than
+aws-auth's answer keeps (its first 1000 characters). Spark starts aws-auth
+with `AWS_AUTH_LOG_DIR` naming `tools\state\aws-auth-logs` in its folder,
+where an aws-auth that knows the variable writes a full log of each command
+that fails. What was written there during a run that failed is added to the
+end of that run's log, through the same redaction; Spark keeps the newest 50
+files there. An older aws-auth writes nothing there, and the log of its run
+has only what it printed.
+
+**Copy details.** A card's Test that fails shows **Copy details** under the
+reason, which puts the log of that run on the clipboard: all of it, or its
+first and last 100 KB when it is longer. The page asks for a log by an id
+that names a file of `logs\runs` and nothing else.
+
+**Export diagnostics.** Settings, then **Keys and commands**, has **Export
+diagnostics…**: it asks where to save `Spark-diagnostics-<date>.zip` (the
+date in Hong Kong), then says where the file went and that the member can
+send it to the person helping them. The zip holds `summary.txt` (Spark's
+version, the system, the tools' builds, the Portal's host, whether the
+member is signed in, and each connector with its switch and state), the run
+logs, `tools.log` and `tools.log.1`, and Spark's other logs in `logs`
+(such as `appium.log`; of a longer one its last 8 MB). Every file goes
+through the same redaction, with the credentials of all the member's
+connectors. It never holds the credentials Spark keeps, the profile the
+Portal sent, sealed secrets, browser profiles, conversations or files of a
+project folder.

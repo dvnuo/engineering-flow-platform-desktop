@@ -131,6 +131,24 @@ sign-ins through again; one account under its name, its number and as the
 default; `--all`; the ways of writing a login that are and are not a sign-in;
 and the main assistant's `efp connector test aws` refused and recorded as a
 sign-in.
+The logs of tools that fail (`internal/hosttools/runlog_test.go`, with a
+stand-in tool on the connector's settings): an assistant's request that
+fails keeps all it printed, 50 KB of standard error whole; one that goes
+well keeps nothing; a credential of the connector's settings that the tool
+prints is in the log neither as it is, nor URL-escaped, nor in base64, alone
+or inside a Basic sign-in; a proxy is told as scheme, host and port, and its
+password is not in the output either; a log over 2 MB keeps its start and
+its end, and what Copy details is given is 200 KB at most; the newest 50
+logs are kept and the folder's other files left alone; and a log that
+cannot be written leaves the run's answer as it was.
+`internal/desktop/diagnostics_test.go`: a card's Test of AWS that the
+stand-in aws-auth rejects gives a log id, and that log holds what the
+stand-in wrote in `AWS_AUTH_LOG_DIR`; reading a log by id refuses `..`,
+absolute paths, other folders and a name no log has; a Test that passes has
+no log. The zip of Export diagnostics holds `summary.txt`, Spark's own logs
+and the run logs and nothing else, and none of a token that is in the
+profile, the browser's profile, a conversation, a project folder, a run's
+arguments in `tools.log` and its output.
 The main assistant's tests run against the stand-ins as well: only the main
 assistant has `efp assistant`, and gets and loses it with the mark, without a
 restart; an errand from the brief (with a file) to its outcome in the main
