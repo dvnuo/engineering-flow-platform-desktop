@@ -244,24 +244,46 @@ func (p proxySetting) with(in ProxyInput) (proxySetting, error) {
 		return proxySetting{}, err
 	}
 	user := strings.TrimSpace(in.User)
-	if strings.IndexFunc(user, unicode.IsControl) >= 0 || len(user) > 256 {
-		return proxySetting{}, errors.New("the proxy's user name is one line of at most 256 characters")
+	if !printableASCII(user) || len(user) > 256 {
+		return proxySetting{}, errors.New("the proxy's user name is at most 256 characters, each an English letter, a digit, a space or a sign on the keyboard: " +
+			"the AWS CLI and other tools cannot send other characters to a proxy")
 	}
-	if strings.ContainsAny(in.Password, "\r\n") || len(in.Password) > 1024 {
-		return proxySetting{}, errors.New("the proxy's password is one line of at most 1024 characters")
+	if !printableASCII(in.Password) || len(in.Password) > 1024 {
+		return proxySetting{}, errors.New("the proxy's password is at most 1024 characters, each an English letter, a digit, a space or a sign on the keyboard: " +
+			"the AWS CLI and other tools cannot send other characters to a proxy")
+	}
+	if strings.HasPrefix(in.Password, " ") || strings.HasSuffix(in.Password, " ") {
+		return proxySetting{}, errors.New("the proxy's password begins or ends with a space, which mobile-auto takes off before it signs in: " +
+			"it would send another password, so a password like that cannot be used here")
 	}
 	direct, err := cleanDirect(in.Direct)
 	if err != nil {
 		return proxySetting{}, err
 	}
-	out.Address, out.User, out.Direct = address, user, direct
 	if in.Password != "" {
 		out.Password = in.Password
+	} else if address != p.Address || user != p.User {
+		// The one kept goes with the proxy and the user name it was saved
+		// for: it is not handed to another.
+		out.Password = ""
 	}
+	out.Address, out.User, out.Direct = address, user, direct
 	if out.User == "" && out.Password != "" {
 		return proxySetting{}, errors.New("a password needs the user name it goes with: type the user name, or remove the password")
 	}
 	return out, nil
+}
+
+// printableASCII says whether s holds printable ASCII alone, a space to ~: what
+// the AWS CLI and the other Python tools can send to a proxy as a sign-in
+// (botocore and requests fail on anything else, or send it as Latin-1).
+func printableASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] > 0x7e {
+			return false
+		}
+	}
+	return true
 }
 
 // cleanProxyAddress is a proxy's address as Spark keeps it, http://host:port.
@@ -293,6 +315,8 @@ func cleanProxyAddress(typed string) (string, error) {
 		return "", errors.New("type the user name and the password in their own boxes, not in the address")
 	case u.Hostname() == "" || strings.ContainsAny(u.Hostname(), " \t%"):
 		return "", errors.New("the proxy's address needs its host, such as proxy.example.com:8080")
+	case strings.Contains(u.Hostname(), ":") && !strings.HasPrefix(u.Host, "["):
+		return "", errors.New("write an IPv6 address in brackets, such as [fd00::1]:8080")
 	case u.Port() == "":
 		return "", errors.New("the proxy's address needs its port, such as proxy.example.com:8080")
 	case (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "":
@@ -305,20 +329,28 @@ func cleanProxyAddress(typed string) (string, error) {
 }
 
 // cleanDirect is the list of addresses to reach directly as it is kept: each
-// item once, in small letters, every one of a form NO_PROXY takes or
-// Windows writes its exceptions in.
+// item once, in small letters, *.domain as .domain. Host names, .domain and
+// single IP addresses alone: a range (10.0.0.0/8, Windows' 10.*) or <local>
+// Go's tools read and the AWS CLI does not, so the same address would go one
+// way with one tool and another way with the next.
 func cleanDirect(typed []string) ([]string, error) {
 	var out []string
 	for _, line := range typed {
 		for _, item := range strings.FieldsFunc(line, func(r rune) bool { return r == ',' || r == ';' || unicode.IsSpace(r) }) {
-			item = strings.ToLower(strings.TrimSpace(item))
-			if item == "" || slices.Contains(out, item) {
-				continue
+			item = strings.ToLower(item)
+			if strings.HasPrefix(item, "*.") {
+				item = item[1:]
 			}
-			if len(item) > 253 || strings.IndexFunc(item, unicode.IsControl) >= 0 || len(sysproxy.NoProxyEntries(item)) == 0 {
-				return nil, fmt.Errorf("%q is not an address to reach directly: write a host name, .domain for every host under it, or a range such as 10.0.0.0/8", clipText(item, 60))
+			switch {
+			case strings.ContainsAny(item, "/*<>"):
+				return nil, fmt.Errorf("%q stands for more than one address, which not every tool reads (the AWS CLI does not): "+
+					"list the host names, a .domain, or single IP addresses", clipText(item, 60))
+			case !directAddress(item):
+				return nil, fmt.Errorf("%q is not an address to reach directly: write a host name, .domain for every host under it, or one IP address", clipText(item, 60))
 			}
-			out = append(out, item)
+			if !slices.Contains(out, item) {
+				out = append(out, item)
+			}
 		}
 	}
 	if len(out) > 200 {
@@ -327,15 +359,35 @@ func cleanDirect(typed []string) ([]string, error) {
 	return out, nil
 }
 
+// directAddress says whether item is a host name, .domain, or one IP address.
+func directAddress(item string) bool {
+	if net.ParseIP(item) != nil {
+		return true
+	}
+	name := strings.TrimPrefix(item, ".")
+	if name == "" || len(name) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(name, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(label); i++ {
+			if c := label[i]; !('a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '-' || c == '_') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // noProxy is the NO_PROXY of a manual setting: the addresses always reached
 // directly, then the member's.
 func (p proxySetting) noProxy() []string {
 	out := append([]string{}, alwaysDirect...)
 	for _, item := range p.Direct {
-		for _, entry := range sysproxy.NoProxyEntries(item) {
-			if !slices.Contains(out, entry) {
-				out = append(out, entry)
-			}
+		if !slices.Contains(out, item) {
+			out = append(out, item)
 		}
 	}
 	return out
@@ -378,14 +430,6 @@ func (m *Manager) proxyEnvLocked(targets []string) []string {
 	return m.proxy.env(targets)
 }
 
-// hideText takes the proxy's password out of text.
-func (m *Manager) hideText(text string) string {
-	m.mu.Lock()
-	forms := m.proxy.hidden()
-	m.mu.Unlock()
-	return hide(text, forms)
-}
-
 // mobileAutoProxy puts the proxy into mobile-auto's settings, where it reads
 // it: its BrowserStack client from browserstack.http_proxy, BrowserStack
 // Local from browserstack.local, which would otherwise find the system's by
@@ -414,7 +458,11 @@ func (p proxySetting) mobileAutoProxy(section map[string]any) []string {
 			return nil
 		}
 		port, _ := strconv.Atoi(u.Port())
-		both["proxy_host"], both["proxy_port"] = u.Hostname(), port
+		host := u.Hostname()
+		if strings.Contains(host, ":") {
+			host = "[" + host + "]" // an IPv6 address, as mobile-auto reads one (its httpclient's parseProxyHost)
+		}
+		both["proxy_host"], both["proxy_port"] = host, port
 		if p.User != "" {
 			both["proxy_user_env"] = proxyUserVar
 			env = append(env, proxyUserVar+"="+p.User)
@@ -429,13 +477,7 @@ func (p proxySetting) mobileAutoProxy(section map[string]any) []string {
 		client[name] = value
 	}
 	if p.Mode == ProxyManual {
-		var hosts []string
-		for _, entry := range p.noProxy() {
-			if !strings.Contains(entry, "/") { // mobile-auto takes names, not ranges
-				hosts = append(hosts, entry)
-			}
-		}
-		client["no_proxy_hosts"] = hosts
+		client["no_proxy_hosts"] = p.noProxy()
 	}
 	account["http_proxy"] = client
 	if local == nil {
@@ -481,7 +523,8 @@ const (
 	ProxyReached     = "reached"           // the address answered
 	ProxyAuth        = "proxy_auth"        // the proxy asked for a sign-in (407)
 	ProxyUnreachable = "proxy_unreachable" // the proxy could not be reached
-	ProxyNoRoute     = "no_route"          // the proxy could not reach the address; directly, Spark could not
+	ProxyRefused     = "proxy_refused"     // the proxy would not open the way to the address (403, or another 4xx)
+	ProxyNoRoute     = "no_route"          // the proxy could not reach the address (502, 503, 504); directly, Spark could not
 	ProxyCertificate = "certificate"       // the address's certificate is not trusted
 	ProxyFailed      = "failed"            // something else; Detail says what
 )
@@ -560,7 +603,10 @@ func (m *Manager) TestProxy(ctx context.Context, in ProxyInput, address string) 
 		switch {
 		case proxy != nil && target.Scheme == "http" && resp.StatusCode == http.StatusProxyAuthRequired:
 			test.Outcome = ProxyAuth
-		case proxy != nil && target.Scheme == "http" && (resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusGatewayTimeout):
+		case proxy != nil && target.Scheme == "http" && resp.StatusCode == http.StatusForbidden:
+			test.Outcome = ProxyRefused // as a company proxy refuses an address; one that answers 403 itself looks the same
+		case proxy != nil && target.Scheme == "http" && (resp.StatusCode == http.StatusBadGateway ||
+			resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout):
 			test.Outcome = ProxyNoRoute // a gateway's answer: the proxy's own
 		default:
 			test.Outcome = ProxyReached
@@ -576,6 +622,8 @@ func (m *Manager) TestProxy(ctx context.Context, in ProxyInput, address string) 
 	switch status := int(connect.Load()); {
 	case status == http.StatusProxyAuthRequired:
 		test.Outcome, test.Status = ProxyAuth, status
+	case status >= 400 && status < 500:
+		test.Outcome, test.Status = ProxyRefused, status
 	case status != 0 && status != http.StatusOK:
 		test.Outcome, test.Status = ProxyNoRoute, status
 	case errors.As(err, &op) && op.Op == "proxyconnect":

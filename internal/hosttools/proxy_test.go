@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"maps"
 	"net"
@@ -13,7 +14,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -30,8 +33,9 @@ import (
 // the password never comes back out, and what a try of it says.
 
 // testProxyPassword has every kind of character an address must write as
-// %XX; it is made as the test runs, since secret scanning reads the source.
-func testProxyPassword() string { return strings.Join([]string{"p@ss", "w:rd/", "ä%+ 1"}, "") }
+// %XX and JSON must escape; it is made as the test runs, since secret
+// scanning reads the source.
+func testProxyPassword() string { return strings.Join([]string{"p@ss", "w:rd/", `%+ 1"\<&>`}, "") }
 
 const testProxyUser = `corp\demo.member`
 
@@ -54,11 +58,22 @@ func hexByte(c byte) string {
 	return string([]byte{digits[c>>4], digits[c&15]})
 }
 
+// lowerHex is s with the hex digits of every %XX in small letters.
+func lowerHex(s string) string {
+	return regexp.MustCompile(`%[0-9A-F]{2}`).ReplaceAllStringFunc(s, strings.ToLower)
+}
+
+// inJSON is s as JSON writes it inside a string.
+func inJSON(s string) string {
+	data, _ := json.Marshal(s)
+	return string(data[1 : len(data)-1])
+}
+
 // proxyLeak names the form of the password text still holds; "" for none.
 func proxyLeak(text string) string {
 	user, pass := testProxyUser, testProxyPassword()
-	for _, form := range []string{pass, percentAll(pass), url.QueryEscape(pass), url.PathEscape(pass), user + ":" + pass,
-		base64.StdEncoding.EncodeToString([]byte(user + ":" + pass))} {
+	for _, form := range []string{pass, percentAll(pass), lowerHex(percentAll(pass)), url.QueryEscape(pass), lowerHex(url.QueryEscape(pass)),
+		url.PathEscape(pass), inJSON(pass), user + ":" + pass, inJSON(user + ":" + pass), base64.StdEncoding.EncodeToString([]byte(user + ":" + pass))} {
 		if strings.Contains(text, form) {
 			return form
 		}
@@ -147,7 +162,7 @@ func (d *desk) saveProxy(in hosttools.ProxyInput) hosttools.ProxyView {
 
 func manualProxy(address string) hosttools.ProxyInput {
 	return hosttools.ProxyInput{Mode: hosttools.ProxyManual, Address: address, User: testProxyUser, Password: testProxyPassword(),
-		Direct: []string{"*.corp.example, 10.*"}}
+		Direct: []string{"*.corp.example, 10.1.2.3"}}
 }
 
 func TestProxyChoiceReachesTheToolsWithoutARestart(t *testing.T) {
@@ -196,11 +211,11 @@ func TestProxyChoiceReachesTheToolsWithoutARestart(t *testing.T) {
 	// The member's own, at once, for every address but those reached directly.
 	v := d.saveProxy(manualProxy("Proxy.Test:3128"))
 	if v.Mode != hosttools.ProxyManual || v.Address != "http://proxy.test:3128" || v.User != testProxyUser || !v.HasPassword ||
-		strings.Join(v.Direct, ",") != "*.corp.example,10.*" || strings.Join(v.Always, ",") != "localhost,127.0.0.1,::1" {
+		strings.Join(v.Direct, ",") != ".corp.example,10.1.2.3" || strings.Join(v.Always, ",") != "localhost,127.0.0.1,::1" {
 		t.Fatalf("%+v", v)
 	}
 	address := testProxyAddress("proxy.test:3128")
-	want := map[string]string{"HTTPS_PROXY": address, "HTTP_PROXY": address, "NO_PROXY": "localhost,127.0.0.1,::1,.corp.example,10.0.0.0/8"}
+	want := map[string]string{"HTTPS_PROXY": address, "HTTP_PROXY": address, "NO_PROXY": "localhost,127.0.0.1,::1,.corp.example,10.1.2.3"}
 	for _, tool := range []string{"jira", "aws", "aws-auth"} {
 		if got := d.proxyOf(tool); !maps.Equal(got, want) {
 			t.Fatalf("%s: %v\nwant %v", tool, got, want)
@@ -215,7 +230,8 @@ func TestProxyChoiceReachesTheToolsWithoutARestart(t *testing.T) {
 	via := (&httpproxy.Config{HTTPSProxy: address, HTTPProxy: address, NoProxy: want["NO_PROXY"]}).ProxyFunc()
 	for target, proxied := range map[string]bool{
 		"https://sts.eu-west-1.amazonaws.com": true, "https://sts.amazonaws.com": true, "https://adfs.demo.example": true,
-		"https://jira.demo.example": true, "https://jira.corp.example": false, "https://10.2.3.4": false, "http://localhost:8080": false,
+		"https://jira.demo.example": true, "https://jira.corp.example": false, "https://10.1.2.3": false, "https://10.2.3.4": true,
+		"http://localhost:8080": false,
 	} {
 		at, _ := url.Parse(target)
 		if p, err := via(at); err != nil || (p != nil) != proxied {
@@ -237,6 +253,20 @@ func TestProxyChoiceReachesTheToolsWithoutARestart(t *testing.T) {
 	}
 	if p, err := d.m.ProxyFor(httptest.NewRequest(http.MethodGet, "https://api.github.com/user", nil)); err != nil || p == nil || p.Host != "system.test:8080" {
 		t.Fatalf("%v %v", p, err)
+	}
+
+	// Another proxy, or another user name, typed without a password: the one
+	// saved stays behind, and goes to no one.
+	for _, in := range []hosttools.ProxyInput{
+		{Mode: hosttools.ProxyManual, Address: "other.test:3128", User: testProxyUser},
+		{Mode: hosttools.ProxyManual, Address: "proxy.test:3128", User: "someone.else"},
+	} {
+		d.saveProxy(manualProxy("proxy.test:3128"))
+		v = d.saveProxy(in)
+		got := d.proxyOf("jira")
+		if v.HasPassword || proxyLeak(got["HTTPS_PROXY"]) != "" || strings.Contains(got["HTTPS_PROXY"], ":"+percentAll(testProxyPassword())) {
+			t.Fatalf("%+v %v", v, got)
+		}
 	}
 }
 
@@ -320,7 +350,7 @@ func TestProxyPasswordNeverReachesTheSandbox(t *testing.T) {
 		}
 	}
 	for _, line := range []string{"HTTPS_PROXY=http://" + mark + "@proxy.test:3128\n", "decoded=" + mark + "\n", "split=" + mark + "\n",
-		"NO_PROXY=localhost,127.0.0.1,::1,.corp.example,10.0.0.0/8\n"} {
+		"NO_PROXY=localhost,127.0.0.1,::1,.corp.example,10.1.2.3\n"} {
 		if !strings.Contains(answer.Out, line) {
 			t.Errorf("%q is not in\n%s", line, answer.Out)
 		}
@@ -420,7 +450,7 @@ func TestBrowserStackIsToldTheProxy(t *testing.T) {
 	// name and password in variables of their own.
 	d.saveProxy(manualProxy("proxy.test:3128"))
 	launch, account, text := read()
-	if got := show(account["http_proxy"]); got != `{"no_proxy_hosts":["localhost","127.0.0.1","::1",".corp.example"],"proxy_host":"proxy.test",`+
+	if got := show(account["http_proxy"]); got != `{"no_proxy_hosts":["localhost","127.0.0.1","::1",".corp.example","10.1.2.3"],"proxy_host":"proxy.test",`+
 		`"proxy_pass_env":"SPARK_PROXY_PASSWORD","proxy_port":3128,"proxy_user_env":"SPARK_PROXY_USER"}` {
 		t.Fatal(got)
 	}
@@ -429,7 +459,7 @@ func TestBrowserStackIsToldTheProxy(t *testing.T) {
 	}
 	address := testProxyAddress("proxy.test:3128")
 	if got := proxyEnv(launch); !maps.Equal(got, map[string]string{"HTTPS_PROXY": address, "HTTP_PROXY": address,
-		"NO_PROXY": "localhost,127.0.0.1,::1,.corp.example,10.0.0.0/8", "SPARK_PROXY_USER": testProxyUser, "SPARK_PROXY_PASSWORD": testProxyPassword()}) {
+		"NO_PROXY": "localhost,127.0.0.1,::1,.corp.example,10.1.2.3", "SPARK_PROXY_USER": testProxyUser, "SPARK_PROXY_PASSWORD": testProxyPassword()}) {
 		t.Fatalf("%v", got)
 	}
 	if proxyLeak(text) != "" || !slices.Contains(launch.Hide, testProxyPassword()) {
@@ -448,6 +478,7 @@ func TestBrowserStackIsToldTheProxy(t *testing.T) {
 // knows (CONNECT) for a member who signs in with Basic.
 type connectProxy struct {
 	routes map[string]string // the address asked for → where it is
+	refuse map[string]int    // the address asked for → the proxy's own answer
 }
 
 func (p *connectProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -455,6 +486,10 @@ func (p *connectProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Proxy-Authorization") != want {
 		w.Header().Set("Proxy-Authenticate", `Basic realm="stand-in"`)
 		http.Error(w, "sign in", http.StatusProxyAuthRequired)
+		return
+	}
+	if status, refused := p.refuse[r.Host]; refused {
+		http.Error(w, "not from here", status)
 		return
 	}
 	to, known := p.routes[r.Host]
@@ -495,7 +530,11 @@ func closedAddress(t *testing.T) string {
 func TestProxyTestSaysHowItEnded(t *testing.T) {
 	site := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	defer site.Close()
-	front := httptest.NewServer(&connectProxy{routes: map[string]string{"example.com:443": site.Listener.Addr().String()}})
+	stand := &connectProxy{routes: map[string]string{"example.com:443": site.Listener.Addr().String()}, refuse: map[string]int{
+		"blocked.example.com:443": http.StatusForbidden, "blocked.example.com": http.StatusForbidden, "rude.example.com:443": http.StatusMethodNotAllowed,
+		"busy.example.com:443": http.StatusServiceUnavailable, "busy.example.com": http.StatusServiceUnavailable,
+	}}
+	front := httptest.NewServer(stand)
 	defer front.Close()
 	proxyAt := front.Listener.Addr().String()
 	closed := closedAddress(t)
@@ -547,6 +586,22 @@ func TestProxyTestSaysHowItEnded(t *testing.T) {
 	if got := try(manual, "https://nowhere.example.com/"); got.Outcome != hosttools.ProxyNoRoute || got.Status != http.StatusBadGateway || got.Via != via {
 		t.Fatalf("%+v", got)
 	}
+	// The proxy refuses the address: through CONNECT, or as its answer to a
+	// plain http:// request; a gateway's answer is the proxy's no route.
+	for address, want := range map[string]struct {
+		outcome string
+		status  int
+	}{
+		"https://blocked.example.com/": {hosttools.ProxyRefused, http.StatusForbidden},
+		"http://blocked.example.com/":  {hosttools.ProxyRefused, http.StatusForbidden},
+		"https://rude.example.com/":    {hosttools.ProxyRefused, http.StatusMethodNotAllowed},
+		"https://busy.example.com/":    {hosttools.ProxyNoRoute, http.StatusServiceUnavailable},
+		"http://busy.example.com/":     {hosttools.ProxyNoRoute, http.StatusServiceUnavailable},
+	} {
+		if got := try(manual, address); got.Outcome != want.outcome || got.Status != want.status || got.Via != via {
+			t.Errorf("%s: %+v", address, got)
+		}
+	}
 	// The proxy is not there.
 	gone := manual
 	gone.Address = closed
@@ -576,6 +631,15 @@ func TestProxyTestSaysHowItEnded(t *testing.T) {
 	if v := d.m.ProxyView(); v.Mode != hosttools.ProxyManual || !v.HasPassword {
 		t.Fatalf("%+v", v)
 	}
+	// Another proxy, which would take the same sign-in: the saved password is
+	// not handed to it.
+	second := httptest.NewServer(&connectProxy{routes: stand.routes})
+	defer second.Close()
+	elsewhere := blank
+	elsewhere.Address = second.Listener.Addr().String()
+	if got := try(elsewhere, "https://example.com"); got.Outcome != hosttools.ProxyAuth || got.Via != "http://"+elsewhere.Address {
+		t.Fatalf("%+v", got)
+	}
 	// Not tried at all.
 	for _, c := range []struct {
 		in      hosttools.ProxyInput
@@ -584,5 +648,123 @@ func TestProxyTestSaysHowItEnded(t *testing.T) {
 		if got, err := d.m.TestProxy(context.Background(), c.in, c.address); err == nil {
 			t.Errorf("%q was tried: %+v", c.address, got)
 		}
+	}
+}
+
+// What the Mobile tab's recording core prints, on either output, reaches the
+// member (its first line, and its last ones when it fails) without the
+// password: through the pipes its setup made, or a writer of its own.
+func TestARecordingCoreSaysNoPassword(t *testing.T) {
+	standInSystem(t)
+	d := newDesk(t)
+	d.signIn()
+	d.switchOn("jira")
+	d.saveProxy(manualProxy("proxy.test:3128"))
+	mark := hosttools.HiddenMark
+	for _, both := range []bool{true, false} {
+		var stdout, stderr io.ReadCloser
+		var said bytes.Buffer
+		b, err := d.m.StartBackground("jira", []string{"proxy-env"}, t.TempDir(), nil, func(cmd *exec.Cmd) error {
+			var err error
+			if stdout, err = cmd.StdoutPipe(); err != nil {
+				return err
+			}
+			if both {
+				stderr, err = cmd.StderrPipe()
+				return err
+			}
+			cmd.Stderr = &said
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		errOut := make(chan []byte, 1)
+		go func() {
+			if stderr == nil {
+				errOut <- nil
+				return
+			}
+			data, _ := io.ReadAll(stderr)
+			errOut <- data
+		}()
+		out, _ := io.ReadAll(stdout)
+		piped := <-errOut
+		select {
+		case <-b.Done():
+		case <-time.After(20 * time.Second):
+			t.Fatal("it did not end")
+		}
+		told := string(piped) + said.String()
+		for _, text := range []string{string(out), told} {
+			if form := proxyLeak(text); form != "" {
+				t.Fatalf("both pipes %v: %q is in\n%s", both, form, text)
+			}
+		}
+		if !strings.Contains(string(out), "HTTPS_PROXY=http://"+mark+"@proxy.test:3128\n") || !strings.Contains(string(out), "split="+mark+"\n") ||
+			!strings.Contains(told, "proxyconnect tcp: http://"+mark+"@proxy.test:3128: connection refused") {
+			t.Fatalf("both pipes %v:\n%s\n%s", both, out, told)
+		}
+	}
+}
+
+// The record of what ran takes out the password the run was handed, also
+// when another one is saved while it runs.
+func TestTheRecordHidesThePasswordItsRunWasGiven(t *testing.T) {
+	standInSystem(t)
+	d := newDesk(t)
+	d.signIn()
+	d.switchOn("jira")
+	d.saveProxy(manualProxy("proxy.test:3128"))
+
+	workspace := t.TempDir()
+	runner := &hosttools.Runner{Agent: "demo", Folder: filepath.Join(workspace, ".spark"), Workspace: workspace,
+		Poll: 20 * time.Millisecond, Lookup: d.m.Lookup, Log: d.m.Log}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { runner.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+
+	gate := t.TempDir()
+	answered := make(chan error, 1)
+	go func() {
+		answer, err := hosttools.Call(context.Background(), runner.Folder, []string{"jira", "gate", gate, testProxyAddress("proxy.test:3128")}, "/workspace", nil)
+		if err == nil && (answer.Exit != 0 || proxyLeak(answer.Out+answer.Err) != "") {
+			err = errors.New(answer.Out + answer.Err)
+		}
+		answered <- err
+	}()
+	for i := 0; ; i++ {
+		if _, err := os.Stat(filepath.Join(gate, "started")); err == nil {
+			break
+		}
+		if i == 400 {
+			t.Fatal("the tool did not start")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	// The member saves another password while it runs.
+	other := manualProxy("proxy.test:3128")
+	other.Password = "x" + testProxyPassword()
+	d.saveProxy(other)
+	if err := os.WriteFile(filepath.Join(gate, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-answered; err != nil {
+		t.Fatal(err)
+	}
+	logged := filepath.Join(d.data, "logs", "tools.log")
+	for i := 0; ; i++ {
+		data, _ := os.ReadFile(logged)
+		if bytes.Contains(data, []byte(`"gate"`)) {
+			if form := proxyLeak(string(data)); form != "" || !bytes.Contains(data, []byte("http://"+hosttools.HiddenMark+"@proxy.test:3128")) {
+				t.Fatalf("%q is in the record:\n%s", form, data)
+			}
+			break
+		}
+		if i == 200 {
+			t.Fatalf("not logged:\n%s", data)
+		}
+		time.Sleep(25 * time.Millisecond)
 	}
 }

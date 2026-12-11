@@ -89,6 +89,11 @@ type Record struct {
 	Exit   int       `json:"exit"`
 	Millis int64     `json:"ms"`
 	Note   string    `json:"note,omitempty"` // why it was refused or ended early
+
+	// hide are the forms of the proxy's password the run was handed
+	// (Launch.Hide): they are taken out of the record even when the setting
+	// has changed by the time it is written.
+	hide []string
 }
 
 // Runner answers the requests of one agent.
@@ -278,6 +283,7 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 	if launch.Cleanup != nil {
 		defer launch.Cleanup()
 	}
+	rec.hide = launch.Hide
 
 	dir := r.dirOf(req)
 	rec.Dir = dir

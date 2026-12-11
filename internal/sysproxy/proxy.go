@@ -198,13 +198,6 @@ func noProxyList(bypass string) []string {
 	return out
 }
 
-// NoProxyEntries turns a list of addresses to reach directly, written the way
-// Windows writes its exceptions or the way NO_PROXY takes them, into NO_PROXY
-// entries; an item of neither form gives none.
-func NoProxyEntries(list string) []string {
-	return unique(noProxyList(list))
-}
-
 // wildcardRange turns "10.*" or "192.168.*" into the range it means.
 func wildcardRange(pattern string) string {
 	parts := strings.Split(pattern, ".")

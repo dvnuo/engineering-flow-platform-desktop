@@ -224,6 +224,14 @@ func helper(args []string) int {
 		return 7
 	case "sleep":
 		time.Sleep(time.Minute)
+	case "gate": // say it has started, then wait until the test lets it end
+		_ = os.WriteFile(filepath.Join(args[1], "started"), nil, 0o600)
+		for i := 0; i < 400; i++ {
+			if _, err := os.Stat(filepath.Join(args[1], "go")); err == nil {
+				break
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
 	case "flood":
 		line := strings.Repeat("x", 1023) + "\n"
 		for i := 0; i < 64<<10; i++ {

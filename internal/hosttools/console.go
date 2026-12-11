@@ -73,7 +73,7 @@ func (m *Manager) ConsoleSignIn(ctx context.Context, account, region, destinatio
 		args = append(args, "--destination="+destination)
 	}
 	launch.Env = append(slices.Clone(launch.Env), consoleSignIn)
-	rec := Record{Time: time.Now(), Agent: ConsoleAgent, Tool: awsAuthTool, Args: clip(args), Dir: dir}
+	rec := Record{Time: time.Now(), Agent: ConsoleAgent, Tool: awsAuthTool, Args: clip(args), Dir: dir, hide: launch.Hide}
 	started := time.Now()
 	defer func() {
 		rec.Millis = time.Since(started).Milliseconds()

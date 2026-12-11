@@ -866,13 +866,17 @@ func (m *Manager) environmentLocked(c Connector, t Tool) []string {
 }
 
 // Log appends one line to the record of what was run. The proxy's password
-// is taken out of it first.
+// is taken out of it first: the one the run was handed, and the one set now.
 func (m *Manager) Log(rec Record) {
-	rec.Note = m.hideText(rec.Note)
+	m.mu.Lock()
+	now := m.proxy.hidden()
+	m.mu.Unlock()
+	clean := func(text string) string { return hide(hide(text, rec.hide), now) }
+	rec.Note = clean(rec.Note)
 	if len(rec.Args) > 0 {
 		args := make([]string, len(rec.Args))
 		for i, a := range rec.Args {
-			args[i] = m.hideText(a)
+			args[i] = clean(a)
 		}
 		rec.Args = args
 	}

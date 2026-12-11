@@ -113,7 +113,7 @@ func (m *Manager) RunConnector(ctx context.Context, run ConnectorRun) (Connector
 	if limit <= 0 {
 		limit = 4 << 20
 	}
-	rec := Record{Time: time.Now(), Agent: "app:" + run.App, Tool: tool, Args: clip(run.Args), Dir: run.Dir}
+	rec := Record{Time: time.Now(), Agent: "app:" + run.App, Tool: tool, Args: clip(run.Args), Dir: run.Dir, hide: launch.Hide}
 	started := time.Now()
 	defer func() {
 		rec.Millis = time.Since(started).Milliseconds()
