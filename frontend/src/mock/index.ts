@@ -30,6 +30,7 @@ import { demoFolder, demoPicture, demoPreviewFile, demoPreviewPage, demoStamp, e
 import { demoTerminals } from './terminal';
 import { isMac } from '../platform';
 import { demoBrowser } from './browser';
+import { demoProxy } from './proxy';
 import { demoMobile } from './mobile';
 import { demoSchedules, proposeInDemo, scheduledCall } from './schedules';
 import { emit, handlers, id, lorAt, none, query, sleep, type Handler } from './core';
@@ -1906,6 +1907,8 @@ const mock: Api = {
     tellWindows();
   },
   ...demoBrowser(),
+  // An address of a connector that is switched on, as the Go side offers one to try.
+  ...demoProxy(() => (portalSignedIn && toolRows.some((c) => c.id === 'jira' && c.on) ? 'https://jira.demo.example' : '')),
   ...demoMobile(() => ({ signedIn: portalSignedIn, row: toolRows.find((c) => c.id === 'browserstack') })),
   ...demoSchedules({
     agents: () => agents.filter((a) => a.managed).map((a) => a.name),

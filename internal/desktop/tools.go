@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -119,10 +120,22 @@ func (n named) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // portalClient is how the app talks to the Portal. Downloads can be long, so
-// the client itself sets no time limit; each request carries its own.
+// the client itself sets no time limit; each request carries its own. It
+// follows the system's proxy whatever the member chose for the connectors.
 func portalClient() *http.Client {
+	return clientVia(sysproxy.ForRequest)
+}
+
+// connectorClient is how the app reaches a connector's system itself (app
+// publishing, to the member's GitHub): through the connectors' proxy, the
+// way the connector's tool would.
+func connectorClient(m *hosttools.Manager) *http.Client {
+	return clientVia(m.ProxyFor)
+}
+
+func clientVia(proxy func(*http.Request) (*url.URL, error)) *http.Client {
 	return &http.Client{Transport: named{&http.Transport{
-		Proxy:                 sysproxy.ForRequest,
+		Proxy:                 proxy,
 		DialContext:           (&net.Dialer{Timeout: 20 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		TLSHandshakeTimeout:   20 * time.Second,
 		ResponseHeaderTimeout: 60 * time.Second,
@@ -232,6 +245,24 @@ func (a *App) TestConnectorCard(id, name string) (hosttools.CardTest, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), hosttools.TestTime()+30*time.Second)
 	defer cancel()
 	return a.toolbox().TestCard(ctx, id, name)
+}
+
+// ConnectorProxy is how the connectors' tools reach their systems from this
+// computer, as the member chose it (never its password).
+func (a *App) ConnectorProxy() hosttools.ProxyView {
+	return a.toolbox().ProxyView()
+}
+
+// SaveConnectorProxy keeps the member's choice on this computer; the next
+// tool run follows it.
+func (a *App) SaveConnectorProxy(in hosttools.ProxyInput) (hosttools.ProxyView, error) {
+	return a.toolbox().SaveProxy(in)
+}
+
+// TestConnectorProxy reaches an address the way a connector's tool would with
+// the setting as the form has it, saved or not.
+func (a *App) TestConnectorProxy(in hosttools.ProxyInput, address string) (hosttools.ProxyTest, error) {
+	return a.toolbox().TestProxy(context.Background(), in, address)
 }
 
 // PortalSignIn opens the Portal's approval page in the browser and waits for

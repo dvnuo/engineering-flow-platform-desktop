@@ -193,7 +193,7 @@ func New() *Server {
 		{"id": "pgsql", "title": "PostgreSQL", "about": "Database queries", "configured": false, "source": "", "tools": []string{"pgsql"}},
 		// Set up, so that ASG refresh check (app-7) has accounts: the demo's aws-auth names three.
 		{"id": "aws", "title": "AWS", "about": "Accounts and EKS clusters", "configured": true, "source": "member",
-			"tools": []string{"aws-auth", "aws", "kubectl"}},
+			"tools": []string{"aws-auth", "aws", "kubectl"}, "hosts": []string{"https://adfs.demo.example", "https://sts.amazonaws.com"}},
 	}
 
 	s.types = []Type{

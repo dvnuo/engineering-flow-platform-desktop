@@ -421,8 +421,12 @@ Portal's own code with the real `jira` tool and a stand-in Jira. Not tried:
   refuses `gh auth`), and without git on its PATH it refused to read the
   local repository. Not tried: the app running it against GitHub or a GitHub
   Enterprise Server with a real token;
-- a proxy that asks for a password (NTLM or Kerberos): the tools get the
-  proxy's address and cannot answer its challenge;
+- a real proxy with the This proxy choice, with or without a sign-in (the
+  tests use a stand-in that asks for Basic sign-in);
+- a proxy that asks for NTLM or Kerberos: the tools send Basic sign-in alone
+  and cannot answer that challenge;
+- BrowserStack Local given an IPv6 proxy address, which it gets in brackets
+  (`--proxy-host [fd00::1]`) as mobile-auto's own client reads it;
 - a PC whose policy refuses programs started from the user's own folders
   (AppLocker and the like).
 
@@ -457,7 +461,8 @@ Windows build. Not tried, any of it, on a Mac:
   output are what they are on Windows, and whether `lor run` takes the app's
   pseudo terminal;
 - the keychain (whether `security` asks the member to allow it, and what a
-  locked keychain does), and the proxy settings of a real Mac;
+  locked keychain does), the proxy settings of a real Mac, and the
+  connectors' proxy choice there;
 - what macOS says to an app that is signed ad hoc and not notarised when it
   comes from a browser, on each macOS version, and whether the steps in "[On
   a Mac](BUILDING.md#on-a-mac)" are the right ones there;

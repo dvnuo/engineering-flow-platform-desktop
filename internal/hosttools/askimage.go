@@ -69,7 +69,7 @@ func (m *Manager) AskImage(ctx context.Context, q ImageQuestion) (ImageAnswer, e
 	}
 	args := []string{"inspect", "--image", q.Image, "--prompt-file", prompt, "--json"}
 	rec := Record{Time: time.Now(), Agent: "app:" + q.App, Tool: inspectImageTool,
-		Args: []string{"inspect", "--image", filepath.Base(q.Image), "--prompt-file", "question.txt", "--json"}, Dir: dir}
+		Args: []string{"inspect", "--image", filepath.Base(q.Image), "--prompt-file", "question.txt", "--json"}, Dir: dir, hide: launch.Hide}
 	started := time.Now()
 	defer func() {
 		rec.Millis = time.Since(started).Milliseconds()

@@ -304,13 +304,14 @@ has no `.exe` in its name.
 (AES-256-GCM) with a key the login keychain keeps (service `com.efp.spark`,
 account `data-key`), read and written through `/usr/bin/security`. When the
 keychain refuses, the sign-in is not kept, and the member signs in again
-after a restart.
+after a restart. The connectors' proxy's password is sealed with the same key.
 
-**Network.** The tools use the proxy servers and the exceptions entered in
-System Settings (as `scutil --proxy` prints them). An automatic proxy
-configuration (PAC) script is **not** run on a Mac: it is a program from the
-network, and the app has nothing to run it in safely. Behind one, start the
-app with the proxy named, which wins over the system's settings as on
+**Network.** With the System proxy choice the tools use the proxy servers and
+the exceptions entered in System Settings (as `scutil --proxy` prints them).
+An automatic proxy configuration (PAC) script is **not** run on a Mac: it is
+a program from the network, and the app has nothing to run it in safely.
+Behind one, pick This proxy under Connectors > This computer > Proxy, or start
+the app with the proxy named, which wins over the system's settings as on
 Windows:
 
 ```
