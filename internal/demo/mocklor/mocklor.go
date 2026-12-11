@@ -448,6 +448,11 @@ func curl(sb *sandbox, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "curl: (7) Failed to connect to 127.0.0.1 port 4096: Connection refused")
 		return 7
 	}
+	if part := os.Getenv("MOCKLOR_CURL_FAILS"); part != "" && method == "GET" && strings.Contains(rest, part) {
+		// A sandbox that does not answer one request: it times out.
+		fmt.Fprintln(stderr, "curl: (28) Operation timed out after 60000 milliseconds with 0 bytes received")
+		return 28
+	}
 	var body io.Reader
 	if bodyRef != "" {
 		path, ok := hostPath(sb, strings.TrimPrefix(bodyRef, "@"))

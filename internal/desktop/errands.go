@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -1077,11 +1078,41 @@ func (a *App) followErrand(st *store.Store, e store.Errand) bool {
 	return set(store.ErrandDone, "", reply)
 }
 
+// errandReadTries is how many reads of an errand's conversation fail in a
+// row before the errand fails; errandReadWaitMax is the longest wait between
+// two of them.
+const (
+	errandReadTries   = 8
+	errandReadWaitMax = 4 * time.Minute
+)
+
+// errandReadWait is the wait after the first read of an errand's
+// conversation that failed, doubled after each one that fails after it, up
+// to errandReadWaitMax. A test makes it less.
+var errandReadWait atomic.Int64
+
+func init() { errandReadWait.Store(int64(2 * followEvery)) }
+
+// readMiss is how the reads of an errand's conversation failed in a row: how
+// many, in which run of Spark, and when the next may be made.
+type readMiss struct {
+	gen   int64
+	count int
+	next  time.Time
+}
+
 // readErrand reads an errand's conversation from the sandbox, for
 // followErrand to look at again, one read at a time. One that is not there
-// any more ends the errand. The caller holds errandMu.
+// any more ends the errand. A read that fails is made again after a wait
+// that grows with each one that fails, and after errandReadTries the errand
+// fails: the whole conversation is not fetched again every followEvery. The
+// caller holds errandMu.
 func (a *App) readErrand(st *store.Store, h *chat.Hub, e store.Errand) {
 	if a.errandRead[e.ID] {
+		return
+	}
+	gen := a.runGen.Load()
+	if miss, ok := a.errandMiss[e.ID]; ok && miss.gen == gen && time.Now().Before(miss.next) {
 		return
 	}
 	if a.errandRead == nil {
@@ -1089,10 +1120,15 @@ func (a *App) readErrand(st *store.Store, h *chat.Hub, e store.Errand) {
 	}
 	a.errandRead[e.ID] = true
 	go func() {
+		var err error
 		defer func() {
 			a.errandMu.Lock()
 			delete(a.errandRead, e.ID)
+			failed := a.missed(e.ID, gen, err)
 			a.errandMu.Unlock()
+			if failed {
+				a.endUnread(st, e)
+			}
 		}()
 		if has, known := h.Has(e.Session); known && !has {
 			changed := false
@@ -1109,8 +1145,58 @@ func (a *App) readErrand(st *store.Store, h *chat.Hub, e store.Errand) {
 			}
 			return
 		}
-		_, _ = h.Transcript(e.Session)
+		err = h.Read(e.Session)
 	}()
+}
+
+// missed counts a read of an errand's conversation made in run gen: err is
+// why it failed, nil when it did not. A read not made because the assistant
+// was not connected is not counted. It says the errand is to fail: the read
+// failed errandReadTries times in a row. The caller holds errandMu.
+func (a *App) missed(id string, gen int64, err error) bool {
+	if errors.Is(err, chat.ErrNotConnected) {
+		return false
+	}
+	miss, ok := a.errandMiss[id]
+	if err == nil || ok && miss.gen != gen {
+		delete(a.errandMiss, id)
+		miss = readMiss{}
+		if err == nil {
+			return false
+		}
+	}
+	miss.gen, miss.count = gen, miss.count+1
+	if miss.count >= errandReadTries {
+		delete(a.errandMiss, id)
+		return true
+	}
+	wait := time.Duration(errandReadWait.Load()) << (miss.count - 1)
+	if wait <= 0 || wait > errandReadWaitMax {
+		wait = errandReadWaitMax
+	}
+	miss.next = time.Now().Add(wait)
+	if a.errandMiss == nil {
+		a.errandMiss = map[string]readMiss{}
+	}
+	a.errandMiss[id] = miss
+	return false
+}
+
+// endUnread fails an errand whose conversation could not be read from the
+// sandbox errandReadTries times in a row.
+func (a *App) endUnread(st *store.Store, e store.Errand) {
+	changed := false
+	_, _, _ = st.UpdateErrand(e.ID, func(x *store.Errand) bool {
+		if x.Over() || x.Session != e.Session {
+			return false
+		}
+		x.State, x.Error, x.Ended = store.ErrandFailed, "its conversation could not be read from the sandbox", time.Now()
+		changed = true
+		return true
+	})
+	if changed {
+		a.emitErrands()
+	}
 }
 
 // follows says this run of Spark follows an errand: it was handed over or

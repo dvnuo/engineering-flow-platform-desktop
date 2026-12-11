@@ -1360,9 +1360,13 @@ or its sandbox or the computer restarts, in the middle of the turn, OpenCode
 keeps the reply as it was, with no error and no end. Once the assistant runs
 again, the errand fails with "the assistant stopped before the reply was
 done", and what was written by then goes with it. The same happens to one
-whose assistant stopped between two of the model's requests in the turn. If
-the member refused what the assistant asked, the turn ended there, and the
-errand is done. A turn that OpenCode fails before a reply is begun, as it
+whose assistant stopped between two of the model's requests in the turn,
+also when a tool of the request before failed by itself (a file not found).
+If the member refused what the assistant asked, or dismissed its question,
+the turn ended there, and the errand is done. An errand whose conversation
+the sandbox does not give is read again after a wait that doubles each
+time, up to four minutes, and after eight reads that failed in a row it
+fails with "its conversation could not be read from the sandbox". A turn that OpenCode fails before a reply is begun, as it
 does when the assistant's model is one it cannot run, fails the errand with
 the first line of what OpenCode said ("ProviderModelNotFoundError: Model not
 found: …"); only the run of Spark that saw it fail knows that, and in a
@@ -2808,7 +2812,10 @@ because the assistant did not start; one whose assistant the member stops
 while it is started for it stays under way, and is done once the assistant
 runs; one of a main assistant that no longer is one starts nothing); an
 errand cut off with its assistant, in the middle of a request or between
-two (failed, with what was written by then); one whose turn ended before its
+two, also after a tool that failed by itself (failed, with what was written
+by then); one whose conversation the sandbox does not give (read again
+after longer waits each time, then failed; `MOCKLOR_CURL_FAILS` makes the
+stand-in's reads of an address that holds its text time out); one whose turn ended before its
 assistant stopped (done); and those of an assistant removed or of a main
 assistant that no longer is one; what to do given both as an argument and on
 standard input (refused, nothing sent; a blank argument counts as none); and
@@ -2877,7 +2884,9 @@ run that gives up when a turn began first, a run counting every errand of
 the main assistant, a run that owns every turn it follows, and every turn
 taken for the member's. How a conversation stands after its server ended
 (`internal/chat/cutoff_test.go`): a reply cut off in the middle, or between
-two of the model's requests, has not ended. This is known only once the
+two of the model's requests, has not ended, also when a tool of the request
+before failed by itself; one whose tool request the member refused, or
+whose question the member dismissed, has. This is known only once the
 conversation has been read in that connection. What an errand is allowed
 (`internal/desktop/once_test.go`, against a stand-in that keeps an "always"
 as OpenCode does): an errand's request is marked as one that "always"

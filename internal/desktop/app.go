@@ -64,6 +64,9 @@ type App struct {
 	// errandLive are the errands this run of Spark follows, by id, with the
 	// runGen each was taken up in (under errandMu).
 	errandLive map[string]int64
+	// errandMiss are the reads of an errand's conversation that failed in a
+	// row in this run of Spark, by id (under errandMu); see readErrand.
+	errandMiss map[string]readMiss
 
 	savingMu sync.Mutex
 	saving   map[string]bool // the proposed changes to a connector being saved now, by id (under savingMu); see connectors_chat.go

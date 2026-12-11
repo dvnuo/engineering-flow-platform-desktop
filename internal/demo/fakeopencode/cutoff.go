@@ -36,22 +36,27 @@ func CutOff(statePath, sessionID string, keep int) error {
 // run, so that the last reply of a conversation stands as OpenCode (1.19.6)
 // leaves one whose server ended between two of the model's requests in a
 // turn: the first came to its end in a tool call, which ran, and the next was
-// not begun. With refused, the member refused the tool's request, which
-// ends the turn there.
-func CutAfterStep(statePath, sessionID string, refused bool) error {
+// not begun. With toolError, the tool did not run and ended with that error:
+// RefusedError when the member refused the tool's request, which ends the
+// turn there; any other when the tool failed by itself, which does not.
+func CutAfterStep(statePath, sessionID, toolError string) error {
 	return changeLast(statePath, sessionID, func(last *fmessage) {
 		delete(last.Info, "error")
 		last.Info["finish"] = "tool-calls"
 		state := obj{"status": "completed", "input": obj{"command": "make report"}, "title": "make report",
 			"output": "report.csv written\n", "metadata": obj{}, "time": obj{"start": now(), "end": now()}}
-		if refused {
+		if toolError != "" {
 			state = obj{"status": "error", "input": obj{"command": "make report"},
-				"error": "The user rejected permission to use this specific tool call.", "time": obj{"start": now(), "end": now()}}
+				"error": toolError, "time": obj{"start": now(), "end": now()}}
 		}
 		last.Parts = append(last.Parts, obj{"id": "prt_step", "sessionID": sessionID, "messageID": last.Info["id"], "type": "tool",
 			"tool": "bash", "callID": "call_step", "state": state})
 	})
 }
+
+// RefusedError is the error OpenCode (1.19.6) gives a tool call whose
+// request the user refused.
+const RefusedError = "The user rejected permission to use this specific tool call."
 
 // changeLast changes the last reply of a conversation in what a server kept.
 func changeLast(statePath, sessionID string, change func(last *fmessage)) error {

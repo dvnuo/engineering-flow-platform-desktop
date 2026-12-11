@@ -2047,6 +2047,19 @@ func (h *Hub) Transcript(sessionID string) (Transcript, error) {
 	return t, nil
 }
 
+// Read reads a conversation from the sandbox again, as Transcript does when
+// connected, and says why it could not: ErrNotConnected when the hub is not
+// ready. Nil also when a read of it was already on its way.
+func (h *Hub) Read(sessionID string) error {
+	h.mu.Lock()
+	ready, ctx := h.state == StateReady, h.ctx
+	h.mu.Unlock()
+	if !ready {
+		return ErrNotConnected
+	}
+	return h.refresh(ctx, sessionID)
+}
+
 // Send posts the user's message, with the model and thinking level to answer
 // it with (empty for the defaults). A message that starts with the name of a
 // slash command runs that command, which is how an EFP skill is called.
@@ -2065,9 +2078,15 @@ func (h *Hub) SendFor(by string, alone bool, sessionID, text, model, variant str
 		return err
 	}
 	defer cancel()
+	c, args, ok := h.asCommand(ctx, text)
+	return h.sendFor(ctx, by, alone, sessionID, text, model, variant, c, args, ok)
+}
 
+// sendFor is SendFor once the message was looked up as a command: c and args
+// are what asCommand found, and ok says it found one.
+func (h *Hub) sendFor(ctx context.Context, by string, alone bool, sessionID, text, model, variant string, c opencode.Command, args string, ok bool) error {
 	parts := []map[string]any{{"type": "text", "text": text}}
-	if c, args, ok := h.asCommand(ctx, text); ok {
+	if ok {
 		// A skill goes with the message as it was typed, in a part the
 		// conversation does not show, as Claude Code sends one. OpenCode's
 		// own call would make the whole skill the user's message. It is still

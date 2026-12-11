@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -122,8 +123,10 @@ func TestAnErrandThatEndedBeforeItsAssistantStoppedIsDone(t *testing.T) {
 
 // An errand whose assistant stopped between two of the model's requests in
 // its turn is cut off as well: the request before came to its end in a tool
-// call, and the turn would have gone on. One whose tool call the member
-// refused is not: the turn ended there, and the errand is done.
+// call, and the turn would have gone on. So is one whose tool failed by
+// itself (a file not found): the model would have been told and gone on. One
+// whose tool call the member refused is not: the turn ended there, and the
+// errand is done.
 func TestAnErrandCutOffBetweenTwoRequestsIsNotDone(t *testing.T) {
 	a, _, _ := mainApp(t)
 	if _, err := a.SetMainAssistant("lead", ""); err != nil {
@@ -132,13 +135,17 @@ func TestAnErrandCutOffBetweenTwoRequestsIsNotDone(t *testing.T) {
 	connected(t, a, "lead")
 	cut, _ := endedTurn(t, a, "hand", "Look at how the invoices are numbered.")
 	refused, reply := endedTurn(t, a, "hand", "And at how the receipts are numbered.")
+	failed, _ := endedTurn(t, a, "hand", "And at how the credit notes are numbered.")
 	if err := a.StopAgent("hand"); err != nil {
 		t.Fatal(err)
 	}
-	if err := fakeopencode.CutAfterStep(keptBy("hand"), cut, false); err != nil {
+	if err := fakeopencode.CutAfterStep(keptBy("hand"), cut, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := fakeopencode.CutAfterStep(keptBy("hand"), refused, true); err != nil {
+	if err := fakeopencode.CutAfterStep(keptBy("hand"), refused, fakeopencode.RefusedError); err != nil {
+		t.Fatal(err)
+	}
+	if err := fakeopencode.CutAfterStep(keptBy("hand"), failed, "File not found: /workspace/credit-notes.csv"); err != nil {
 		t.Fatal(err)
 	}
 	st := a.data()
@@ -146,6 +153,7 @@ func TestAnErrandCutOffBetweenTwoRequestsIsNotDone(t *testing.T) {
 	for _, e := range []store.Errand{
 		{ID: "step01", From: "lead", Agent: "hand", Title: "Invoice numbers", Session: cut, State: store.ErrandWorking, Started: now, Sent: now, Turns: 1},
 		{ID: "step02", From: "lead", Agent: "hand", Title: "Receipt numbers", Session: refused, State: store.ErrandWorking, Started: now, Sent: now, Turns: 1},
+		{ID: "step03", From: "lead", Agent: "hand", Title: "Credit note numbers", Session: failed, State: store.ErrandWorking, Started: now, Sent: now, Turns: 1},
 	} {
 		if err := st.PutErrand(e); err != nil {
 			t.Fatal(err)
@@ -159,6 +167,10 @@ func TestAnErrandCutOffBetweenTwoRequestsIsNotDone(t *testing.T) {
 	if e := waitErrand(t, a, "step02", func(e store.Errand) bool { return e.Told }); e.State != store.ErrandDone ||
 		e.Reply != cutText(strings.TrimSpace(reply), maxErrandReply) {
 		t.Errorf("an errand whose tool call the member refused ended as %+v", e)
+	}
+	if e := waitErrand(t, a, "step03", func(e store.Errand) bool { return e.Told }); e.State != store.ErrandFailed ||
+		e.Error != "the assistant stopped before the reply was done" {
+		t.Errorf("an errand cut off after a tool that failed by itself ended as %+v", e)
 	}
 }
 
@@ -296,5 +308,84 @@ func TestAnErrandLeftUnderWayWhoseAssistantDoesNotStartFails(t *testing.T) {
 	}
 	if ours := said(t, a, "lead", a.MainAssistant().Session); !strings.Contains(ours, "Errand gone01 “Invoice numbers” failed with hand: the assistant did not start again: ") {
 		t.Errorf("the main assistant was told:\n%s", ours)
+	}
+}
+
+// An errand whose conversation the sandbox does not give (each read of its
+// messages fails) is not read again every followEvery for as long as Spark
+// runs: the reads wait longer each time, and after errandReadTries the errand
+// fails with that said, and the main assistant is told. Before, the whole
+// conversation was asked for every two seconds, and the errand stayed under
+// way.
+func TestAnErrandWhoseConversationCannotBeReadFails(t *testing.T) {
+	before := errandReadWait.Load()
+	errandReadWait.Store(int64(10 * time.Millisecond))
+	t.Cleanup(func() { errandReadWait.Store(before) })
+	a, _, _ := mainApp(t)
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	connected(t, a, "lead")
+	session, _ := endedTurn(t, a, "hand", "Look at how the invoices are numbered.")
+	if err := a.StopAgent("hand"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MOCKLOR_CURL_FAILS", "/session/"+session+"/message")
+	st := a.data()
+	now := time.Now()
+	if err := st.PutErrand(store.Errand{ID: "read01", From: "lead", Agent: "hand", Title: "Invoice numbers", Session: session,
+		State: store.ErrandWorking, Started: now, Sent: now, Turns: 1}); err != nil {
+		t.Fatal(err)
+	}
+	connected(t, a, "hand")
+	e := waitErrand(t, a, "read01", func(e store.Errand) bool { return e.Told })
+	if e.State != store.ErrandFailed || e.Error != "its conversation could not be read from the sandbox" {
+		t.Fatalf("an errand whose conversation could not be read ended as %+v", e)
+	}
+	ours := said(t, a, "lead", a.MainAssistant().Session)
+	if !strings.Contains(ours, "Errand read01 “Invoice numbers” failed with hand: its conversation could not be read from the sandbox") {
+		t.Errorf("the main assistant was told:\n%s", ours)
+	}
+}
+
+// The reads of an errand's conversation that fail wait twice as long each
+// time, up to errandReadWaitMax, and the errand fails at errandReadTries in a
+// row. A read that works, one made in another run of Spark, and one not made
+// for the assistant was not connected start the count again or leave it.
+func TestTheReadsOfAnErrandThatFailWaitLongerEachTime(t *testing.T) {
+	a := &App{}
+	broke := errors.New("curl: (28) Operation timed out")
+	wait := func() time.Duration { return time.Until(a.errandMiss["e1"].next).Round(time.Second) }
+	first := time.Duration(errandReadWait.Load())
+	for i := 1; i < errandReadTries; i++ {
+		if a.missed("e1", 1, broke) {
+			t.Fatalf("the errand failed after %d reads", i)
+		}
+		want := min(first<<(i-1), errandReadWaitMax)
+		if got := wait(); got != want.Round(time.Second) {
+			t.Errorf("after %d failed reads the next waits %v, not %v", i, got, want)
+		}
+		if a.missed("e1", 1, chat.ErrNotConnected) || a.errandMiss["e1"].count != i {
+			t.Errorf("a read not made for the assistant was not connected counted: %+v", a.errandMiss["e1"])
+		}
+	}
+	if wait() != errandReadWaitMax {
+		t.Errorf("the longest wait is %v", wait())
+	}
+	if !a.missed("e1", 1, broke) {
+		t.Fatalf("the errand did not fail after %d reads", errandReadTries)
+	}
+	if _, ok := a.errandMiss["e1"]; ok {
+		t.Error("the count stayed after the errand failed")
+	}
+	a.missed("e1", 1, broke)
+	a.missed("e1", 1, broke)
+	if a.missed("e1", 1, nil) || len(a.errandMiss) != 0 {
+		t.Errorf("a read that worked left %+v", a.errandMiss)
+	}
+	a.missed("e1", 1, broke)
+	a.missed("e1", 2, broke)
+	if m := a.errandMiss["e1"]; m.count != 1 || m.gen != 2 {
+		t.Errorf("a read in another run counted on from the last: %+v", m)
 	}
 }

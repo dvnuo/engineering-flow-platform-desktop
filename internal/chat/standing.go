@@ -189,12 +189,14 @@ func (h *Hub) Standing(sessionID string) Standing {
 	return st
 }
 
-// refused says a tool the reply called did not run, as a tool whose request
-// the member refused does not: OpenCode ends the turn there, with the
-// model's request ended in tool calls.
+// refused says the member refused a request of a tool the reply called, or
+// dismissed a question it asked: OpenCode (1.19.6) ends the turn there, with
+// the model's request ended in tool calls. A tool that failed by itself (a
+// file not found, a command that broke) does not end the turn: the model is
+// told and goes on.
 func refused(m *opencode.Message) bool {
 	for _, p := range m.Parts {
-		if p.Type == "tool" && p.Status == "error" {
+		if p.Type == "tool" && p.Status == "error" && (p.Output == opencode.Rejected || p.Output == opencode.Dismissed) {
 			return true
 		}
 	}

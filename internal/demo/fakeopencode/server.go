@@ -798,8 +798,13 @@ func (s *Server) save() {
 		return
 	}
 	tmp := s.StatePath + ".tmp"
-	if os.WriteFile(tmp, data, 0o600) == nil {
-		_ = os.Rename(tmp, s.StatePath)
+	if os.WriteFile(tmp, data, 0o600) != nil {
+		return
+	}
+	// On Windows the file cannot be replaced while a test reads it: try
+	// again for a moment, or the turn is not kept until something else is.
+	for try := 0; os.Rename(tmp, s.StatePath) != nil && try < 50; try++ {
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
