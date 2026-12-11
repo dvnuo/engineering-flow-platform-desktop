@@ -233,7 +233,11 @@ func (m *Manager) testCard(ctx context.Context, connector, name string, forAssis
 	}
 	answer := testAnswer(test.tool, limit, ran)
 	if !answer.OK {
+		// A Test that fails always has its log, also one whose tool answered well.
 		answer.LogID = ran.logID
+		if answer.LogID == "" && ran.keepFailed != nil {
+			answer.LogID = ran.keepFailed("The Test said: " + answer.Message)
+		}
 	}
 	if test.signsIn && launch.SignIns != nil {
 		end := readSignIn(asked, ran.Out)

@@ -189,6 +189,39 @@ func TestTheDiagnosticsZipHoldsTheLogsAndNoCredential(t *testing.T) {
 	if strings.Contains(summary, "http://") || strings.Contains(summary, "Demo Member") {
 		t.Errorf("summary.txt says more than it should:\n%s", summary)
 	}
+
+	// Signed out, Spark has no credentials to take out: only the run logs,
+	// written without them, go in, and summary.txt says to sign in.
+	a.PortalSignOut()
+	out := t.TempDir()
+	saveWhere = func(_ context.Context, name string) (string, error) { return filepath.Join(out, name), nil }
+	if to, err = a.ExportDiagnostics(); err != nil {
+		t.Fatal(err)
+	}
+	z2, err := zip.OpenReader(to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer z2.Close()
+	names = nil
+	for _, f := range z2.File {
+		name := f.Name
+		if strings.HasPrefix(name, "logs/runs/") {
+			name = "logs/runs/*"
+		}
+		if len(names) == 0 || names[len(names)-1] != name {
+			names = append(names, name)
+		}
+		if name == "summary.txt" {
+			r, _ := f.Open()
+			data, _ := io.ReadAll(r)
+			r.Close()
+			summary = string(data)
+		}
+	}
+	if got := strings.Join(names, " "); got != "logs/runs/* summary.txt" || !strings.Contains(summary, "sign in to\ninclude tools.log") {
+		t.Fatalf("signed out, the zip holds %s; summary.txt:\n%s", got, summary)
+	}
 }
 
 // An assistant's aws-auth login --all that signs in to two accounts and not to
@@ -243,6 +276,7 @@ func TestAnAwsAuthRunThatWroteItsOwnLogIsKept(t *testing.T) {
 	}
 
 	t.Setenv(mocktool.AWSFailAccountEnv, "stage")
+	t.Setenv(mocktool.AWSOtherRunEnv, "1") // and another aws-auth writes its own log meanwhile
 	answer := login()
 	if answer.Exit != 0 || !strings.Contains(answer.Out, `"ok": true`) || !strings.Contains(answer.Out, `"no_role"`) {
 		t.Fatalf("login --all with stage failing: %+v", answer)
@@ -267,7 +301,7 @@ func TestAnAwsAuthRunThatWroteItsOwnLogIsKept(t *testing.T) {
 			t.Errorf("the log lacks %q:\n%s", want, text)
 		}
 	}
-	if strings.Contains(text, "an older command's log") {
-		t.Errorf("the log holds a log of aws-auth's from before the run:\n%s", text)
+	if strings.Contains(text, "an older command's log") || strings.Contains(text, "another aws-auth's log") {
+		t.Errorf("the log holds a log of aws-auth's from before the run or of another run:\n%s", text)
 	}
 }

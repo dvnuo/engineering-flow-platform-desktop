@@ -154,20 +154,25 @@ run was handed (here with lower-case escapes) is not in its arguments; a log
 over 2 MB keeps its start and its end, and what Copy details is given is
 200 KB at most; the newest 50 logs are kept and the folder's other files
 left alone; a log that cannot be written leaves the run's answer as it was;
-and `tools.log` is written with the mark in place of a credential.
+and `tools.log` is written with the mark in place of a credential. The
+credential is out also JSON- and %q-escaped, with small-letter escapes and
+in a URL's user info, and from an argument before it is quoted; a cut leaves
+no part of it on either side; and a card's Test whose tool answered well but
+that says it failed has its log.
 `internal/desktop/diagnostics_test.go`: a card's Test of AWS that the
 stand-in aws-auth rejects gives a log id, and that log holds what the
 stand-in wrote in `AWS_AUTH_LOG_DIR`; reading a log by id refuses `..`,
 absolute paths, other folders and a name no log has; a Test that passes has
 no log. An assistant's `aws-auth login --all` that answers ok with exit code
 0 while one account fails, of which the stand-in writes aws-auth's own log,
-is kept with that log and without one that was there before; the same
+is kept with that log and without one that was there before or one another
+aws-auth wrote meanwhile; the same
 command with every account signed in keeps nothing, and the assistant's
 answer names no log. The zip of Export diagnostics holds `summary.txt`,
 Spark's own logs and the run logs and nothing else, and none of a token that
 is in the profile, the browser's profile, a conversation, a project folder,
 a run's arguments in `tools.log` and its output, an older `tools.log.1` and
-`appium.log`.
+`appium.log`; signed out, it holds the run logs and `summary.txt` alone.
 The main assistant's tests run against the stand-ins as well: only the main
 assistant has `efp assistant`, and gets and loses it with the mark, without a
 restart; an errand from the brief (with a file) to its outcome in the main

@@ -7,12 +7,14 @@ package hosttools_test
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +54,9 @@ func runLogTool(args []string) int {
 	case "ok":
 		fmt.Println(`{"ok":true,"data":{"total":0}}`)
 		return 0
+	case "--instance=main": // a card's Test: ok, with a token the server did not confirm
+		fmt.Println(`{"ok":true,"data":{"verified":false,"verify_error":"the server did not confirm the token"}}`)
+		return 0
 	case "said-no": // ok:false, with exit code 0
 		fmt.Println(`{"ok":false,"error":{"code":"not_found","message":"No issue is named DEMO-0."}}`)
 		return 0
@@ -62,6 +67,17 @@ func runLogTool(args []string) int {
 		fmt.Println("query=" + url.QueryEscape(token))
 		fmt.Println("path=" + url.PathEscape(token))
 		fmt.Println("base64=" + base64.StdEncoding.EncodeToString([]byte(token)))
+		marshalled, _ := json.Marshal(token)
+		fmt.Println("json=" + string(marshalled[1:len(marshalled)-1]))
+		var raw strings.Builder
+		enc := json.NewEncoder(&raw)
+		enc.SetEscapeHTML(false)
+		_ = enc.Encode(token)
+		fmt.Println("jsonraw=" + strings.TrimSuffix(raw.String(), "\n")[1:len(strings.TrimSuffix(raw.String(), "\n"))-1])
+		quoted := strconv.Quote(token)
+		fmt.Println("quoted=" + quoted[1:len(quoted)-1])
+		fmt.Println("lower=" + regexp.MustCompile(`%[0-9A-F]{2}`).ReplaceAllStringFunc(url.PathEscape(token), strings.ToLower))
+		fmt.Println("userinfo=" + url.UserPassword("member", token).String())
 		fmt.Println("Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("member@demo.example:"+token)))
 		fmt.Println("via " + os.Getenv("HTTPS_PROXY"))
 		for i := range 800 { // 800 lines of 64 bytes: 50 KiB
@@ -83,9 +99,9 @@ func runLogTool(args []string) int {
 }
 
 // standInToken is a credential of the connector's, made when the test runs:
-// letters the escapes and base64 change.
+// letters the escapes, JSON, %q and base64 change.
 func standInToken() string {
-	return "to" + "ken-" + strings.Join([]string{"Qx7", "Lm+Wp=Zr Ke!", "9fT"}, "/")
+	return "to" + "ken-" + strings.Join([]string{"Qx7", "Lm+Wp=Zr Ke!", "<a&\"b>", "9fT"}, "/")
 }
 
 // logDesk is a member signed in with Jira switched on, whose tool is the
@@ -237,13 +253,63 @@ func TestACredentialIsNotInTheLog(t *testing.T) {
 	}
 	// A line that held the credential alone holds the mark alone: nothing of
 	// any form of it is left beside the mark.
-	for _, start := range []string{"token=", "query=", "path=", "base64="} {
+	for _, start := range []string{"token=", "query=", "path=", "base64=", "json=", "jsonraw=", "quoted=", "lower=", "userinfo=member:"} {
 		if line := lineWith(text, start); line != start+hosttools.CredentialMark {
 			t.Errorf("%q is not %q", line, start+hosttools.CredentialMark)
 		}
 	}
 	if line := lineWith(text, "Authorization: Basic "); !strings.Contains(line, hosttools.CredentialMark) {
 		t.Errorf("%q holds no mark", line)
+	}
+}
+
+// An argument with the credential in it is said with the mark in its place:
+// the credential is taken out before the argument is quoted, which would
+// write it otherwise.
+func TestTheArgumentsAreSaidWithoutTheCredential(t *testing.T) {
+	token := standInToken()
+	d, runner := logDesk(t, token)
+	ask(t, runner, "jira", "said-no", "--note="+token)
+	_, text := onlyLog(t, d)
+	if line := lineWith(text, "Args:"); line != `Args:        "said-no" "--note=••••••"` {
+		t.Errorf("the arguments: %q", line)
+	}
+}
+
+// A card's Test that fails has its log, also when the tool answered ok with
+// exit code 0: Jira's stand-in says the server did not confirm the token
+// (verified: false), which counts as a failed run of aws-auth's alone, and
+// which the Test shows as a failure.
+func TestAFailingCardTestAlwaysHasItsLog(t *testing.T) {
+	d, _ := logDesk(t, standInToken())
+	got, err := d.m.TestCard(context.Background(), "jira", "main")
+	if err != nil || got.OK || got.LogID == "" {
+		t.Fatalf("the test: %+v %v", got, err)
+	}
+	text, err := d.m.RunLog(got.LogID)
+	if err != nil || !strings.Contains(text, "Note:        The Test said: the server did not confirm the token\n") ||
+		!strings.Contains(text, "Exit code:   0\n") {
+		t.Fatalf("%v\n%s", err, text)
+	}
+}
+
+// A cut through what a tool printed leaves no part of a credential it went
+// through, on either side of it.
+func TestACutLeavesNoPartOfACredential(t *testing.T) {
+	token := standInToken()
+	const most = 4096
+	head, tail := most/2-7, most-most/2-9 // the token is 7 bytes in at the first cut, 9 bytes out at the second
+	text := strings.Repeat("a", head) + token + strings.Repeat("b", 10000) + token + strings.Repeat("c", tail)
+	path := filepath.Join(t.TempDir(), "out")
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := string(hosttools.ReadEnds(path, most, token))
+	want := strings.Repeat("a", head) +
+		fmt.Sprintf("\n\n[... %d bytes cut here: the start and the end are kept ...]\n\n", len(text)-head-tail) +
+		strings.Repeat("c", tail)
+	if got != want {
+		t.Fatalf("between the a and the c: %q", strings.Trim(got, "ac"))
 	}
 }
 

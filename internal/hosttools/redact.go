@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -23,8 +24,8 @@ const hiddenMark = "••••••"
 
 // secretForms are the ways a proxy's password shows in text: the user name and
 // password as an address carries them, as a sign-in header does and as JSON
-// writes them, and the password alone, as it is and as each kind of address
-// and JSON write it; every %XX also as %xx. The password alone is taken out
+// writes them, and the password alone (aloneForms); every %XX also as %xx.
+// The password alone is taken out
 // only when it is at least passwordAlone long: a short or common one ("true",
 // "1234") would take words out of a tool's JSON and digits out of an issue key
 // (PROJ-1234). The longest come first, so that no part of one is left of
@@ -43,11 +44,25 @@ func secretForms(user, password string) []string {
 		jsonText(pair, true), jsonText(pair, false),
 	}
 	if len(password) >= passwordAlone {
-		forms = append(forms, password, escapeAll(password), url.QueryEscape(password), url.PathEscape(password),
-			strings.ReplaceAll(url.QueryEscape(password), "+", "%20"),
-			strings.TrimPrefix(url.UserPassword("", password).String(), ":"),
-			jsonText(password, true), jsonText(password, false))
+		forms = append(forms, aloneForms(password)...)
 	}
+	return withLowerEscapes(forms)
+}
+
+// aloneForms are the ways a secret shows where it comes alone: as it is, as
+// each kind of address writes it, and as JSON and Go's %q write it inside
+// their quotes. The run logs take a connector's credentials out in these
+// forms too (runlog.go).
+func aloneForms(secret string) []string {
+	return []string{secret, escapeAll(secret), url.QueryEscape(secret), url.PathEscape(secret),
+		strings.ReplaceAll(url.QueryEscape(secret), "+", "%20"),
+		strings.TrimPrefix(url.UserPassword("", secret).String(), ":"),
+		jsonText(secret, true), jsonText(secret, false), quotedText(secret)}
+}
+
+// withLowerEscapes are forms each also with every %XX as %xx, none empty and
+// none twice, the longest first, so that no part of one is left of another.
+func withLowerEscapes(forms []string) []string {
 	var out []string
 	for _, f := range forms {
 		for _, form := range []string{f, lowerEscapes(f)} {
@@ -63,6 +78,12 @@ func secretForms(user, password string) []string {
 // passwordAlone is how long a password is for it to be taken out where it
 // comes without its user name.
 const passwordAlone = 8
+
+// quotedText is s as strconv.Quote writes it, without the quotes.
+func quotedText(s string) string {
+	q := strconv.Quote(s)
+	return q[1 : len(q)-1]
+}
 
 // jsonText is s as Go's encoding/json writes it inside a string, with HTML's
 // characters escaped (json.Marshal) or not (an Encoder told not to).
@@ -169,6 +190,21 @@ func (r *redactor) Flush() {
 		_, _ = io.WriteString(r.w, hide(r.held, r.forms))
 		r.held = ""
 	}
+}
+
+// endOfForm is how many bytes at the start of text are the end of a form:
+// what is left of one where text is the end of a longer text.
+func endOfForm(text string, forms []string) int {
+	longest := 0
+	for _, f := range forms {
+		for k := min(len(f)-1, len(text)); k > longest; k-- {
+			if strings.HasPrefix(text, f[len(f)-k:]) {
+				longest = k
+				break
+			}
+		}
+	}
+	return longest
 }
 
 // startOfForm is how many bytes at the end of text are the start of a form.

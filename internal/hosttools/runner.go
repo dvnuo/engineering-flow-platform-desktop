@@ -343,7 +343,8 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (code int, no
 		}
 	}
 	// A run that fails leaves its whole answer on this computer (runlog.go).
-	defer func() { launch.keepAnswer(req, tool, args, dir, rec, code, note) }()
+	pid := 0
+	defer func() { launch.keepAnswer(req, tool, args, dir, rec, code, note, pid) }()
 
 	cmd := exec.Command(launch.Path, args...)
 	cmd.Dir, cmd.Env = dir, launch.Env
@@ -362,6 +363,7 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (code int, no
 		return ExitRefused, "could not be started: " + err.Error()
 	}
 	defer proc.release()
+	pid = cmd.Process.Pid
 
 	done := make(chan error, 1)
 	go func() { done <- exitOf(cmd, cmd.Wait()) }()

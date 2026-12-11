@@ -87,13 +87,22 @@ func diagnosticFiles(logs string) []diagnosticFile {
 }
 
 // writeDiagnostics writes the zip: the logs, each without the member's
-// credentials, and summary.txt.
+// credentials, and summary.txt. Signed out, Spark does not have the
+// credentials to take out, so only the run logs go in, which were written
+// without them.
 func writeDiagnostics(w io.Writer, m *hosttools.Manager, demo bool, now time.Time) error {
 	z := zip.NewWriter(w)
+	known := m.CredentialsKnown()
 	for _, file := range diagnosticFiles(filepath.Join(m.DataDir, "logs")) {
-		text, modified, err := exportedLog(file.path)
+		if !known && !strings.HasPrefix(file.name, "logs/runs/") {
+			continue
+		}
+		lead, text, modified, err := exportedLog(file.path)
 		if err != nil {
 			continue // gone meanwhile (an older run log, a log rotated)
+		}
+		if lead != "" {
+			text = lead + m.HideCredentialsOfTail(text)
 		}
 		entry, err := z.CreateHeader(&zip.FileHeader{Name: file.name, Method: zip.Deflate, Modified: modified})
 		if err != nil {
@@ -107,36 +116,40 @@ func writeDiagnostics(w io.Writer, m *hosttools.Manager, demo bool, now time.Tim
 	if err != nil {
 		return err
 	}
-	if _, err := io.WriteString(entry, m.HideCredentials(diagnosticsSummary(m, demo, now))); err != nil {
+	summary := diagnosticsSummary(m, demo, now)
+	if !known {
+		summary += "\nSpark is signed out, so only the logs of the runs that failed are here: sign in to\ninclude tools.log and Spark's other logs.\n"
+	}
+	if _, err := io.WriteString(entry, m.HideCredentials(summary)); err != nil {
 		return err
 	}
 	return z.Close()
 }
 
 // exportedLog is a log's text, its end alone when it is longer than
-// exportedMost, and when it was last written.
-func exportedLog(path string) (string, time.Time, error) {
+// exportedMost, and when it was last written. lead, when the start was left
+// out, is the line that says so.
+func exportedLog(path string) (lead, text string, modified time.Time, err error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return "", time.Time{}, err
+		return "", "", time.Time{}, err
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return "", time.Time{}, err
+		return "", "", time.Time{}, err
 	}
-	lead := ""
 	if over := info.Size() - exportedMost; over > 0 {
 		if _, err := file.Seek(over, io.SeekStart); err != nil {
-			return "", time.Time{}, err
+			return "", "", time.Time{}, err
 		}
 		lead = fmt.Sprintf("[... the first %d bytes of this file are left out ...]\n", over)
 	}
 	data, err := io.ReadAll(io.LimitReader(file, exportedMost))
 	if err != nil {
-		return "", time.Time{}, err
+		return "", "", time.Time{}, err
 	}
-	return lead + string(data), info.ModTime(), nil
+	return lead, string(data), info.ModTime(), nil
 }
 
 // diagnosticsSummary says what Spark and this computer are: the versions, the

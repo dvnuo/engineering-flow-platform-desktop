@@ -163,6 +163,23 @@ func (m *Manager) HideCredentials(text string) string {
 	return hideForms(text, forms)
 }
 
+// HideCredentialsOfTail is HideCredentials of the end of a longer text: what
+// is left at its start of a credential cut in two is taken off too.
+func (m *Manager) HideCredentialsOfTail(text string) string {
+	m.mu.Lock()
+	forms := m.credentialFormsLocked()
+	m.mu.Unlock()
+	return hideForms(text[endOfForm(text, forms):], forms)
+}
+
+// CredentialsKnown says whether Spark has the member's connectors, and so the
+// credentials HideCredentials takes out: not while it is signed out.
+func (m *Manager) CredentialsKnown() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.profile != nil
+}
+
 // credentialFormsLocked are the forms of every credential of the member's
 // connectors (credentialForms).
 func (m *Manager) credentialFormsLocked() []string {
@@ -185,46 +202,54 @@ type keptRun struct {
 	started                      time.Time
 	exit                         int
 	out, err                     []byte
-	cut                          bool     // the run kept only the start of what the tool printed
+	outCut, errCut               bool     // the run kept only the start of what the tool printed there
 	hide                         []string // the forms of the proxy's password the run was handed (Launch.Hide)
+	pid                          int      // the tool's process; 0 when it did not start
+	failed                       bool     // the run failed whatever it answered: a card's Test said so
 }
 
 // keepCaptured keeps the log of a run of captured that failed, from the
-// output it kept in memory; it returns the log's id, "" for none.
-func (l Launch) keepCaptured(tool string, args []string, dir string, rec *Record, out, errOut *capped) string {
-	if l.facts == nil {
-		return ""
+// output it kept in memory; it returns the log's id, "" for none, and a way
+// to keep it all the same when what it answered is taken for a failure
+// (a card's Test), with the reason.
+func (l Launch) keepCaptured(tool string, args []string, dir string, rec *Record, out, errOut *capped, pid int) (string, func(why string) string) {
+	run := keptRun{agent: rec.Agent, tool: tool, path: l.Path, dir: dir, note: rec.Note, args: args, env: l.Env,
+		started: rec.Time, exit: rec.Exit, out: out.buf.Bytes(), err: errOut.buf.Bytes(),
+		outCut: out.over, errCut: errOut.over, hide: l.Hide, pid: pid}
+	return l.facts.keep(run), func(why string) string {
+		run.failed = true
+		run.note = strings.TrimSpace(run.note + " " + why)
+		return l.facts.keep(run)
 	}
-	return l.facts.keep(keptRun{agent: rec.Agent, tool: tool, path: l.Path, dir: dir, note: rec.Note, args: args, env: l.Env,
-		started: rec.Time, exit: rec.Exit, out: out.buf.Bytes(), err: errOut.buf.Bytes(), cut: out.over || errOut.over, hide: l.Hide})
 }
 
 // keepAnswer keeps the log of an agent's request that failed, from the answer
 // the runner wrote. It is read before the exit code is written: the sandbox
 // removes the request's folder once it has read that.
-func (l Launch) keepAnswer(req, tool string, args []string, dir string, rec *Record, exit int, note string) {
+func (l Launch) keepAnswer(req, tool string, args []string, dir string, rec *Record, exit int, note string, pid int) {
 	if l.facts == nil {
 		return
 	}
 	outPath, errPath := filepath.Join(req, "out"), filepath.Join(req, "err")
-	if exit == 0 && len(l.facts.newAuthLogs()) == 0 {
+	if exit == 0 && len(l.facts.newAuthLogs(pid)) == 0 {
 		// Most runs go well: the start of the answer says whether this one did.
 		out, _ := readHead(outPath, envelopeLook)
 		errOut, _ := readHead(errPath, envelopeLook)
-		if !failedRun(0, out, errOut) {
+		if !failedRun(tool, 0, out, errOut) {
 			return
 		}
 	}
-	out, errOut := readEnds(outPath, runLogMax), readEnds(errPath, runLogMax)
+	forms := l.facts.forms(l.Env, l.Hide)
+	out, errOut := readEnds(outPath, runLogMax, forms), readEnds(errPath, runLogMax, forms)
 	l.facts.keep(keptRun{agent: rec.Agent, tool: tool, path: l.Path, dir: dir, note: note, args: args, env: l.Env,
-		started: rec.Time, exit: exit, out: out, err: errOut, hide: l.Hide})
+		started: rec.Time, exit: exit, out: out, err: errOut, hide: l.Hide, pid: pid})
 }
 
-// failedRun says whether a run failed: its exit code is not 0, its JSON
-// envelope says ok:false, or aws-auth says AWS did not confirm a sign-in
-// (verified: false), which a card's Test shows as a failure too. Of an
-// output, only the start is read: an envelope that says ok:false is short.
-func failedRun(exit int, out, errOut []byte) bool {
+// failedRun says whether a run of tool failed: its exit code is not 0, its
+// JSON envelope says ok:false, or aws-auth says AWS did not confirm a sign-in
+// (verified: false). Of an output, only the start is read: an envelope that
+// says ok:false is short.
+func failedRun(tool string, exit int, out, errOut []byte) bool {
 	if exit != 0 {
 		return true
 	}
@@ -232,7 +257,7 @@ func failedRun(exit int, out, errOut []byte) bool {
 	if !ok {
 		env, ok = readEnvelope(string(errOut[:min(len(errOut), envelopeLook)]))
 	}
-	return ok && (!env.OK || env.Data["verified"] == false)
+	return ok && (!env.OK || tool == awsAuthTool && env.Data["verified"] == false)
 }
 
 // keep writes the log of a run that failed and returns its id; "" for a run
@@ -247,23 +272,42 @@ func (f *runFacts) keep(run keptRun) (id string) {
 			id = ""
 		}
 	}()
-	written := f.newAuthLogs()
-	if !failedRun(run.exit, run.out, run.err) && len(written) == 0 {
+	written := f.newAuthLogs(run.pid)
+	if !run.failed && !failedRun(run.tool, run.exit, run.out, run.err) && len(written) == 0 {
 		return ""
 	}
-	text := f.text(run) + authLogsText(f.authLogs, written)
-	// The connector's credentials, a proxy's user and password in the
-	// environment, and every form of the proxy's password the run was handed.
-	forms := credentialForms(append(slices.Clone(f.secrets), proxyCredentials(run.env)...))
-	forms = append(forms, run.hide...)
-	slices.SortStableFunc(forms, func(a, b string) int { return len(b) - len(a) })
+	forms := f.forms(run.env, run.hide)
+	// A credential the run's cut went through leaves no start of it.
+	if run.outCut {
+		run.out = clearAfter(run.out, forms)
+	}
+	if run.errCut {
+		run.err = clearAfter(run.err, forms)
+	}
+	text := f.text(run, forms) + authLogsText(f.authLogs, written, forms)
 	text = clipMiddle(hideForms(text, forms), runLogMax)
 	return writeRunLog(f.logs, run.tool, []byte(text))
 }
 
+// forms are what a run's log takes out: the connector's credentials, a
+// proxy's user and password in the environment, and every form of the
+// proxy's password the run was handed; the longest first.
+func (f *runFacts) forms(env, hide []string) []string {
+	forms := credentialForms(append(slices.Clone(f.secrets), proxyCredentials(env)...))
+	forms = append(forms, hide...)
+	slices.SortStableFunc(forms, func(a, b string) int { return len(b) - len(a) })
+	return forms
+}
+
+// clearAfter is the start of a longer text without what is left at its end
+// of a form cut in two.
+func clearAfter(head []byte, forms []string) []byte {
+	return head[:len(head)-startOfForm(string(head), forms)]
+}
+
 // text is the log of a run: what ran, where and how it ended, the facts of
 // the environment, and everything the tool printed.
-func (f *runFacts) text(run keptRun) string {
+func (f *runFacts) text(run keptRun, forms []string) string {
 	var b strings.Builder
 	line := func(label, value string) { fmt.Fprintf(&b, "%-12s %s\n", label+":", value) }
 	b.WriteString("Spark: a connector's tool that failed\n\n")
@@ -276,7 +320,7 @@ func (f *runFacts) text(run keptRun) string {
 	line("Tool", run.path)
 	quoted := make([]string, len(run.args))
 	for i, a := range run.args {
-		quoted[i] = strconv.Quote(a)
+		quoted[i] = strconv.Quote(hideForms(a, forms)) // quoted, a form would no longer be the same
 	}
 	line("Args", strings.Join(quoted, " "))
 	line("Folder", run.dir)
@@ -301,7 +345,7 @@ func (f *runFacts) text(run keptRun) string {
 	}
 	printed("Standard output", run.out)
 	printed("Standard error", run.err)
-	if run.cut {
+	if run.outCut || run.errCut {
 		b.WriteString("\nThe tool printed more than the run keeps: the output above is its start.\n")
 	}
 	return b.String()
@@ -552,15 +596,24 @@ func authLogStamps(dir string) map[string]authLogStamp {
 	return stamps
 }
 
-// newAuthLogs are the names of aws-auth's own logs written since the run
-// began, oldest first: its full log of each command that failed. An aws-auth
-// from before AWS_AUTH_LOG_DIR writes none.
-func (f *runFacts) newAuthLogs() []string {
-	if f == nil || f.authLogs == "" {
+// authLogPid finds the process id in the name of one of aws-auth's own logs:
+// aws-auth-<UTC time>-<command>-<pid>.log, with -2 and on before .log when
+// the name was taken.
+var authLogPid = regexp.MustCompile(`^aws-auth-[0-9]{8}T[0-9]{6}\.[0-9]{3}Z-.+?-([0-9]+)(?:-[0-9]+)?\.log$`)
+
+// newAuthLogs are the names of aws-auth's own logs that the run's process pid
+// wrote, oldest first: its full log of each command that failed. Another
+// aws-auth that ran meanwhile wrote under its own pid. An aws-auth from
+// before AWS_AUTH_LOG_DIR writes none.
+func (f *runFacts) newAuthLogs(pid int) []string {
+	if f == nil || f.authLogs == "" || pid <= 0 {
 		return nil
 	}
 	var names []string
 	for name, now := range authLogStamps(f.authLogs) {
+		if m := authLogPid.FindStringSubmatch(name); m == nil || m[1] != strconv.Itoa(pid) {
+			continue
+		}
 		if before, ok := f.authBefore[name]; !ok || !before.modified.Equal(now.modified) || before.size != now.size {
 			names = append(names, name)
 		}
@@ -571,7 +624,7 @@ func (f *runFacts) newAuthLogs() []string {
 
 // authLogsText is aws-auth's own logs of the run, each whole up to
 // runLogMax bytes, to go after what the run printed.
-func authLogsText(dir string, names []string) string {
+func authLogsText(dir string, names []string, forms []string) string {
 	var b strings.Builder
 	for _, name := range names {
 		path := filepath.Join(dir, name)
@@ -582,6 +635,9 @@ func authLogsText(dir string, names []string) string {
 		data, err := readHead(path, runLogMax)
 		if err != nil {
 			continue
+		}
+		if int64(len(data)) < info.Size() {
+			data = clearAfter(data, forms)
 		}
 		fmt.Fprintf(&b, "\n--- aws-auth's own log: %s (%d bytes) ---\n", name, info.Size())
 		b.Write(data)
@@ -607,56 +663,31 @@ func readHead(path string, n int) ([]byte, error) {
 }
 
 // credentialForms are the ways the given credentials show in what a tool
-// prints, longest first: each value of shortestCredential bytes or more as it
-// is, URL-escaped, and in base64. Base64 is written for the value alone and
+// prints, longest first: each value of shortestCredential bytes or more in
+// the forms the proxy's password is taken out in (aloneForms in redact.go:
+// as it is, URL-escaped, in a URL's user info, JSON- and %q-escaped), every
+// %XX also as %xx, and in base64. Base64 is written for the value alone and
 // for the value inside a longer text, such as a Basic sign-in of
 // user:token, at each of the three places a value can start in it.
 func credentialForms(values []string) []string {
 	var forms []string
-	add := func(form string) {
-		if len(form) >= shortestCredential && !slices.Contains(forms, form) {
-			forms = append(forms, form)
-		}
-	}
 	for _, value := range values {
 		if len(value) < shortestCredential {
 			continue
 		}
-		add(value)
-		add(url.QueryEscape(value))
-		add(strings.ReplaceAll(url.QueryEscape(value), "+", "%20"))
-		add(url.PathEscape(value))
-		add(percentEvery(value))
+		forms = append(forms, aloneForms(value)...)
 		for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding, base64.RawStdEncoding, base64.RawURLEncoding} {
-			add(enc.EncodeToString([]byte(value)))
+			forms = append(forms, enc.EncodeToString([]byte(value)))
 		}
 		for _, enc := range []*base64.Encoding{base64.RawStdEncoding, base64.RawURLEncoding} {
 			for shift := 0; shift < 3; shift++ {
 				if inside := base64Inside(enc, value, shift); len(inside) >= 8 {
-					add(inside)
+					forms = append(forms, inside)
 				}
 			}
 		}
 	}
-	slices.SortStableFunc(forms, func(a, b string) int { return len(b) - len(a) })
-	return forms
-}
-
-// percentEvery writes every byte but a letter, a digit and -._~ as %XX.
-func percentEvery(s string) string {
-	const hexDigits = "0123456789ABCDEF"
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '-' || c == '.' || c == '_' || c == '~' {
-			b.WriteByte(c)
-			continue
-		}
-		b.WriteByte('%')
-		b.WriteByte(hexDigits[c>>4])
-		b.WriteByte(hexDigits[c&15])
-	}
-	return b.String()
+	return withLowerEscapes(forms)
 }
 
 // base64Inside is the part of a value's base64 that is the same wherever in
@@ -709,8 +740,9 @@ const cutNote = "\n\n[... %d bytes cut here: the start and the end are kept ...]
 
 // readEnds reads a file whole when it is max bytes or less, and otherwise
 // its start and its end, max bytes in all, with a note of what was cut:
-// what a tool printed may be far more than a log keeps.
-func readEnds(path string, max int) []byte {
+// what a tool printed may be far more than a log keeps. A form cut in two
+// leaves no part of it at either side of the cut.
+func readEnds(path string, max int, forms []string) []byte {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil
@@ -725,8 +757,9 @@ func readEnds(path string, max int) []byte {
 	n, _ := io.ReadFull(file, head)
 	tail := make([]byte, max-max/2)
 	k, _ := file.ReadAt(tail, info.Size()-int64(len(tail)))
-	cut := fmt.Sprintf(cutNote, info.Size()-int64(n)-int64(k))
-	return slices.Concat(head[:n], []byte(cut), tail[:k])
+	kept, end := clearAfter(head[:n], forms), tail[endOfForm(string(tail[:k]), forms):k]
+	cut := fmt.Sprintf(cutNote, info.Size()-int64(len(kept))-int64(len(end)))
+	return slices.Concat(kept, []byte(cut), end)
 }
 
 // writeRunLog writes one run log, readable by the member alone, and keeps the

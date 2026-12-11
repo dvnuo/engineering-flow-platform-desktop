@@ -27,6 +27,11 @@ const AWSPasswordEnv = "SPARK_DEMO_AWS_PASSWORD"
 // The tests set it; the demo never does.
 const AWSFailAccountEnv = "SPARK_DEMO_AWS_FAIL_ACCOUNT"
 
+// AWSOtherRunEnv, set, makes the stand-in write a log of its own as another
+// aws-auth that ran at the same time would, under another process id, next
+// to each of its own. The tests set it; the demo never does.
+const AWSOtherRunEnv = "SPARK_DEMO_AWS_OTHER_RUN"
+
 var demoAccounts = []obj{
 	{"name": "dev", "account_id": "111111111111", "profile": "efp-dev", "regions": []string{"ap-east-1"}, "enabled": true},
 	{"name": "stage", "account_id": "222222222222", "profile": "efp-stage", "regions": []string{"ap-east-1"}, "enabled": true},
@@ -130,7 +135,17 @@ func authLog(args []string, said string) {
 		command = append(command, a)
 	}
 	text := "aws-auth log, format 1\naws-auth " + strings.Join(args, " ") + "\n" + said
-	base := fmt.Sprintf("aws-auth-%s-%s-%d", time.Now().UTC().Format("20060102T150405.000Z"), strings.Join(command, "-"), os.Getpid())
+	when := time.Now().UTC().Format("20060102T150405.000Z")
+	writeAuthLog(dir, fmt.Sprintf("aws-auth-%s-%s-%d", when, strings.Join(command, "-"), os.Getpid()), text)
+	if os.Getenv(AWSOtherRunEnv) != "" {
+		writeAuthLog(dir, fmt.Sprintf("aws-auth-%s-status-%d", when, os.Getpid()+1),
+			"aws-auth log, format 1\naws-auth status --json\nanother aws-auth's log\n")
+	}
+}
+
+// writeAuthLog writes one of aws-auth's own logs as base.log, or base-2.log
+// and on when that name is taken.
+func writeAuthLog(dir, base, text string) {
 	for n := 1; n < 100; n++ {
 		name := base + ".log"
 		if n > 1 {

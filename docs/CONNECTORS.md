@@ -424,7 +424,7 @@ already and need none of this.
 **A log of each run that fails.** A run of a connector's tool fails when its
 exit code is not 0 or its JSON answer says `ok: false` (for aws-auth also a
 sign-in AWS did not confirm, and a run in which aws-auth wrote a log of its
-own). Each such run leaves one file in
+own), and a card's Test that says it failed. Each such run leaves one file in
 `%APPDATA%\Spark\logs\runs` (on a Mac, `logs/runs` in Spark's own folder),
 named by when it ran (UTC), the tool and a short random id: an assistant's
 command, an app's call, a card's Test, the AWS console sign-in and Image
@@ -443,11 +443,13 @@ analysis alike. A run that goes well leaves none. The log has:
 
 **What a log never holds.** Every credential Spark gave the tool for that
 connector (each token and password of six characters or more) shows as
-`••••••`, as it is, URL-escaped and in base64, also inside a longer base64
+`••••••`, as it is, URL-escaped (also in a URL's user info, and with
+small-letter escapes), JSON- and %q-escaped and in base64, also inside a longer base64
 text such as a Basic sign-in of `user:token`; so do a proxy's user name and
 password, and every form of the proxy's password the tool was handed, in the
 arguments too. A log is 2 MB at most: a longer one keeps its start and its end and
-says how much was cut between them. The newest 50 logs are kept. The folder
+says how much was cut between them, and a credential a cut goes through
+leaves no part of it on either side. The newest 50 logs are kept. The folder
 and the files are the member's alone (modes 0700 and 0600 where the system
 has them). A log that cannot be written changes nothing about the run, and
 the assistant is given what it was given before.
@@ -459,11 +461,10 @@ where an aws-auth that knows the variable writes a full log of each `login`,
 `status`, `console` and `eks` command that fails, as
 `aws-auth-<UTC time>-<command>-<pid>.log` (2 MiB at most, its own
 credentials taken out already; aws-auth keeps the newest 20). Each such file
-that is new or changed since the run began is added to the end of that run's
+of the run's own process (its `<pid>`) that is new or changed since the run began is added to the end of that run's
 log, through the same redaction, and makes the run one that failed even when
 it answered `ok: true` with exit code 0 (a sign-in AWS did not confirm, one
-account of `login --all` that failed). Two aws-auth runs at the same time may
-each be given the other's file. Neither the answer nor the assistant hears of
+account of `login --all` that failed). Neither the answer nor the assistant hears of
 the folder. An older aws-auth writes nothing there, and the log of its run
 has only what it printed.
 
@@ -483,4 +484,6 @@ logs, `tools.log` and `tools.log.1`, and Spark's other logs in `logs`
 through the same redaction, with the credentials of all the member's
 connectors. It never holds the credentials Spark keeps, the profile the
 Portal sent, sealed secrets, browser profiles, conversations or files of a
-project folder.
+project folder. Signed out, Spark does not have the credentials to take
+out, so the zip holds the run logs (written without them) and
+`summary.txt` alone, which says to sign in to include the other logs.
