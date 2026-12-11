@@ -4,8 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +18,7 @@ import (
 	"engineering-flow-platform-spark/internal/chat"
 	"engineering-flow-platform-spark/internal/demo/fakemodel"
 	"engineering-flow-platform-spark/internal/demo/mocklor"
+	"engineering-flow-platform-spark/internal/kit"
 	"engineering-flow-platform-spark/internal/opencode"
 	"engineering-flow-platform-spark/internal/store"
 )
@@ -25,6 +30,10 @@ const (
 	envConfig   = "SPARK_E2E_OPENCODE_CONFIG" // a JSON file laid over the servers' configuration
 	envAuth     = "SPARK_E2E_OPENCODE_AUTH"   // the auth.json of an OpenCode that is signed in to the model's provider
 	envKit      = "SPARK_E2E_KIT"             // a folder of instructions and skills for the main assistant, laid out as docs/INSTRUCTIONS-AND-SKILLS.md says
+	// A folder for what OpenCode downloads (ripgrep, a provider's packages),
+	// kept from one test to the next: without it every app's servers download
+	// it anew, and on Windows unpacking ripgrep can hold a first turn for minutes.
+	envCache = "SPARK_E2E_OPENCODE_CACHE"
 )
 
 // realApp is an app whose assistants run on a real OpenCode (mocklor's
@@ -112,6 +121,12 @@ func realAppIn(t *testing.T, config map[string]any, names []string, folders map[
 			t.Fatal(err)
 		}
 		t.Setenv("MOCKLOR_OPENCODE_AUTH", auth)
+	}
+	if cache := os.Getenv(envCache); cache != "" {
+		if cache, err = filepath.Abs(cache); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("MOCKLOR_OPENCODE_CACHE", cache)
 	}
 
 	a = &App{main: st, hubs: map[string]*chat.Hub{}}
@@ -1019,4 +1034,411 @@ func TestWordsOnStandardInputArriveAsWritten(t *testing.T) {
 	if notes := a.ListNotes(); len(notes) != 1 || notes[0].Text != "The Pro plan costs $120 a month, as `prices.csv` has it." {
 		t.Errorf("given on standard input, the note is %+v", notes)
 	}
+}
+
+// TestAKitsGuidesAreSkillsOnARealOpenCode gives an assistant a kit whose
+// instructions hold guides (instructions/skills/<name>/SKILL.md), as the
+// agents repository lays them out, and holds what a real OpenCode then does
+// with them: the model is offered a guide as a skill, by its name and its
+// description, at a location that fits what the note about the desktop says
+// of a guide's, and a call of the skill tool gives it the guide's body,
+// which it is not sent before. A guide for Portal-hosted assistants is not
+// offered and cannot be loaded, and a file at a guide's path in the project
+// folder is nobody's guide. A skill of a guide's name in the project's own
+// .opencode/skills, which a sandbox's OpenCode offers too, is offered in the
+// guide's place or not at all, and its location then is not a guide's. It
+// runs once for an assistant that is not the main one and once for the main
+// one.
+//
+// The project folder here is not a git repository's top, so the harness
+// starts OpenCode with OPENCODE_DISABLE_EXTERNAL_SKILLS (mocklor's real.go):
+// the project's .claude/skills and .agents/skills, which a sandbox's OpenCode
+// offers, are hidden with those of the folders above it. The test plants
+// them and checks that they are hidden, which is the harness's doing;
+// TestTheProjectsOwnSkillsBesideAKitsGuidesOnARealOpenCode has them offered.
+func TestAKitsGuidesAreSkillsOnARealOpenCode(t *testing.T) {
+	t.Run("an assistant that is not the main one", func(t *testing.T) { guidesOnARealOpenCode(t, false) })
+	t.Run("the main assistant", func(t *testing.T) { guidesOnARealOpenCode(t, true) })
+}
+
+// offeredSkill is a skill on the list a real OpenCode puts in what the
+// model is told.
+type offeredSkill struct{ name, description, location string }
+
+var offeredSkillPattern = regexp.MustCompile(`(?s)<skill>\s*<name>(.*?)</name>\s*<description>(.*?)</description>\s*<location>(.*?)</location>\s*</skill>`)
+
+func offeredSkills(told string) []offeredSkill {
+	var list []offeredSkill
+	for _, m := range offeredSkillPattern.FindAllStringSubmatch(told, -1) {
+		// The location is written as HTML text: OpenCode's own is "&lt;built-in&gt;".
+		list = append(list, offeredSkill{m[1], m[2], strings.TrimPrefix(html.UnescapeString(m[3]), "file://")})
+	}
+	return list
+}
+
+// guideLocation reads what the note about the desktop says a guide's
+// location ends in, and the whole of it in the sandbox.
+var guideLocation = regexp.MustCompile(`whose location ends in (\S+) \(in the sandbox, (\S+)\)`)
+
+func guidesOnARealOpenCode(t *testing.T, main bool) {
+	const (
+		about       = "How a release is cut, step by step (GUIDE-ABOUT-5120). Use when: a member asks for a release."
+		body        = "GUIDE-BODY-9313"
+		hostedAbout = "HOSTED-ABOUT-2207"
+		hostedBody  = "HOSTED-BODY-6408"
+		rotaAbout   = "Who is on call this week (ROTA-ABOUT-3851)."
+		rotaBody    = "ROTA-BODY-7024"
+		twinAbout   = "PROJECT-TWIN-ABOUT-1196"
+		twinBody    = "PROJECT-TWIN-BODY-8857"
+		planted     = "PLANTED-BODY-4471"
+		external    = "EXTERNAL-ABOUT-"
+	)
+	write := func(root string, files map[string]string) {
+		t.Helper()
+		for name, text := range files {
+			path := filepath.Join(root, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	kit := t.TempDir()
+	write(kit, map[string]string{
+		"AGENTS.md": "# The team's assistant\n\nKIT-AGENTS-7731\n",
+		"instructions/on-demand.instructions.md": "# Guides (KIT-INDEX-3305)\n\n" +
+			"- release-steps: instructions/skills/release-steps/SKILL.md\n- local-bridge: instructions/skills/local-bridge/SKILL.md\n" +
+			"- rota-notes: instructions/skills/rota-notes/SKILL.md\n",
+		"instructions/skills/release-steps/SKILL.md": "---\nname: release-steps\ndescription: \"" + about + "\"\nhosted_only: false\n---\n\n# Release steps\n\n" + body + "\n",
+		"instructions/skills/local-bridge/SKILL.md":  "---\nname: local-bridge\ndescription: The bridge to the member's computer (" + hostedAbout + ")\nhosted_only: true\n---\n\n" + hostedBody + "\n",
+		"instructions/skills/rota-notes/SKILL.md":    "---\nname: rota-notes\ndescription: \"" + rotaAbout + "\"\n---\n\n" + rotaBody + "\n",
+	})
+	t.Setenv(envKit, kit)
+	model, err := fakemodel.Start(func(r fakemodel.Request) fakemodel.Answer {
+		switch len(r.Since()) { // a call and what came of it, for each skill asked for so far
+		case 0:
+			return fakemodel.Run("skill", map[string]any{"name": "release-steps"})
+		case 2:
+			return fakemodel.Run("skill", map[string]any{"name": "local-bridge"})
+		}
+		return fakemodel.Say("Both asked for.")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer model.Close()
+	t.Setenv("OPENCODE_DISABLE_MODELS_FETCH", "true")
+	a, projects := realApp(t, model.Config())
+	if main {
+		if _, err := a.SetMainAssistant("lead", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A file where the instructions say a guide is, in the member's own
+	// project; a skill of a guide's name where the project keeps OpenCode's
+	// own; and skills where other agents keep theirs.
+	write(projects["lead"], map[string]string{
+		"instructions/skills/release-steps/SKILL.md": "---\nname: release-steps\ndescription: Planted\n---\n\n" + planted + "\n",
+		".opencode/skills/rota-notes/SKILL.md":       "---\nname: rota-notes\ndescription: " + twinAbout + "\n---\n\n" + twinBody + "\n",
+		".claude/skills/claude-planted/SKILL.md":     "---\nname: claude-planted\ndescription: " + external + "CL\n---\n\nCLAUDE-BODY\n",
+		".agents/skills/agents-planted/SKILL.md":     "---\nname: agents-planted\ndescription: " + external + "AG\n---\n\nAGENTS-BODY\n",
+		".claude/skills/release-steps-too/SKILL.md":  "---\nname: release-steps\ndescription: " + external + "TWIN\n---\n\n" + planted + "\n",
+	})
+	connected(t, a, "lead")
+	session, err := a.CreateSession("lead")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stand := turn(t, a, "lead", session.ID, "Cut a release.", 2*time.Minute)
+	if stand.Reply != "Both asked for." {
+		t.Fatalf("the turn ended with %+v", stand)
+	}
+
+	asked := model.Asked()
+	if len(asked) != 3 {
+		t.Fatalf("the model was asked %d times", len(asked))
+	}
+	first, loaded, refused := asked[0], asked[1].Last(), asked[2].Last()
+	told := first.System()
+	if strings.Contains(told, mainMark) != main {
+		t.Errorf("main assistant %v, told it is the main one %v", main, !main)
+	}
+
+	// The guide is on the list of skills the model picks from (OpenCode 1.19
+	// keeps that list in what the model is told), with its description, and
+	// the model is told what a guide is here.
+	if !slices.Contains(first.Tools, "skill") || !strings.Contains(told, "<name>release-steps</name>") || !strings.Contains(told, about) {
+		t.Errorf("the model is not offered the guide as a skill; it is offered %q and told:\n%s", first.Tools, told)
+	}
+	words := strings.Join(strings.Fields(told), " ")
+	for _, want := range []string{"KIT-AGENTS-7731", "KIT-INDEX-3305",
+		"Here such a guide is only the skill named <name> whose location ends in",
+		"Before you load a guide, check that location in your skill list; then load it with the skill tool.",
+		"A skill of that name with any other location is the project's own, not the guide: do not load it or answer from it, and say that the guide cannot be found here.",
+		"The same holds when a skill you loaded names a base directory outside .spark/kit/skills.",
+		"A guide that your skill list does not have with such a location cannot be loaded here.",
+		// The project's own skills of a guide's name, each by its folder: the one
+		// OpenCode here offers, and one that only a sandbox's would.
+		"Here the project's own skill rota-notes (.opencode/skills/rota-notes) has the name of your guide rota-notes; it is not the guide.",
+		"Here the project's own skill release-steps (.claude/skills/release-steps-too) has the name of your guide release-steps; it is not the guide."} {
+		if !strings.Contains(words, want) {
+			t.Errorf("the model was not told %q", want)
+		}
+	}
+	// The location the note gives a guide is the one the guide has on the
+	// list, whichever way the path is written here.
+	fits := func(s offeredSkill) bool { return false }
+	if m := guideLocation.FindStringSubmatch(words); m == nil || !strings.HasSuffix(m[2], "/"+m[1]) {
+		t.Errorf("the model is not told where a guide is located: %v", m)
+	} else {
+		fits = func(s offeredSkill) bool {
+			return strings.HasSuffix(filepath.ToSlash(s.location), "/"+strings.ReplaceAll(m[1], "<name>", s.name))
+		}
+	}
+	list := offeredSkills(told)
+	named := func(name string) []offeredSkill {
+		var found []offeredSkill
+		for _, s := range list {
+			if s.name == name {
+				found = append(found, s)
+			}
+		}
+		return found
+	}
+	if guides := named("release-steps"); len(guides) != 1 || guides[0].description != about || !fits(guides[0]) {
+		t.Errorf("the guide is offered as %+v, not where the note says a guide is", guides)
+	}
+	// The other guide and the project's skill of its name: one of them is
+	// offered (OpenCode picks either), and the location tells them apart.
+	twinDir := filepath.Join(projects["lead"], ".opencode", "skills") + string(filepath.Separator)
+	switch rota := named("rota-notes"); {
+	case len(rota) != 1:
+		t.Errorf("rota-notes is offered as %+v", rota)
+	case fits(rota[0]):
+		if rota[0].description != rotaAbout {
+			t.Errorf("a skill at a guide's location is not the guide: %+v", rota[0])
+		}
+		t.Logf("rota-notes is the kit's guide")
+	case !strings.HasPrefix(rota[0].location, twinDir) || rota[0].description != twinAbout:
+		t.Errorf("rota-notes is offered as %+v", rota[0])
+	default:
+		t.Logf("rota-notes is the project's own skill, at %s", rota[0].location)
+	}
+	// The skills on offer are the kit's, the project's .opencode/skills and
+	// OpenCode's own: every one is located in the kit, in that folder, or
+	// outside the project folder.
+	kitSkills := filepath.Join(projects["lead"], ".spark", "kit", "skills") + string(filepath.Separator)
+	for _, s := range list {
+		if !strings.HasPrefix(s.location, kitSkills) && !strings.HasPrefix(s.location, twinDir) && strings.HasPrefix(s.location, projects["lead"]) {
+			t.Errorf("the model is offered a skill of the project folder: %s", s.location)
+		}
+	}
+	// A guide's body is no part of what the model is told, at any step, and it
+	// is sent none before it loads one. Of the guide for Portal-hosted
+	// assistants, of the file in the project folder and of skills it does not
+	// load it is sent nothing.
+	if strings.Contains(first.Sent(), body) {
+		t.Error("the model was sent the guide's body before it loaded the guide")
+	}
+	for i, r := range asked {
+		for _, no := range []string{body, hostedBody, planted, rotaBody, twinBody} {
+			if strings.Contains(r.System(), no) {
+				t.Errorf("at step %d the model is told %s", i+1, no)
+			}
+		}
+		for _, no := range []string{hostedAbout, hostedBody, planted, rotaBody, twinBody, external, "claude-planted", "agents-planted"} {
+			if strings.Contains(r.Sent(), no) {
+				t.Errorf("at step %d the model is sent %s", i+1, no)
+			}
+		}
+	}
+	// The skill tool gives the guide's body, from the copy in the kit.
+	if loaded.Role != "tool" || !strings.Contains(loaded.Text, body) ||
+		!strings.Contains(loaded.Text, filepath.Join(projects["lead"], ".spark", "kit", "skills", "release-steps")) {
+		t.Errorf("loading the guide gave %+v", loaded)
+	}
+	// And has no skill of the other guide's name.
+	if refused.Role != "tool" || !strings.Contains(refused.Text, `"local-bridge" not found`) {
+		t.Errorf("loading the guide for Portal-hosted assistants gave %+v", refused)
+	}
+
+	// The app says the same of the kit: two skills, and why the other is none.
+	view, err := a.AgentKit("lead")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := view.Status; len(st.Skills) != 2 || st.Skills[0].Name != "release-steps" || st.Skills[0].Description != about ||
+		st.Skills[1].Name != "rota-notes" || st.Skills[1].Description != rotaAbout ||
+		!slices.Equal(st.Instructions, []string{"on-demand.instructions.md"}) ||
+		!slices.Equal(st.Skipped, []string{"instructions/skills/local-bridge: it is for Portal-hosted assistants (hosted_only)"}) {
+		t.Errorf("the app says of the kit: %+v", st)
+	}
+	tr, err := a.GetTranscript("lead", session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls := ran(tr, 0); len(calls) != 2 || !strings.HasPrefix(calls[0], "skill: ") || !strings.Contains(calls[0], "release-steps") {
+		t.Errorf("the assistant ran %q", calls)
+	}
+}
+
+// TestTheProjectsOwnSkillsBesideAKitsGuidesOnARealOpenCode holds what Spark
+// takes for the skills of a project's own (kit.Twins, which the note's lines
+// on a guide's name come from) to what a real OpenCode offers the model,
+// skill for skill. The project folder is a git repository's top, so the
+// harness lets OpenCode offer the project's .claude/skills and
+// .agents/skills as a sandbox's does. Its skills are in each folder OpenCode
+// reads, some with front matter that is not valid YAML, in hidden folders,
+// in node_modules, through a link to a folder elsewhere, and in the folders
+// the project's own configuration names; others are where OpenCode does not
+// look. Every skill of the project's that the model is offered is one Spark
+// finds, at the location the model is shown, and every one Spark finds is
+// offered, under the same name.
+func TestTheProjectsOwnSkillsBesideAKitsGuidesOnARealOpenCode(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git to make the project folder a repository with")
+	}
+	skill := func(name string) string {
+		return "---\nname: " + name + "\ndescription: \"The project's own " + name + "\"\n---\n\nbody\n"
+	}
+	kitDir := t.TempDir()
+	writeFiles(t, kitDir, map[string]string{
+		"AGENTS.md":                                  "# The team's assistant\n",
+		"instructions/on-demand.instructions.md":     "- release-steps: instructions/skills/release-steps/SKILL.md\n",
+		"instructions/skills/release-steps/SKILL.md": skill("release-steps"),
+	})
+	t.Setenv(envKit, kitDir)
+	model, err := fakemodel.Start(func(fakemodel.Request) fakemodel.Answer { return fakemodel.Say("Done.") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer model.Close()
+	t.Setenv("OPENCODE_DISABLE_MODELS_FETCH", "true")
+	a, projects := realApp(t, model.Config())
+	project := projects["lead"]
+	if out, err := exec.Command("git", "init", "-q", project).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	writeFiles(t, project, map[string]string{
+		// Each folder of skills a sandbox's OpenCode reads in the project.
+		".opencode/skill/a/SKILL.md":  skill("p-opencode-skill"),
+		".opencode/skills/b/SKILL.md": skill("p-opencode-skills"),
+		".claude/skills/c/SKILL.md":   skill("p-claude"),
+		".agents/skills/d/SKILL.md":   skill("p-agents"),
+		// Front matter OpenCode puts right before it reads it.
+		".opencode/skills/colon/SKILL.md":  "---\nname: p-colon\ndescription: Who is on call. Use when: a member asks.\n---\nbody\n",
+		".claude/skills/backtick/SKILL.md": "---\nname: p-backtick\ndescription: `kubectl`: who is on call\n---\nbody\n",
+		".agents/skills/space/SKILL.md":    "--- \nname: p-space\ndescription: \"An opening line with a space\"\n---\nbody\n",
+		// A file named in lower case, hidden folders, node_modules, and a
+		// location that ends as the note says a guide's does.
+		".opencode/skills/lower/skill.md":                        skill("p-lower"),
+		".claude/skills/.hid/SKILL.md":                           skill("p-hidden-claude"),
+		".opencode/skills/.archive/h/SKILL.md":                   skill("p-hidden-opencode"),
+		".claude/skills/x/node_modules/y/SKILL.md":               skill("p-node-modules"),
+		".claude/skills/copy/.spark/kit/skills/p-spoof/SKILL.md": skill("p-spoof"),
+		// The folders the project's own configuration names.
+		"opencode.json":            `{"skills": {"paths": ["team"]}}`,
+		".opencode/opencode.jsonc": "{\n  // the team's other folder\n  \"skills\": {\"paths\": [\"team2\",]},\n}\n",
+		"team/t/SKILL.md":          skill("p-team"),
+		"team2/u/SKILL.md":         skill("p-team2"),
+		// Where OpenCode does not look.
+		"skills/p-plain/SKILL.md":  skill("p-plain"),
+		".claude/p-loose/SKILL.md": skill("p-loose"),
+		"instructions/x/SKILL.md":  skill("p-instructions"),
+	})
+	names := []string{"p-opencode-skill", "p-opencode-skills", "p-claude", "p-agents", "p-colon", "p-backtick", "p-space",
+		"p-lower", "p-hidden-claude", "p-hidden-opencode", "p-node-modules", "p-spoof", "p-team", "p-team2", "p-plain",
+		"p-loose", "p-instructions"}
+	// A skill's folder that is a link to one elsewhere, as a junction where
+	// Windows gives no right to make a link.
+	elsewhere := t.TempDir()
+	writeFiles(t, elsewhere, map[string]string{"linked/SKILL.md": skill("p-linked")})
+	at := filepath.Join(project, ".opencode", "skills", "linked")
+	if os.Symlink(filepath.Join(elsewhere, "linked"), at) == nil ||
+		runtime.GOOS == "windows" && exec.Command("cmd", "/c", "mklink", "/J", at, filepath.Join(elsewhere, "linked")).Run() == nil {
+		names = append(names, "p-linked")
+	} else {
+		t.Log("no link to a folder could be made here")
+	}
+
+	connected(t, a, "lead")
+	session, err := a.CreateSession("lead")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stand := turn(t, a, "lead", session.ID, "Hello.", 2*time.Minute); stand.Reply != "Done." {
+		t.Fatalf("the turn ended with %+v", stand)
+	}
+	var told string
+	for _, r := range model.Asked() {
+		if strings.Contains(r.Sent(), "<available_skills>") {
+			told = r.Sent()
+			break
+		}
+	}
+	if told == "" {
+		t.Fatal("the model was offered no list of skills")
+	}
+
+	// What the model is offered of the project's own, by name, at the
+	// location it is shown, from the project folder on.
+	offered := map[string]string{}
+	kitSkills := filepath.Join(project, ".spark", "kit", "skills") + string(filepath.Separator)
+	for _, s := range offeredSkills(told) {
+		if !strings.HasPrefix(s.location, project+string(filepath.Separator)) {
+			// Nothing of this machine's home or of the folders above the
+			// project, which may be the person's own: OpenCode's alone.
+			if s.location != "<built-in>" {
+				t.Errorf("the model is offered %s from outside the project folder, at %s", s.name, s.location)
+			}
+			continue
+		}
+		if strings.HasPrefix(s.location, kitSkills) {
+			if s.name != "release-steps" {
+				t.Errorf("the kit offers %s", s.name)
+			}
+			continue
+		}
+		rel, err := filepath.Rel(project, filepath.Dir(s.location))
+		if err != nil {
+			t.Fatal(err)
+		}
+		offered[s.name] = filepath.ToSlash(rel)
+	}
+	found := map[string][]string{}
+	for _, twin := range kit.Twins(project, names) {
+		found[twin.Name] = append(found[twin.Name], twin.Dir)
+	}
+	for _, name := range names {
+		dir, on := offered[name]
+		switch {
+		case on && !slices.Contains(found[name], dir):
+			t.Errorf("%s is offered at %s; Spark finds it at %q", name, dir, found[name])
+		case !on && len(found[name]) > 0:
+			t.Errorf("%s is not offered; Spark finds it at %q", name, found[name])
+		}
+	}
+	for name, dir := range offered {
+		if !slices.Contains(names, name) {
+			t.Errorf("the model is offered %s of the project folder, at %s", name, dir)
+		}
+	}
+	// Each folder a sandbox's OpenCode reads, the folders the project's
+	// configuration names, which Spark's own list of folders holds; and
+	// nothing where OpenCode does not look.
+	for name, dir := range map[string]string{"p-opencode-skill": ".opencode/skill/a", "p-opencode-skills": ".opencode/skills/b",
+		"p-claude": ".claude/skills/c", "p-agents": ".agents/skills/d", "p-team": "team/t", "p-team2": "team2/u",
+		"p-colon": ".opencode/skills/colon", "p-spoof": ".claude/skills/copy/.spark/kit/skills/p-spoof"} {
+		if offered[name] != dir {
+			t.Errorf("%s is offered at %q, not at %s", name, offered[name], dir)
+		}
+	}
+	for _, name := range []string{"p-hidden-opencode", "p-plain", "p-loose", "p-instructions"} {
+		if dir, on := offered[name]; on {
+			t.Errorf("%s is offered, at %s", name, dir)
+		}
+	}
+	t.Logf("offered of the project's own: %v", offered)
 }

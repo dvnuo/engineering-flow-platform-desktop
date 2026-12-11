@@ -7,6 +7,8 @@
 //
 //	AGENTS.md              what the agent is told about itself
 //	instructions/*.md      more of the same, one subject a file
+//	instructions/skills/<name>/SKILL.md
+//	                       a guide: text the instructions point at, loaded when needed
 //	skills/<name>/SKILL.md one folder a skill, with whatever the skill needs
 //	portal/welcome.md      what a chat with no messages yet says (starters.go)
 //	portal/cards.yaml      the prompts it offers to start with
@@ -16,6 +18,24 @@
 // hold whatever its authors keep there: OpenCode wants SKILL.md with a name
 // and a description, so that is what Build writes. The skills themselves are
 // not changed; the copy in the project folder is.
+//
+// A guide is text of the instructions that an agent loads when it needs it.
+// An assistant the Portal hosts reads it as a file, at the path the
+// instructions give. Here it is a skill of the kit, named as its folder: the
+// kit holds it under skills/<name> with the others and not among the
+// instructions, so an agent loads it with the skill tool. A skill of the
+// skills folder with the same name stays, and the guide is left out. So is a
+// guide whose front matter says hosted_only: true, which is for the
+// assistants the Portal hosts, and one whose folder's name is not a skill's
+// name as it stands. A guide is refused for whatever a skill is refused for,
+// and each guide refused is listed with its reason. As with the skills, a
+// hidden folder, a folder that is a link and a SKILL.md that is not a file
+// are not read, and nothing is listed for them.
+//
+// OpenCode takes every SKILL.md under a folder of skills for a skill, however
+// deep. One below the top of a guide's folder is therefore not copied, and is
+// listed: it would be a skill that is not checked for hosted_only or for its
+// name.
 package kit
 
 import (
@@ -69,8 +89,10 @@ type Summary struct {
 	Agents       bool     `json:"agents"`       // an AGENTS.md
 	Instructions []string `json:"instructions"` // the files of the instructions folder
 	Skills       []Skill  `json:"skills"`
-	Skipped      []string `json:"skipped"` // what was left out, and why, a line each
-	Stamp        string   `json:"stamp"`   // names the content: the same stamp, the same files
+	Guides       []string `json:"guides,omitempty"`   // the names of the skills that are guides
+	Shadowed     []string `json:"shadowed,omitempty"` // guides left out, a skill of the skills folder having their name
+	Skipped      []string `json:"skipped"`            // what was left out, and why, a line each
+	Stamp        string   `json:"stamp"`              // names the content: the same stamp, the same files
 	// What a chat with no messages yet shows (starters.go). Not files of the
 	// kit, so not part of its stamp.
 	Welcome string `json:"welcome"`
@@ -239,13 +261,64 @@ func quoted(text string) string {
 var skippedDirs = map[string]bool{".git": true, "__pycache__": true, ".pytest_cache": true, ".mypy_cache": true,
 	"node_modules": true, ".spark": true}
 
+// skillFolder says whether an entry of a folder of skills may be a skill: a
+// folder itself, not a link to one, and not a hidden one.
+func skillFolder(e fs.DirEntry) bool { return e.IsDir() && !strings.HasPrefix(e.Name(), ".") }
+
+// hostedOnly says whether a guide's front matter keeps it for the assistants
+// the Portal hosts. The key is hosted_only, in any case, with a dash or a
+// space for the underscore. True is true, and so are yes, on, y and 1, which
+// other YAML readers take for true; false, no, off, n, 0 and no value are
+// false. Any other value is unclear: the guide may be meant for the Portal
+// alone, so it is not taken.
+func hostedOnly(head map[string]any) (hosted, unclear bool) {
+	key := strings.NewReplacer("-", "_", " ", "_")
+	for name, value := range head {
+		if strings.ToLower(key.Replace(strings.TrimSpace(name))) != "hosted_only" {
+			continue
+		}
+		switch v := value.(type) {
+		case nil:
+		case bool:
+			hosted = hosted || v
+		case int:
+			hosted, unclear = hosted || v == 1, unclear || (v != 0 && v != 1)
+		case string:
+			switch strings.ToLower(strings.TrimSpace(v)) {
+			case "true", "yes", "on", "y", "1":
+				hosted = true
+			case "false", "no", "off", "n", "0", "":
+			default:
+				unclear = true
+			}
+		default:
+			unclear = true
+		}
+	}
+	return hosted, unclear && !hosted
+}
+
+// guidesDir is where a kit's guides are, as the instructions name the place.
+const guidesDir = InstructionsDir + "/" + SkillsDir
+
 // skill copies one skill folder into the kit, with the file OpenCode reads.
-func (b *builder) skill(dir, folderName string, taken map[string]string) error {
+// guide says the folder is one of the instructions' own skills folder.
+func (b *builder) skill(dir, folderName string, taken map[string]string, guide bool) error {
 	file, ok := entry(dir, SkillFile, "skill.md")
 	if !ok || !regular(filepath.Join(dir, file)) {
 		return nil // not a skill: a folder of something else
 	}
-	skip := func(why string) { b.summary.Skipped = append(b.summary.Skipped, folderName+": "+why) }
+	label := folderName
+	if guide {
+		label = guidesDir + "/" + folderName // told from a skill's folder of the same name
+		// The guides come after the skills, so a name that is taken is a
+		// skill's: the skill is in the kit where the guide would be, whatever
+		// else keeps the guide out.
+		if _, shadowed := taken[folderName]; shadowed {
+			b.summary.Shadowed = append(b.summary.Shadowed, folderName)
+		}
+	}
+	skip := func(why string) { b.summary.Skipped = append(b.summary.Skipped, label+": "+why) }
 	data, err := os.ReadFile(filepath.Join(dir, file))
 	if err != nil {
 		skip("its " + file + " could not be read")
@@ -260,12 +333,35 @@ func (b *builder) skill(dir, folderName string, taken map[string]string) error {
 	if strings.TrimSpace(raw) == "" {
 		raw = folderName
 	}
+	if guide {
+		switch hosted, unclear := hostedOnly(head); {
+		case hosted:
+			skip("it is for Portal-hosted assistants (hosted_only)")
+			return nil
+		case unclear:
+			skip("its hosted_only is neither true nor false, so it may be for Portal-hosted assistants only")
+			return nil
+		}
+		// The instructions point at a guide by its folder, so that is the
+		// skill's name, whatever the front matter says; and only as it stands,
+		// since a name that had to be changed is not the one they give. A
+		// device's name is a plain one that no folder on Windows can have.
+		if deviceName.MatchString(folderName) {
+			skip("its folder's name is one Windows keeps for a device, so no folder of a kit can have it")
+			return nil
+		}
+		if skillName(folderName, dir) != folderName {
+			skip("its folder's name cannot be a skill's name (lower case, digits and dashes, at most 64 characters), and a guide is the skill its folder names")
+			return nil
+		}
+		raw = folderName
+	}
 	name := skillName(raw, dir)
 	if other, dup := taken[name]; dup {
 		skip("another skill, " + other + ", has the name " + name)
 		return nil
 	}
-	taken[name] = folderName
+	taken[name] = label
 	description, _ := head["description"].(string)
 	if description = strings.TrimSpace(description); description == "" {
 		// OpenCode leaves a skill without a description out of the list the agent picks from.
@@ -276,12 +372,13 @@ func (b *builder) skill(dir, folderName string, taken map[string]string) error {
 	text := "---\nname: " + quoted(name) + "\ndescription: " + quoted(description) + "\n---\n" + body
 	// A skill that cannot be copied is left out whole; the others are not held
 	// up by it. Only a folder that is too much for a kit ends the build.
-	files, size, sums := b.files, b.bytes, len(b.sums)
+	files, size, sums, skipped := b.files, b.bytes, len(b.sums), len(b.summary.Skipped)
 	leaveOut := func(err error) error {
 		if errors.Is(err, errTooMuch) {
 			return err
 		}
 		b.files, b.bytes, b.sums = files, size, b.sums[:sums]
+		b.summary.Skipped = b.summary.Skipped[:skipped]
 		_ = os.RemoveAll(filepath.Join(b.root, filepath.FromSlash(base)))
 		delete(taken, name)
 		skip("it could not be copied (" + err.Error() + ")")
@@ -308,8 +405,16 @@ func (b *builder) skill(dir, folderName string, taken map[string]string) error {
 		if !d.Type().IsRegular() || d.Name() == ".DS_Store" {
 			return nil
 		}
-		if filepath.Dir(rel) == "." && strings.EqualFold(d.Name(), SkillFile) {
-			return nil
+		if strings.EqualFold(d.Name(), SkillFile) {
+			if filepath.Dir(rel) == "." {
+				return nil // the one at the top is written above
+			}
+			if guide {
+				// OpenCode would offer it as a skill of its own, which nothing
+				// here has checked for hosted_only or for its name.
+				skip("its file " + filepath.ToSlash(rel) + " is not copied, since a " + SkillFile + " below the top of a guide's folder would be a skill of its own")
+				return nil
+			}
 		}
 		return b.copyFile(base+"/"+filepath.ToSlash(rel), path)
 	})
@@ -317,6 +422,9 @@ func (b *builder) skill(dir, folderName string, taken map[string]string) error {
 		return leaveOut(err)
 	}
 	b.summary.Skills = append(b.summary.Skills, Skill{Name: name, Description: description})
+	if guide {
+		b.summary.Guides = append(b.summary.Guides, name)
+	}
 	return nil
 }
 
@@ -355,13 +463,33 @@ func (b *builder) read(src string) error {
 	entries, _ := os.ReadDir(root)
 	taken := map[string]string{}
 	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+		if !skillFolder(e) {
 			continue
 		}
 		if !own && hasInstructions && e.Name() == instructions {
 			continue
 		}
-		if err := b.skill(filepath.Join(root, e.Name()), e.Name(), taken); err != nil {
+		if err := b.skill(filepath.Join(root, e.Name()), e.Name(), taken, false); err != nil {
+			return err
+		}
+	}
+
+	// The guides: the folders of the instructions' own skills folder. They come
+	// after the skills, so that of two with one name the skill is the one kept.
+	if !hasInstructions || !folder(filepath.Join(src, instructions)) {
+		return nil
+	}
+	name, ok := entry(filepath.Join(src, instructions), SkillsDir)
+	if !ok || !folder(filepath.Join(src, instructions, name)) {
+		return nil
+	}
+	guides := filepath.Join(src, instructions, name)
+	entries, _ = os.ReadDir(guides)
+	for _, e := range entries {
+		if !skillFolder(e) {
+			continue
+		}
+		if err := b.skill(filepath.Join(guides, e.Name()), e.Name(), taken, true); err != nil {
 			return err
 		}
 	}

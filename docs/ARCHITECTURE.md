@@ -222,12 +222,12 @@ records and sends nothing.
 | `internal/lorica` | running `lor`: list, create, start, stop, remove, exec |
 | `internal/opencode` | OpenCode's HTTP API and event stream, over a `lor exec` runner |
 | `internal/chat` | one hub per agent: connect, sessions, messages, permissions, questions, the agent's instructions and skills, recovery |
-| `internal/kit` | copies instructions and skills from a folder into the project folder, as OpenCode reads them |
+| `internal/kit` | copies instructions and skills from a folder into the project folder, as OpenCode reads them; a guide of the instructions becomes a skill |
 | `internal/store` | settings, the agent list (with each agent's source of instructions and skills) and cached transcripts |
 | `internal/hosttools` | what a sign-in to the Portal brings: the sign-in as this computer keeps it, tools on this PC (downloads, the sandbox's `efp` script, the runner, the call log), and the instructions and skills of assistant types |
 | `internal/portalapi` | the calls to the Portal's desktop side, with what their answers and errors mean: signing in, the member's profile, shared conversations, connector forms, Spark apps and publishing them, assistant types' files and usage; `hosttools` holds the sign-in and hands out a client for it |
 | `internal/sysroots` | the certificate authorities this computer trusts (Windows' certificate stores, a Mac's System keychain), which `internal/hosttools/certs.go` adds to the Portal's list for the tools |
-| `internal/sysproxy` | the proxy the tools and the app's own requests go through: the app's proxy variables, or else the system's setting (WinHTTP on Windows, `scutil --proxy` on a Mac) |
+| `internal/sysproxy` | the system's proxy, which the app's own requests go through, and the tools' with the System proxy choice: the app's proxy variables, or else the system's setting (WinHTTP on Windows, `scutil --proxy` on a Mac) |
 | `internal/secret` | what is kept of the member's sign-in and connectors, sealed for this account of this computer (DPAPI on Windows, a key in the login keychain on a Mac) |
 | `internal/desktop/tools.go`, `internal/desktop/work.go` | what the page can call for them, and the demo's stand-in Portal |
 | `internal/desktop/apps.go`, `internal/desktop/appmake.go`, `internal/apps`, `internal/apppublish`, `frontend/src/apphost.ts` | Spark apps: download and check, the loopback server their frames load from, what they may ask for (storage, files, phones, the image model, connectors) and the permissions; phones through `internal/devices`; the SDK is `internal/apps/sdk`, the guide `docs/APPS.md` (given to an assistant that makes an app, through `docs/embed.go`), an example `examples/apps/hello` |

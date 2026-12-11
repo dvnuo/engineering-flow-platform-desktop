@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -23,6 +24,20 @@ var reference = regexp.MustCompile(`"\$\{([A-Za-z_][A-Za-z0-9_]*)\}"`)
 // handed reports what the app passed in, without printing any credential.
 func handed() obj {
 	out := obj{"config": "none"}
+	// The connectors' proxy: where the tool is to go, without the user name and
+	// password, whether it signs in there, and what it reaches directly.
+	if proxy := os.Getenv("HTTPS_PROXY"); proxy != "" {
+		out["proxy"] = "set"
+		if u, err := url.Parse(proxy); err == nil && u.Host != "" {
+			out["proxy"] = u.Scheme + "://" + u.Host
+			if _, has := u.User.Password(); has {
+				out["proxy_signs_in"] = true
+			}
+		}
+	}
+	if direct := os.Getenv("NO_PROXY"); direct != "" {
+		out["no_proxy"] = direct
+	}
 	// The certificate authorities the tool is to trust: how many the file holds.
 	if file := os.Getenv("AWS_CA_BUNDLE"); file != "" {
 		out["ca_bundle"] = -1
@@ -51,9 +66,6 @@ func handed() obj {
 	out["credentials"] = resolved
 	if len(missing) > 0 {
 		out["credentials_missing"] = missing
-	}
-	if proxy := os.Getenv("HTTPS_PROXY"); proxy != "" {
-		out["proxy"] = "set"
 	}
 	return out
 }

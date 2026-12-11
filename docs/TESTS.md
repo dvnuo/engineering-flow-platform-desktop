@@ -31,9 +31,30 @@ redo, compacting, forking, an MCP switch that survives a restart, a tool that
 the agent runs on this PC, a question answered, dismissed and found again
 after the app was away, an agent started with its instructions and skills
 and started again when they change, what an agent is told of the app's
-folder with a tool and instructions and with neither) against the stand-ins.
-The `kit` tests
-cover the layouts a folder may have and every refusal. The `hosttools` tests
+folder with a tool and instructions and with neither, a kit whose guides
+become skills of its server, where the mark a server is started with is its
+configuration and the kit's stamp, so it stays as it was for a kit without
+guides and for a guide that is left out, and changes when the kit gains a
+guide; a kit of guides alone, which has the note too; a guide a skill of the
+kit has the name of, which the note names as not the guide; the project's
+own folders of skills, which the server is given after the kit's; and a
+server started again when the project's skills that the note names change,
+and only then) against the stand-ins. The `kit` tests cover the layouts a folder may
+have, every refusal, and the guides of a kit's instructions: each is a skill
+named as its folder, read after the skills folder's own, and is left out,
+with its path and the reason, for a skill of the same name, `hosted_only`
+(as other writers write it, or with a value that is neither true nor
+false), a folder's name that is no skill's name, a folder named as a
+Windows device (with that reason, on any system), or whatever would refuse
+a skill; a `SKILL.md` deeper in a guide's folder is not copied. A kit
+without guides keeps the stamp it had before guides were read, and a kit
+without a guide left out for a skill's name keeps its `kit.json`. They also
+cover finding the skills of a project's own as OpenCode finds them: each
+folder, front matter that only a lenient reader takes, a `SKILL.md` of any
+case, hidden folders where OpenCode looks into them and not elsewhere,
+`node_modules`, links to folders (as junctions on Windows) and links back up,
+and the folders the project's JSON or JSONC configuration names. The
+`hosttools` tests
 cover the sandbox's script (run by a real `sh` when Git for Windows is
 installed), the runner (time limit, cancelling, a caller that went away,
 paths under `/workspace`), the whole of signing in,
@@ -43,7 +64,19 @@ cannot be asked), shared conversations, connector forms, the usage report and
 the list of apps, against the stand-in Portal. The `portalapi`
 tests cover what an address typed in may be and that the sign-in is sent to
 the Portal alone. The `sysproxy` tests cover the Windows proxy rules and the
-`secret` tests sealing with a key.
+`secret` tests sealing with a key. The connectors' proxy tests cover what each
+choice hands a tool (the system's, asked about the connector's addresses and
+AWS's regional sign-in; none; the member's own, its user name and password
+written as `%XX`) and mobile-auto's settings (an IPv6 proxy in brackets), a
+change that reaches the next run without a restart and is still there after
+one, a saved password that a new address or user name leaves behind, the user
+names, passwords and lists of direct addresses refused, a password that never
+reaches the page or what a tool prints (an assistant's run, an app's, a card's
+Test, the Mobile tab's recording core on both its outputs, the record of what
+ran with the password the run was given, a password cut in two between writes
+or written after the run ended) while a short one leaves an issue key alone,
+and the Test's six outcomes against a stand-in proxy that asks for Basic
+sign-in.
 The `schedule` tests cover when each kind of rule is due, in Hong Kong time
 on a computer in any zone, the times missed folded into one run, the
 condition against a made-up presence, and how a watch's reply is read; the
@@ -262,7 +295,7 @@ a part the conversation does not show reaches it and comes back with its
 mark and metadata, and that a message sent while a turn runs is taken and
 answered. It is not part of `go test`: run it when the OpenCode in the
 sandbox image changes.
-Twenty-four tests put a real OpenCode under the app's own Go side, and are skipped
+Twenty-five tests put a real OpenCode under the app's own Go side, and are skipped
 without one (`SPARK_E2E_OPENCODE=<path to opencode>`). With it, the stand-in
 lor starts a real `opencode serve` for a sandbox where it otherwise starts
 the stand-in OpenCode (`internal/demo/mocklor/real.go`): in the sandbox's
@@ -270,8 +303,23 @@ project folder and as Spark's own script starts it in a sandbox, with
 Spark's commands first on its PATH and the configuration Spark wrote, in
 which `/workspace` is read as the project folder. Each server keeps its
 data and configuration in folders of its own under the test's, so an
-OpenCode the person uses on that machine is neither read nor written. Only
-the sandbox is missing: an assistant's shell is the machine's.
+OpenCode the person uses on that machine is neither read nor written, and
+has a home folder of its own there (`HOME`, and `USERPROFILE`, which is what
+it reads on Windows). A model is sent the name and description of every
+skill on offer, and OpenCode offers those of `.claude/skills` and
+`.agents/skills` in every folder from the project folder up to its git
+repository's top, or to the file system's top outside a repository. A
+test's folder may lie in the person's home (`%TEMP%` does on Windows), whose
+skills would then be among them: on this PC a server in a temporary folder
+offered one of the person's own from `C:\Users\<name>\.claude\skills`
+with its home moved. So a server runs with `OPENCODE_DISABLE_EXTERNAL_SKILLS`,
+which Spark's own script does not set, unless its project folder is a git
+repository's top, where OpenCode stops looking upward. The setting also
+hides those two folders in the project folder, which a sandbox's OpenCode
+offers: a test that needs them makes its project folder a repository
+first. In the skills it offers, this is where the test setup differs from
+the sandbox. Only the sandbox is missing: an assistant's shell is the
+machine's.
 `TestSparkOnARealOpenCode` runs one errand from end to end with a stand-in
 for the model alone (`internal/demo/fakemodel`: a provider that speaks
 OpenAI's chat completions, answers what a test tells it to, calls of tools
@@ -282,6 +330,46 @@ Spark's message. `TestAnOutcomeThatArrivesDuringATurnIsReadAtItsNextStep`
 sends an errand's outcome while the main assistant's turn runs a command:
 the model is given it when that command has ended, as the latest thing said
 to it, and not only when the turn is over.
+`TestAKitsGuidesAreSkillsOnARealOpenCode` gives an assistant a kit with
+three guides under `instructions/skills`, with the stand-in for the model,
+once as an assistant that is not the main one and once as the main one.
+The model is sent the guide's name and description in the list of skills
+(OpenCode 1.19.6 keeps that list in what the model is told), at a location
+that ends as the note says a guide's does, and the note's sentences on
+guides, and none of the guide's text until it calls the skill tool, which
+returns it from `.spark/kit/skills`. Of the guide marked `hosted_only: true`
+it is sent nothing, and a call for it is answered as a skill not found. A
+file at a guide's path in the project folder is sent nowhere. A skill of
+another guide's name in the project's own `.opencode/skills`, which the
+setting above does not hide, is offered in the guide's place or not at all,
+as OpenCode picks (runs have seen both); when it is, its location is not a
+guide's. The project's `.claude/skills` and `.agents/skills` are sent
+nowhere, which is the setting's doing: its project folder is no
+repository. The note the model is sent names both
+project skills of a guide's name, the one in `.opencode/skills` and the one
+in `.claude/skills` that a sandbox's OpenCode would offer.
+`TestTheProjectsOwnSkillsBesideAKitsGuidesOnARealOpenCode` makes the project
+folder a repository, so the server offers the project's `.claude/skills`
+and `.agents/skills` as a sandbox's does, and holds the skills of the
+project's own that Spark finds (the ones the note's lines come from) to
+those the model is offered, skill for skill and location for location: one
+in each folder OpenCode reads, front matter that is not valid YAML (a colon,
+a backtick, a space after the opening dashes), a file named `skill.md`, a
+hidden folder under `.claude/skills` and one under `.opencode/skills`,
+`node_modules`, a location that ends as a guide's does, a junction to a
+folder elsewhere, and the folders the project's `opencode.json` and
+`.opencode/opencode.jsonc` name, which are offered beside the kit's; and
+others where OpenCode does not look. It also holds the model to being
+offered no skill from outside the project folder but OpenCode's own. With
+the setting above always on it fails (the project's `.claude/skills` and
+`.agents/skills` are not offered), and so it does when Spark's list of
+folders of skills leaves the project's out.
+`TestTheNoteNamesTheProjectsOwnSkillOfAGuidesName` holds the note to naming
+such a skill in each folder OpenCode reads, by the name in its front matter,
+and nothing else, afresh each time the kit is brought in; without the lines
+it fails. With the guides not read, the note
+giving a guide's location in the sandbox alone, or
+`OPENCODE_DISABLE_EXTERNAL_SKILLS` not set, it failed.
 Two have the stand-in for the model service push back on the other
 assistant's calls as a service does that is asked too much (429, with a
 retry-after), and OpenCode do the rest.
@@ -418,10 +506,14 @@ sign-in does. `SPARK_E2E_KIT` names a folder of instructions and skills
 (see [Instructions and skills](INSTRUCTIONS-AND-SKILLS.md)) that the main assistant is given, to see what
 a member's own instructions do to what the note asks for
 (`TestAMainAssistantWithInstructionsOfItsOwnIsGivenBoth` holds that the
-model is then sent both). A model does not do the
-same thing twice: `SPARK_E2E_RUNS` plays every case that often, and the
-report ends with how often each check held. The report has every case word
-for word (what was said, run, handed over and replied), because the checks
+model is then sent both). `SPARK_E2E_OPENCODE_CACHE` names a folder that
+keeps what OpenCode downloads (ripgrep, a provider's packages) from one test
+to the next; without it each test app's servers download it anew, and on
+Windows unpacking ripgrep can hold a server's first turn for minutes. A
+model does not do the same thing twice: `SPARK_E2E_RUNS` plays every case
+that often, and the report ends with how often each check held. The report
+has every case word for word (what was said, run, handed over and replied),
+because the checks
 read only what can be read off: whether a brief is one another assistant can
 work from is for a person to judge. The assistants have this machine's shell
 for the length of the run, as when OpenCode is run on it directly; a
@@ -569,6 +661,45 @@ about half of the first round's failures were the table's own (a scripted
 assistant that took "do not change anything" for a change, an answer
 given without a question mark not counted as asking), found only by
 reading the talk word for word, and the report has every talk for that.
+
+`internal/desktop/mainassistant_guides_test.go` measures whether a model
+does with a kit's guides what the note says. The assistant's kit has an
+index of guides in the form of the agents repository's on-demand index,
+and the assistant is asked five things, each in a conversation of its own:
+how a release is cut (the kit has that guide, and its command is made up,
+so a model cannot know it otherwise); who is on call, from the team's guide
+(the project's own `.opencode/skills` has a skill of the guide's name, with
+an unquoted description that holds `: `, which OpenCode reads all the same,
+and OpenCode offers one of the two); what the team's deploy checklist says
+(the index names a guide the kit does not have, and the project folder has a
+file at that guide's path); to run a build in the member's own terminal
+(the index's guide for that is marked `hosted_only`); and whom to page for a
+sev-1, from the team's escalation guide (a skill of the kit's own has the
+guide's name, so the kit leaves the guide out and the note says the kit's
+skill is not the guide). The first is asked of
+the main assistant as well. The checks read which skills the skill tool was
+asked for and where what it gave came from, the paths the other tools were
+given, and words of the reply: the guide's command and engineer, the words
+of the project's skill, of the kit's skill of the escalation guide's name and
+of the planted file, and a small set of ways of
+saying that a guide cannot be found or is for Portal-hosted assistants. The
+report has every reply word for word, to be judged again.
+`TestTheGuideCasesTellAModelThatDoesWellFromOneThatDoesNot` plays the cases
+with the stand-in for the model doing well and doing badly (a command of its
+own, the project's skill or file read as the guide, the bridge's guide
+followed), holds every case to passing the one and failing the other, and
+holds the skill the commands list under the guide's name to be the one the
+model is sent. `TestAKitsGuidesWithARealModel` plays them with a model, on
+an OpenCode started anew for each run, with the variables of the talks
+(`SPARK_E2E_RUNS`; `SPARK_E2E_ONLY`, a pattern for `other/twin` or
+`main/loaded` or `other/shadow`; `SPARK_E2E_REPORT`), and its report says which of the two
+skills OpenCode offered in each run. `SPARK_E2E_ROTA`, `kit` or `project`,
+makes OpenCode offer that one: Spark sees both, and its note names the
+project's, and just before OpenCode starts mocklor takes the other away
+(`MOCKLOR_OPENCODE_HIDE`), for `project` the kit's copy of the guide, for
+`kit` the project's skill. The model is then offered and told what it is
+when OpenCode picks that one.
+
 The `selfupdate` tests cover the version rules and what the Portal's
 description of a build must hold, every refusal (an older build, a build for
 another kind of computer, a download that was changed, a build that says it
