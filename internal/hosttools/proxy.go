@@ -299,6 +299,9 @@ func cleanProxyAddress(typed string) (string, error) {
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
+		if host, _, _ := strings.Cut(raw[strings.Index(raw, "://")+3:], "/"); strings.Count(host, ":") > 1 && !strings.Contains(host, "[") {
+			return "", errors.New("write an IPv6 address in brackets, such as [fd00::1]:8080")
+		}
 		return "", errors.New("the proxy's address is not one Spark can read: type host:port, such as proxy.example.com:8080")
 	}
 	switch scheme := strings.ToLower(u.Scheme); {
@@ -315,8 +318,6 @@ func cleanProxyAddress(typed string) (string, error) {
 		return "", errors.New("type the user name and the password in their own boxes, not in the address")
 	case u.Hostname() == "" || strings.ContainsAny(u.Hostname(), " \t%"):
 		return "", errors.New("the proxy's address needs its host, such as proxy.example.com:8080")
-	case strings.Contains(u.Hostname(), ":") && !strings.HasPrefix(u.Host, "["):
-		return "", errors.New("write an IPv6 address in brackets, such as [fd00::1]:8080")
 	case u.Port() == "":
 		return "", errors.New("the proxy's address needs its port, such as proxy.example.com:8080")
 	case (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "":

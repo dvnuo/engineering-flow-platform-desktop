@@ -207,6 +207,12 @@ func TestProxyAddressesAndDirectLists(t *testing.T) {
 			t.Errorf("the error repeats the password: %v", err)
 		}
 	}
+	// An IPv6 address without brackets: the member is told to add them.
+	for _, typed := range []string{"fd00::1:3128", "http://fd00::1:3128"} {
+		if _, err := cleanProxyAddress(typed); err == nil || !strings.Contains(err.Error(), "in brackets") {
+			t.Errorf("%q: %v", typed, err)
+		}
+	}
 
 	direct, err := cleanDirect([]string{"*.Corp.Example; 10.1.2.3", " .other.example ,jira.example", "*.corp.example", "fd00::5 build_01.lab"})
 	if err != nil || strings.Join(direct, ",") != ".corp.example,10.1.2.3,.other.example,jira.example,fd00::5,build_01.lab" {
