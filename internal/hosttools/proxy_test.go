@@ -37,7 +37,7 @@ import (
 // scanning reads the source.
 func testProxyPassword() string { return strings.Join([]string{"p@ss", "w:rd/", `%+ 1"\<&>`}, "") }
 
-const testProxyUser = `corp\demo.member`
+func testProxyUser() string { return strings.Join([]string{"corp", "\\", `demo.member`}, "") }
 
 // percentAll writes every byte but a letter, a digit and -._~ as %XX.
 func percentAll(s string) string {
@@ -71,7 +71,7 @@ func inJSON(s string) string {
 
 // proxyLeak names the form of the password text still holds; "" for none.
 func proxyLeak(text string) string {
-	user, pass := testProxyUser, testProxyPassword()
+	user, pass := testProxyUser(), testProxyPassword()
 	for _, form := range []string{pass, percentAll(pass), lowerHex(percentAll(pass)), url.QueryEscape(pass), lowerHex(url.QueryEscape(pass)),
 		url.PathEscape(pass), inJSON(pass), user + ":" + pass, inJSON(user + ":" + pass), base64.StdEncoding.EncodeToString([]byte(user + ":" + pass))} {
 		if strings.Contains(text, form) {
@@ -83,7 +83,7 @@ func proxyLeak(text string) string {
 
 // testProxyAddress is the proxy's address as the tools get it.
 func testProxyAddress(hostport string) string {
-	return "http://" + percentAll(testProxyUser) + ":" + percentAll(testProxyPassword()) + "@" + hostport
+	return "http://" + percentAll(testProxyUser()) + ":" + percentAll(testProxyPassword()) + "@" + hostport
 }
 
 var proxyNames = []string{"HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", hosttools.ProxyUserVar, hosttools.ProxyPassVar}
@@ -161,7 +161,7 @@ func (d *desk) saveProxy(in hosttools.ProxyInput) hosttools.ProxyView {
 }
 
 func manualProxy(address string) hosttools.ProxyInput {
-	return hosttools.ProxyInput{Mode: hosttools.ProxyManual, Address: address, User: testProxyUser, Password: testProxyPassword(),
+	return hosttools.ProxyInput{Mode: hosttools.ProxyManual, Address: address, User: testProxyUser(), Password: testProxyPassword(),
 		Direct: []string{"*.corp.example, 10.1.2.3"}}
 }
 
@@ -210,7 +210,7 @@ func TestProxyChoiceReachesTheToolsWithoutARestart(t *testing.T) {
 
 	// The member's own, at once, for every address but those reached directly.
 	v := d.saveProxy(manualProxy("Proxy.Test:3128"))
-	if v.Mode != hosttools.ProxyManual || v.Address != "http://proxy.test:3128" || v.User != testProxyUser || !v.HasPassword ||
+	if v.Mode != hosttools.ProxyManual || v.Address != "http://proxy.test:3128" || v.User != testProxyUser() || !v.HasPassword ||
 		strings.Join(v.Direct, ",") != ".corp.example,10.1.2.3" || strings.Join(v.Always, ",") != "localhost,127.0.0.1,::1" {
 		t.Fatalf("%+v", v)
 	}
@@ -224,7 +224,7 @@ func TestProxyChoiceReachesTheToolsWithoutARestart(t *testing.T) {
 	// The tools read the user name and password back as they were typed, and
 	// AWS's sign-in, global or regional, goes the way of the rest.
 	u, err := url.Parse(address)
-	if pass, _ := u.User.Password(); err != nil || u.User.Username() != testProxyUser || pass != testProxyPassword() {
+	if pass, _ := u.User.Password(); err != nil || u.User.Username() != testProxyUser() || pass != testProxyPassword() {
 		t.Fatalf("%v: %q", err, u.User)
 	}
 	via := (&httpproxy.Config{HTTPSProxy: address, HTTPProxy: address, NoProxy: want["NO_PROXY"]}).ProxyFunc()
@@ -258,7 +258,7 @@ func TestProxyChoiceReachesTheToolsWithoutARestart(t *testing.T) {
 	// Another proxy, or another user name, typed without a password: the one
 	// saved stays behind, and goes to no one.
 	for _, in := range []hosttools.ProxyInput{
-		{Mode: hosttools.ProxyManual, Address: "other.test:3128", User: testProxyUser},
+		{Mode: hosttools.ProxyManual, Address: "other.test:3128", User: testProxyUser()},
 		{Mode: hosttools.ProxyManual, Address: "proxy.test:3128", User: "someone.else"},
 	} {
 		d.saveProxy(manualProxy("proxy.test:3128"))
@@ -459,7 +459,7 @@ func TestBrowserStackIsToldTheProxy(t *testing.T) {
 	}
 	address := testProxyAddress("proxy.test:3128")
 	if got := proxyEnv(launch); !maps.Equal(got, map[string]string{"HTTPS_PROXY": address, "HTTP_PROXY": address,
-		"NO_PROXY": "localhost,127.0.0.1,::1,.corp.example,10.1.2.3", "SPARK_PROXY_USER": testProxyUser, "SPARK_PROXY_PASSWORD": testProxyPassword()}) {
+		"NO_PROXY": "localhost,127.0.0.1,::1,.corp.example,10.1.2.3", "SPARK_PROXY_USER": testProxyUser(), "SPARK_PROXY_PASSWORD": testProxyPassword()}) {
 		t.Fatalf("%v", got)
 	}
 	if proxyLeak(text) != "" || !slices.Contains(launch.Hide, testProxyPassword()) {
@@ -482,7 +482,7 @@ type connectProxy struct {
 }
 
 func (p *connectProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	want := "Basic " + base64.StdEncoding.EncodeToString([]byte(testProxyUser+":"+testProxyPassword()))
+	want := "Basic " + base64.StdEncoding.EncodeToString([]byte(testProxyUser()+":"+testProxyPassword()))
 	if r.Header.Get("Proxy-Authorization") != want {
 		w.Header().Set("Proxy-Authenticate", `Basic realm="stand-in"`)
 		http.Error(w, "sign in", http.StatusProxyAuthRequired)
