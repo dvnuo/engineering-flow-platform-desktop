@@ -101,8 +101,12 @@ func (x appAssistants) Reply(_ context.Context, assistant, conversation string) 
 	return apps.AssistantReply{Busy: stand.Busy, Waiting: stand.Waiting(), Text: stand.Reply, Error: stand.Error}, nil
 }
 
+// errStopped says the assistant was stopped while it was being started.
+var errStopped = errors.New("the assistant was stopped")
+
 // hubReady connects the assistant, or waits for the start under way, for at
-// most startWait.
+// most startWait. One stopped meanwhile ends it with errStopped, or with
+// context.Canceled when the stop came while Connect brought it up.
 func hubReady(ctx context.Context, h *chat.Hub) error {
 	if err := h.Connect(); err != nil { // returns at once when a start is under way
 		return err
@@ -119,7 +123,7 @@ func hubReady(ctx context.Context, h *chat.Hub) error {
 			}
 			return errors.New(status.Detail)
 		case chat.StateStopped:
-			return errors.New("the assistant was stopped")
+			return errStopped
 		}
 		if time.Now().After(deadline) {
 			return errors.New("the assistant did not start within 5 minutes")

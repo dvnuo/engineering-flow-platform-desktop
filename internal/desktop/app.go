@@ -61,7 +61,13 @@ type App struct {
 	rulesMu      sync.Mutex      // one settling of the main conversation's rules at a time
 	errandMu     sync.Mutex      // one look at the errands at a time; see errands.go
 	errandStarts map[string]bool // the errands being sent now, by id (under errandMu)
-	errandRead   map[string]bool // the errands whose conversation was read once to see how it stands (under errandMu)
+	errandRead   map[string]bool // the errands whose conversation is being read to see how it stands (under errandMu)
+	// errandLive are the errands this run of Spark follows, by id, with the
+	// runGen each was taken up in (under errandMu).
+	errandLive map[string]int64
+	// errandMiss are the reads of an errand's conversation that failed in a
+	// row in this run of Spark, by id (under errandMu); see readErrand.
+	errandMiss map[string]readMiss
 
 	appsMu    sync.Mutex
 	apps      *appHost            // Spark apps, once one was listed or opened; see apps.go

@@ -30,8 +30,25 @@ type Standing struct {
 	RetryNext time.Time
 	// Error says why the last reply failed; empty when it did not, or was stopped.
 	Error string
+	// Failed is what OpenCode said, in this connection, of the last turn
+	// that failed with no reply to say it: one whose model it cannot run
+	// fails before a reply is begun. Empty when no turn failed since the
+	// last one began.
+	Failed string
 	// Stopped says the last reply was stopped before its end.
 	Stopped bool
+	// Ended says the last message is a reply that came to its end: it was
+	// completed, failed or was stopped. One cut off with its server (the
+	// sandbox stopped or restarted in the middle of a turn) has not, and
+	// OpenCode (1.19.6) leaves it so, with no error: its text is what was
+	// written before the server ended. Nor has one whose model called tools,
+	// for the turn goes on after them, unless a request in it was refused,
+	// which ends the turn there. False when the last message is not a reply.
+	Ended bool
+	// Whole says this connection has the conversation as the sandbox keeps
+	// it: it was read from the sandbox, or made, since the connection began.
+	// What arrived as events alone may not hold the end of a turn.
+	Whole bool
 	// Reply is the text of the last reply.
 	Reply string
 	// By is whose word the last message sent into the conversation was: ""
@@ -126,7 +143,7 @@ func (h *Hub) Standing(sessionID string) Standing {
 	defer h.mu.Unlock()
 	st := Standing{Connected: h.state == StateReady}
 	if s := h.sessions[sessionID]; s != nil {
-		st.Busy, st.Retry, st.By, st.Shared = s.busy, s.retried, s.by, s.shared
+		st.Busy, st.Retry, st.By, st.Shared, st.Whole, st.Failed = s.busy, s.retried, s.by, s.shared, s.loaded, s.failed
 		if s.retryAt > 0 {
 			st.RetryNext = time.UnixMilli(s.retryAt)
 		}
@@ -145,6 +162,7 @@ func (h *Hub) Standing(sessionID string) Standing {
 			} else {
 				st.Stopped = true
 			}
+			st.Ended = m.Error != "" || m.Completed > 0 && (m.Finish != "tool-calls" && m.Finish != "unknown" || refused(&m.Message))
 			var text strings.Builder
 			for _, p := range m.Parts {
 				if p.Type == "text" && p.Text != "" {
@@ -169,4 +187,18 @@ func (h *Hub) Standing(sessionID string) Standing {
 		}
 	}
 	return st
+}
+
+// refused says the member refused a request of a tool the reply called, or
+// dismissed a question it asked: OpenCode (1.19.6) ends the turn there, with
+// the model's request ended in tool calls. A tool that failed by itself (a
+// file not found, a command that broke) does not end the turn: the model is
+// told and goes on.
+func refused(m *opencode.Message) bool {
+	for _, p := range m.Parts {
+		if p.Type == "tool" && p.Status == "error" && (p.Output == opencode.Rejected || p.Output == opencode.Dismissed) {
+			return true
+		}
+	}
+	return false
 }

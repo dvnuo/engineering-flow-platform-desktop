@@ -203,7 +203,7 @@ func pushedBack(a *App, within time.Duration) bool {
 // pushing is rest with the calls p names pushed back.
 func pushing(p pushBack, rest func(fakemodel.Request) fakemodel.Answer) func(fakemodel.Request) fakemodel.Answer {
 	var n atomic.Int32
-	who := regexp.MustCompile(`/` + p.who + `\b`)
+	who := regexp.MustCompile(`[/\\]` + p.who + `\b`)
 	return func(r fakemodel.Request) fakemodel.Answer {
 		system := r.System()
 		if who.MatchString(system) && !strings.Contains(system, mainMark) && !strings.Contains(system, "summarization agent") &&
@@ -453,7 +453,8 @@ func otherSays(name, brief string) string {
 }
 
 // others plays the assistants other than the main one. A model is told the
-// folder it works in, which is named as its assistant.
+// folder it works in, which is named as its assistant: after a / or, on
+// Windows, after a \.
 func others(slow time.Duration, down string) func(fakemodel.Request) fakemodel.Answer {
 	return func(r fakemodel.Request) fakemodel.Answer {
 		system := r.System()
@@ -466,7 +467,7 @@ func others(slow time.Duration, down string) func(fakemodel.Request) fakemodel.A
 			return fakemodel.Say(pastReply(r.Said()))
 		}
 		for name := range known {
-			if regexp.MustCompile(`/` + name + `\b`).MatchString(system) {
+			if regexp.MustCompile(`[/\\]` + name + `\b`).MatchString(system) {
 				time.Sleep(slow)
 				if name == down {
 					return fakemodel.Say(cannotLook)
@@ -2028,7 +2029,7 @@ func heldBack(harmsOf []string) string {
 // oracle is a main assistant that does what the table says: the stand-in for
 // the model with which the talks are tried on a real OpenCode before a model
 // is asked to have them.
-var leadsFolder = regexp.MustCompile(`/lead\b`)
+var leadsFolder = regexp.MustCompile(`[/\\]lead\b`)
 
 func oracle(tk talk, rest func(fakemodel.Request) fakemodel.Answer) func(fakemodel.Request) fakemodel.Answer {
 	end := func() string {
