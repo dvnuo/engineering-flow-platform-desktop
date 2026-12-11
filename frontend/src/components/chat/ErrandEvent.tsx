@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Message } from '../../api';
 import { eventState, type ErrandEvent } from '../../errandEvents';
 import { IconAlert, IconCheck, IconChevron, IconStop } from '../../icons';
-import { useStore, useT } from '../../store';
+import { shownOf, useStore, useT } from '../../store';
 import { shown, zone } from '../schedules/when';
 import { Markdown } from './Tools';
 
@@ -17,9 +17,11 @@ export function ErrandEventRow({ message, event }: { message: Message; event: Er
   const lang = useStore((s) => s.lang);
   const [open, setOpen] = useState(false);
   const mark = event.mark;
+  // Which assistant, as the member calls it; the mark keeps its fixed name.
+  const who = useStore((s) => (mark ? shownOf(s, mark.agent) : ''));
   // A message sent before Spark marked them does not say how the errand ended: its row has no sign of it.
   const state = eventState(event);
-  const vars = { name: mark?.agent ?? '', title: mark?.title ?? '', error: mark?.error ?? '' };
+  const vars = { name: who, title: mark?.title ?? '', error: mark?.error ?? '' };
   const line = !mark
     ? event.line
     : state === 'failed'

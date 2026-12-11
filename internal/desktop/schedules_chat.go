@@ -237,7 +237,7 @@ func (a *App) proposeAgain(agent string, s schedule.Schedule) (string, error) {
 	a.emit(evScheduleProposed, map[string]string{"agent": agent, "session": s.Origin, "id": s.ID})
 	if s.Origin == "" {
 		w := a.words()
-		a.notify(fmt.Sprintf(w.proposedTitle, agent), fmt.Sprintf(w.proposedBody, s.Name), agent, "")
+		a.notify(fmt.Sprintf(w.proposedTitle, a.shownNameOf(agent)), fmt.Sprintf(w.proposedBody, s.Name), agent, "")
 	}
 	return fmt.Sprintf("Asked the member to switch %s %q on again: it stays off until they confirm it on its card. Tell them that in one sentence.", s.ID, s.Name), nil
 }
@@ -319,7 +319,7 @@ func (a *App) proposeSchedule(ctx context.Context, agent string, c hosttools.Bui
 	a.emit(evScheduleProposed, map[string]string{"agent": agent, "session": origin, "id": s.ID})
 	w := a.words()
 	if origin == "" {
-		a.notify(fmt.Sprintf(w.proposedTitle, agent), fmt.Sprintf(w.proposedBody, s.Name), agent, "")
+		a.notify(fmt.Sprintf(w.proposedTitle, a.shownNameOf(agent)), fmt.Sprintf(w.proposedBody, s.Name), agent, "")
 	}
 
 	var b strings.Builder

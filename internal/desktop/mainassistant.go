@@ -228,9 +228,10 @@ func (a *App) mainConversation(h *chat.Hub, name string) (opencode.Session, erro
 	if err != nil {
 		return opencode.Session{}, err
 	}
-	// Named before the first message, so OpenCode keeps the name.
-	if err := h.RenameSession(s.ID, name); err == nil {
-		s.Title = name
+	// Named before the first message, so OpenCode keeps the name: as the
+	// member calls the assistant (titles.go).
+	if err := h.RenameSession(s.ID, shownName(agent)); err == nil {
+		s.Title = shownName(agent)
 	}
 	if _, _, err := st.UpdateAgent(name, func(x *store.Agent) { x.MainSession, x.MainRuled = s.ID, s.ID }); err != nil {
 		return opencode.Session{}, err
@@ -312,7 +313,16 @@ func (a *App) mainNote(name string) string {
 	}
 	// The other assistants last: what a smaller model was told last is what
 	// it has in mind when a file the member names is not in its own folder.
-	return mainNoteText + "\n" + a.mainNotes() + "\n" + a.mainRoster(name)
+	return mainNoteText + a.calledYou(name) + "\n" + a.mainNotes() + "\n" + a.mainRoster(name)
+}
+
+// calledYou tells the main assistant what the member calls it, when that is
+// not its name (titles.go); "" when it is.
+func (a *App) calledYou(name string) string {
+	if agent, ok := a.data().Agent(name); ok && agent.Title != "" {
+		return "\nThe member calls you “" + modelQuote.Replace(agent.Title) + "”.\n"
+	}
+	return ""
 }
 
 // maxRosterNoted is how many assistants the note names; efp assistant list has all.
@@ -328,7 +338,8 @@ const maxRosterNoted = 30
 func (a *App) mainRoster(main string) string {
 	var b strings.Builder
 	n := 0
-	for _, agent := range a.data().Agents() {
+	agents := a.data().Agents()
+	for _, agent := range agents {
 		if agent.Name == main {
 			continue
 		}
@@ -337,14 +348,17 @@ func (a *App) mainRoster(main string) string {
 			break
 		}
 		n++
-		fmt.Fprintf(&b, "- `%s`, for the project folder %s", agent.Name, agent.Workspace)
+		fmt.Fprintf(&b, "- `%s`%s, for the project folder %s", agent.Name, calledNote(agent), agent.Workspace)
 		if about := projectAbout(agent.Workspace); about != "" {
-			fmt.Fprintf(&b, " (its README begins “%s”)", strings.NewReplacer("`", "'", "”", "'", "“", "'").Replace(about))
+			fmt.Fprintf(&b, " (its README begins “%s”)", modelQuote.Replace(about))
 		}
 		b.WriteString("\n")
 	}
 	if n == 0 {
 		return "## The member's other assistants\n\nThere is none yet: do the work yourself. The member makes one in Spark's Assistants view (New assistant).\n"
+	}
+	if titled := titledAmong(agents, main); titled != "" {
+		b.WriteString("\n" + eitherName(titled) + "\n")
 	}
 	return "## The member's other assistants\n\n" + b.String() +
 		"\nWhat the member keeps with you (their notes, their lists, their contacts) is in your own project folder: " +
@@ -354,7 +368,8 @@ func (a *App) mainRoster(main string) string {
 }
 
 // refreshMainNote writes again what the main assistant is told, when it is
-// connected: the note names the other assistants, and one came or went.
+// connected: the note names the other assistants, and one came or went, or
+// is called otherwise now.
 func (a *App) refreshMainNote() {
 	main, ok := a.data().Main()
 	if !ok {
