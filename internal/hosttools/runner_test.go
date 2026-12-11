@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -75,6 +76,12 @@ func authTestHelper(args []string) int {
 	if instance == "garbled" {
 		fmt.Fprintln(os.Stderr, "panic: something broke")
 		return 2
+	}
+	if instance == "proxied" { // a tool whose error names the proxy it went through
+		out, _ := json.Marshal(map[string]any{"ok": false, "error": map[string]any{
+			"code": "network", "message": "proxyconnect tcp via " + os.Getenv("HTTPS_PROXY") + ": connection refused", "hint": "Check the proxy."}})
+		fmt.Println(string(out))
+		return 1
 	}
 	var config map[string]json.RawMessage
 	var section struct {
@@ -193,6 +200,22 @@ func helper(args []string) int {
 			return 1
 		}
 		fmt.Println("renewed")
+	case "proxy-env": // a tool that prints its proxy, the way a verbose one or an error would
+		for _, name := range []string{"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", proxyUserVar, proxyPassVar} {
+			fmt.Printf("%s=%s\n", name, os.Getenv(name))
+		}
+		if u, err := url.Parse(os.Getenv("HTTPS_PROXY")); err == nil && u.User != nil {
+			pass, _ := u.User.Password()
+			fmt.Printf("decoded=%s:%s\n", u.User.Username(), pass)
+			// The password cut in two between writes, as a tool's buffer may do.
+			if len(pass) > 2 {
+				fmt.Print("split=" + pass[:len(pass)/2])
+				_ = os.Stdout.Sync()
+				time.Sleep(50 * time.Millisecond)
+				fmt.Println(pass[len(pass)/2:])
+			}
+		}
+		fmt.Fprintf(os.Stderr, "proxyconnect tcp: %s: connection refused\n", os.Getenv("HTTPS_PROXY"))
 	case "stdin":
 		data, _ := io.ReadAll(os.Stdin)
 		fmt.Printf("stdin=%s\n", data)

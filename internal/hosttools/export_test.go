@@ -22,3 +22,28 @@ func (m *Manager) WaitCertificates() { m.certRuns.Wait() }
 
 // WithComputerSTS is the addresses the proxy choice is asked about for a connector.
 var WithComputerSTS = withComputerSTS
+
+// SetSystemProxyEnv puts a stand-in in place of the system's proxy choice;
+// the func puts the real one back.
+func SetSystemProxyEnv(f func(targets []string) []string) (restore func()) {
+	was := systemProxyEnv
+	systemProxyEnv = f
+	return func() { systemProxyEnv = was }
+}
+
+// SetBundle hands the tools a file of certificate authorities, as a
+// refresh from the Portal does.
+func (m *Manager) SetBundle(file string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.bundle = file
+}
+
+// HiddenMark stands where a password was taken out.
+const HiddenMark = hiddenMark
+
+// The variables mobile-auto reads the proxy's user name and password from.
+const (
+	ProxyUserVar = proxyUserVar
+	ProxyPassVar = proxyPassVar
+)
