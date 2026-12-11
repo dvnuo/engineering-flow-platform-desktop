@@ -2951,6 +2951,9 @@ to it, and not only when the turn is over.
 `TestAWatchReadsItsCheckOnARealOpenCode` has the member's message begin a
 turn the moment a watch's check has ended. The check's `[WAITING]` line is
 read from the turn before, whole, as OpenCode sent it by that turn's end.
+With `SPARK_E2E_MODEL` (and `SPARK_E2E_OPENCODE_AUTH` for a model signed
+in to) the check is that model's reply, streamed in steps: the watch's
+prompt tells it what to find, as there is no build to look at.
 Two have the stand-in for the model service push back on the other
 assistant's calls as a service does that is asked too much (429, with a
 retry-after), and OpenCode do the rest.
@@ -4917,10 +4920,12 @@ Not tried, in the order it matters:
   and how often they open an errand's conversation because the main
   assistant's account of it was not enough.
 - **A scheduled run's turn.** A run's end read from the turn before
-  (`chat.Standing.Before`) was seen with the stand-in OpenCode and with
-  OpenCode 1.19.6 and a stand-in model, not with a real model. Nor was a run
-  failing because an assistant stopped seen with a real sandbox's stop and
-  reconnect times.
+  (`chat.Standing.Before`) was seen with the stand-in OpenCode, and with
+  OpenCode 1.19.6 under a stand-in model, gpt-6.1-sol and gpt-6-luna, once
+  each: a watch's check that a real model streamed was whole there. Not seen
+  with a real model: a run's own turn that runs tools before it replies, a
+  run whose next turn is another schedule's, and a run failing because an
+  assistant stopped, with a real sandbox's stop and reconnect times.
 - The built app (the page was tried against its stand-in, not against the Go
   side), a real sandbox (in the tests above an assistant's files are at the
   machine's paths, not under `/workspace`, so files sent with an errand and
