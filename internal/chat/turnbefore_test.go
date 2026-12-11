@@ -60,7 +60,7 @@ func TestATurnKeepsHowTheTurnBeforeItEnded(t *testing.T) {
 		t.Fatalf("the turn before the member's is %+v, it ended as %+v", b, ran)
 	}
 	// Spark's message joins the member's turn: the turn before is the same.
-	if err := f.hub.SendNote("run:2", s.ID, "A reply", "It is back.", "All went well.", "", ""); err != nil {
+	if err := f.hub.SendNote("run:2", s.ID, nil, "A reply", "It is back.", "All went well.", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if st := f.hub.Standing(s.ID); !st.Shared || st.Before == nil || !st.Before.At("run:1") {
