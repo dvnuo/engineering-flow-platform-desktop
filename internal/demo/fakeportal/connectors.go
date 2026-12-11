@@ -12,8 +12,9 @@ import (
 // docs/DESKTOP_CONTRACT.md, section 13). The stand-in has forms for Image
 // analysis and Jira, the member's own; Confluence, which follows the group's
 // Default connectors until the member makes it theirs; GitHub; HEET;
-// BrowserStack; AWS, with the three accounts the demo's aws-auth knows; and
-// Nexus, not set up yet. The other
+// BrowserStack; AWS, with the three accounts the demo's aws-auth knows;
+// Nexus, not set up yet; and PostgreSQL, whose card has a host for its
+// address. The other
 // connectors answer 404, as a connector the Portal does not let the app
 // change, so the app's way back to the Portal page is shown too. As on the
 // Portal, a credential is never sent: `set` says whether one is stored, a blank
@@ -183,6 +184,28 @@ func newForms() map[string]*connectorForm {
 			},
 			ids: map[string][]string{"nexus": {"name", "url"}},
 			own: formState{values: obj{"nexus_enabled": false, "nexus_default_instance": ""}, rows: map[string][]obj{}},
+		},
+		// As the Portal lays PostgreSQL out: a card's address is its host, and
+		// the Portal tells its cards by their name alone.
+		"pgsql": {
+			mode: "custom",
+			items: []obj{
+				field("toggle", "pgsql_enabled", "Enabled"),
+				field("text", "pgsql_default_instance", "Default instance", "placeholder", "Name of the instance used when a command names none"),
+				{"kind": "rows", "name": "pgsql", "title": "Instance", "add": "+ Add PostgreSQL Instance", "fields": []obj{
+					field("toggle", "enabled", "Enabled"),
+					field("text", "name", "Name"),
+					field("text", "host", "Host, e.g. orders-uat.example.com"),
+					field("number", "port", "Port", "placeholder", "5432", "min", 1, "max", 65535),
+					field("text", "database", "Database"),
+					field("text", "username", "Username (read-only role)"),
+					field("secret", "password", "Password"),
+				}},
+			},
+			ids: map[string][]string{"pgsql": {"name"}},
+			own: formState{values: obj{"pgsql_enabled": true, "pgsql_default_instance": ""}, rows: map[string][]obj{"pgsql": {
+				{"enabled": true, "name": "orders", "host": "orders.demo.example", "port": "5432", "database": "orders", "username": "reader"},
+			}}},
 		},
 	}
 }

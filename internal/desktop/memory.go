@@ -248,7 +248,7 @@ func notesListed(list []store.Note) string {
 // mainNotes is the part of the main assistant's note that holds the member's
 // notes and says how they are used. It is short on purpose: all of it is read
 // on every turn, and a long note costs a smaller model its attention for the
-// rest (see the README's Tests).
+// rest (see docs/TESTS.md).
 func (a *App) mainNotes() string {
 	var b strings.Builder
 	b.WriteString("## What the member asked you to remember\n\n")
