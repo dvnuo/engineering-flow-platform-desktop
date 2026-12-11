@@ -69,6 +69,11 @@ type ConnectorProposal struct {
 	// it: it would be used with the new address, unless it is one of Asks and
 	// the member types a new one.
 	KeepsSecret bool `json:"keepsSecret,omitempty"`
+	// Unusable says that, once it is saved, the card it is about (or the
+	// connector, for its own fields) is switched off, or is a card left with
+	// no address: the connector's tool is not given it, so it is not tested.
+	// Read from the connector's form when it is proposed.
+	Unusable bool `json:"unusable,omitempty"`
 
 	State   string `json:"state"`
 	Message string `json:"message,omitempty"` // what the Portal said of the save
