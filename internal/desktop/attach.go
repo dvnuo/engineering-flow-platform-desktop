@@ -61,6 +61,7 @@ func (a *App) AttachPaths(agent string, paths []string) ([]Attachment, error) {
 	}
 	uploads := filepath.Join(info.Workspace, "uploads")
 	out := []Attachment{}
+	refused := attach.RealFolder(uploads)
 	for _, path := range paths {
 		path = filepath.Clean(path)
 		st, err := os.Stat(path)
@@ -75,6 +76,9 @@ func (a *App) AttachPaths(agent string, paths []string) ([]Attachment, error) {
 			out = append(out, inWorkspace(info.Workspace, path, st.IsDir()))
 			continue
 		}
+		if refused != nil {
+			return out, uploadsRefused(refused)
+		}
 		var name string
 		if st.IsDir() {
 			name, err = attach.Folder(uploads, path)
@@ -87,6 +91,13 @@ func (a *App) AttachPaths(agent string, paths []string) ([]Attachment, error) {
 		out = append(out, Attachment{Name: name, Path: "/workspace/uploads/" + name + slash})
 	}
 	return out, nil
+}
+
+// uploadsRefused is what the member reads when the project's uploads folder
+// is not a real folder (attach.RealFolder): the sandbox can make it a link or
+// a junction, which would take their files elsewhere on this computer.
+func uploadsRefused(err error) error {
+	return fmt.Errorf("the project's uploads folder %w: remove it from the project folder, then attach again", err)
 }
 
 // inWorkspace names path, which lies in the project folder workspace, as the
@@ -134,7 +145,11 @@ func (a *App) AttachData(agent, name, data string) (Attachment, error) {
 		return Attachment{}, fmt.Errorf("what was pasted could not be read: %w", err)
 	}
 	name = attach.PastedName(name)
-	saved, err := attach.Write(filepath.Join(info.Workspace, "uploads"), name, bytes.NewReader(content))
+	uploads := filepath.Join(info.Workspace, "uploads")
+	if err := attach.RealFolder(uploads); err != nil {
+		return Attachment{}, uploadsRefused(err)
+	}
+	saved, err := attach.Write(uploads, name, bytes.NewReader(content))
 	if err != nil {
 		return Attachment{}, err
 	}

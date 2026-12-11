@@ -128,10 +128,13 @@ func behindEfp(patterns ...string) []string {
 }
 
 // errandAllows are commands errandAsks would hold that take nothing away:
-// what is staged is taken back, and the files are as they were; a commit
-// after -C or -c whose message holds a word such as clean or restore. They
-// come after: the last rule that matches decides.
-var errandAllows = append(withGitOptions("git restore --staged *"), "git -C * commit *", "git -c * commit *")
+// what is staged is taken back, and the files are as they were. They come
+// after: the last rule that matches decides. A commit after -C or -c is not
+// among them: OpenCode's * takes spaces too, so "git -C * commit *" would let
+// through "git -C . clean -fdx -e commit .". Such a commit whose message
+// holds a word such as clean or restore waits for the member; a plain git
+// commit is not held at all.
+var errandAllows = withGitOptions("git restore --staged *")
 
 // errandAsksAgain are what errandAllows let through that does take
 // something away: the same restore of the files themselves as well
@@ -714,6 +717,8 @@ func (a *App) errandFiles(from attach.Project, root string, paths []string, to s
 			return out, errors.New("its uploads folder is a link or not a folder, and Spark does not follow it")
 		case errors.Is(err, attach.ErrNotFile):
 			return out, fmt.Errorf("%s is neither a file nor a folder", guest)
+		case errors.Is(err, attach.ErrTooLarge):
+			return out, fmt.Errorf("%s %v", guest, err)
 		case errors.Is(err, attach.ErrNotThere):
 			return out, fmt.Errorf("%s is not there, or leads out of /workspace", guest)
 		case errors.As(err, &notOpened):
@@ -902,6 +907,8 @@ func (a *App) fetchFromErrand(main string, e store.Errand, paths []string) (stri
 			return b.String(), errors.New("/workspace/uploads is a link or not a folder, and Spark does not follow it")
 		case errors.Is(err, attach.ErrNotFile):
 			return b.String(), fmt.Errorf("%s is neither a file nor a folder", guest)
+		case errors.Is(err, attach.ErrTooLarge):
+			return b.String(), fmt.Errorf("%s %v", guest, err)
 		case errors.Is(err, attach.ErrNotThere):
 			return b.String(), fmt.Errorf("%s is not in %s's /workspace, or leads out of it", guest, e.Agent)
 		case errors.As(err, &notOpened):
@@ -1183,6 +1190,10 @@ func (a *App) followErrand(st *store.Store, e store.Errand) bool {
 		// OpenCode it happened.
 		why, _, _ := strings.Cut(strings.TrimSpace(stand.Failed), "\n")
 		return set(store.ErrandFailed, cutText(strings.TrimSpace(why), maxErrandRetry), reply)
+	case !stand.Ended && !stand.Replied:
+		// Its server ended after the work went in and before the turn
+		// began: nothing of it was done, and it can be sent again.
+		return set(store.ErrandFailed, errandNotBegun, "")
 	case !stand.Ended:
 		// Its server ended in the middle of the turn: the assistant was
 		// stopped, or its sandbox or this computer started again. What it
@@ -1191,6 +1202,14 @@ func (a *App) followErrand(st *store.Store, e store.Errand) bool {
 	}
 	return set(store.ErrandDone, "", reply)
 }
+
+// errandAssistantStopped is why an errand left under way was stopped when
+// Spark started: the member had stopped its assistant (wakeErrand).
+const errandAssistantStopped = "its assistant was stopped by the member, and Spark does not start it again for an errand"
+
+// errandNotBegun is why an errand failed whose turn never began: the main
+// assistant reads it after "failed with <assistant>: ".
+const errandNotBegun = "the work was not begun, because the assistant stopped before its turn began; nothing of it was done, so it can be sent again"
 
 // errandReadTries is how many reads of an errand's conversation fail in a
 // row before the errand fails; errandReadWaitMax is the longest wait between
@@ -1333,8 +1352,28 @@ func (a *App) followed(id string) {
 // wakeErrand starts the assistant of an errand that was under way when
 // Spark ended, as startErrand does, for followErrand to find out how its
 // turn stands. One that does not start ends the errand; one the member
-// stopped meanwhile does not, and its errand is followed once it runs.
+// stopped meanwhile does not, and its errand is followed once it runs. One
+// the member had stopped before (stoppedByMember) is left stopped, and its
+// errand is stopped with that said.
 func (a *App) wakeErrand(st *store.Store, e store.Errand, gen int64) {
+	if a.stoppedByMember(e.Agent) {
+		if a.runGen.Load() != gen {
+			return
+		}
+		changed := false
+		_, _, _ = st.UpdateErrand(e.ID, func(x *store.Errand) bool {
+			if x.Over() {
+				return false
+			}
+			x.State, x.Error, x.Ended = store.ErrandStopped, errandAssistantStopped, time.Now()
+			changed = true
+			return true
+		})
+		if changed {
+			a.emitErrands()
+		}
+		return
+	}
 	h, err := a.hub(e.Agent)
 	if err == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), startWait+time.Minute)
@@ -1399,7 +1438,10 @@ func (a *App) tellMain(st *store.Store, e store.Errand) bool {
 	// The main assistant's own stop sends no message (stopErrand): one that
 	// was stopped and is told of here was stopped where it ran. A model that
 	// is not told so starts the work again.
-	if e.State == store.ErrandStopped {
+	switch {
+	case e.State == store.ErrandStopped && e.Error == errandAssistantStopped:
+		reply = strings.TrimSpace(fmt.Sprintf(w.errandMemberStop, e.Agent) + "\n\n" + reply)
+	case e.State == store.ErrandStopped:
 		reply = strings.TrimSpace(w.errandStoppedBy + "\n\n" + reply)
 	}
 	// What the turn does now is at another assistant's word, and belongs to

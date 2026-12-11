@@ -2,6 +2,8 @@ package desktop
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -123,19 +125,27 @@ func (n named) RoundTrip(req *http.Request) (*http.Response, error) {
 // the client itself sets no time limit; each request carries its own. It
 // follows the system's proxy whatever the member chose for the connectors.
 func portalClient() *http.Client {
-	return clientVia(sysproxy.ForRequest)
+	return clientVia(sysproxy.ForRequest, nil)
 }
 
 // connectorClient is how the app reaches a connector's system itself (app
 // publishing, to the member's GitHub): through the connectors' proxy, the
-// way the connector's tool would.
+// way the connector's tool would, trusting the authorities its Test trusts,
+// for the address and for an https:// proxy alike.
 func connectorClient(m *hosttools.Manager) *http.Client {
-	return clientVia(m.ProxyFor)
+	return clientVia(m.ProxyFor, m.Trusted())
 }
 
-func clientVia(proxy func(*http.Request) (*url.URL, error)) *http.Client {
+// clientVia is a client through proxy; roots are the authorities it trusts,
+// nil for this computer's.
+func clientVia(proxy func(*http.Request) (*url.URL, error), roots *x509.CertPool) *http.Client {
+	var config *tls.Config
+	if roots != nil {
+		config = &tls.Config{RootCAs: roots}
+	}
 	return &http.Client{Transport: named{&http.Transport{
 		Proxy:                 proxy,
+		TLSClientConfig:       config,
 		DialContext:           (&net.Dialer{Timeout: 20 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		TLSHandshakeTimeout:   20 * time.Second,
 		ResponseHeaderTimeout: 60 * time.Second,

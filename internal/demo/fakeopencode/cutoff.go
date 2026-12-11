@@ -54,6 +54,31 @@ func CutAfterStep(statePath, sessionID, toolError string) error {
 	})
 }
 
+// NotBegun changes what a server kept in statePath, while it does not run,
+// so that a conversation stands as OpenCode (1.19.6) leaves one whose server
+// ended after the member's message went in and before the turn began: its
+// last reply is taken away, and the member's message is the last.
+func NotBegun(statePath, sessionID string) error {
+	data, err := os.ReadFile(statePath)
+	if err != nil {
+		return err
+	}
+	sessions := map[string]*fsession{}
+	if err := json.Unmarshal(data, &sessions); err != nil {
+		return err
+	}
+	sess := sessions[sessionID]
+	if sess == nil || len(sess.Messages) == 0 || sess.Messages[len(sess.Messages)-1].Info["role"] != "assistant" {
+		return errors.New("the conversation does not end with a reply")
+	}
+	sess.Messages = sess.Messages[:len(sess.Messages)-1]
+	out, err := json.Marshal(sessions)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(statePath, out, 0o600)
+}
+
 // RefusedError is the error OpenCode (1.19.6) gives a tool call whose
 // request the user refused.
 const RefusedError = "The user rejected permission to use this specific tool call."

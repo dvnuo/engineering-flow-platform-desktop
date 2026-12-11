@@ -272,3 +272,36 @@ func TestALinkPutInTheWayAfterTheLook(t *testing.T) {
 		t.Fatalf("the folder with a link in it: %q, %v", name, err)
 	}
 }
+
+// One file is held to the size a folder is: one larger is refused before
+// anything is made or copied. The file is made that large by Truncate,
+// which writes none of it.
+func TestAcrossRefusesAFileOverTheFolderLimit(t *testing.T) {
+	from, to := t.TempDir(), t.TempDir()
+	f, err := os.Create(filepath.Join(from, "big.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(maxFolderBytes + 1); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	defer os.Remove(filepath.Join(from, "big.bin"))
+	_, _, err = Across(ProjectAt(from), "big.bin", ProjectAt(to), "uploads")
+	if !errors.Is(err, ErrTooLarge) || !strings.Contains(err.Error(), "larger than 500 MB") {
+		t.Fatalf("a file over the limit: %v", err)
+	}
+	if entries, _ := os.ReadDir(to); len(entries) != 0 {
+		t.Fatalf("something was made for it: %v", entries)
+	}
+	// At the limit it is taken: here a lower one, so that little is written.
+	before := maxFolderBytes
+	maxFolderBytes = 4
+	t.Cleanup(func() { maxFolderBytes = before })
+	if err := os.WriteFile(filepath.Join(from, "small.txt"), []byte("1234"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if name, _, err := Across(ProjectAt(from), "small.txt", ProjectAt(to), "uploads"); err != nil || name != "small.txt" {
+		t.Fatalf("a file at the limit: %q, %v", name, err)
+	}
+}

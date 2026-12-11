@@ -266,6 +266,26 @@ func within(root, path string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
+// ErrLinked is RealFolder's refusal.
+var ErrLinked = errors.New("is a link or a junction, or not a folder, and Spark does not write through it")
+
+// RealFolder checks a folder of a project that Spark writes into (uploads,
+// .spark) by what it is itself, not where it leads (Lstat): a folder, or
+// nothing yet. A link, a junction or anything else that the sandbox could
+// have put there is refused with ErrLinked; the error names no path.
+func RealFolder(path string) error {
+	info, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return errors.New("could not be read")
+	case info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 || !info.IsDir():
+		return ErrLinked
+	}
+	return nil
+}
+
 // MakeDir makes dir, a folder in project, with no link or junction on the
 // way down to it: the sandbox writes the project, and could have left one.
 func MakeDir(project, dir string) error {

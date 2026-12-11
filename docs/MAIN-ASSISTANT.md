@@ -71,7 +71,14 @@ outer one; a project folder no other one holds is opened through whatever
 link the member reaches it by. A folder is not sent into a folder it holds,
 however the two are reached, and a project folder that does not open, or
 that leads out of the one that holds it, is said to be so. What the member
-attaches themselves still goes where their `uploads` folder leads.
+attaches themselves is not copied either when the project's `uploads`
+folder is a link, a junction or a file: they are told to remove it, with no
+path of this computer's. A file larger than 500 MB, the limit of a folder,
+is not sent or fetched. Spark looks at `.spark` and at its `bin` and `host`
+folders the same way (by what they are, not where they lead) before it
+writes the commands there, answers a request from there, starts the
+assistant or opens its terminal: one that is a link or a junction stops
+that, with the reason in words.
 
 `efp assistant`, `efp memory`, `efp recall` and `efp connector` are off
 while another assistant's project folder is the main assistant's, holds it,
@@ -115,7 +122,10 @@ main assistant's conversation: one line of what came of it ("Errand 1a2b3c
 said folded under it, for the main assistant to read and to tell the member
 of. An errand the member stopped in the other assistant's conversation says
 so there, and that it is started again only if the member asks: a model
-that read a bare "stopped" took the work up again. A message that arrives
+that read a bare "stopped" took the work up again. An errand whose
+assistant stopped after the work went in and before its turn began fails
+with "the work was not begun, because the assistant stopped before its turn
+began; nothing of it was done, so it can be sent again". A message that arrives
 while the main assistant is in a turn is read in that turn. The outcome waits while the main assistant is not running, and
 Spark does not start it for that. A turn cut off with its assistant is not
 told as done. When the member stops the assistant in the Assistants view,
@@ -137,7 +147,14 @@ later run such an errand fails as cut off. An errand of the main
 assistant's that was under way when Spark ended is followed in the next
 run: its assistant is started once for it, as when work is handed to it. If
 the assistant does not start, the errand fails with the reason ("the
-assistant did not start again: …"). An assistant the member stops while it
+assistant did not start again: …"). An assistant the member had stopped
+with Stop before Spark ended is not started for it: its sandbox stays
+stopped, the errand is stopped, and the main assistant reads that the
+member had stopped that assistant and that it sends the work again only if
+the member asks. Spark remembers the member's Stop until the assistant runs
+again, since lor says "stopped" of a sandbox after the computer restarted
+too, and that one is started for its errand as before; one stopped with
+`lor stop` outside Spark is started as well. An assistant the member stops while it
 is started for the errand, or later in that run, is not started again for
 it; the errand is followed once the assistant runs. An errand of an
 assistant that is no longer the main one starts nothing. Up to 8 errands
@@ -232,9 +249,11 @@ it brings the files back too), a forced `git push` (`--force`, `-f`, also as
 `-uf`, `-qf` or `-vf`, or a `+` before the branch) and `git push --mirror`,
 `git branch -D` and a branch deleted by force in its other forms (`--delete
 --force`, `-d -f`, `-df`), and `git stash drop` and `clear`. Each git
-command waits also with `-C <folder>` or `-c <setting>` before it; a commit
-with them does not, and nor does any other git command after them that has
-`commit` as a word of its own (`git -C . clean -fd -e commit`). The
+command waits also with `-C <folder>` or `-c <setting>` before it, and so
+does a commit with them whose message holds one of these words: OpenCode's
+`*` takes spaces too, so a rule that let such a commit through also let
+through `git -C . clean -fdx -e commit .`. A plain `git commit` does not
+wait. The
 same holds for what is deleted in a system a tool reaches: a branch or tag
 deleted on the remote (`git push --delete`, `git push origin :name`), what
 `gh` deletes on GitHub (`gh repo delete`, `gh release delete`, `gh pr close

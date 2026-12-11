@@ -49,6 +49,10 @@ type Standing struct {
 	// it: it was read from the sandbox, or made, since the connection began.
 	// What arrived as events alone may not hold the end of a turn.
 	Whole bool
+	// Replied says a reply follows the member's last message: the turn it
+	// began did begin. False when the server ended before that, and when
+	// nothing was sent into the conversation.
+	Replied bool
 	// Reply is the text of the last reply.
 	Reply string
 	// By is whose word the last message sent into the conversation was: ""
@@ -157,6 +161,7 @@ func (h *Hub) Standing(sessionID string) Standing {
 			if m.Role != "assistant" {
 				break
 			}
+			st.Replied = true
 			if m.Error != opencode.Aborted {
 				st.Error = m.Error
 			} else {
