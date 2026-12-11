@@ -91,6 +91,7 @@ func newScheduleID() string {
 func (a *App) ListSchedules() ScheduleList {
 	st := a.data()
 	a.closeLeftRuns(st)
+	endPastOnce(st, time.Now())
 	now := time.Now()
 	out := ScheduleList{Schedules: []ScheduleView{}, Background: platform.IsWindows(platform.Name()), Wake: canWake()}
 	for _, s := range st.Schedules() {
@@ -354,6 +355,24 @@ func (a *App) closeLeftRuns(st *store.Store) {
 				s.On = false
 			}
 			return changed
+		})
+	}
+}
+
+// endPastOnce marks as ended a schedule for once that is off, ran, and whose
+// time has passed: one saved before Spark said why a schedule is off, which
+// would read as paused with nothing to resume. It ended with its latest run.
+func endPastOnce(st *store.Store, now time.Time) {
+	for _, s := range st.Schedules() {
+		if s.Rule.Kind != schedule.Once || s.On || s.Proposed || s.EndedWhy != "" || len(s.Runs) == 0 || !schedule.Next(s.Rule, now).IsZero() {
+			continue
+		}
+		_, _, _ = st.UpdateSchedule(s.ID, func(s *schedule.Schedule) bool {
+			if s.On || s.Proposed || s.EndedWhy != "" || len(s.Runs) == 0 {
+				return false
+			}
+			s.End(schedule.EndedOnce, s.Runs[0].Started)
+			return true
 		})
 	}
 }

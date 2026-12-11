@@ -66,7 +66,8 @@ pause` switching it off, a watch whose run failed or ran past its limit, and
 a watch whose run Spark left when it ended, which the member starts again by
 hand. Switching a schedule on, in the form, by starting a watch by hand or by
 confirming it after `efp schedule resume`, clears both; a schedule saved
-before 0.63.0 loads as not ended. In the conversation a schedule that is on
+before 0.63.0 loads as not ended, except a schedule for once that is off,
+ran and whose time has passed, which is marked `once` as the list is read. In the conversation a schedule that is on
 keeps its line, a paused one reads *Paused* with **Resume**, which switches
 it on as the toggle in Scheduled does, and one that ended leaves the end of
 the conversation: it is a quiet row among the messages at the time it ended
@@ -97,8 +98,12 @@ or more come one after another: *Checked 5 times, latest 12/9, 14:49, still
 waiting*, which opens to each run and its reply. A check that said it is
 over, one with no mark (news), the member's message, another schedule's run
 and the row of a schedule that ended break a fold, and the latest check of
-a watch still going stays shown. The *Follow-up ended* row comes after the
-last run. All of this is the page's (`frontend/src/scheduleNotes.ts`).
+a watch still going stays shown. The reply to a run is drawn without the
+`[DONE]` or `[WAITING]` mark at the start or end of its first and last
+lines; what is stored and what the model reads keep it. A conversation in
+its own window does not load the schedules (that process does not run them):
+it shows no notes, and never folds a watch's latest check. The *Follow-up
+ended* row comes after the last run. All of this is the page's (`frontend/src/scheduleNotes.ts`).
 
 ## A schedule's settings
 

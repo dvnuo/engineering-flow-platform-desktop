@@ -29,7 +29,7 @@ import { stateLabel } from '../agents/Sidebar';
 import { shownName, whoIs } from '../../names';
 import { DiffView, Markdown, Reasoning, TodoCard, ToolRow, useToolLabel, WorkGroup } from './Tools';
 import { ProposalCard, ScheduleEndedRow, ScheduleNote, useProposals } from '../schedules/Proposal';
-import { endNotes, planTurns, type RunEvent } from '../../scheduleNotes';
+import { endNotes, planTurns, withoutMarker, type RunEvent } from '../../scheduleNotes';
 import { ConnectorNote, ConnectorProposalCard, useConnectorProposals } from '../connectors/Proposal';
 import { errandEvent, errandRuns } from '../../errandEvents';
 import { ErrandEventRow, ErrandEventsHead, ScheduleFold, ScheduleRunRow } from './ErrandEvent';
@@ -293,7 +293,8 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   // What the agent waits for is brought into view, from where the view is
   // going: the message held at the top, while one is.
   const proposals = useProposals(agent.name, useStore((s) => s.session));
-  const schedules = useStore((s) => s.schedules.data?.schedules) ?? [];
+  // Not known in a conversation's own window, which does not load them: it shows no notes, and folds no latest run.
+  const schedules = useStore((s) => s.schedules.data?.schedules);
   const changes = useConnectorProposals(agent.name, useStore((s) => s.session));
   useEffect(() => {
     if (!chat.busy) for (const c of changes) if (c.state === 'proposed') cardsShown.add(c.id);
@@ -435,7 +436,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   const runs = errandRuns(turns.map((turn) => ({ event: !!errandEvent(turn.user), replies: turn.replies.length })));
   // A schedule proposed here that ended is a row at the time it ended, among the turns; a scheduled run's message is
   // an event, and a watch's checks that found it still waiting fold into one row.
-  const plan = planTurns(turns, chat.loaded ? proposals : [], schedules.filter((s) => s.agent === agent.name));
+  const plan = planTurns(turns, chat.loaded ? proposals : [], schedules?.filter((s) => s.agent === agent.name));
   const editable = agent.sandbox !== 'missing';
   // A copy from a reply holds its turn and ends before what came next: the
   // next message, shown or undone; none when the turn is the last.
@@ -670,7 +671,9 @@ const TurnView = memo(
           ? <ErrandEventRow message={props.user} event={event} />
           : sched ? <ScheduleRunRow message={props.user} event={sched} /> : <UserMessage message={props.user} editable={props.editable} />)}
         {props.replies.length > 0 && (
-          <Reply user={props.user} replies={props.replies} live={props.live} again={props.again && !event && !sched} forkAt={props.forkAt} />
+          <Reply
+            user={props.user} replies={props.replies} live={props.live} again={props.again && !event && !sched} forkAt={props.forkAt} check={!!sched}
+          />
         )}
       </>
     );
@@ -877,7 +880,7 @@ function duration(t: ReturnType<typeof useT>, seconds: number) {
 }
 
 /** The replies to one message of the user, drawn as one. */
-function Reply(props: { user?: Message; replies: Message[]; live: boolean; again: boolean; forkAt: string | null }) {
+function Reply(props: { user?: Message; replies: Message[]; live: boolean; again: boolean; forkAt: string | null; check?: boolean }) {
   const { user, replies, live, again, forkAt } = props;
   const t = useT();
   const models = useStore((s) => s.models[s.agent]);
@@ -917,7 +920,10 @@ function Reply(props: { user?: Message; replies: Message[]; live: boolean; again
         const lastOne = i === pieces.length - 1;
         switch (piece.kind) {
           case 'text':
-            return <Markdown key={piece.part.id} text={piece.part.text ?? ''} streaming={running && lastOne} />;
+            // A scheduled run's reply is drawn without the watch's [DONE] or [WAITING] mark.
+            return (
+              <Markdown key={piece.part.id} text={props.check ? withoutMarker(piece.part.text ?? '') : piece.part.text ?? ''} streaming={running && lastOne} />
+            );
           case 'file':
             return <FileChip key={piece.part.id} name={piece.part.text ?? ''} />;
           case 'todo':

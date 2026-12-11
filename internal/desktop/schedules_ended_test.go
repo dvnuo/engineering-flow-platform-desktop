@@ -151,3 +151,34 @@ func TestEndedChatSchedulesGoAfterAWeek(t *testing.T) {
 		t.Fatalf("after the hour: %v", ids)
 	}
 }
+
+func TestAOnceScheduleThatRanBeforeLoadsAsEnded(t *testing.T) {
+	a, st := plainApp(t)
+	ran := time.Now().Add(-48 * time.Hour)
+	past := schedule.Rule{Kind: schedule.Once, At: ran.In(schedule.Zone).Format("2006-01-02T15:04")}
+	future := schedule.Rule{Kind: schedule.Once, At: time.Now().Add(48 * time.Hour).In(schedule.Zone).Format("2006-01-02T15:04")}
+	runs := []schedule.Run{{ID: "r", Started: ran, Ended: ran, Outcome: schedule.Done}}
+	for _, s := range []schedule.Schedule{
+		{ID: "ran", Rule: past, Runs: runs},
+		{ID: "never", Rule: past},               // paused before its time came: nothing ran
+		{ID: "ahead", Rule: future, Runs: runs}, // tried by hand, its time still to come
+		{ID: "daily", Rule: schedule.Rule{Kind: schedule.Daily, At: "09:00"}, Runs: runs},
+	} {
+		s.Agent, s.Prompt = "demo", "x"
+		if err := st.PutSchedule(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := map[string]schedule.Schedule{}
+	for _, s := range a.ListSchedules().Schedules {
+		got[s.ID] = s.Schedule
+	}
+	if s := got["ran"]; s.EndedWhy != schedule.EndedOnce || !s.Ended.Equal(ran) {
+		t.Fatalf("ran: ended %q at %v", s.EndedWhy, s.Ended)
+	}
+	for _, id := range []string{"never", "ahead", "daily"} {
+		if s := got[id]; s.EndedWhy != "" {
+			t.Fatalf("%s: ended %q", id, s.EndedWhy)
+		}
+	}
+}

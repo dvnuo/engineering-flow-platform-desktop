@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { en } from '../../frontend/src/i18n/en.ts';
 import { hans } from '../../frontend/src/i18n/zh-Hans.ts';
 import { hant } from '../../frontend/src/i18n/zh-Hant-HK.ts';
-import { endedKey, endNotes, placeEnded, planTurns, runEvents, shownAs, verdict } from '../../frontend/src/scheduleNotes.ts';
+import { endedKey, endNotes, placeEnded, planTurns, runEvents, shownAs, verdict, withoutMarker } from '../../frontend/src/scheduleNotes.ts';
 
 const at = (hhmm) => Date.parse(`2026-12-10T${hhmm}:00+08:00`);
 const sch = (id, more) => ({ id, name: id, on: false, proposed: false, ...more });
@@ -98,6 +98,8 @@ test('the latest check of a watch still going stays shown; one ended row closes 
   const turns = [run(waiting, true), run(waiting), run(waiting)];
   const on = sch('sch_490', { on: true, runs: [{ outcome: 'running' }] });
   assert.deepEqual(shape(planTurns(turns, [], [on]).items), [[0, 1], 2]);
+  // Not known (a conversation's own window): the latest stays shown.
+  assert.deepEqual(shape(planTurns(turns, [], undefined).items), [[0, 1], 2]);
   // Over (or gone), the last one folds too.
   assert.deepEqual(shape(planTurns(turns, [], []).items), [[0, 1, 2]]);
   // An ended row between two checks parts them.
@@ -139,4 +141,19 @@ test('a fold is broken by the member\'s own message between the checks', () => {
   clock = at('09:00');
   const turns = [run(waiting, true), run(waiting), turn('Any news?', 'Not yet.'), run(waiting), run(waiting)];
   assert.deepEqual(shape(planTurns(turns, [], []).items), [[0, 1], 2, [3, 4]]);
+});
+
+test('a check\'s reply is shown without its mark, and the stored text keeps it', () => {
+  const stored = 'Build #490 passed: 1,212 tests.\n\n[DONE] Build #490 passed.';
+  assert.equal(withoutMarker(stored), 'Build #490 passed: 1,212 tests.\n\nBuild #490 passed.');
+  assert.equal(stored, 'Build #490 passed: 1,212 tests.\n\n[DONE] Build #490 passed.');
+  assert.equal(verdict(stored), 'done', 'what is stored still reads as done');
+  assert.equal(withoutMarker('[WAITING] Still building.'), 'Still building.');
+  assert.equal(withoutMarker('**[WAITING]** Still building.'), 'Still building.');
+  assert.equal(withoutMarker('**[waiting] Still building.**'), '**Still building.**');
+  assert.equal(withoutMarker('`[DONE]`: it passed'), 'it passed');
+  assert.equal(withoutMarker('It is still compiling. [WAITING]'), 'It is still compiling.');
+  assert.equal(withoutMarker('Still going.\n\n[WAITING]'), 'Still going.');
+  // A mark within the reply, not at a start or end, stays.
+  assert.equal(withoutMarker('Line one.\nThe [DONE] list.\nLast line.'), 'Line one.\nThe [DONE] list.\nLast line.');
 });

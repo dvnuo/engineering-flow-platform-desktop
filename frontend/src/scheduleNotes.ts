@@ -141,14 +141,18 @@ const going = (s: ScheduleView) => !s.endedWhy && (s.on || s.runs[0]?.outcome ==
  * folded when two or more come one after another. A run that said it is
  * over, one with news, the member's message, another schedule's run or an
  * ended row breaks a fold, and the latest run of a schedule still going
- * (schedules: the assistant's) stays shown.
+ * (schedules: the assistant's) stays shown. With the schedules not known
+ * (undefined: a conversation in its own window, which does not load them),
+ * the latest run of every schedule stays shown.
  */
-export function planTurns(turns: TurnLike[], proposals: ScheduleView[], schedules: ScheduleView[]): { items: Item[]; events: (RunEvent | undefined)[] } {
+export function planTurns(
+  turns: TurnLike[], proposals: ScheduleView[], schedules: ScheduleView[] | undefined,
+): { items: Item[]; events: (RunEvent | undefined)[] } {
   const events = runEvents(turns.map((t) => t.user));
   const slots = placeEnded(proposals, turns.map((t) => (t.user ?? t.replies[0])?.created ?? 0));
   const lastOf = new Map<string, number>();
   events.forEach((e, i) => e && lastOf.set(e.key, i));
-  const goes = (key: string) => schedules.some((s) => (s.id === key || `name:${s.name}` === key) && going(s));
+  const goes = (key: string) => !schedules || schedules.some((s) => (s.id === key || `name:${s.name}` === key) && going(s));
   const said = (t: TurnLike) => t.replies.flatMap((m) => m.parts).filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n');
   const foldable = turns.map((t, i) => {
     const e = events[i];
@@ -170,4 +174,27 @@ export function planTurns(turns: TurnLike[], proposals: ScheduleView[], schedule
   }
   for (const s of slots[turns.length]) items.push({ kind: 'ended', schedule: s });
   return { items, events };
+}
+
+const lead = /^(\s*(?:>\s*)?)([*_`]*)\[(?:DONE|WAITING)\]([*_`]*)[ \t]*[:：-]?[ \t]*/i;
+const tail = /[ \t]*([*_`]*)\[(?:DONE|WAITING)\]([*_`]*)\s*$/i;
+
+/**
+ * A reply of a watch's check as the conversation shows it: the [DONE] or
+ * [WAITING] mark at the start or end of its first and last lines left out.
+ * Only what is drawn changes: the stored text, and what the model reads,
+ * keep the mark.
+ */
+export function withoutMarker(text: string): string {
+  const lines = text.split('\n');
+  const shown = (i: number) => {
+    lines[i] = lines[i]
+      .replace(lead, (_, quote: string, open: string, close: string) => quote + (open === close ? '' : open))
+      .replace(tail, (_, open: string, close: string) => (open === close ? '' : close));
+  };
+  const filled = lines.flatMap((line, i) => (line.trim() ? [i] : []));
+  if (!filled.length) return text;
+  shown(filled[0]);
+  if (filled[filled.length - 1] !== filled[0]) shown(filled[filled.length - 1]);
+  return lines.filter((line, i) => line.trim() || !filled.includes(i)).join('\n').replace(/\n+$/, '');
 }
