@@ -22,7 +22,7 @@ func TestTwoNoteChangesAtOnceBothReachTheFile(t *testing.T) {
 	if _, err := a.SetMainAssistant("lead", ""); err != nil {
 		t.Fatal(err)
 	}
-	connected(t, a, "lead")
+	membersTurn(t, a) // the shell's changes are asked for in a turn of the member's
 	tools := filepath.Join(lead, chat.FolderName, hosttools.ToolsFile)
 	has := func(words string) bool {
 		data, err := os.ReadFile(tools)
