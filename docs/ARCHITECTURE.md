@@ -207,7 +207,7 @@ records and sends nothing.
 | `internal/lorica` | running `lor`: list, create, start, stop, remove, exec |
 | `internal/opencode` | OpenCode's HTTP API and event stream, over a `lor exec` runner |
 | `internal/chat` | one hub per agent: connect, sessions, messages, permissions, questions, the agent's instructions and skills, recovery |
-| `internal/kit` | copies instructions and skills from a folder into the project folder, as OpenCode reads them |
+| `internal/kit` | copies instructions and skills from a folder into the project folder, as OpenCode reads them; a guide of the instructions becomes a skill |
 | `internal/store` | settings, the agent list (with each agent's source of instructions and skills) and cached transcripts |
 | `internal/hosttools` | what a sign-in to the Portal brings: the sign-in as this computer keeps it, tools on this PC (downloads, the sandbox's `efp` script, the runner, the call log), and the instructions and skills of assistant types |
 | `internal/portalapi` | the calls to the Portal's desktop side, with what their answers and errors mean: signing in, the member's profile, shared conversations, connector forms, Spark apps and publishing them, assistant types' files and usage; `hosttools` holds the sign-in and hands out a client for it |
