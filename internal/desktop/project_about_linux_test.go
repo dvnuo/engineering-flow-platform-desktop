@@ -38,7 +38,7 @@ func TestAREADMEThatALinkTakesThePlaceOfIsNotReadThrough(t *testing.T) {
 	}()
 	quoted := 0
 	for range 2000 {
-		switch about := projectAbout(hand); about {
+		switch about := a.projectAbout(hand); about {
 		case "Billing: Invoices.":
 			quoted++
 		case "":

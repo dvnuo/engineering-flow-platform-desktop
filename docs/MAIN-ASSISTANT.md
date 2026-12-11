@@ -64,8 +64,14 @@ member reaches by a link. Inside a folder that is copied, links, junctions
 and pipes are left out. A pipe named itself is neither copied nor waited at.
 A file that is there and does not open (nobody may read it, or another
 program holds it) is said to be so, with the system's reason, and is not
-called missing. What the member attaches themselves still goes where their
-`uploads` folder leads.
+called missing. A project folder that lies in another assistant's, as
+Spark's list writes the two, is opened through that one, so a link its
+sandbox puts in place of the whole inner folder does not lead out of the
+outer one; a project folder no other one holds is opened through whatever
+link the member reaches it by. A folder is not sent into a folder it holds,
+however the two are reached, and a project folder that does not open, or
+that leads out of the one that holds it, is said to be so. What the member
+attaches themselves still goes where their `uploads` folder leads.
 
 `efp assistant`, `efp memory`, `efp recall` and `efp connector` are off
 while another assistant's project folder is the main assistant's, holds it,

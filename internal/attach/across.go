@@ -16,9 +16,14 @@ import (
 // may be given one while the copy runs. Each project folder is therefore
 // opened as a root (os.Root): the system resolves every name below it, and a
 // path that would leave the folder is an error at whatever moment the link
-// was put there. Nothing is read from outside the one folder and nothing is
-// written outside the other, and no check that came before has to hold for
-// that.
+// was put there, and no check that came before has to hold for that.
+//
+// A project folder can lie in another assistant's, whose sandbox can then put
+// a link in its place. Such a folder is opened through the one that holds it
+// (Project): a link that leads out of that one is refused too. So nothing is
+// read from outside the outermost project folder on the one side, and nothing
+// is written outside it on the other. A project folder that no other one
+// holds is opened through whatever link the member reaches it by.
 
 // What Across refuses, for its caller to put in its own words.
 var (
@@ -39,27 +44,110 @@ type NotOpened struct{ Err error }
 func (e *NotOpened) Error() string { return "could not be opened: " + e.Err.Error() }
 func (e *NotOpened) Unwrap() error { return e.Err }
 
+// ErrLeadsOut: a project folder that lies in another one leads out of it: its
+// sandbox put a link or a junction in its place, or on the way to it.
+var ErrLeadsOut = errors.New("leads out of the project folder that holds it, and Spark does not follow it")
+
+// ProjectNotOpened is a project folder itself that did not open, the one the
+// copy is from or the one it goes into (From). Err is ErrLeadsOut, or the
+// system's reason, with no path of this computer.
+type ProjectNotOpened struct {
+	From bool
+	Err  error
+}
+
+// Of says it of the project folder of whose, as "hand's" or "your".
+func (e *ProjectNotOpened) Of(whose string) string {
+	if errors.Is(e.Err, ErrLeadsOut) {
+		return whose + " project folder " + e.Err.Error()
+	}
+	return whose + " project folder could not be opened: " + e.Err.Error()
+}
+
+func (e *ProjectNotOpened) Error() string { return e.Of("the") }
+func (e *ProjectNotOpened) Unwrap() error { return e.Err }
+
+// escapes reports whether err is a root's refusal of a path that leaves it.
+// Go has no name for it, only these words.
+func escapes(err error) bool {
+	var pathErr *fs.PathError
+	return errors.As(err, &pathErr) && pathErr.Err.Error() == "path escapes from parent"
+}
+
 // notOpened says why what is at rel in a project folder did not open: it is
 // not there or the way to it leads out of the folder (ErrNotThere), or it is
 // there and the system did not open it (NotOpened, with the system's reason
 // and no path of this computer).
 func notOpened(rel string, err error) error {
 	var pathErr *fs.PathError
-	// The words a root gives a path that leaves it; Go has no name for them.
-	if errors.Is(err, fs.ErrNotExist) || !errors.As(err, &pathErr) || pathErr.Err.Error() == "path escapes from parent" {
+	if errors.Is(err, fs.ErrNotExist) || !errors.As(err, &pathErr) || escapes(err) {
 		return fmt.Errorf("%s %w", rel, ErrNotThere)
 	}
 	return fmt.Errorf("%s %w", rel, &NotOpened{Err: pathErr.Err})
+}
+
+// projectNotOpened says why a project folder did not open as a root.
+func projectNotOpened(from bool, err error) error {
+	var pathErr *fs.PathError
+	switch {
+	case escapes(err):
+		err = ErrLeadsOut
+	case errors.As(err, &pathErr):
+		err = pathErr.Err
+	}
+	return &ProjectNotOpened{From: from, Err: err}
+}
+
+// Project is a project folder as it is opened: Rel below Outer. One that lies
+// in another assistant's project folder, as Spark's list writes the two, has
+// that one for Outer, so that what its sandbox puts in its place cannot lead
+// out of it. Any other is its own Outer, with Rel ".".
+type Project struct{ Outer, Rel string }
+
+// ProjectAt is the project folder at path, opened as it is.
+func ProjectAt(path string) Project { return Project{Outer: filepath.Clean(path), Rel: "."} }
+
+// Path is the project folder as Spark's list writes it.
+func (p Project) Path() string { return filepath.Join(p.Outer, p.Rel) }
+
+// open opens the project folder as a root: Outer, then the folder below it,
+// which a link on the way does not take out of Outer.
+func (p Project) open() (*os.Root, error) {
+	root, err := os.OpenRoot(p.Outer)
+	if err != nil || p.Rel == "" || p.Rel == "." {
+		return root, err
+	}
+	defer root.Close()
+	return root.OpenRoot(p.below())
+}
+
+// below is Rel with the links and junctions on the way followed, when it
+// stays in Outer so: a root follows no junction on Windows, though it stays
+// in the root. What leads out of Outer is left as it is written, for the
+// root to refuse, and so is what changes after this looked.
+func (p Project) below() string {
+	outer, err := FollowLinks(p.Outer)
+	if err != nil {
+		return p.Rel
+	}
+	inner, err := FollowLinks(p.Path())
+	if err != nil || !within(outer, inner) {
+		return p.Rel
+	}
+	if rel, err := filepath.Rel(outer, inner); err == nil {
+		return rel
+	}
+	return p.Rel
 }
 
 // Open opens the file or folder at rel in a project folder for reading, and
 // says what it is. A link is followed while it stays in the project folder
 // and is an error when it leads out of it. A pipe is not waited for: the
 // caller looks at what it got before it reads.
-func Open(project, rel string) (*os.File, fs.FileInfo, error) {
-	root, err := os.OpenRoot(project)
+func Open(project Project, rel string) (*os.File, fs.FileInfo, error) {
+	root, err := project.open()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, projectNotOpened(true, err)
 	}
 	defer root.Close()
 	return openIn(root, rel)
@@ -83,14 +171,14 @@ func openIn(root *os.Root, rel string) (*os.File, fs.FileInfo, error) {
 // yet, and says whether it was a folder. A folder is copied as Folder copies
 // one. dir is made when it is not there; where it is a link, or anything
 // else than a folder, nothing is copied (ErrNotFolder).
-func Across(from, rel, to, dir string) (name string, folder bool, err error) {
+func Across(from Project, rel string, to Project, dir string) (name string, folder bool, err error) {
 	if rel == "" {
 		return "", false, fmt.Errorf("a path with nothing in it %w", ErrNotThere)
 	}
 	rel = filepath.Clean(rel)
-	src, err := os.OpenRoot(from)
+	src, err := from.open()
 	if err != nil {
-		return "", false, fmt.Errorf("%s %w", rel, ErrNotThere)
+		return "", false, projectNotOpened(true, err)
 	}
 	defer src.Close()
 	in, info, err := openIn(src, rel)
@@ -104,10 +192,15 @@ func Across(from, rel, to, dir string) (name string, folder bool, err error) {
 	defer in.Close()
 	base := filepath.Base(rel)
 	if rel == "." {
-		if filepath.Dir(from) == from {
+		// Under the name of the folder the member reaches it by.
+		whole := from.Path()
+		if real, err := FollowLinks(whole); err == nil {
+			whole = real
+		}
+		if filepath.Dir(whole) == whole {
 			return "", true, errors.New("a whole drive cannot be attached; choose a folder on it")
 		}
-		base = filepath.Base(from)
+		base = filepath.Base(whole)
 	}
 	if !info.IsDir() && !info.Mode().IsRegular() {
 		return "", false, fmt.Errorf("%s %w", rel, ErrNotFile)
@@ -121,8 +214,7 @@ func Across(from, rel, to, dir string) (name string, folder bool, err error) {
 		name, err = write(dst, base, in)
 		return name, false, err
 	}
-	source, err := filepath.EvalSymlinks(filepath.Join(from, rel))
-	if real, err2 := filepath.EvalSymlinks(filepath.Join(to, dir)); err == nil && err2 == nil && within(source, real) {
+	if holds(filepath.Join(from.Path(), rel), filepath.Join(to.Path(), dir)) {
 		return "", true, fmt.Errorf("%s holds the project folder, so it cannot be copied into it", base)
 	}
 	name, err = copyFolder(dst, base,
@@ -139,6 +231,21 @@ func Across(from, rel, to, dir string) (name string, folder bool, err error) {
 			return f, nil
 		})
 	return name, true, err
+}
+
+// holds reports whether the folder source holds dir, as the two are written
+// or with their links and junctions followed: a copy of it into dir would
+// copy what it copied again.
+func holds(source, dir string) bool {
+	if within(source, dir) {
+		return true
+	}
+	real, err := FollowLinks(source)
+	if err != nil {
+		return false
+	}
+	into, err := FollowLinks(dir)
+	return err == nil && within(real, into)
 }
 
 // walkIn is walk below a root. Each folder is opened below the root and read
@@ -204,13 +311,13 @@ func (t into) RemoveAll(name string) error { return t.root.RemoveAll(filepath.Jo
 // is refused wherever it leads, as MakeDir refuses it. One that is put there
 // after this looked is followed by the root while it stays in the project
 // folder, which its sandbox writes anyway, and never out of it.
-func openInto(project, dir string) (into, error) {
+func openInto(project Project, dir string) (into, error) {
 	if !filepath.IsLocal(dir) {
 		return into{}, fmt.Errorf("%s is not inside the project folder", dir)
 	}
-	root, err := os.OpenRoot(project)
+	root, err := project.open()
 	if err != nil {
-		return into{}, err
+		return into{}, projectNotOpened(false, err)
 	}
 	at := ""
 	for _, part := range strings.Split(filepath.Clean(dir), string(filepath.Separator)) {

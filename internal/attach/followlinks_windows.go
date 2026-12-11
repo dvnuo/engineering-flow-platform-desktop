@@ -1,6 +1,6 @@
 //go:build windows
 
-package desktop
+package attach
 
 import (
 	"io/fs"
@@ -11,12 +11,12 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// followLinks is path with every link and junction on the way to it
+// FollowLinks is path with every link and junction on the way to it
 // followed, as the system has it. filepath.EvalSymlinks follows no junction
 // and fails for a path through one, so the system is asked: the file or
 // folder is opened, asking for no access to it, and the system says where
 // what it opened is.
-func followLinks(path string) (string, error) {
+func FollowLinks(path string) (string, error) {
 	long := filepath.Clean(path)
 	switch {
 	case strings.HasPrefix(long, `\\?\`), strings.HasPrefix(long, `\\.\`):
@@ -37,7 +37,7 @@ func followLinks(path string) (string, error) {
 		// folder and no link or junction itself.
 		if info, lerr := os.Lstat(path); lerr == nil && (info.Mode().IsRegular() || info.Mode().IsDir()) {
 			if parent := filepath.Dir(path); parent != path {
-				if real, perr := followLinks(parent); perr == nil {
+				if real, perr := FollowLinks(parent); perr == nil {
 					return filepath.Join(real, filepath.Base(path)), nil
 				}
 			}

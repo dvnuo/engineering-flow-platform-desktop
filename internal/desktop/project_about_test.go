@@ -24,38 +24,60 @@ func TestTheRosterQuotesAREADMEOfTheProjectOnly(t *testing.T) {
 	writeFiles(t, outside, map[string]string{".git-credentials": token + "\n", "docs/README.md": "# Secrets\n\n" + token + "\n"})
 	writeFiles(t, hand, map[string]string{"docs/intro.md": "# Billing\n\nInvoices.\n"})
 	readme := filepath.Join(hand, "README.md")
-	// A README that is a link is a link to a file, which Windows makes only
-	// with a right of its own.
-	if err := os.Symlink(filepath.Join(outside, ".git-credentials"), readme); err != nil {
-		t.Skip("this computer makes no links to a file here:", err)
-	}
-	link := func(target string) {
-		t.Helper()
-		_ = os.Remove(readme)
-		if err := os.Symlink(target, readme); err != nil {
-			t.Fatal(err)
-		}
-	}
 	told := func() (string, string) { return a.roster("lead"), a.mainNote("lead") }
-
-	// Out of the project: by its full path, by a relative one as the sandbox
-	// would write it, and through a folder of the project that is a link.
-	if err := os.Symlink(filepath.Join(outside, "docs"), filepath.Join(hand, "away")); err != nil {
-		t.Fatal(err)
-	}
-	for _, target := range []string{
-		filepath.Join(outside, ".git-credentials"),
-		filepath.Join("..", filepath.Base(outside), ".git-credentials"),
-		filepath.Join("away", "README.md"),
-	} {
-		link(target)
+	quotesNone := func(what string) {
+		t.Helper()
 		list, note := told()
 		if strings.Contains(list, "ghp_") || strings.Contains(list, "README begins") {
-			t.Errorf("efp assistant list quotes a README that leads to %s:\n%s", target, list)
+			t.Errorf("efp assistant list quotes a README that %s:\n%s", what, list)
 		}
 		if strings.Contains(note, "ghp_") || strings.Contains(note, "README begins") {
-			t.Errorf("the note quotes a README that leads to %s:\n%s", target, note)
+			t.Errorf("the note quotes a README that %s:\n%s", what, note)
 		}
+	}
+
+	// A folder of the project that is a link out: a symbolic link, or on
+	// Windows a junction. A README that is one is a folder, and passed over.
+	if !folderLink(t, filepath.Join(outside, "docs"), filepath.Join(hand, "away")) || !folderLink(t, filepath.Join(outside, "docs"), readme) {
+		t.Fatal("this computer makes no links to a folder here")
+	}
+	quotesNone("is a link to a folder out of the project")
+	if err := os.Remove(readme); err != nil {
+		t.Fatal(err)
+	}
+
+	// A README that is a link is a link to a file, which Windows makes only
+	// with a right of its own.
+	if err := os.Symlink(filepath.Join(outside, ".git-credentials"), readme); err == nil {
+		link := func(target string) {
+			t.Helper()
+			_ = os.Remove(readme)
+			if err := os.Symlink(target, readme); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// Out of the project: by its full path, by a relative one as the
+		// sandbox would write it, and through a folder of the project that is
+		// a link.
+		for _, target := range []string{
+			filepath.Join(outside, ".git-credentials"),
+			filepath.Join("..", filepath.Base(outside), ".git-credentials"),
+			filepath.Join("away", "README.md"),
+		} {
+			link(target)
+			quotesNone("leads to " + target)
+		}
+		// A link that stays in the project is read, by either kind of path.
+		for _, target := range []string{filepath.Join("docs", "intro.md"), filepath.Join(hand, "docs", "intro.md")} {
+			link(target)
+			list, note := told()
+			if !strings.Contains(list, "its README begins: Billing: Invoices.") || !strings.Contains(note, "(its README begins “Billing: Invoices.”)") {
+				t.Errorf("a README that leads to %s in the project is not quoted:\n%s\n%s", target, list, note)
+			}
+		}
+		link(filepath.Join(outside, ".git-credentials"))
+	} else {
+		t.Log("this computer makes no links to a file here: the README links are left out:", err)
 	}
 	// Nor is what is written into the main assistant's folder.
 	connected(t, a, "lead")
@@ -63,17 +85,8 @@ func TestTheRosterQuotesAREADMEOfTheProjectOnly(t *testing.T) {
 		t.Errorf("the note in the main assistant's folder (%v):\n%s", err, note)
 	}
 
-	// A link that stays in the project is read, by either kind of path.
-	for _, target := range []string{filepath.Join("docs", "intro.md"), filepath.Join(hand, "docs", "intro.md")} {
-		link(target)
-		list, note := told()
-		if !strings.Contains(list, "its README begins: Billing: Invoices.") || !strings.Contains(note, "(its README begins “Billing: Invoices.”)") {
-			t.Errorf("a README that leads to %s in the project is not quoted:\n%s\n%s", target, list, note)
-		}
-	}
-
 	// A README that is a folder is passed over for the next name.
-	if err := os.Remove(readme); err != nil {
+	if err := os.Remove(readme); err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
 	writeFiles(t, hand, map[string]string{"README.md/x": "x", "README.txt": "Payments.\n"})

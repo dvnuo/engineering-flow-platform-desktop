@@ -76,13 +76,16 @@ func TestTheMainAssistantsCommandsAreOffWhileAnotherFolderHoldsItsOwn(t *testing
 	// Links to folders: symbolic links, or junctions on Windows.
 	alias, elsewhere := filepath.Join(root, "alias"), filepath.Join(root, "elsewhere")
 	inner, host := filepath.Join(root, "inner"), filepath.Join(root, "host")
+	away, swapped := filepath.Join(root, "away"), filepath.Join(team, "main")
 	writeFiles(t, elsewhere, map[string]string{"todo.md": "x"})
+	writeFiles(t, away, map[string]string{chat.FolderName + "/host/x": "x"})
 	writeFiles(t, team, map[string]string{"shared/x": "x"})
 	writeFiles(t, notes, map[string]string{chat.FolderName + "/host/x": "x"})
 	links := folderLink(t, team, alias) &&
 		folderLink(t, filepath.Join(team, "shared"), filepath.Join(elsewhere, chat.FolderName)) &&
 		folderLink(t, notes, inner) &&
-		folderLink(t, filepath.Join(notes, chat.FolderName, "host"), host)
+		folderLink(t, filepath.Join(notes, chat.FolderName, "host"), host) &&
+		folderLink(t, away, swapped)
 	if !links {
 		t.Log("this computer makes no links here")
 	}
@@ -107,6 +110,11 @@ func TestTheMainAssistantsCommandsAreOffWhileAnotherFolderHoldsItsOwn(t *testing
 			setup{filepath.Join(inner, "deeper"), team, "holds yours"},
 			// The other's by a link into the main one's .spark folder.
 			setup{notes, host, "lies in your .spark folder"},
+			// The other's sandbox put a link to a folder out of its own in place
+			// of the main one's, which Spark's list has inside the other's: what
+			// the link leads to is not what the other's sandbox writes, but the
+			// link is.
+			setup{swapped, team, "holds yours"},
 		)
 	}
 	for _, s := range off {
@@ -115,22 +123,23 @@ func TestTheMainAssistantsCommandsAreOffWhileAnotherFolderHoldsItsOwn(t *testing
 		for name, got := range runMainOnly(t, a, "lead") {
 			if got.code == 0 || !strings.Contains(got.errs, "off while the project folder of the assistant \"hand\"") ||
 				!strings.Contains(got.errs, s.how+": that assistant could run this command as you") ||
-				!strings.Contains(got.errs, "removing \"hand\" in Spark's Assistants view") {
+				!strings.Contains(got.errs, "removing “hand” in Spark's Assistants view") {
 				t.Errorf("efp %s with the main assistant over %s and hand over %s: exit %d, %q", name, s.lead, s.hand, got.code, got.errs)
 			}
 		}
 	}
 
 	// The Assistants view shows the other assistant by its display name, so
-	// that is the one to remove it by; the model is told both.
+	// that is the one to remove it by; the model is told both, each quoted as
+	// a display name is quoted to a model (modelQuote).
 	place("lead", notes)
 	place("hand", team)
-	if _, _, err := a.data().UpdateAgent("hand", func(x *store.Agent) { x.Title = "Billing desk" }); err != nil {
+	if _, _, err := a.data().UpdateAgent("hand", func(x *store.Agent) { x.Title = "Billing “desk”" }); err != nil {
 		t.Fatal(err)
 	}
 	for name, got := range runMainOnly(t, a, "lead") {
-		if got.code == 0 || !strings.Contains(got.errs, "the assistant \"hand\" (the member calls it “Billing desk”) ("+team+") holds yours") ||
-			!strings.Contains(got.errs, "removing \"Billing desk\" in Spark's Assistants view") {
+		if got.code == 0 || !strings.Contains(got.errs, "the assistant \"hand\" (the member calls it “Billing 'desk'”) ("+team+") holds yours") ||
+			!strings.Contains(got.errs, "removing “Billing 'desk'” in Spark's Assistants view") {
 			t.Errorf("efp %s with hand called Billing desk: exit %d, %q", name, got.code, got.errs)
 		}
 	}

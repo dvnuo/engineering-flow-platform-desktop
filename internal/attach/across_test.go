@@ -39,16 +39,16 @@ func TestAcrossCopiesAFileAndAFolder(t *testing.T) {
 		"tree/.git/HEAD": "x", "tree/node_modules/m.js": "x",
 	})
 	for _, want := range []string{"notes.txt", "notes-2.txt"} {
-		if name, folder, err := Across(from, "notes.txt", to, "uploads"); err != nil || folder || name != want {
+		if name, folder, err := Across(ProjectAt(from), "notes.txt", ProjectAt(to), "uploads"); err != nil || folder || name != want {
 			t.Fatalf("the file came as %q, %v, %v, not %q", name, folder, err, want)
 		}
 	}
 	for _, want := range []string{"tree", "tree-2"} {
-		if name, folder, err := Across(from, "tree", to, "uploads"); err != nil || !folder || name != want {
+		if name, folder, err := Across(ProjectAt(from), "tree", ProjectAt(to), "uploads"); err != nil || !folder || name != want {
 			t.Fatalf("the folder came as %q, %v, %v, not %q", name, folder, err, want)
 		}
 	}
-	if name, folder, err := Across(from, filepath.Join("tree", "sub"), to, "uploads"); err != nil || !folder || name != "sub" {
+	if name, folder, err := Across(ProjectAt(from), filepath.Join("tree", "sub"), ProjectAt(to), "uploads"); err != nil || !folder || name != "sub" {
 		t.Fatalf("a folder below came as %q, %v, %v", name, folder, err)
 	}
 	want := []string{"notes-2.txt", "notes.txt", "sub/", "sub/b.txt",
@@ -57,18 +57,18 @@ func TestAcrossCopiesAFileAndAFolder(t *testing.T) {
 		t.Fatalf("copied %v", have)
 	}
 	// The whole project folder goes under its own name.
-	name, folder, err := Across(from, ".", to, "uploads")
+	name, folder, err := Across(ProjectAt(from), ".", ProjectAt(to), "uploads")
 	if err != nil || !folder || name != filepath.Base(from) {
 		t.Fatalf("the whole folder came as %q, %v, %v", name, folder, err)
 	}
 	// A folder that holds the folder it is to go into is not copied into itself.
 	writeFiles(t, from, map[string]string{"inner/x.txt": "x"})
-	if _, _, err := Across(from, ".", filepath.Join(from, "inner"), "uploads"); err == nil || !strings.Contains(err.Error(), "holds the project folder") {
+	if _, _, err := Across(ProjectAt(from), ".", ProjectAt(filepath.Join(from, "inner")), "uploads"); err == nil || !strings.Contains(err.Error(), "holds the project folder") {
 		t.Fatalf("a folder was copied into itself: %v", err)
 	}
 	// What is not there, and what a path leads out to, is not copied.
 	for _, rel := range []string{"gone.txt", "..", filepath.Join("..", filepath.Base(to)), to, ""} {
-		if name, _, err := Across(from, rel, to, "uploads"); !errors.Is(err, ErrNotThere) {
+		if name, _, err := Across(ProjectAt(from), rel, ProjectAt(to), "uploads"); !errors.Is(err, ErrNotThere) {
 			t.Errorf("%q came as %q, %v", rel, name, err)
 		}
 	}
@@ -77,7 +77,7 @@ func TestAcrossCopiesAFileAndAFolder(t *testing.T) {
 	t.Cleanup(func() { maxFolderItems = items })
 	maxFolderItems = 2
 	before := tree(t, to)
-	if _, _, err := Across(from, "tree", to, "uploads"); err == nil || !strings.Contains(err.Error(), "more than 2 files and folders") {
+	if _, _, err := Across(ProjectAt(from), "tree", ProjectAt(to), "uploads"); err == nil || !strings.Contains(err.Error(), "more than 2 files and folders") {
 		t.Fatalf("a folder over the limit: %v", err)
 	}
 	if after := tree(t, to); !reflect.DeepEqual(after, before) {
@@ -100,11 +100,11 @@ func TestAcrossWritesIntoAFolderOfTheProjectOnly(t *testing.T) {
 		}
 		made++
 		for _, rel := range []string{"evil.desktop", "tree"} {
-			if name, _, err := Across(from, rel, to, "uploads"); !errors.Is(err, ErrNotFolder) {
+			if name, _, err := Across(ProjectAt(from), rel, ProjectAt(to), "uploads"); !errors.Is(err, ErrNotFolder) {
 				t.Errorf("%s went through a link to %s as %q, %v", rel, target, name, err)
 			}
 			// A link further up is no better.
-			if name, _, err := Across(from, rel, to, filepath.Join("uploads", "deeper")); !errors.Is(err, ErrNotFolder) {
+			if name, _, err := Across(ProjectAt(from), rel, ProjectAt(to), filepath.Join("uploads", "deeper")); !errors.Is(err, ErrNotFolder) {
 				t.Errorf("%s went below a link to %s as %q, %v", rel, target, name, err)
 			}
 		}
@@ -112,7 +112,7 @@ func TestAcrossWritesIntoAFolderOfTheProjectOnly(t *testing.T) {
 	if made == 0 {
 		t.Log("this computer makes no links here")
 	}
-	if name, _, err := Across(from, "tree", to, "a-file"); !errors.Is(err, ErrNotFolder) {
+	if name, _, err := Across(ProjectAt(from), "tree", ProjectAt(to), "a-file"); !errors.Is(err, ErrNotFolder) {
 		t.Errorf("copied into a file as %q, %v", name, err)
 	}
 	if have := tree(t, outside); len(have) != 0 {
@@ -122,7 +122,7 @@ func TestAcrossWritesIntoAFolderOfTheProjectOnly(t *testing.T) {
 		t.Fatalf("written through a link inside the project folder: %v", have)
 	}
 	for _, dir := range []string{"..", filepath.Join("..", "x"), outside, ""} {
-		if name, _, err := Across(from, "evil.desktop", to, dir); err == nil {
+		if name, _, err := Across(ProjectAt(from), "evil.desktop", ProjectAt(to), dir); err == nil {
 			t.Errorf("copied into %q as %q", dir, name)
 		}
 	}
@@ -134,41 +134,69 @@ func TestAcrossReadsInTheProjectFolderOnly(t *testing.T) {
 	from, to, outside := t.TempDir(), t.TempDir(), t.TempDir()
 	writeFiles(t, outside, map[string]string{"secret.txt": "s", "dir/secret.txt": "s"})
 	writeFiles(t, from, map[string]string{"docs/intro.md": "i"})
-	if os.Symlink(filepath.Join(outside, "secret.txt"), filepath.Join(from, "out.txt")) != nil {
-		t.Skip("this computer makes no links here")
+	// Links to folders: symbolic links, or junctions on Windows, so that the
+	// root's refusal of a junction out is seen there too.
+	indir := filepath.Join(from, "indir")
+	symlinked := os.Symlink(filepath.Join(from, "docs"), indir) == nil
+	if !linkTo(t, filepath.Join(outside, "dir"), filepath.Join(from, "away")) || !symlinked && !linkTo(t, filepath.Join(from, "docs"), indir) {
+		t.Fatal("this computer makes no links to a folder here")
 	}
-	for name, target := range map[string]string{
-		"up.txt": filepath.Join("..", filepath.Base(outside), "secret.txt"), "away": filepath.Join(outside, "dir"),
-		"in.md": filepath.Join("docs", "intro.md"), "indir": "docs",
-	} {
-		if err := os.Symlink(target, filepath.Join(from, name)); err != nil {
-			t.Fatal(err)
+	out := []string{"away", filepath.Join("away", "secret.txt")}
+	var want []string
+	// Links to files, which Windows makes only with a right of its own.
+	fileLinks := os.Symlink(filepath.Join(outside, "secret.txt"), filepath.Join(from, "out.txt")) == nil
+	if fileLinks {
+		for name, target := range map[string]string{
+			"up.txt": filepath.Join("..", filepath.Base(outside), "secret.txt"), "in.md": filepath.Join("docs", "intro.md"),
+		} {
+			if err := os.Symlink(target, filepath.Join(from, name)); err != nil {
+				t.Fatal(err)
+			}
 		}
+		out, want = append(out, "out.txt", "up.txt"), []string{"in.md"}
+	} else {
+		t.Log("this computer makes no links to a file here: those are left out")
 	}
-	for _, rel := range []string{"out.txt", "up.txt", "away", filepath.Join("away", "secret.txt")} {
-		if name, _, err := Across(from, rel, to, "uploads"); !errors.Is(err, ErrNotThere) {
+	for _, rel := range out {
+		if name, _, err := Across(ProjectAt(from), rel, ProjectAt(to), "uploads"); !errors.Is(err, ErrNotThere) {
 			t.Errorf("%s was read through a link out of the project folder: %q, %v", rel, name, err)
 		}
-		if f, _, err := Open(from, rel); err == nil {
+		if f, _, err := Open(ProjectAt(from), rel); err == nil {
 			f.Close()
 			t.Errorf("%s was opened through a link out of the project folder", rel)
 		}
 	}
-	if name, folder, err := Across(from, "in.md", to, "uploads"); err != nil || folder || name != "in.md" {
-		t.Errorf("a link that stays in the project folder: %q, %v, %v", name, folder, err)
-	}
-	if name, folder, err := Across(from, filepath.Join("indir", "intro.md"), to, "uploads"); err != nil || folder || name != "intro.md" {
+	// A path through a link that stays in the project folder: a symbolic link
+	// is followed below the root. A junction is not, as a root follows none on
+	// Windows: the caller has followed it first (realInside in
+	// internal/desktop), and one that is put in the way after is refused.
+	name, folder, err := Across(ProjectAt(from), filepath.Join("indir", "intro.md"), ProjectAt(to), "uploads")
+	switch {
+	case symlinked && (err != nil || folder || name != "intro.md"):
 		t.Errorf("a path through a link that stays in the project folder: %q, %v, %v", name, folder, err)
+	case !symlinked && !errors.Is(err, ErrNotThere):
+		t.Errorf("a path through a junction that stays in the project folder: %q, %v, %v", name, folder, err)
+	case symlinked:
+		want = append(want, "intro.md")
 	}
-	f, info, err := Open(from, "in.md")
-	if err != nil || !info.Mode().IsRegular() {
-		t.Fatalf("a link that stays in the project folder opens as %v, %v", info, err)
+	if fileLinks {
+		if name, folder, err := Across(ProjectAt(from), "in.md", ProjectAt(to), "uploads"); err != nil || folder || name != "in.md" {
+			t.Errorf("a link that stays in the project folder: %q, %v, %v", name, folder, err)
+		}
+		f, info, err := Open(ProjectAt(from), "in.md")
+		if err != nil || !info.Mode().IsRegular() {
+			t.Fatalf("a link that stays in the project folder opens as %v, %v", info, err)
+		}
+		if data, _ := io.ReadAll(f); string(data) != "i" {
+			t.Errorf("it reads %q", data)
+		}
+		f.Close()
 	}
-	if data, _ := io.ReadAll(f); string(data) != "i" {
-		t.Errorf("it reads %q", data)
+	var have []string
+	if _, err := os.Stat(filepath.Join(to, "uploads")); err == nil {
+		have = tree(t, filepath.Join(to, "uploads"))
 	}
-	f.Close()
-	if have := tree(t, filepath.Join(to, "uploads")); !reflect.DeepEqual(have, []string{"in.md", "intro.md"}) {
+	if strings.Join(have, ",") != strings.Join(want, ",") {
 		t.Fatalf("copied %v", have)
 	}
 }
@@ -197,7 +225,7 @@ func TestALinkPutInTheWayAfterTheLook(t *testing.T) {
 	}
 
 	// Where it writes: the folder was a folder when Spark looked.
-	dst, err := openInto(to, "uploads")
+	dst, err := openInto(ProjectAt(to), "uploads")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +268,7 @@ func TestALinkPutInTheWayAfterTheLook(t *testing.T) {
 		f.Close()
 		t.Error("a file behind the link was opened")
 	}
-	if name, _, err := Across(from, "tree", t.TempDir(), "uploads"); err != nil || name != "tree" {
+	if name, _, err := Across(ProjectAt(from), "tree", ProjectAt(t.TempDir()), "uploads"); err != nil || name != "tree" {
 		t.Fatalf("the folder with a link in it: %q, %v", name, err)
 	}
 }

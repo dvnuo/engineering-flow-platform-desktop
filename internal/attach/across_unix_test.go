@@ -32,25 +32,25 @@ func TestAPipeIsNotWaitedAt(t *testing.T) {
 	// A socket does not open at all, and is no file either.
 	if l, err := net.Listen("unix", filepath.Join(from, "sock")); err == nil {
 		defer l.Close()
-		if name, _, err := Across(from, "sock", to, "uploads"); !errors.Is(err, ErrNotFile) {
+		if name, _, err := Across(ProjectAt(from), "sock", ProjectAt(to), "uploads"); !errors.Is(err, ErrNotFile) {
 			t.Errorf("a socket was copied as %q, %v", name, err)
 		}
 	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		if f, info, err := Open(from, "pipe"); err != nil || info.Mode().IsRegular() {
+		if f, info, err := Open(ProjectAt(from), "pipe"); err != nil || info.Mode().IsRegular() {
 			t.Errorf("a pipe opens as %v, %v", info, err)
 		} else {
 			f.Close()
 		}
-		if name, _, err := Across(from, "pipe", to, "uploads"); !errors.Is(err, ErrNotFile) {
+		if name, _, err := Across(ProjectAt(from), "pipe", ProjectAt(to), "uploads"); !errors.Is(err, ErrNotFile) {
 			t.Errorf("a pipe was copied as %q, %v", name, err)
 		}
-		if name, _, err := Across(from, "tree", to, "uploads"); err != nil || name != "tree" {
+		if name, _, err := Across(ProjectAt(from), "tree", ProjectAt(to), "uploads"); err != nil || name != "tree" {
 			t.Errorf("a folder with a pipe in it: %q, %v", name, err)
 		}
-		if name, _, err := Across(from, "tree", to, "piped"); !errors.Is(err, ErrNotFolder) {
+		if name, _, err := Across(ProjectAt(from), "tree", ProjectAt(to), "piped"); !errors.Is(err, ErrNotFolder) {
 			t.Errorf("copied into a pipe as %q, %v", name, err)
 		}
 	}()

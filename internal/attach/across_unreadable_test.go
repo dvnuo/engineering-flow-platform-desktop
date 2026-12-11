@@ -31,7 +31,7 @@ func TestAFileThatDoesNotOpenIsNotSaidToBeMissing(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = os.Chmod(locked, 0o644) })
 	}
-	_, _, err := Across(from, "locked.txt", to, "uploads")
+	_, _, err := Across(ProjectAt(from), "locked.txt", ProjectAt(to), "uploads")
 	var notOpened *NotOpened
 	if errors.Is(err, ErrNotThere) || !errors.As(err, &notOpened) || !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("a file nobody may read: %v", err)
@@ -39,7 +39,7 @@ func TestAFileThatDoesNotOpenIsNotSaidToBeMissing(t *testing.T) {
 	if msg := err.Error(); !strings.HasPrefix(msg, "locked.txt could not be opened: ") || strings.Contains(msg, from) {
 		t.Errorf("it says %q", msg)
 	}
-	if _, _, err := Across(from, "gone.txt", to, "uploads"); !errors.Is(err, ErrNotThere) || errors.As(err, &notOpened) {
+	if _, _, err := Across(ProjectAt(from), "gone.txt", ProjectAt(to), "uploads"); !errors.Is(err, ErrNotThere) || errors.As(err, &notOpened) {
 		t.Errorf("a file that is not there: %v", err)
 	}
 }

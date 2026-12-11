@@ -72,12 +72,7 @@ func (a *App) AttachPaths(agent string, paths []string) ([]Attachment, error) {
 			slash = "/"
 		}
 		if within(info.Workspace, path) {
-			rel, _ := filepath.Rel(info.Workspace, path)
-			inside := "/workspace"
-			if rel != "." {
-				inside += "/" + filepath.ToSlash(rel)
-			}
-			out = append(out, Attachment{Name: filepath.Base(path), Path: inside + slash})
+			out = append(out, inWorkspace(info.Workspace, path, st.IsDir()))
 			continue
 		}
 		var name string
@@ -92,6 +87,20 @@ func (a *App) AttachPaths(agent string, paths []string) ([]Attachment, error) {
 		out = append(out, Attachment{Name: name, Path: "/workspace/uploads/" + name + slash})
 	}
 	return out, nil
+}
+
+// inWorkspace names path, which lies in the project folder workspace, as the
+// sandbox sees it: below /workspace, with a slash after a folder.
+func inWorkspace(workspace, path string, dir bool) Attachment {
+	rel, _ := filepath.Rel(workspace, path)
+	inside := "/workspace"
+	if rel != "." {
+		inside += "/" + filepath.ToSlash(rel)
+	}
+	if dir {
+		inside += "/"
+	}
+	return Attachment{Name: filepath.Base(path), Path: inside}
 }
 
 // missingFile names the first attached file that is no longer in the

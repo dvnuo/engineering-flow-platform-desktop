@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -320,7 +321,7 @@ func (a *App) roster(main string) string {
 		}
 		fmt.Fprintf(&b, "%s%s  %s\n", agent.Name, calledNote(agent), state)
 		fmt.Fprintf(&b, "    project folder: %s (its /workspace)\n", agent.Workspace)
-		if about := projectAbout(agent.Workspace); about != "" {
+		if about := a.projectAbout(agent.Workspace); about != "" {
 			fmt.Fprintf(&b, "    its README begins: %s\n", about)
 		}
 		switch agent.Kit.Kind {
@@ -361,14 +362,16 @@ func (a *App) roster(main string) string {
 // before the main assistant, and a pipe would hold up the roster and the note
 // for as long as nobody writes to it. The project folder is opened as a root,
 // so a link put in place of the README after it was looked at does not lead
-// out of the project either.
-func projectAbout(workspace string) string {
+// out of the project either, and one that lies in another assistant's is
+// opened through that one (projectOf).
+func (a *App) projectAbout(workspace string) string {
+	project := a.projectOf(workspace)
 	for _, name := range []string{"README.md", "readme.md", "README", "README.txt"} {
-		root, rel, ok := realInside(workspace, filepath.Join(workspace, name))
+		_, rel, ok := realInside(workspace, filepath.Join(workspace, name))
 		if !ok {
 			continue
 		}
-		f, info, err := attach.Open(root, rel)
+		f, info, err := attach.Open(project, rel)
 		if err != nil {
 			continue
 		}
@@ -470,17 +473,17 @@ func cutText(text string, max int) string {
 
 // realInside is path with every link and junction followed, when that is
 // still inside root with its links followed: what the sandbox wrote in its
-// project may lead anywhere on this computer. It gives the two as a copy
-// takes them: the project folder, and the path below it. The sandbox may
-// change what is there right after this looked, so the copy does not rest on
-// it: it opens the project folder as a root, which no path leaves
-// (attach.Across).
+// project may lead anywhere on this computer. It gives the project folder
+// with its links followed, and the path below it. The sandbox may change what
+// is there right after this looked, so a copy does not rest on it: it opens
+// the project folder as a root, which no path leaves (attach.Across), and
+// one that lies in another assistant's through that one (projectOf).
 func realInside(root, path string) (realRoot, rel string, ok bool) {
-	realRoot, err := followLinks(root)
+	realRoot, err := attach.FollowLinks(root)
 	if err != nil {
 		return "", "", false
 	}
-	real, err := followLinks(path)
+	real, err := attach.FollowLinks(path)
 	if err != nil {
 		return "", "", false
 	}
@@ -616,7 +619,7 @@ func (a *App) sendErrand(main string, c hosttools.BuiltinCall, p scheduleArgs) (
 	// what they held when the work was handed over.
 	var files []schedule.File
 	if len(paths) > 0 {
-		attached, err := a.errandFiles(root, paths, info)
+		attached, err := a.errandFiles(a.projectOf(own.Workspace), root, paths, info)
 		if err != nil {
 			return "", fmt.Errorf("the files could not be put into %s's project: %w", target, err)
 		}
@@ -672,7 +675,8 @@ func (a *App) sendErrand(main string, c hosttools.BuiltinCall, p scheduleArgs) (
 // an errand goes to reads them, as AttachPaths puts the member's: one that
 // lies in that assistant's project already is named where it is, any other is
 // copied into its uploads folder. They are given by their place below root,
-// the main assistant's project folder (realInside).
+// the main assistant's project folder with its links followed (realInside),
+// which is opened as from.
 //
 // The member's own files go where their uploads folder leads. These go at a
 // model's word, from a folder one sandbox writes into a folder another
@@ -680,22 +684,32 @@ func (a *App) sendErrand(main string, c hosttools.BuiltinCall, p scheduleArgs) (
 // and the copy stays in the two project folders whatever is put in its way
 // meanwhile (attach.Across). A file written through a link would land
 // anywhere on this computer, under a name and with a content the model chose.
-func (a *App) errandFiles(root string, paths []string, to store.Agent) ([]Attachment, error) {
+func (a *App) errandFiles(from attach.Project, root string, paths []string, to store.Agent) ([]Attachment, error) {
 	out := []Attachment{}
+	// The other's project folder as root is: with its links followed.
+	theirs := to.Workspace
+	if real, err := attach.FollowLinks(theirs); err == nil {
+		theirs = real
+	}
 	for _, rel := range paths {
 		path := filepath.Join(root, rel)
 		guest := (hosttools.BuiltinCall{Workspace: root}).Guest(path)
-		if within(to.Workspace, path) {
-			named, err := a.AttachPaths(to.Name, []string{path})
+		if within(theirs, path) {
+			st, err := os.Stat(path)
 			if err != nil {
 				return out, fmt.Errorf("%s is not there, or leads out of /workspace", guest)
 			}
-			out = append(out, named...)
+			out = append(out, inWorkspace(theirs, path, st.IsDir()))
 			continue
 		}
-		name, folder, err := attach.Across(root, rel, to.Workspace, "uploads")
+		name, folder, err := attach.Across(from, rel, a.projectOf(to.Workspace), "uploads")
 		var notOpened *attach.NotOpened
+		var notProject *attach.ProjectNotOpened
 		switch {
+		case errors.As(err, &notProject) && notProject.From:
+			return out, errors.New(notProject.Of("your"))
+		case errors.As(err, &notProject):
+			return out, errors.New(notProject.Of("its"))
 		case errors.Is(err, attach.ErrNotFolder):
 			return out, errors.New("its uploads folder is a link or not a folder, and Spark does not follow it")
 		case errors.Is(err, attach.ErrNotFile):
@@ -872,13 +886,18 @@ func (a *App) fetchFromErrand(main string, e store.Errand, paths []string) (stri
 		if rel == "" || !within(other.Workspace, host) {
 			return b.String(), fmt.Errorf("%s is not a path in %s's /workspace", guest, e.Agent)
 		}
-		root, rel, ok := realInside(other.Workspace, host)
+		_, rel, ok = realInside(other.Workspace, host)
 		if !ok {
 			return b.String(), fmt.Errorf("%s is not in %s's /workspace, or leads out of it", guest, e.Agent)
 		}
-		name, folder, err := attach.Across(root, rel, own.Workspace, "uploads")
+		name, folder, err := attach.Across(a.projectOf(other.Workspace), rel, a.projectOf(own.Workspace), "uploads")
 		var notOpened *attach.NotOpened
+		var notProject *attach.ProjectNotOpened
 		switch {
+		case errors.As(err, &notProject) && notProject.From:
+			return b.String(), errors.New(notProject.Of(e.Agent + "'s"))
+		case errors.As(err, &notProject):
+			return b.String(), errors.New(notProject.Of("your"))
 		case errors.Is(err, attach.ErrNotFolder):
 			return b.String(), errors.New("/workspace/uploads is a link or not a folder, and Spark does not follow it")
 		case errors.Is(err, attach.ErrNotFile):
