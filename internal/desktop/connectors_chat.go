@@ -676,6 +676,92 @@ func isAddress(f formItem, value string) bool {
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
+// switchOf is the switch of a card, or of a connector's own fields: their
+// first toggle. The Portal lays it out first: a card's "enabled", and the
+// form's <connector>_enabled (BrowserStack's mobile_enabled).
+func switchOf(fields []formItem) (formItem, bool) {
+	for _, f := range fields {
+		if f.isField() && f.Kind == "toggle" {
+			return f, true
+		}
+	}
+	return formItem{}, false
+}
+
+// addressOf is the field of a kind of card that holds the card's address,
+// as the form declares it. The Portal tells a card by its name and its
+// address (each card's key: Jira's url), so that is the field the key names
+// besides the name. A card the Portal tells by its name alone (PostgreSQL's,
+// whose address is host), or a kind with no card yet to read a key from, has
+// the text field that is named as an address (isAddress). An AWS account has
+// none.
+func addressOf(list formItem) (formItem, bool) {
+	var named []string
+	for _, row := range list.Rows {
+		for name := range row.Key {
+			if name != "name" && !slices.Contains(named, name) {
+				named = append(named, name)
+			}
+		}
+	}
+	slices.Sort(named)
+	for _, name := range named {
+		if f, ok := fieldOf(list.Fields, name); ok && f.Kind == "text" {
+			return f, true
+		}
+	}
+	for _, f := range list.Fields {
+		if f.isField() && f.Kind == "text" && isAddress(f, "") {
+			return f, true
+		}
+	}
+	return formItem{}, false
+}
+
+// usableAfter says whether what a proposal is about is, once it is saved,
+// something the connector's tool is given, which Spark can then test: its
+// switch on (switchOf), and, for a card, its address not empty when its kind
+// of card has one (addressOf). The Portal hands no card that is off or has no
+// address to the tools. of is the kind of card, or for the connector's own
+// fields an item with the form's fields; values are what it holds now.
+func usableAfter(p store.ConnectorProposal, of formItem, values map[string]any) bool {
+	after := func(name string) any {
+		for _, f := range p.Fields {
+			if f.Name == name {
+				return f.Value
+			}
+		}
+		return values[name]
+	}
+	if f, ok := switchOf(of.Fields); ok && after(f.Name) == false {
+		return false
+	}
+	if p.Card == "" {
+		return true
+	}
+	f, ok := addressOf(of)
+	return !ok || strings.TrimSpace(valueText(after(f.Name))) != ""
+}
+
+// freshCard is what a new card holds before the change is laid over it, as
+// a save sends it: its switch on, nothing else.
+func freshCard(fields []formItem, name string) map[string]any {
+	fresh := map[string]any{}
+	for _, f := range fields {
+		switch {
+		case !f.hasValue() || f.Kind == "secret":
+		case f.Kind == "toggle":
+			fresh[f.Name] = f.Name == "enabled"
+		case f.Kind == "multiselect":
+			fresh[f.Name] = []string{}
+		default:
+			fresh[f.Name] = ""
+		}
+	}
+	fresh["name"] = name
+	return fresh
+}
+
 func newProposalID() string {
 	raw := make([]byte, 3)
 	_, _ = rand.Read(raw)
@@ -752,6 +838,8 @@ func (a *App) proposeConnector(ctx context.Context, agent string, args scheduleA
 			return "", err
 		}
 	}
+	// Switched off on this computer, the connector's tool is not there to test.
+	p.Unusable = p.Unusable || p.Switch == "off"
 	if p.Switch == "" && p.Mode == "" && p.CardDo == "" && len(p.Fields) == 0 && len(p.Asks) == 0 {
 		return "That is how " + c.Title + " is set already. Nothing was proposed; efp connector show " + c.ID + " has its settings.", nil
 	}
@@ -804,6 +892,7 @@ func (a *App) fillProposal(p *store.ConnectorProposal, form connectorForm, args 
 		}
 	}
 	card := ""
+	var cards formItem // the kind of card the proposal is about
 	for _, name := range []string{"card", "add", "remove"} {
 		if args.has(name) {
 			card = strings.TrimSpace(args.one(name))
@@ -830,7 +919,7 @@ func (a *App) fillProposal(p *store.ConnectorProposal, form connectorForm, args 
 				}
 			}
 		}
-		p.List, p.Card, fields = list.Name, card, list.Fields
+		p.List, p.Card, fields, cards = list.Name, card, list.Fields, list
 		values, stored = map[string]any{}, map[string]bool{}
 		// A name the form has no card of is the assistant's own word, as a
 		// field's value is: with the shape of a credential it is not kept as
@@ -939,7 +1028,13 @@ func (a *App) fillProposal(p *store.ConnectorProposal, form connectorForm, args 
 				p.Asks = append(p.Asks, store.ProposedField{Name: f.Name, Label: f.Label, Kind: f.Kind})
 			}
 		}
+		p.Unusable = !usableAfter(*p, cards, freshCard(fields, p.Card))
 		return false, nil
+	}
+	if card == "" {
+		p.Unusable = !usableAfter(*p, formItem{Fields: form.Items}, values)
+	} else {
+		p.Unusable = !usableAfter(*p, cards, values)
 	}
 	// An address that changes while a credential is stored with it. One that
 	// is asked for stays as well when the member leaves it empty, so whether
@@ -1024,6 +1119,14 @@ type ConnectorProposalView struct {
 	// Test says how the connector is tried on this computer once the change
 	// is saved: "" not at all, "whole", or card by card (hosttools' Test).
 	Test string `json:"test"`
+	// Usable says that, once it is saved, the card the change is about (or
+	// the connector, for its own fields) is switched on and, a card, has its
+	// address: what the change leaves is something to test.
+	Usable bool `json:"usable"`
+}
+
+func proposalView(p store.ConnectorProposal, test string) ConnectorProposalView {
+	return ConnectorProposalView{ConnectorProposal: p, Test: test, Usable: !p.Unusable}
 }
 
 // ListConnectorProposals returns the changes the main assistant proposed,
@@ -1035,13 +1138,18 @@ func (a *App) ListConnectorProposals() []ConnectorProposalView {
 	}
 	out := []ConnectorProposalView{}
 	for _, p := range a.data().ConnectorProposals() {
-		out = append(out, ConnectorProposalView{ConnectorProposal: p, Test: tests[p.Connector]})
+		out = append(out, proposalView(p, tests[p.Connector]))
 	}
 	return out
 }
 
 // DeclineConnectorProposal turns a proposed change down.
 func (a *App) DeclineConnectorProposal(id string) error {
+	release, claimed := a.answerProposal(id)
+	if !claimed {
+		return errProposalAnswering
+	}
+	defer release()
 	_, ok, err := a.data().UpdateConnectorProposal(id, func(p *store.ConnectorProposal) bool {
 		if p.State != store.ProposalWaiting {
 			return false
@@ -1050,7 +1158,7 @@ func (a *App) DeclineConnectorProposal(id string) error {
 		return true
 	})
 	if err == nil && !ok {
-		err = errors.New("that proposal is gone")
+		err = errProposalAnswered
 	}
 	a.emit(evConnectorProposals, a.ListConnectorProposals())
 	return err
@@ -1068,26 +1176,17 @@ func (a *App) DeclineConnectorProposal(id string) error {
 // (saveOnPortal); and when the switch then fails the proposal that waits is
 // the switch alone.
 func (a *App) SaveConnectorProposal(id string, typed map[string]string) (ConnectorProposalView, error) {
-	// One save of a proposal at a time: a second one would read the Portal
-	// between the steps of the first, and put back what the first saved.
-	a.savingMu.Lock()
-	if a.saving[id] {
-		a.savingMu.Unlock()
-		return ConnectorProposalView{}, errors.New("that proposal is being saved")
+	// One save or decline of a proposal at a time: a second save would read
+	// the Portal between the steps of the first, and put back what the first
+	// saved.
+	release, claimed := a.answerProposal(id)
+	if !claimed {
+		return ConnectorProposalView{}, errProposalAnswering
 	}
-	if a.saving == nil {
-		a.saving = map[string]bool{}
-	}
-	a.saving[id] = true
-	a.savingMu.Unlock()
-	defer func() {
-		a.savingMu.Lock()
-		delete(a.saving, id)
-		a.savingMu.Unlock()
-	}()
+	defer release()
 	p, ok := a.data().ConnectorProposal(id)
 	if !ok || p.State != store.ProposalWaiting {
-		return ConnectorProposalView{}, errors.New("that proposal is answered already, or gone")
+		return ConnectorProposalView{}, errProposalAnswered
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -1144,7 +1243,7 @@ func (a *App) SaveConnectorProposal(id string, typed map[string]string) (Connect
 			test = c.Test
 		}
 	}
-	return ConnectorProposalView{ConnectorProposal: p, Test: test}, err
+	return proposalView(p, test), err
 }
 
 // changesForm says whether a proposal changes the connector's form: a card
@@ -1420,19 +1519,7 @@ func proposalBody(form connectorForm, p store.ConnectorProposal, typed map[strin
 			if found >= 0 {
 				return nil, fmt.Errorf("there is a card %s now: the proposal is out of date", p.Card)
 			}
-			fresh := map[string]any{}
-			for _, f := range list.Fields {
-				switch {
-				case !f.hasValue() || f.Kind == "secret":
-				case f.Kind == "toggle":
-					fresh[f.Name] = f.Name == "enabled"
-				case f.Kind == "multiselect":
-					fresh[f.Name] = []string{}
-				default:
-					fresh[f.Name] = ""
-				}
-			}
-			fresh["name"] = p.Card
+			fresh := freshCard(list.Fields, p.Card)
 			if err := change(list.Fields, fresh); err != nil {
 				return nil, err
 			}

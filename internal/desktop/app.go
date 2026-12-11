@@ -44,6 +44,7 @@ type App struct {
 	demoGitHubAPI string             // and the stand-in GitHub its apps are published to
 
 	publishing map[string]bool // the apps being published now, by draft (under mu); see appmake.go
+	answering  sync.Map        // the proposed changes to a connector being saved or declined now, by id; see connectors_answer.go
 
 	update    *selfupdate.Updater // the app's own builds; see update.go
 	tooOldFor string              // the Portal that refused this version, once it was looked into
@@ -61,9 +62,6 @@ type App struct {
 	errandMu     sync.Mutex      // one look at the errands at a time; see errands.go
 	errandStarts map[string]bool // the errands being sent now, by id (under errandMu)
 	errandRead   map[string]bool // the errands whose conversation was read once to see how it stands (under errandMu)
-
-	savingMu sync.Mutex
-	saving   map[string]bool // the proposed changes to a connector being saved now, by id (under savingMu); see connectors_chat.go
 
 	appsMu    sync.Mutex
 	apps      *appHost            // Spark apps, once one was listed or opened; see apps.go

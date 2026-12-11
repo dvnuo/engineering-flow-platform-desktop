@@ -306,7 +306,9 @@ people know:
   others in the list.
 - **The messages.** A message of the member can be copied, or changed and
   sent again, which takes back what followed it (OpenCode's revert). The last
-  reply can be written again. The new message goes to the top of the window
+  reply can be written again, unless the message it answers is an errand's
+  outcome, which Spark sent into the main assistant's conversation. The new
+  message goes to the top of the window
   and the reply is written below it, without the view moving; a button takes
   the view to the end. Text comes in evenly rather than in the chunks the
   stream delivers, and what appears or opens comes in with a short motion
@@ -1432,11 +1434,14 @@ retried says so, in the words its conversation shows. An assistant that needs a 
 the member, as it always does, and the main assistant is told never to
 answer for them. While an errand waits, the main assistant's conversation
 shows it above the place to write: which assistant waits and for which
-errand, and each permission it asks for with what the command or the file
-is, **Allow once** and **Reject**, so that the member answers without
-leaving the conversation they are in. A link opens the errand's
-conversation, which is where a question the assistant asks with choices is
-answered. Spark's notification says which assistant waits.
+errand, and each permission it asks for with its kind (bash, edit) when the
+request names one, and what the command or the file is, or the change itself
+when it is a change to a file, **Allow once** and **Reject**, so that the
+member answers without leaving the conversation they are in. A link opens
+the errand's conversation, which is where a question the assistant asks
+with choices is answered. The main conversation in a window of its own
+shows the same; there the link opens the errand's conversation in a window
+of its own. Spark's notification says which assistant waits.
 
 **What an errand asks before.** In a conversation the member has with an
 assistant themselves, what it does without asking is what its settings say,
@@ -1775,14 +1780,38 @@ accounts that were not tried and says to send the member to the connector.
 **Test** in the Connectors view is the member's and is always run.
 
 A proposal changes nothing. Spark shows it as a card in the main
-conversation (`frontend/src/components/connectors/Proposal.tsx`): what would
-change, from what to what, and a field to type in for each credential that
-is asked for. **Save** sends it to the Portal the way the connector's own
-page does: the form is read again, the change laid over it, and a credential
-left empty is left out, so that the stored one stays. **Open its settings**
-goes to the connector's page, **Decline** drops the proposal. Once saved,
-the card is a line with a **Test** link. A second proposal for the same card
-takes the place of the one that waits, and the main assistant is told so.
+conversation (`frontend/src/components/connectors/Proposal.tsx`), also when
+that conversation is in a window of its own, once the turn that proposed it
+is over. A later turn leaves the card where it is, with what was typed in
+it, and its fields can still be typed in; **Save** and **Decline** wait for
+that turn to end, since it may propose the same card again, and the card
+says so in one line while they do. The card shows
+what would change, from what to what, and a field to type in for each
+credential that is asked for. **Save** sends it to the Portal the way the
+connector's own page does: the form is read again, the change laid over it,
+and a credential left empty is left out, so that the stored one stays. It
+says what the Portal answered as that page does: a warning or an error in
+handing the change to the assistants on the Portal is said with the
+Portal's words. A proposal is saved or declined once at a time: another
+Save or Decline of it meanwhile, from a second window, is refused, and one
+of a proposal that is answered already or gone is too. The page says either
+refusal in the member's language: Go's errors begin with a code of their
+own (`proposal_answering:`, `proposal_answered:`) that the page reads. **Open
+its settings**, offered in the main window only, goes to the connector's
+page; **Decline** drops the proposal. Once saved, the card is a line with a
+**Test** link. Test tries the card by the name the change gave it, and is
+not offered for a card the change switched off or left with no address
+(`usable`). Go decides that from the connector's form when the change is
+proposed. The switch is the first toggle of the card, or of the connector's
+own fields. The address is the field the Portal tells a card by besides its
+name (Jira's `url`). For a card the Portal tells by its name alone, or a
+kind with no card yet, it is the text field named as an address
+(PostgreSQL's `host`). An AWS account has none. The line goes with the
+member's next message in the conversation and is not shown again once the
+page is loaded anew. When the change was saved in another window and this
+one had not loaded the conversation, the line goes with the first message
+of the member's after the time of the save. A second proposal for the same card takes the
+place of the one that waits, and the main assistant is told so.
 Proposals are kept in `connector-proposals.json`, the last hundred.
 
 - **A credential is never part of a command.** `propose` refuses a value for
@@ -1817,7 +1846,8 @@ Proposals are kept in `connector-proposals.json`, the last hundred.
 Nothing here is new on the Portal: the commands use what the connector's
 page uses (`/api/desktop/connectors/{id}`), so a member can do by hand
 everything a proposal does, and nothing a proposal does goes round the form.
-Only the stand-in Portal has seen a proposal saved (see Not verified yet).
+Only the stand-in Portal has seen a proposal saved, and only the stand-in
+has answered a save with a warning or an error (see Not verified yet).
 
 **Whose turn it is.** The main assistant has no authority over the other
 assistants' work, and needs none: nothing the assistants collide over goes
@@ -3367,7 +3397,33 @@ number, a device's name and `opencode` put aside; the name the dialog shows
 from the list, and when it says that a sandbox Spark does not manage has the
 plain name; a display name checked as the Go side checks it, against that
 name; what shows nothing and look-alikes refused; and the key names are
-compared by, on the same table as the Go test.
+compared by, on the same table as the Go test. `node --test
+tools/smoke/proposals.test.mjs` checks how long a saved change to a
+connector stays a line, in a conversation the page had loaded and in one it
+had not, and that Go's two refusals of a save or a decline are said in each
+language by their codes.
+
+`tools/smoke/main-cards.js` checks the main assistant's conversation in the
+same stand-in, loaded the same way (`npm run dev`, `?main=1&lang=en`, then
+`await import('/@fs/<the repository>/tools/smoke/main-cards.js')`). Its
+checks are these: no Regenerate under the reply to an errand's outcome
+(regenerate); the Enter or Escape an input method takes keeps no note
+(notekeys); an errand's permission shows its kind and the change
+(errandask), and a request that names no kind shows no mark for it
+(errandbare); a connector's card stays through a turn with what was typed,
+and a save on its way stays one save (cardturn); Save and Decline on such a
+card wait for the turn to end (cardanswer); a saved change is a line until
+the next message (savedline); Save says a Portal's warning or error
+(savelevel); with `&portal=in`, Test tries the renamed card and is not
+offered for one switched off (savedtest); while a turn runs, the card
+says that Save and Decline wait for the reply (cardhint); a refusal of a
+save or a decline is said in the page's language, with `&lang=zh-Hans` or
+`&lang=zh-Hant-HK` as well (refusal); and, at
+`?window=opencode-lor-work&title=Explain%20the%20retry%20middleware&lang=en`,
+the main conversation in a window of its own shows its card and its waiting
+errand (window). Setting `window.mainChecks = ['cardturn']` before it runs
+selects checks; each is best run on a page of its own. It ends with DONE or
+FAILED and the number that failed, in the console and in the page's title.
 
 `-Script tools\smoke\queue.js` sends messages while a turn runs. Three are
 sent while the assistant answers: none may go, each must wait above the box.
@@ -4529,7 +4585,11 @@ assistant and one written and forgotten by the member, the three
 languages), and against OpenCode 1.19.6 from npm on Linux:
 `tools/e2e/opencode.mjs` held, and so did the fourteen tests that then put it
 under the Go side (see Tests). That shows the parts are joined as meant,
-with the OpenCode they are meant for.
+with the OpenCode they are meant for. The main conversation in a window of
+its own ran only as the stand-in's window (a browser tab with `?window=`),
+not as the built app's second window over the bridge. The Enter an input
+method takes was tried with the events a browser sends, not with a Mac's
+input method.
 
 It also ran with a model as the main assistant: two of OpenAI's through a
 ChatGPT subscription, the larger `openai/gpt-6.1-sol` and the smaller
