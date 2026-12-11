@@ -113,9 +113,10 @@ func TestTheDiagnosticsZipHoldsTheLogsAndNoCredential(t *testing.T) {
 		filepath.Join(logs, "notes.txt"):                             token,
 		filepath.Join(logs, "old", "tools.log"):                      token,
 		filepath.Join(logs, "runs", "notes.txt"):                     token,
-		// Spark's own logs, which it does hold.
-		filepath.Join(logs, "tools.log.1"): "{\"tool\":\"jira\",\"exit\":0}\n",
-		filepath.Join(logs, "appium.log"):  "[Appium] Welcome to Appium\n",
+		// Spark's own logs, which it does hold: written before tools.log
+		// was kept without credentials, and by a program that keeps none out.
+		filepath.Join(logs, "tools.log.1"): "{\"tool\":\"jira\",\"args\":[\"--instance=" + token + "\"],\"exit\":0}\n",
+		filepath.Join(logs, "appium.log"):  "[Appium] Welcome to Appium\n[Appium] a capability held " + token + "\n",
 	}
 	for path, text := range plant {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -172,6 +173,10 @@ func TestTheDiagnosticsZipHoldsTheLogsAndNoCredential(t *testing.T) {
 	if text := entries["logs/tools.log"]; !strings.Contains(text, `"tool":"jira","args":["--instance=••••••"`) {
 		t.Errorf("tools.log:\n%s", text)
 	}
+	if text := entries["logs/tools.log.1"] + entries["logs/appium.log"]; !strings.Contains(text, `"args":["--instance=••••••"]`) ||
+		!strings.Contains(text, "a capability held ••••••\n") {
+		t.Errorf("tools.log.1 and appium.log:\n%s", text)
+	}
 	summary := entries["summary.txt"]
 	for _, want := range []string{
 		"Spark:       " + Version + "\n", "Mode:        demo", "EFP Portal:  127.0.0.1:", "Signed in:   yes\n",
@@ -183,5 +188,86 @@ func TestTheDiagnosticsZipHoldsTheLogsAndNoCredential(t *testing.T) {
 	}
 	if strings.Contains(summary, "http://") || strings.Contains(summary, "Demo Member") {
 		t.Errorf("summary.txt says more than it should:\n%s", summary)
+	}
+}
+
+// An assistant's aws-auth login --all that signs in to two accounts and not to
+// the third answers ok with exit code 0, and aws-auth writes its own log of
+// the third (the stand-in writes it as aws-auth does). That run is kept: the
+// log holds what aws-auth wrote, and not a log of aws-auth's that was there
+// before the run. What the assistant is answered is as before.
+func TestAnAwsAuthRunThatWroteItsOwnLogIsKept(t *testing.T) {
+	a, _ := demoApp(t)
+	switchedOn(t, a, "aws")
+	m := a.toolbox()
+	authLogs := filepath.Join(a.demoDir(), "tools", "state", "aws-auth-logs")
+	if err := os.MkdirAll(authLogs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(authLogs, "aws-auth-20260101T000000.000Z-login-1.log")
+	if err := os.WriteFile(old, []byte("an older command's log\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	workspace := t.TempDir()
+	runner := &hosttools.Runner{Agent: "demo", Folder: filepath.Join(workspace, ".spark"), Workspace: workspace,
+		Poll: 20 * time.Millisecond, Lookup: m.Lookup, Log: m.Log}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { runner.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	// The runner clears its folder as it starts: a request waits for that.
+	time.Sleep(80 * time.Millisecond)
+	login := func() hosttools.Answer {
+		t.Helper()
+		answer, err := hosttools.Call(context.Background(), runner.Folder, []string{"aws-auth", "login", "--all", "--json"}, "/workspace", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return answer
+	}
+	runLogs := func() []string {
+		entries, _ := os.ReadDir(filepath.Join(a.demoDir(), "logs", "runs"))
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		return names
+	}
+
+	// Every account signs in: no log of aws-auth's, and no run log.
+	if answer := login(); answer.Exit != 0 || !strings.Contains(answer.Out, `"ok": true`) {
+		t.Fatalf("login --all: %+v", answer)
+	}
+	if logs := runLogs(); len(logs) != 0 {
+		t.Fatalf("a run that went well left %v", logs)
+	}
+
+	t.Setenv(mocktool.AWSFailAccountEnv, "stage")
+	answer := login()
+	if answer.Exit != 0 || !strings.Contains(answer.Out, `"ok": true`) || !strings.Contains(answer.Out, `"no_role"`) {
+		t.Fatalf("login --all with stage failing: %+v", answer)
+	}
+	if said := answer.Out + answer.Err; strings.Contains(said, "aws-auth-logs") || strings.Contains(said, "aws-auth-2") {
+		t.Errorf("the assistant is told of the logs: %+v", answer)
+	}
+	logs := runLogs()
+	if len(logs) != 1 {
+		t.Fatalf("run logs: %v", logs)
+	}
+	text, err := a.RunLog(logs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Connector:   aws (AWS)\n", "Assistant:   demo\n", `Args:        "login" "--all" "--json"` + "\n", "Exit code:   0\n",
+		"\n--- aws-auth's own log: aws-auth-", "-login-", "aws-auth log, format 1\n",
+		"adfs_assume.errors.NoRole: the sign-in page offered no role for this account\n",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the log lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "an older command's log") {
+		t.Errorf("the log holds a log of aws-auth's from before the run:\n%s", text)
 	}
 }

@@ -338,3 +338,52 @@ func TestALogThatCannotBeWrittenChangesNothing(t *testing.T) {
 		t.Fatalf("exit %d", answer.Exit)
 	}
 }
+
+// Every form of the proxy's password the run was handed (Launch.Hide) is
+// taken out of the whole log, the arguments too. Here an argument holds the
+// password as an address writes it with lower-case escapes, which only those
+// forms name.
+func TestTheProxysPasswordIsNotInTheLogsArguments(t *testing.T) {
+	for _, name := range []string{"HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy"} {
+		t.Setenv(name, "")
+	}
+	d, runner := logDesk(t, standInToken())
+	password := "Pr0xy" + "/Pa:ss-" + "w0rd"
+	if _, err := d.m.SaveProxy(hosttools.ProxyInput{Mode: hosttools.ProxyManual, Address: "http://proxy.test:3128",
+		User: "proxy-user", Password: password}); err != nil {
+		t.Fatal(err)
+	}
+	escaped := strings.NewReplacer("/", "%2f", ":", "%3a").Replace(password)
+	ask(t, runner, "jira", "said-no", "--proxy-note="+escaped)
+	_, text := onlyLog(t, d)
+	if strings.Contains(text, escaped) || strings.Contains(text, password) {
+		t.Errorf("the log holds the proxy's password:\n%s", text[:min(len(text), 2000)])
+	}
+	if line := lineWith(text, "Args:"); line != `Args:        "said-no" "--proxy-note=`+hosttools.CredentialMark+`"` {
+		t.Errorf("the arguments: %q", line)
+	}
+}
+
+// tools.log is written without the connectors' credentials: an argument that
+// holds one is recorded with the mark in its place.
+func TestToolsLogHoldsNoCredential(t *testing.T) {
+	token := standInToken()
+	d, runner := logDesk(t, token)
+	ask(t, runner, "jira", "said-no", "--instance="+token)
+	path := filepath.Join(d.data, "logs", "tools.log")
+	var text string
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		data, _ := os.ReadFile(path)
+		if text = string(data); strings.Contains(text, `"said-no"`) {
+			break
+		}
+	}
+	if !strings.Contains(text, `"args":["said-no","--instance=`+hosttools.CredentialMark+`"]`) {
+		t.Errorf("tools.log:\n%s", text)
+	}
+	for what, form := range map[string]string{"plain": token, "query": url.QueryEscape(token), "base64": base64.StdEncoding.EncodeToString([]byte(token))} {
+		if strings.Contains(text, form) {
+			t.Errorf("tools.log holds the credential, %s", what)
+		}
+	}
+}

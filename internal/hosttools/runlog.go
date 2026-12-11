@@ -8,7 +8,9 @@ package hosttools
 // was given, the proxy, which adfs-assume and saml2aws the tool would start,
 // and the builds of Spark and of the tool. aws-auth writes its own full log
 // of a command that fails into the folder AWS_AUTH_LOG_DIR names; what it
-// wrote during the run is added at the end.
+// wrote during the run is added at the end, and makes a log of the run even
+// when the run ended well (a sign-in AWS did not confirm, one account of
+// login --all that failed).
 //
 // The file stays on this computer. The member hands it to whoever helps them:
 // a connector card's Copy details copies one (RunLog), and Export
@@ -57,8 +59,11 @@ const (
 	// awsAuthLogVar names the folder where aws-auth writes its own full log of
 	// each command that fails. It is not an EFP_ name: the tools read every
 	// EFP_ variable as their configuration.
-	awsAuthLogVar   = "AWS_AUTH_LOG_DIR"
-	awsAuthLogsKept = 50
+	awsAuthLogVar = "AWS_AUTH_LOG_DIR"
+	// awsAuthLogFiles are the names of aws-auth's own logs in that folder:
+	// aws-auth-<UTC time>-<command>-<pid>.log, so that they sort oldest
+	// first. aws-auth keeps the newest 20 itself.
+	awsAuthLogFiles = "aws-auth-*.log"
 	// credentialMark stands where a credential was taken out.
 	credentialMark = "••••••"
 	// shortestCredential is the shortest value that is taken out: a shorter
@@ -88,6 +93,15 @@ type runFacts struct {
 	offered   string   // the build the EFP Portal offers
 	secrets   []string // the connector's credentials, which never go into the file
 	authLogs  string   // aws-auth's own log folder; "" for another tool
+	// authBefore are aws-auth's own logs as they were before the run: a log
+	// that is not among them, or that changed, was written during it.
+	authBefore map[string]authLogStamp
+}
+
+// authLogStamp is how one of aws-auth's own logs stood.
+type authLogStamp struct {
+	modified time.Time
+	size     int64
 }
 
 // runLogsDir is the folder of the run logs.
@@ -105,6 +119,7 @@ func (m *Manager) factsLocked(c Connector, t Tool, launch *Launch) {
 		dir := m.dir("state", "aws-auth-logs")
 		if os.MkdirAll(dir, 0o700) == nil {
 			f.authLogs = dir
+			f.authBefore = authLogStamps(dir)
 			launch.Env = append(withoutVars(launch.Env, awsAuthLogVar), awsAuthLogVar+"="+dir)
 		}
 	}
@@ -143,16 +158,24 @@ func (m *Manager) ToolBuilds() map[string]string {
 // text, in each form a run log leaves out (credentialForms).
 func (m *Manager) HideCredentials(text string) string {
 	m.mu.Lock()
+	forms := m.credentialFormsLocked()
+	m.mu.Unlock()
+	return hideForms(text, forms)
+}
+
+// credentialFormsLocked are the forms of every credential of the member's
+// connectors (credentialForms).
+func (m *Manager) credentialFormsLocked() []string {
+	if m.profile == nil {
+		return nil
+	}
 	var values []string
-	if m.profile != nil {
-		for _, c := range m.profile.Connectors {
-			for _, value := range c.Secrets {
-				values = append(values, value)
-			}
+	for _, c := range m.profile.Connectors {
+		for _, value := range c.Secrets {
+			values = append(values, value)
 		}
 	}
-	m.mu.Unlock()
-	return hideForms(text, credentialForms(values))
+	return credentialForms(values)
 }
 
 // keptRun is one run as it ended.
@@ -162,7 +185,8 @@ type keptRun struct {
 	started                      time.Time
 	exit                         int
 	out, err                     []byte
-	cut                          bool // the run kept only the start of what the tool printed
+	cut                          bool     // the run kept only the start of what the tool printed
+	hide                         []string // the forms of the proxy's password the run was handed (Launch.Hide)
 }
 
 // keepCaptured keeps the log of a run of captured that failed, from the
@@ -172,7 +196,7 @@ func (l Launch) keepCaptured(tool string, args []string, dir string, rec *Record
 		return ""
 	}
 	return l.facts.keep(keptRun{agent: rec.Agent, tool: tool, path: l.Path, dir: dir, note: rec.Note, args: args, env: l.Env,
-		started: rec.Time, exit: rec.Exit, out: out.buf.Bytes(), err: errOut.buf.Bytes(), cut: out.over || errOut.over})
+		started: rec.Time, exit: rec.Exit, out: out.buf.Bytes(), err: errOut.buf.Bytes(), cut: out.over || errOut.over, hide: l.Hide})
 }
 
 // keepAnswer keeps the log of an agent's request that failed, from the answer
@@ -183,7 +207,7 @@ func (l Launch) keepAnswer(req, tool string, args []string, dir string, rec *Rec
 		return
 	}
 	outPath, errPath := filepath.Join(req, "out"), filepath.Join(req, "err")
-	if exit == 0 {
+	if exit == 0 && len(l.facts.newAuthLogs()) == 0 {
 		// Most runs go well: the start of the answer says whether this one did.
 		out, _ := readHead(outPath, envelopeLook)
 		errOut, _ := readHead(errPath, envelopeLook)
@@ -193,7 +217,7 @@ func (l Launch) keepAnswer(req, tool string, args []string, dir string, rec *Rec
 	}
 	out, errOut := readEnds(outPath, runLogMax), readEnds(errPath, runLogMax)
 	l.facts.keep(keptRun{agent: rec.Agent, tool: tool, path: l.Path, dir: dir, note: note, args: args, env: l.Env,
-		started: rec.Time, exit: exit, out: out, err: errOut})
+		started: rec.Time, exit: exit, out: out, err: errOut, hide: l.Hide})
 }
 
 // failedRun says whether a run failed: its exit code is not 0, its JSON
@@ -212,9 +236,10 @@ func failedRun(exit int, out, errOut []byte) bool {
 }
 
 // keep writes the log of a run that failed and returns its id; "" for a run
-// that went well, or a log that could not be written.
+// that went well, or a log that could not be written. An aws-auth run that
+// wrote a log of its own failed too, whatever it answered.
 func (f *runFacts) keep(run keptRun) (id string) {
-	if f == nil || !failedRun(run.exit, run.out, run.err) {
+	if f == nil {
 		return ""
 	}
 	defer func() {
@@ -222,11 +247,16 @@ func (f *runFacts) keep(run keptRun) (id string) {
 			id = ""
 		}
 	}()
-	text := f.text(run)
-	if f.authLogs != "" {
-		text += awsAuthLogs(f.authLogs, run.started)
+	written := f.newAuthLogs()
+	if !failedRun(run.exit, run.out, run.err) && len(written) == 0 {
+		return ""
 	}
+	text := f.text(run) + authLogsText(f.authLogs, written)
+	// The connector's credentials, a proxy's user and password in the
+	// environment, and every form of the proxy's password the run was handed.
 	forms := credentialForms(append(slices.Clone(f.secrets), proxyCredentials(run.env)...))
+	forms = append(forms, run.hide...)
+	slices.SortStableFunc(forms, func(a, b string) int { return len(b) - len(a) })
 	text = clipMiddle(hideForms(text, forms), runLogMax)
 	return writeRunLog(f.logs, run.tool, []byte(text))
 }
@@ -504,56 +534,64 @@ func wrapped(names []string, indent string, width int) string {
 	return b.String()
 }
 
-// awsAuthLogs is what aws-auth wrote into its own log folder since the run
-// began: its full log of each command that failed. A tools package from
-// before it writes nothing there, and there is nothing to add. The folder
-// keeps the newest awsAuthLogsKept files.
-func awsAuthLogs(dir string, started time.Time) string {
+// authLogStamps are aws-auth's own logs in dir as they stand.
+func authLogStamps(dir string) map[string]authLogStamp {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return ""
+		return nil
 	}
-	// A file system keeps times coarser than the clock: a second's grace.
-	since := started.Add(-time.Second)
-	type logFile struct {
-		name string
-		size int64
-		time time.Time
-	}
-	var all, found []logFile
+	stamps := map[string]authLogStamp{}
 	for _, e := range entries {
-		info, err := e.Info()
-		if err != nil || !info.Mode().IsRegular() {
+		if ok, _ := filepath.Match(awsAuthLogFiles, e.Name()); !ok {
 			continue
 		}
-		file := logFile{name: e.Name(), size: info.Size(), time: info.ModTime()}
-		all = append(all, file)
-		if !file.time.Before(since) {
-			found = append(found, file)
+		if info, err := e.Info(); err == nil && info.Mode().IsRegular() {
+			stamps[e.Name()] = authLogStamp{modified: info.ModTime(), size: info.Size()}
 		}
 	}
-	sort.Slice(found, func(i, j int) bool { return found[i].name < found[j].name })
+	return stamps
+}
+
+// newAuthLogs are the names of aws-auth's own logs written since the run
+// began, oldest first: its full log of each command that failed. An aws-auth
+// from before AWS_AUTH_LOG_DIR writes none.
+func (f *runFacts) newAuthLogs() []string {
+	if f == nil || f.authLogs == "" {
+		return nil
+	}
+	var names []string
+	for name, now := range authLogStamps(f.authLogs) {
+		if before, ok := f.authBefore[name]; !ok || !before.modified.Equal(now.modified) || before.size != now.size {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// authLogsText is aws-auth's own logs of the run, each whole up to
+// runLogMax bytes, to go after what the run printed.
+func authLogsText(dir string, names []string) string {
 	var b strings.Builder
-	for _, file := range found {
-		data, err := readHead(filepath.Join(dir, file.name), runLogMax)
+	for _, name := range names {
+		path := filepath.Join(dir, name)
+		info, err := os.Stat(path)
 		if err != nil {
 			continue
 		}
-		fmt.Fprintf(&b, "\n--- aws-auth's own log: %s (%d bytes) ---\n", file.name, file.size)
+		data, err := readHead(path, runLogMax)
+		if err != nil {
+			continue
+		}
+		fmt.Fprintf(&b, "\n--- aws-auth's own log: %s (%d bytes) ---\n", name, info.Size())
 		b.Write(data)
 		if len(data) > 0 && data[len(data)-1] != '\n' {
 			b.WriteString("\n")
 		}
-		if int64(len(data)) < file.size {
-			fmt.Fprintf(&b, "[... the last %d bytes of this file are left out ...]\n", file.size-int64(len(data)))
+		if int64(len(data)) < info.Size() {
+			fmt.Fprintf(&b, "[... the last %d bytes of this file are left out ...]\n", info.Size()-int64(len(data)))
 		}
-		fmt.Fprintf(&b, "--- end of %s ---\n", file.name)
-	}
-	if len(all) > awsAuthLogsKept {
-		sort.Slice(all, func(i, j int) bool { return all[i].time.After(all[j].time) })
-		for _, old := range all[awsAuthLogsKept:] {
-			_ = os.Remove(filepath.Join(dir, old.name))
-		}
+		fmt.Fprintf(&b, "--- end of %s ---\n", name)
 	}
 	return b.String()
 }

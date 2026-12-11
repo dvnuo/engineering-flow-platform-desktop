@@ -21,6 +21,12 @@ import (
 // tests of what Spark does then set it; the demo never does.
 const AWSPasswordEnv = "SPARK_DEMO_AWS_PASSWORD"
 
+// AWSFailAccountEnv names an account of the demo's whose sign-in finds no
+// role. login --all signs in to the others and answers ok, as aws-auth does
+// when one account fails, and aws-auth writes its own log of that account.
+// The tests set it; the demo never does.
+const AWSFailAccountEnv = "SPARK_DEMO_AWS_FAIL_ACCOUNT"
+
 var demoAccounts = []obj{
 	{"name": "dev", "account_id": "111111111111", "profile": "efp-dev", "regions": []string{"ap-east-1"}, "enabled": true},
 	{"name": "stage", "account_id": "222222222222", "profile": "efp-stage", "regions": []string{"ap-east-1"}, "enabled": true},
@@ -46,6 +52,20 @@ func awsAuth(args []string, has func(...string) bool, say func(any) int, fail fu
 		// As aws-auth login says it: signed in, and who AWS says that is; or,
 		// where a test made the demo's directory reject the password, what
 		// aws-auth says of a sign-in that was rejected.
+		if hasFlag(args, "all") {
+			results := []obj{}
+			for _, a := range demoAccounts {
+				if a["name"] == os.Getenv(AWSFailAccountEnv) {
+					authLog(args, noRoleSignIn(a["profile"].(string), a["account_id"].(string)))
+					results = append(results, obj{"account": a["name"], "account_id": a["account_id"], "authenticated": false,
+						"error": obj{"code": "no_role", "message": "The sign-in page offered no role for this account."}})
+					continue
+				}
+				results = append(results, obj{"account": a["name"], "account_id": a["account_id"], "profile": a["profile"],
+					"authenticated": true, "verified": true})
+			}
+			return say(obj{"results": results}), true
+		}
 		want := flag(args, "account")
 		for _, a := range demoAccounts {
 			if want == a["name"] || want == a["account_id"] {
@@ -94,15 +114,47 @@ const AuthLogVar = "AWS_AUTH_LOG_DIR"
 
 // authLog writes aws-auth's own log of a command that failed, as aws-auth
 // does: the whole of what the sign-in said, of which the envelope keeps the
-// first 1000 characters.
+// first 1000 characters. The file is named
+// aws-auth-<UTC time>-<command>-<pid>.log, with -2 and on before .log when
+// that name is taken.
 func authLog(args []string, said string) {
 	dir := os.Getenv(AuthLogVar)
 	if dir == "" {
 		return
 	}
-	text := "aws-auth " + strings.Join(args, " ") + "\n" + said
-	name := time.Now().UTC().Format("20060102T150405.000000000Z") + "-login.log"
-	_ = os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600)
+	var command []string
+	for _, a := range args {
+		if strings.HasPrefix(a, "-") {
+			break
+		}
+		command = append(command, a)
+	}
+	text := "aws-auth log, format 1\naws-auth " + strings.Join(args, " ") + "\n" + said
+	base := fmt.Sprintf("aws-auth-%s-%s-%d", time.Now().UTC().Format("20060102T150405.000Z"), strings.Join(command, "-"), os.Getpid())
+	for n := 1; n < 100; n++ {
+		name := base + ".log"
+		if n > 1 {
+			name = fmt.Sprintf("%s-%d.log", base, n)
+		}
+		f, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			continue
+		}
+		_, _ = f.WriteString(text)
+		_ = f.Close()
+		return
+	}
+}
+
+// noRoleSignIn is what adfs-assume says, in the demo, of an account the
+// sign-in page offered no role for.
+func noRoleSignIn(profile, account string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "adfs-assume --profile %s --account %s --region ap-east-1\n", profile, account)
+	b.WriteString("[demo] The sign-in page answered with the roles of 111111111111 and 333333333333\n")
+	fmt.Fprintf(&b, "[demo] No role of the sign-in page is in account %s\n", account)
+	b.WriteString("adfs_assume.errors.NoRole: the sign-in page offered no role for this account\n")
+	return b.String()
 }
 
 // rejectedSignIn is what adfs-assume says, in the demo, of a sign-in the

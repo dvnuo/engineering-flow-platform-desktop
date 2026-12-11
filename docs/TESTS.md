@@ -149,18 +149,25 @@ fails keeps all it printed, 50 KB of standard error whole; one that goes
 well keeps nothing; a credential of the connector's settings that the tool
 prints is in the log neither as it is, nor URL-escaped, nor in base64, alone
 or inside a Basic sign-in; a proxy is told as scheme, host and port, and its
-password is not in the output either; a log over 2 MB keeps its start and
-its end, and what Copy details is given is 200 KB at most; the newest 50
-logs are kept and the folder's other files left alone; and a log that
-cannot be written leaves the run's answer as it was.
+password is not in the output either; a form of the proxy's password the
+run was handed (here with lower-case escapes) is not in its arguments; a log
+over 2 MB keeps its start and its end, and what Copy details is given is
+200 KB at most; the newest 50 logs are kept and the folder's other files
+left alone; a log that cannot be written leaves the run's answer as it was;
+and `tools.log` is written with the mark in place of a credential.
 `internal/desktop/diagnostics_test.go`: a card's Test of AWS that the
 stand-in aws-auth rejects gives a log id, and that log holds what the
 stand-in wrote in `AWS_AUTH_LOG_DIR`; reading a log by id refuses `..`,
 absolute paths, other folders and a name no log has; a Test that passes has
-no log. The zip of Export diagnostics holds `summary.txt`, Spark's own logs
-and the run logs and nothing else, and none of a token that is in the
-profile, the browser's profile, a conversation, a project folder, a run's
-arguments in `tools.log` and its output.
+no log. An assistant's `aws-auth login --all` that answers ok with exit code
+0 while one account fails, of which the stand-in writes aws-auth's own log,
+is kept with that log and without one that was there before; the same
+command with every account signed in keeps nothing, and the assistant's
+answer names no log. The zip of Export diagnostics holds `summary.txt`,
+Spark's own logs and the run logs and nothing else, and none of a token that
+is in the profile, the browser's profile, a conversation, a project folder,
+a run's arguments in `tools.log` and its output, an older `tools.log.1` and
+`appium.log`.
 The main assistant's tests run against the stand-ins as well: only the main
 assistant has `efp assistant`, and gets and loses it with the mark, without a
 restart; an errand from the brief (with a file) to its outcome in the main
