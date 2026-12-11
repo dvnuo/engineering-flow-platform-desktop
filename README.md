@@ -808,7 +808,8 @@ go once its idle time has passed. mobile-auto can type what a variable
 holds into a device (`--text-env`), where a screenshot shows it, so it runs
 with a few of this PC's variables that say where things are (the system,
 the member's folders, the temporary folder, `BROWSERSTACK_LOCAL_BINARY`), the
-PATH and the proxy, and no credential; `--text-env` itself is refused, as are
+PATH and the proxy, and no credential but the proxy's own user name and
+password when the member's proxy has them; `--text-env` itself is refused, as are
 `--config`, `auth login`, `auth logout` and the commands mobile-auto runs
 itself (`_keepalive`), wherever they come among the arguments. Its files stay in the project
 folder as for inspect-image: every argument but the text of a text option
@@ -844,14 +845,48 @@ WebDriverAgent bundle id from the connector's settings. iPhones and iOS
 simulators need a Mac with Xcode; on Windows the phones of this computer are
 Android ones alone (BrowserStack's iPhones are offered there as anywhere).
 
-**Network.** The tools use this PC's proxy settings (Windows' own, a proxy
-script included), turned into `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` for
-each tool; when the app itself was started with those variables, they win.
-So does the app when it talks to the Portal. For AWS the addresses asked
-about are the sign-in page, AWS's sign-in (`sts.amazonaws.com`) and that of
-each region the connector names, and the one of the region this computer
-names (`AWS_DEFAULT_REGION`), where an account with no region of its own
-signs in.
+**Network.** How the tools reach the network is the member's choice under
+Connectors > This computer > Proxy. The choice is kept on this computer
+(`tools\proxy.json` in the app's folder) and never sent to the Portal, whose
+own proxy setting belongs to its servers and is not used here. The next tool
+run follows a change, without a restart; a run already going on keeps what it
+started with.
+
+- **System proxy**, the default: this PC's proxy settings (Windows' own, a
+  proxy script included), turned into `HTTPS_PROXY`, `HTTP_PROXY` and
+  `NO_PROXY` for each tool; when the app itself was started with those
+  variables, they win. For AWS the addresses asked about are the sign-in
+  page, AWS's sign-in (`sts.amazonaws.com`) and that of each region the
+  connector names, and the one of the region this computer names
+  (`AWS_DEFAULT_REGION`), where an account with no region of its own signs in.
+- **No proxy**: every tool starts with `NO_PROXY=*` and no proxy variable,
+  and mobile-auto and BrowserStack Local are told not to look for one
+  (`disable_proxy_discovery`). The recording core behind the Mobile tab still
+  reads Windows' proxy setting by itself when it is given none.
+- **This proxy**: one HTTP proxy (`host:port`; an `https://` or SOCKS proxy is
+  refused, as BrowserStack Local and the AWS CLI cannot use it) for every
+  address but `localhost`, `127.0.0.1`, `::1` and the ones the member lists to
+  reach directly (host names, `.domain` or `*.domain`, ranges such as
+  `10.0.0.0/8` or `10.*`). A user name and password, when the proxy asks for
+  them, go into the proxy's address in `HTTPS_PROXY` and `HTTP_PROXY`, each
+  byte other than a letter, a digit and `-._~` written as `%XX`. mobile-auto
+  gets the proxy in its settings (`browserstack.http_proxy`,
+  `browserstack.local`) and the user name and password in `SPARK_PROXY_USER`
+  and `SPARK_PROXY_PASSWORD`. The password is sealed for this Windows account,
+  never shown again (an empty box keeps it, Remove the saved password forgets
+  it), and is replaced by `••••••` in what a tool prints, in the record of
+  what ran and in what a Test says.
+
+The app's own requests to the Portal and its updates follow the system's
+proxy whatever is chosen, and so does the browser beside a conversation; app
+publishing's requests to GitHub follow the choice, as the GitHub connector's
+`gh` does. The section's Test reaches an address (one of the member's
+connectors' is filled in) the way a tool would with the setting as the form
+has it, saved or not, trusting what the tools trust (this computer's
+authorities and the file below), and says how it went: reached, with the
+answer's status; the proxy asked for a sign-in (407); the proxy could not be
+reached; the proxy could not reach the address; or a certificate the tools do
+not trust.
 
 **Certificates.** The AWS CLI and the sign-in helper `aws-auth` starts
 (`adfs-assume`) are Python programs that carry a list of certificate
@@ -2320,13 +2355,14 @@ has no `.exe` in its name.
 (AES-256-GCM) with a key the login keychain keeps (service `com.efp.spark`,
 account `data-key`), read and written through `/usr/bin/security`. When the
 keychain refuses, the sign-in is not kept, and the member signs in again
-after a restart.
+after a restart. The connectors' proxy's password is sealed with the same key.
 
-**Network.** The tools use the proxy servers and the exceptions entered in
-System Settings (as `scutil --proxy` prints them). An automatic proxy
-configuration (PAC) script is **not** run on a Mac: it is a program from the
-network, and the app has nothing to run it in safely. Behind one, start the
-app with the proxy named, which wins over the system's settings as on
+**Network.** With the System proxy choice the tools use the proxy servers and
+the exceptions entered in System Settings (as `scutil --proxy` prints them).
+An automatic proxy configuration (PAC) script is **not** run on a Mac: it is
+a program from the network, and the app has nothing to run it in safely.
+Behind one, pick This proxy under Connectors > This computer > Proxy, or start
+the app with the proxy named, which wins over the system's settings as on
 Windows:
 
 ```
@@ -2542,7 +2578,7 @@ skills is replaced, when no conversation is busy.
 | `internal/hosttools` | what a sign-in to the Portal brings: the sign-in as this computer keeps it, tools on this PC (downloads, the sandbox's `efp` script, the runner, the call log), and the instructions and skills of assistant types |
 | `internal/portalapi` | the calls to the Portal's desktop side, with what their answers and errors mean: signing in, the member's profile, shared conversations, connector forms, Spark apps and publishing them, assistant types' files and usage; `hosttools` holds the sign-in and hands out a client for it |
 | `internal/sysroots` | the certificate authorities this computer trusts (Windows' certificate stores, a Mac's System keychain), which `internal/hosttools/certs.go` adds to the Portal's list for the tools |
-| `internal/sysproxy` | the proxy the tools and the app's own requests go through: the app's proxy variables, or else the system's setting (WinHTTP on Windows, `scutil --proxy` on a Mac) |
+| `internal/sysproxy` | the system's proxy, which the app's own requests go through, and the tools' with the System proxy choice: the app's proxy variables, or else the system's setting (WinHTTP on Windows, `scutil --proxy` on a Mac) |
 | `internal/secret` | what is kept of the member's sign-in and connectors, sealed for this account of this computer (DPAPI on Windows, a key in the login keychain on a Mac) |
 | `internal/desktop/tools.go`, `internal/desktop/work.go` | what the page can call for them, and the demo's stand-in Portal |
 | `internal/desktop/apps.go`, `internal/desktop/appmake.go`, `internal/apps`, `internal/apppublish`, `frontend/src/apphost.ts` | Spark apps: download and check, the loopback server their frames load from, what they may ask for (storage, files, phones, the image model, connectors) and the permissions; phones through `internal/devices`; the SDK is `internal/apps/sdk`, the guide `docs/APPS.md` (given to an assistant that makes an app, through `docs/embed.go`), an example `examples/apps/hello` |
@@ -2702,7 +2738,15 @@ cannot be asked), shared conversations, connector forms, the usage report and
 the list of apps, against the stand-in Portal. The `portalapi`
 tests cover what an address typed in may be and that the sign-in is sent to
 the Portal alone. The `sysproxy` tests cover the Windows proxy rules and the
-`secret` tests sealing with a key.
+`secret` tests sealing with a key. The connectors' proxy tests cover what each
+choice hands a tool (the system's, asked about the connector's addresses and
+AWS's regional sign-in; none; the member's own, its user name and password
+written as `%XX`) and mobile-auto's settings, a change that reaches the next
+run without a restart and is still there after one, a password that never
+reaches the page or what a tool prints (an assistant's run, an app's, a
+card's Test, the record of what ran, a password cut in two between writes),
+and the Test's five outcomes against a stand-in proxy that asks for Basic
+sign-in.
 The `schedule` tests cover when each kind of rule is due, in Hong Kong time
 on a computer in any zone, the times missed folded into one run, the
 condition against a made-up presence, and how a watch's reply is read; the
@@ -3707,8 +3751,10 @@ Portal's own code with the real `jira` tool and a stand-in Jira. Not tried:
   refuses `gh auth`), and without git on its PATH it refused to read the
   local repository. Not tried: the app running it against GitHub or a GitHub
   Enterprise Server with a real token;
-- a proxy that asks for a password (NTLM or Kerberos): the tools get the
-  proxy's address and cannot answer its challenge;
+- a real proxy with the This proxy choice, with or without a sign-in (the
+  tests use a stand-in that asks for Basic sign-in);
+- a proxy that asks for NTLM or Kerberos: the tools send Basic sign-in alone
+  and cannot answer that challenge;
 - a PC whose policy refuses programs started from the user's own folders
   (AppLocker and the like).
 
@@ -3743,7 +3789,8 @@ Windows build. Not tried, any of it, on a Mac:
   output are what they are on Windows, and whether `lor run` takes the app's
   pseudo terminal;
 - the keychain (whether `security` asks the member to allow it, and what a
-  locked keychain does), and the proxy settings of a real Mac;
+  locked keychain does), the proxy settings of a real Mac, and the
+  connectors' proxy choice there;
 - what macOS says to an app that is signed ad hoc and not notarised when it
   comes from a browser, on each macOS version, and whether the steps in "On
   a Mac" are the right ones there;
