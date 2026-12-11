@@ -453,7 +453,8 @@ func otherSays(name, brief string) string {
 }
 
 // others plays the assistants other than the main one. A model is told the
-// folder it works in, which is named as its assistant.
+// folder it works in, which is named as its assistant: on Windows OpenCode
+// writes that folder with backslashes ("Working directory: C:\…\billing").
 func others(slow time.Duration, down string) func(fakemodel.Request) fakemodel.Answer {
 	return func(r fakemodel.Request) fakemodel.Answer {
 		system := r.System()
@@ -466,7 +467,7 @@ func others(slow time.Duration, down string) func(fakemodel.Request) fakemodel.A
 			return fakemodel.Say(pastReply(r.Said()))
 		}
 		for name := range known {
-			if regexp.MustCompile(`/` + name + `\b`).MatchString(system) {
+			if regexp.MustCompile(`[/\\]` + name + `\b`).MatchString(system) {
 				time.Sleep(slow)
 				if name == down {
 					return fakemodel.Say(cannotLook)
