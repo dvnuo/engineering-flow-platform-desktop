@@ -144,6 +144,13 @@ function seed() {
     });
     return sid;
   };
+  // Schedules were set up from this one (mock/schedules.ts): one on, one paused, one that ended between the second and third turns.
+  talk('opencode-lor-work', 'Release 4.2 follow-ups', 2 * day, [
+    ['Watch release-build #490 and tell me when it is done. Also remind me each Monday to write the release notes.',
+      'I proposed two schedules: a watch on build #490, and the Monday reminder. Confirm them on their cards.'],
+    ['Did #490 pass?', 'Not yet: the watch checks every 10 minutes and tells you when it is over.'],
+    ['Add a daily smoke check on staging too, but keep it paused until the freeze ends.', 'Proposed. Once you confirm it, switch it off in Scheduled until the freeze ends.'],
+  ]);
   talk('opencode-lor-work', 'Nginx 反向代理与 WebSocket', 3 * day, [
     ['帮我看看 nginx 的反向代理配置，WebSocket 一直连不上。',
       '问题在于没有转发 `Upgrade` 和 `Connection` 头。在 `location /ws/` 里加上：\n\n```nginx\nproxy_http_version 1.1;\nproxy_set_header Upgrade $http_upgrade;\nproxy_set_header Connection "upgrade";\nproxy_read_timeout 3600s;\n```\n\n改完后执行 `nginx -s reload`。'],

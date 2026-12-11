@@ -96,6 +96,7 @@ type App struct {
 	runGen   atomic.Int64    // goes up when the hubs are dropped: runs started before stop with them
 	appRuns  scheduledApps   // scheduled app runs going now; see schedules_app.go
 	waking   waker           // the timer that wakes the computer for a schedule; see wake.go
+	swept    atomic.Int64    // when ended schedules were last looked for, in Unix nanoseconds; see sweepEnded
 
 	// background is set when Spark was started at sign-in: on Windows it goes
 	// straight to the notification area (background.go).

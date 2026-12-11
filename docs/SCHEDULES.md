@@ -54,7 +54,28 @@ card: the assistant never switches a schedule on. Spark finds the
 conversation the command came from as the one whose running shell command is
 `efp schedule` (`chat.Hub.Running`); the command does not wait for the member,
 so the shell's own time limit never cuts it off. Once confirmed, the card
-becomes a line in the conversation that says when it runs and opens it.
+becomes a line at the end of the conversation that says when it runs and
+opens it.
+
+**When a schedule is over.** Spark switches a schedule off by itself when
+nothing is to come, and records when and why (`ended`, `endedWhy`): `done`
+when a watch's check says it is over, `once` when a schedule for once came
+due and was dealt with, and `limit` when a watch's hours ran out before it
+was over. Every other switch-off is a pause: the member or `efp schedule
+pause` switching it off, a watch whose run failed or ran past its limit, and
+a watch whose run Spark left when it ended, which the member starts again by
+hand. Switching a schedule on, in the form, by starting a watch by hand or by
+confirming it after `efp schedule resume`, clears both; a schedule saved
+before 0.63.0 loads as not ended. In the conversation a schedule that is on
+keeps its line, a paused one reads *Paused* with **Resume**, which switches
+it on as the toggle in Scheduled does, and one that ended leaves the end of
+the conversation: it is a quiet row among the messages at the time it ended
+(*Follow-up ended: ..., done 12/9, 13:59*), with **Open** for it in
+Scheduled. The rows are the page's own (`frontend/src/scheduleNotes.ts`);
+nothing is added to the conversation the model sees. A schedule the assistant
+set up from the chat is removed a week after it ended (`endedKeep`), when
+Spark starts and then at most once an hour; what the member made in
+Scheduled, and what is paused or proposed, is never removed.
 
 ## A schedule's settings
 

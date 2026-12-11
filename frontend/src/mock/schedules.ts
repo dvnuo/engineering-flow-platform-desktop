@@ -221,6 +221,27 @@ export function demoSchedules(host: ScheduleHost) {
       ],
     },
   ];
+  // Set up from one conversation: on, paused, and ended between its second and third turns (mock/index.ts).
+  const followUps = host.seeded('opencode-lor-work', 'Release 4.2 follow-ups');
+  if (followUps && query.get('schedules') !== 'none') {
+    const from = { ...blank, agent: 'opencode-lor-work', origin: followUps, chat: true, when: '' as const, idleMinutes: 10, missed: '' as const, asks: '' as const, notify: true, limitMinutes: 60 };
+    schedules.push(
+      {
+        ...from, id: 'sch_notes', name: 'Release notes reminder', prompt: 'Remind me to write the release notes for this week.',
+        rule: { kind: 'weekly', at: '10:00', days: [1] }, on: true, created: ago(48), last: ago(48), runs: [],
+      },
+      {
+        ...from, id: 'sch_smoke', name: 'Staging smoke check', prompt: 'Run the smoke checks on staging and list what failed.',
+        rule: { kind: 'daily', at: '08:30' }, on: false, created: ago(48), last: ago(48), runs: [],
+      },
+      {
+        ...from, id: 'sch_490', name: 'release-build #490', prompt: 'Check whether build #490 of release-build has finished.',
+        rule: { kind: 'watch', at: '', every: 10, for: 12 }, on: false, ended: ago(48 - 0.025), endedWhy: 'done', created: ago(48), last: ago(48), runs: [
+          { id: 'run_490', started: ago(48), ended: ago(48 - 0.025), outcome: 'done', checks: 4, status: 'Build #490 passed.' },
+        ],
+      },
+    );
+  }
 
   proposeInDemo = (agent, session, prompt, name, rule) => {
     const stamp = iso(Date.now());
@@ -394,6 +415,11 @@ export function demoSchedules(host: ScheduleHost) {
         const moved = JSON.stringify(old.rule) !== JSON.stringify(tidy.rule) || (tidy.on && !old.on);
         // Saved from the form, a proposal is the member's own: what it replaces goes.
         s = { ...old, ...tidy, id: old.id, last: moved ? stamp : old.last, proposed: false, replaces: '' };
+        if (s.on) {
+          // Switched on: it has not ended.
+          delete s.ended;
+          delete s.endedWhy;
+        }
         if (moved && s.on && s.rule.kind !== 'watch' && !nextOf(s.rule, Date.now())) throw 'that time has passed';
         startWatch = s.rule.kind === 'watch' && s.on && !going(old);
         schedules = schedules.map((x) => (x.id === s.id ? s : x)).filter((x) => !(old.proposed && x.id === old.replaces));
@@ -408,6 +434,8 @@ export function demoSchedules(host: ScheduleHost) {
       if (!s.proposed) throw 'it is not waiting to be confirmed';
       const gone = s.replaces;
       Object.assign(s, { proposed: false, on: true, replaces: '', last: iso(Date.now()) });
+      delete s.ended;
+      delete s.endedWhy;
       schedules = schedules.filter((x) => x.id !== gone);
       if (s.rule.kind === 'watch') start(s);
       else tell();

@@ -473,6 +473,9 @@ button.session-group:hover { color: var(--text); }
 .msg.event:is(.event-failed, .event-old) .event-head { align-items: flex-start; }
 .msg.event:is(.event-failed, .event-old) :is(.event-icon, .event-time) { margin-top: 2px; }
 .event-time { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
+/* A schedule proposed in the conversation that ended: a row as quiet as an errand's, with its Open link. */
+.msg.event.schedule-ended .event-icon { color: var(--faint); }
+.msg.event.schedule-ended .link-btn { flex: none; color: var(--muted); }
 .event-body { margin: 4px 0 8px 24px; max-height: 360px; overflow: auto; padding: 8px 14px; border: 1px solid var(--border); border-radius: 12px; line-height: 1.65; animation: unfold 0.16s ease-out; }
 .event-run-head { margin: 12px 0 2px; padding: 0 6px; color: var(--faint); }
 .edit-box { margin-left: 12%; border: 1px solid var(--focus); border-radius: 16px; background: var(--surface); padding: 8px 10px 7px 14px; box-shadow: 0 0 0 3px var(--accent-soft); }

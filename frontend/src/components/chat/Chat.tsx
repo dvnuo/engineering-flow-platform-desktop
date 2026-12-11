@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent } from 'react';
+import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent } from 'react';
 import { api, type AgentView, type Attachment, type Command, type Errand, type Message, type Part, type Permission, type QuestionRequest, type Session } from '../../api';
 import {
   abort, againOf, agentOf, asSent, asTyped, asWritten, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, loadTranscript, mainShown,
@@ -28,7 +28,8 @@ import { previewClick } from '../panel/Preview';
 import { stateLabel } from '../agents/Sidebar';
 import { shownName, whoIs } from '../../names';
 import { DiffView, Markdown, Reasoning, TodoCard, ToolRow, useToolLabel, WorkGroup } from './Tools';
-import { ProposalCard, ScheduleNote, useProposals } from '../schedules/Proposal';
+import { ProposalCard, ScheduleEndedRow, ScheduleNote, useProposals } from '../schedules/Proposal';
+import { endNotes, placeEnded } from '../../scheduleNotes';
 import { ConnectorNote, ConnectorProposalCard, useConnectorProposals } from '../connectors/Proposal';
 import { errandEvent, errandRuns } from '../../errandEvents';
 import { ErrandEventRow, ErrandEventsHead } from './ErrandEvent';
@@ -431,6 +432,8 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   const turns = turnsOf(shown);
   // What came of errands, sent by Spark, is drawn as events, those that come one after another under one heading.
   const runs = errandRuns(turns.map((turn) => ({ event: !!errandEvent(turn.user), replies: turn.replies.length })));
+  // A schedule proposed here that ended is a row at the time it ended, among the turns.
+  const ended = placeEnded(chat.loaded ? proposals : [], turns.map((turn) => (turn.user ?? turn.replies[0])?.created ?? 0));
   const editable = agent.sandbox !== 'missing';
   // A copy from a reply holds its turn and ends before what came next: the
   // next message, shown or undone; none when the turn is the last.
@@ -460,13 +463,17 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
             // A message on its way starts a turn of its own; the one before it is over.
             const latest = i === turns.length - 1 && chat.pending.length === 0;
             return (
-              <TurnView
-                key={turn.key} user={turn.user} replies={turn.replies} live={chat.busy && latest} run={runs[i]}
-                again={latest && !chat.busy && editable && chat.pending.length === 0} editable={editable}
-                forkAt={editable && !agent.main ? after(turn.replies[turn.replies.length - 1]) : null}
-              />
+              <Fragment key={turn.key}>
+                {ended[i].map((s) => <ScheduleEndedRow key={s.id} schedule={s} />)}
+                <TurnView
+                  user={turn.user} replies={turn.replies} live={chat.busy && latest} run={runs[i]}
+                  again={latest && !chat.busy && editable && chat.pending.length === 0} editable={editable}
+                  forkAt={editable && !agent.main ? after(turn.replies[turn.replies.length - 1]) : null}
+                />
+              </Fragment>
             );
           })}
+          {ended[turns.length].map((s) => <ScheduleEndedRow key={s.id} schedule={s} />)}
           {undone > 0 && !chat.busy && (
             <div className="notice">
               <span>{t('undone', { count: String(undone) })}</span>
@@ -482,7 +489,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
           {chat.permissions.map((p) => <PermissionCard key={p.id} permission={p} />)}
           {errandsWaiting.map((e) => <ErrandWaits key={e.id} errand={e} />)}
           {/* A schedule the assistant proposed here waits for the member too, once the turn is over. */}
-          {!chat.busy && proposals.map((s) => (s.proposed ? <ProposalCard key={s.id} schedule={s} /> : <ScheduleNote key={s.id} schedule={s} />))}
+          {!chat.busy && endNotes(proposals).map((s) => (s.proposed ? <ProposalCard key={s.id} schedule={s} /> : <ScheduleNote key={s.id} schedule={s} />))}
           {/* And a change to a connector that it proposed here; its card, once shown, stays while a turn runs. */}
           {changes.map((c) => (c.state === 'proposed'
             ? (!chat.busy || cardsShown.has(c.id)) && <ConnectorProposalCard key={c.id} proposal={c} turn={chat.busy} />
