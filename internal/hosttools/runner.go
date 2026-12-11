@@ -27,6 +27,9 @@ const (
 type Launch struct {
 	Path string   // the executable
 	Env  []string // the whole environment of the process
+	// facts is what the log of a failed run says besides its output
+	// (runlog.go); nil keeps no log.
+	facts *runFacts
 	// Cleanup, when set, removes what was made for this one run once it has
 	// ended (gh's sign-in).
 	Cleanup func()
@@ -243,7 +246,7 @@ func refuse(req, why string) (int, string) {
 	return ExitRefused, why
 }
 
-func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string) {
+func (r *Runner) run(ctx context.Context, req string, rec *Record) (code int, note string) {
 	argv, err := readArgs(filepath.Join(req, "argv"))
 	if err != nil {
 		return refuse(req, "the request could not be read: "+err.Error())
@@ -339,6 +342,9 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 			fmt.Fprintf(errOut, "efp: %v\n", err)
 		}
 	}
+	// A run that fails leaves its whole answer on this computer (runlog.go).
+	pid := 0
+	defer func() { launch.keepAnswer(req, tool, args, dir, rec, code, note, pid) }()
 
 	cmd := exec.Command(launch.Path, args...)
 	cmd.Dir, cmd.Env = dir, launch.Env
@@ -357,6 +363,7 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 		return ExitRefused, "could not be started: " + err.Error()
 	}
 	defer proc.release()
+	pid = cmd.Process.Pid
 
 	done := make(chan error, 1)
 	go func() { done <- exitOf(cmd, cmd.Wait()) }()

@@ -44,6 +44,15 @@ conversation in its own window (the card shows in the main window only; its
 proposal is confirmed in Scheduled), a real morning's first use after
 sign-in, a Mac.
 
+The logs of tools that fail, Copy details and Export diagnostics ran in the
+Go tests against the stand-in Portal and stand-in tools (aws-auth's own log
+written by the stand-in), and in the page against its stand-in (a card's
+Test that fails, Copy details, the export's note). Not tried: a real Portal
+and real tools; a real aws-auth with `AWS_AUTH_LOG_DIR` (tools PR #112, the
+branch `claude/aws-auth-diagnostics`) and a real `adfs-assume`; real AWS and a real
+proxy; the save dialog and the clipboard in the built app (WebView2); a
+Mac, where the folder's and the files' modes apply.
+
 Project folders under the workspace folder and the Mac's terminal size
 (0.56.0) ran in the Go tests (the folder per system, a folder inside it, not
 it, not outside), `go vet` for Windows and for darwin/arm64, and in the page

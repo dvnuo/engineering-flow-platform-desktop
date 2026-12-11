@@ -47,6 +47,10 @@ type ConnectorResult struct {
 	Err       string `json:"err"`
 	Exit      int    `json:"exit"`
 	Truncated bool   `json:"truncated"` // it printed more than an app is given
+	logID     string // the log of a run that failed (runlog.go); "" for none
+	// keepFailed keeps the log of a run that answered well but is taken for a
+	// failure all the same (a card's Test), with the reason; it gives its id.
+	keepFailed func(why string) string
 }
 
 // capped keeps the first max bytes written to it and counts the rest.
@@ -125,9 +129,12 @@ func (m *Manager) RunConnector(ctx context.Context, run ConnectorRun) (Connector
 // captured runs a tool for an app: its output kept in memory and capped, and
 // stopped when the app gives up or the time is up. rec learns how it ended.
 func captured(ctx context.Context, launch Launch, tool string, args []string, dir, stdin string,
-	timeout time.Duration, limit int, rec *Record) (ConnectorResult, error) {
+	timeout time.Duration, limit int, rec *Record) (ran ConnectorResult, err error) {
 	out := &capped{max: limit}
 	errOut := &capped{max: limit}
+	// A run that fails leaves its whole output on this computer (runlog.go).
+	pid := 0
+	defer func() { ran.logID, ran.keepFailed = launch.keepCaptured(tool, args, dir, rec, out, errOut, pid) }()
 	cmd := exec.Command(launch.Path, args...)
 	cmd.Dir, cmd.Env = dir, launch.Env
 	// The proxy's password is taken out before anything is kept (redact.go).
@@ -139,6 +146,7 @@ func captured(ctx context.Context, launch Launch, tool string, args []string, di
 		return ConnectorResult{}, fmt.Errorf("%s could not be started: %w", tool, err)
 	}
 	defer proc.release()
+	pid = cmd.Process.Pid
 	done := make(chan error, 1)
 	go func() { done <- exitOf(cmd, cmd.Wait()) }()
 	deadline := time.NewTimer(timeout)
