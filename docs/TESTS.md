@@ -203,7 +203,12 @@ no log. An assistant's `aws-auth login --all` that answers ok with exit code
 is kept with that log and without one that was there before or one another
 aws-auth wrote meanwhile; the same
 command with every account signed in keeps nothing, and the assistant's
-answer names no log. The zip of Export diagnostics holds `summary.txt`,
+answer names no log. A card's Test of BrowserStack whose stand-in
+mobile-auto fails writes its own log into `EFP_TOOL_LOG_DIR` (mobile-auto's
+environment starts afresh, so the variable is set after it), and the run's
+log holds it, also in the zip of Export diagnostics; a log the same process
+wrote under another tool's name (`browser-…`) is left out, and mobile-auto
+is not handed `AWS_AUTH_LOG_DIR`. The zip of Export diagnostics holds `summary.txt`,
 Spark's own logs and the run logs and nothing else, and none of a token that
 is in the profile, the browser's profile, a conversation, a project folder,
 a run's arguments in `tools.log` and its output, an older `tools.log.1` and

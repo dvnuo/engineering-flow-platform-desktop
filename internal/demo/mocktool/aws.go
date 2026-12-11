@@ -113,39 +113,56 @@ func awsAuth(args []string, has func(...string) bool, say func(any) int, fail fu
 }
 
 // AuthLogVar names the folder where aws-auth writes its own full log of each
-// command that fails: Spark sets it, and adds what is written there to the
-// log of the run (internal/hosttools/runlog.go).
+// command that fails. aws-auth reads it before ToolLogVar; Spark sets both,
+// and adds what is written there to the log of the run
+// (internal/hosttools/runlog.go).
 const AuthLogVar = "AWS_AUTH_LOG_DIR"
+
+// ToolLogVar names the folder where every tool writes its own full log of
+// each command that fails.
+const ToolLogVar = "EFP_TOOL_LOG_DIR"
 
 // authLog writes aws-auth's own log of a command that failed, as aws-auth
 // does: the whole of what the sign-in said, of which the envelope keeps the
-// first 1000 characters. The file is named
-// aws-auth-<UTC time>-<command>-<pid>.log, with -2 and on before .log when
-// that name is taken.
+// first 1000 characters.
 func authLog(args []string, said string) {
 	dir := os.Getenv(AuthLogVar)
 	if dir == "" {
-		return
-	}
-	var command []string
-	for _, a := range args {
-		if strings.HasPrefix(a, "-") {
-			break
-		}
-		command = append(command, a)
+		dir = os.Getenv(ToolLogVar)
 	}
 	text := "aws-auth log, format 1\naws-auth " + strings.Join(args, " ") + "\n" + said
-	when := time.Now().UTC().Format("20060102T150405.000Z")
-	writeAuthLog(dir, fmt.Sprintf("aws-auth-%s-%s-%d", when, strings.Join(command, "-"), os.Getpid()), text)
-	if os.Getenv(AWSOtherRunEnv) != "" {
-		writeAuthLog(dir, fmt.Sprintf("aws-auth-%s-status-%d", when, os.Getpid()+1),
+	when := toolLog(dir, "aws-auth", args, os.Getpid(), text)
+	if when != "" && os.Getenv(AWSOtherRunEnv) != "" {
+		writeToolLog(dir, fmt.Sprintf("aws-auth-%s-status-%d", when, os.Getpid()+1),
 			"aws-auth log, format 1\naws-auth status --json\nanother aws-auth's log\n")
 	}
 }
 
-// writeAuthLog writes one of aws-auth's own logs as base.log, or base-2.log
+// toolLog writes a tool's own log of a command into dir as the tools do,
+// named <tool>-<UTC time>-<command>-<pid>.log, and returns the time in the
+// name; "" when dir is not set.
+func toolLog(dir, tool string, args []string, pid int, text string) string {
+	if dir == "" {
+		return ""
+	}
+	var command []string
+	for _, a := range args {
+		if strings.HasPrefix(a, "-") {
+			if len(command) > 0 {
+				break
+			}
+			continue // a flag before the command, as in --json auth test
+		}
+		command = append(command, a)
+	}
+	when := time.Now().UTC().Format("20060102T150405.000Z")
+	writeToolLog(dir, fmt.Sprintf("%s-%s-%s-%d", tool, when, strings.Join(command, "-"), pid), text)
+	return when
+}
+
+// writeToolLog writes one of a tool's own logs as base.log, or base-2.log
 // and on when that name is taken.
-func writeAuthLog(dir, base, text string) {
+func writeToolLog(dir, base, text string) {
 	for n := 1; n < 100; n++ {
 		name := base + ".log"
 		if n > 1 {

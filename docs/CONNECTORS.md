@@ -463,19 +463,31 @@ and the files are the member's alone (modes 0700 and 0600 where the system
 has them). A log that cannot be written changes nothing about the run, and
 the assistant is given what it was given before.
 
-**aws-auth's own log.** The sign-in helper `adfs-assume` says far more than
-aws-auth's answer keeps (its first 1000 characters). Spark starts aws-auth
-with `AWS_AUTH_LOG_DIR` naming `tools\state\aws-auth-logs` in its folder,
-where an aws-auth that knows the variable writes a full log of each `login`,
-`status`, `console` and `eks` command that fails, as
-`aws-auth-<UTC time>-<command>-<pid>.log` (2 MiB at most, its own
-credentials taken out already; aws-auth keeps the newest 20). Each such file
-of the run's own process (its `<pid>`) that is new or changed since the run began is added to the end of that run's
-log, through the same redaction, and makes the run one that failed even when
-it answered `ok: true` with exit code 0 (a sign-in AWS did not confirm, one
-account of `login --all` that failed). Neither the answer nor the assistant hears of
-the folder. An older aws-auth writes nothing there, and the log of its run
-has only what it printed.
+**A tool's own log.** A tool says far more in its own log than in its
+answer: aws-auth's answer keeps the first 1000 characters of what the
+sign-in helper `adfs-assume` said, for one. Spark starts every connector's
+tool with `EFP_TOOL_LOG_DIR` naming `tools\state\aws-auth-logs` in its
+folder (the name it had when only aws-auth wrote there), and aws-auth with
+`AWS_AUTH_LOG_DIR` naming the same folder as well, which aws-auth reads
+first and an older aws-auth reads alone. A tool that knows the variable,
+such as aws-auth, mobile-auto or browser, writes a full log of each command
+that fails there, as `<tool>-<UTC time>-<command>-<pid>.log`, with `-2` and
+on before `.log` when the name is taken (its own credentials taken out
+already; each tool keeps its newest few itself; aws-auth's are 2 MiB at
+most, and it logs its `login`, `status`, `console` and `eks` commands).
+Each such file named for the tool that ran and its process (its `<pid>`)
+that is new or changed since the run began is added to the end of that
+run's log, through the same redaction, and makes the run one that failed
+even when it answered `ok: true` with exit code 0 (a sign-in AWS did not
+confirm, one account of `login --all` that failed). A file named for
+another tool, or for another process, is left out: the time after the
+tool's name tells `aws-…` from `aws-auth-…`. Neither the answer nor the
+assistant hears of the folder. A tool that does not know the variable
+writes nothing there, and the log of its run has only what it printed.
+The variable is set after a tool's own environment, so mobile-auto and gh,
+whose environment starts afresh, are handed it too. Every connector's tool
+runs on this computer; the sandbox has only the commands that hand a
+request to Spark.
 
 **Copy details.** A card's Test that fails shows **Copy details** under the
 reason, which puts the log of that run on the clipboard: all of it, or its

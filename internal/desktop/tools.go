@@ -16,6 +16,7 @@ import (
 
 	"engineering-flow-platform-spark/internal/demo/fakegithub"
 	"engineering-flow-platform-spark/internal/demo/fakeportal"
+	"engineering-flow-platform-spark/internal/demo/mocktool"
 	"engineering-flow-platform-spark/internal/hosttools"
 	"engineering-flow-platform-spark/internal/portalapi"
 	"engineering-flow-platform-spark/internal/sysproxy"
@@ -79,7 +80,15 @@ func (a *App) toolbox() *hosttools.Manager {
 		self, _ := os.Executable()
 		m.DataDir, m.BinDir = a.demoDir(), filepath.Join(a.demoDir(), "tools-bin")
 		m.Stand = self
-		m.StandEnv = func(tool string) []string { return []string{mockToolEnv + "=" + tool} }
+		m.StandEnv = func(tool string) []string {
+			env := []string{mockToolEnv + "=" + tool}
+			// mobile-auto's environment starts afresh (hosttools/mobileauto.go):
+			// the tests' switch of its stand-in is handed on here.
+			if value := os.Getenv(mocktool.MobileFailEnv); value != "" {
+				env = append(env, mocktool.MobileFailEnv+"="+value)
+			}
+			return env
+		}
 		// Nobody has to press Allow in the demo: the stand-in Portal answers
 		// the approval page itself, so the app fetches it in place of a browser.
 		m.OpenBrowser = func(address string) error {

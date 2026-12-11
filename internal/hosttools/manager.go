@@ -785,6 +785,7 @@ func (m *Manager) Lookup(tool string) (Launch, error) {
 			case awsAuthTool:
 				launch.SignIns = m.signInsLocked(c)
 			}
+			launch.withToolLogs()
 			if m.Stand != "" {
 				launch.Path = m.Stand
 				if m.StandEnv != nil {
