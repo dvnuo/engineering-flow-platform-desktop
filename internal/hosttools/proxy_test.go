@@ -724,6 +724,7 @@ func TestTheRecordHidesThePasswordItsRunWasGiven(t *testing.T) {
 	done := make(chan struct{})
 	go func() { runner.Run(ctx); close(done) }()
 	defer func() { cancel(); <-done }()
+	time.Sleep(80 * time.Millisecond)
 
 	gate := t.TempDir()
 	answered := make(chan error, 1)
