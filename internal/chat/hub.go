@@ -172,9 +172,15 @@ pkill -f 'serve --hostname 127.0.0.1 --port 409[6]' 2>/dev/null
 exit 0
 `
 
+// noted says whether an agent with the kit is given the note about the
+// desktop: it has instructions, or guides, which the note is about.
+func noted(k kit.Summary) bool { return k.Agents || len(k.Instructions) > 0 || len(k.Guides) > 0 }
+
 // configFor is the OpenCode configuration the server is started with: the
-// tools' note, and what the agent's kit holds.
-func configFor(k kit.Summary, textOnly map[string]bool) []byte {
+// tools' note, and what the agent's kit holds. own are the folders of skills
+// the project's own configuration names (kit.ProjectSkillPaths): the list
+// of folders given here replaces theirs, so it holds them too, after the kit's.
+func configFor(k kit.Summary, textOnly map[string]bool, own []string) []byte {
 	base := guestDir + "/" + kit.FolderName
 	instructions := []string{hosttools.InstructionsPath}
 	if k.Agents {
@@ -184,12 +190,18 @@ func configFor(k kit.Summary, textOnly map[string]bool) []byte {
 		// A path that is not relative may hold a pattern in its last part only.
 		instructions = append(instructions, base+"/"+kit.InstructionsDir+"/*.md")
 	}
-	if k.Agents || len(k.Instructions) > 0 {
+	if noted(k) {
 		instructions = append(instructions, guestDir+"/"+desktopNote) // last, so that it has the last word
 	}
 	config := map[string]any{"instructions": instructions}
 	if len(k.Skills) > 0 {
-		config["skills"] = map[string]any{"paths": []string{base + "/" + kit.SkillsDir}}
+		paths := []string{base + "/" + kit.SkillsDir}
+		for _, p := range own {
+			if !slices.Contains(paths, p) {
+				paths = append(paths, p)
+			}
+		}
+		config["skills"] = map[string]any{"paths": paths}
 	}
 	if providers := textOnlyConfig(textOnly); len(providers) > 0 {
 		config["provider"] = providers
@@ -643,19 +655,34 @@ func (h *Hub) prepareFolder() (dir string, err error) {
 // It is not for a server in the middle of a turn, which reads these files.
 func (h *Hub) bringKit(ctx context.Context, dir string) (mark string, err error) {
 	summary := h.syncKit(ctx)
-	config := configFor(summary, h.textOnlyModels())
+	config := configFor(summary, h.textOnlyModels(), kit.ProjectSkillPaths(h.workspace))
 	if err := os.WriteFile(filepath.Join(dir, "opencode.json"), config, 0o644); err != nil {
 		return "", err
 	}
-	if summary.Agents || len(summary.Instructions) > 0 {
-		note := desktopNoteText + twinLines(kit.Twins(h.workspace, summary.Guides))
+	var twins []kit.Twin
+	if noted(summary) {
+		twins = kit.Twins(h.workspace, append(slices.Clone(summary.Guides), summary.Shadowed...))
+		note := desktopNoteText + shadowLines(summary.Shadowed) + twinLines(twins)
 		if err := os.WriteFile(filepath.Join(dir, desktopNote), []byte(note), 0o644); err != nil {
 			return "", err
 		}
 	} else {
 		_ = os.Remove(filepath.Join(dir, desktopNote))
 	}
-	return markOf(config, summary), nil
+	return markOf(config, summary, twins), nil
+}
+
+// shadowLines name in the note, a line each, the guides that are left out
+// because a skill of the kit has their name: that skill is where the note
+// says the guide is, and is not the guide.
+func shadowLines(names []string) string {
+	var b strings.Builder
+	for _, name := range names {
+		fmt.Fprintf(&b, "- Here the kit's own skill %[1]s (.spark/kit/skills/%[1]s) has the name of your guide %[1]s; it is not the guide, "+
+			"and the guide cannot be loaded here. When your instructions point at the guide %[1]s, do not load that skill for it "+
+			"or answer from it, and say the guide cannot be loaded here.\n", name)
+	}
+	return b.String()
 }
 
 // twinLines name in the note, a line each, the skills of the project's own
@@ -672,14 +699,27 @@ func twinLines(twins []kit.Twin) string {
 }
 
 // markOf names what a server is started with: the app's own part, by its
-// generation, the configuration, and the kit.
-func markOf(config []byte, k kit.Summary) string {
+// generation, the configuration, and the kit; and, when the note names
+// skills of the project's own, those. OpenCode reads skills when it starts,
+// so a server is started again when they change, and the skills it offers
+// are the ones the note names.
+func markOf(config []byte, k kit.Summary, twins []kit.Twin) string {
 	sum := sha256.Sum256(config)
 	stamp := k.Stamp
 	if stamp == "" {
 		stamp = "-"
 	}
-	return serverGen + " " + hex.EncodeToString(sum[:])[:16] + " " + stamp
+	mark := serverGen + " " + hex.EncodeToString(sum[:])[:16] + " " + stamp
+	if len(twins) > 0 {
+		lines := make([]string, 0, len(twins))
+		for _, t := range twins {
+			lines = append(lines, t.Name+"\x00"+t.Dir)
+		}
+		sort.Strings(lines)
+		named := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+		mark += " " + hex.EncodeToString(named[:])[:16]
+	}
+	return mark
 }
 
 // kitOf is the kit a mark names; none for a server that was started without

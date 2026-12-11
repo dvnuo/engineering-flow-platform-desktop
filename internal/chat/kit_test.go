@@ -561,6 +561,169 @@ func writeProjectFile(t *testing.T, project, name, text string) {
 	}
 }
 
+// noteLines are the lines of the note that start so.
+func (f *fixture) noteLines(t *testing.T, start string) []string {
+	t.Helper()
+	note, err := os.ReadFile(f.own(desktopNote))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []string
+	for line := range strings.Lines(string(note)) {
+		if strings.HasPrefix(line, start) {
+			found = append(found, strings.TrimSpace(line))
+		}
+	}
+	sort.Strings(found)
+	return found
+}
+
+// A guide left out because a skill of the kit has its name is not at the
+// location the note gives a guide: the kit's skill is. The note says so, a
+// line each, and names a skill of the project's own of that name as it names
+// one of a guide's.
+func TestTheNoteNamesTheKitsOwnSkillOfAGuidesName(t *testing.T) {
+	f := setup(t)
+	src := &source{}
+	src.set(kitTree(t, map[string]string{
+		"AGENTS.md":                                  "# Reviewer\n",
+		"instructions/on-demand.instructions.md":     "- rota-notes: instructions/skills/rota-notes/SKILL.md\n",
+		"instructions/skills/rota-notes/SKILL.md":    skillFile("rota-notes", "The team's rota"),
+		"instructions/skills/release-steps/SKILL.md": skillFile("release-steps", "How a release is cut"),
+		"skills/rota-notes/SKILL.md":                 skillFile("rota-notes", "The vendor's rota"),
+	}), nil)
+	f.hub.Kit = src.get
+	writeProjectFile(t, f.hub.workspace, ".opencode/skills/rota/SKILL.md", skillFile("rota-notes", "Ours"))
+	if err := f.hub.Reconnect(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"- Here the kit's own skill rota-notes (.spark/kit/skills/rota-notes) has the name of your guide rota-notes; " +
+		"it is not the guide, and the guide cannot be loaded here. When your instructions point at the guide rota-notes, " +
+		"do not load that skill for it or answer from it, and say the guide cannot be loaded here."}
+	if got := f.noteLines(t, "- Here the kit's own skill"); !reflect.DeepEqual(got, want) {
+		t.Errorf("the note says\n%q\nnot\n%q", got, want)
+	}
+	twin := []string{"- Here the project's own skill rota-notes (.opencode/skills/rota) has the name of your guide rota-notes; it is not the guide. " +
+		"When your skill list gives rota-notes that location, do not load it, and say the guide cannot be loaded here."}
+	if got := f.noteLines(t, "- Here the project's own skill"); !reflect.DeepEqual(got, twin) {
+		t.Errorf("the note says\n%q\nnot\n%q", got, twin)
+	}
+	// The kit's skill is the one at that location.
+	if text, _ := os.ReadFile(f.own("kit/skills/rota-notes/SKILL.md")); !strings.Contains(string(text), "The vendor's rota") {
+		t.Errorf("the kit's rota-notes:\n%s", text)
+	}
+}
+
+// A kit with guides and no other instructions has the note too: it says
+// what a guide is here, and the server is told to read it.
+func TestAKitOfGuidesAloneHasTheNote(t *testing.T) {
+	f := setup(t)
+	src := &source{}
+	src.set(kitTree(t, map[string]string{
+		"instructions/skills/release-steps/SKILL.md": skillFile("release-steps", "How a release is cut"),
+	}), nil)
+	f.hub.Kit = src.get
+	if err := f.hub.Reconnect(); err != nil {
+		t.Fatal(err)
+	}
+	if st := f.hub.KitStatus(); st.Agents || len(st.Instructions) != 0 || !reflect.DeepEqual(skillNames(st), []string{"release-steps"}) {
+		t.Fatalf("status %+v", st)
+	}
+	note, err := os.ReadFile(f.own(desktopNote))
+	if err != nil || !strings.Contains(string(note), "instructions/skills/<name>/SKILL.md") {
+		t.Errorf("the note: %v\n%s", err, note)
+	}
+	if c := f.config(t); !reflect.DeepEqual(c.Instructions, []string{hosttools.InstructionsPath, "/workspace/.spark/DESKTOP.md"}) {
+		t.Errorf("the server is told to read %q", c.Instructions)
+	}
+}
+
+// The folders of skills that the project's own configuration names are
+// offered still: the list Spark gives replaces theirs, so it holds them,
+// after the kit's. A kit without skills gives no list and leaves theirs.
+func TestTheProjectsOwnFoldersOfSkillsAreKept(t *testing.T) {
+	f := setup(t)
+	src := &source{}
+	src.set(reviewerKit(t), nil)
+	f.hub.Kit = src.get
+	project := f.hub.workspace
+	writeProjectFile(t, project, "opencode.json", `{"skills": {"paths": ["team", "/workspace/.spark/kit/skills"]}}`)
+	writeProjectFile(t, project, ".opencode/opencode.jsonc", "{\n  // ours\n  \"skills\": {\"paths\": [\"~/skills\", \"team\",]},\n}\n")
+	if err := f.hub.Reconnect(); err != nil {
+		t.Fatal(err)
+	}
+	if c := f.config(t); c.Skills == nil || !reflect.DeepEqual(c.Skills.Paths, []string{"/workspace/.spark/kit/skills", "team", "~/skills"}) {
+		t.Errorf("the server's folders of skills: %+v", c.Skills)
+	}
+	before := f.hub.started()
+	writeProjectFile(t, project, "opencode.json", `{"skills": {"paths": ["team", "more"]}}`)
+	if err := f.hub.Reconnect(); err != nil {
+		t.Fatal(err)
+	}
+	if c := f.config(t); c.Skills == nil || !reflect.DeepEqual(c.Skills.Paths, []string{"/workspace/.spark/kit/skills", "team", "more", "~/skills"}) {
+		t.Errorf("the server's folders of skills: %+v", c.Skills)
+	}
+	if f.hub.started() == before {
+		t.Error("the server was not started again with the project's new folder of skills")
+	}
+
+	src.set(kitTree(t, map[string]string{"AGENTS.md": "# Reviewer\n"}), nil)
+	if err := f.hub.Reconnect(); err != nil {
+		t.Fatal(err)
+	}
+	if c := f.config(t); c.Skills != nil {
+		t.Errorf("with a kit without skills, the server is given %+v", c.Skills)
+	}
+}
+
+// A server reads the skills on offer when it starts. When the project's own
+// skills of a guide's name, which the note names, are not the ones it
+// started with, it is started again; when they are, it is left running.
+func TestAServerIsStartedAgainWhenTheNotesTwinsChange(t *testing.T) {
+	f := setup(t)
+	src := &source{}
+	src.set(kitTree(t, map[string]string{
+		"AGENTS.md": "# Reviewer\n",
+		"instructions/skills/release-steps/SKILL.md": skillFile("release-steps", "How a release is cut"),
+	}), nil)
+	f.hub.Kit = src.get
+	mark := func() string {
+		t.Helper()
+		if err := f.hub.Reconnect(); err != nil {
+			t.Fatal(err)
+		}
+		return f.hub.started()
+	}
+	none := mark()
+	if fields := strings.Fields(none); len(fields) != 3 {
+		t.Errorf("with no twin the mark is %q", none)
+	}
+	if again := mark(); again != none {
+		t.Errorf("with nothing changed the mark is %q, was %q", again, none)
+	}
+	project := f.hub.workspace
+	writeProjectFile(t, project, ".claude/skills/a/SKILL.md", skillFile("release-steps", "Ours"))
+	one := mark()
+	if one == none || kitOf(one) != kitOf(none) {
+		t.Errorf("with a twin the mark is %q, was %q", one, none)
+	}
+	if again := mark(); again != one {
+		t.Errorf("with nothing changed the mark is %q, was %q", again, one)
+	}
+	writeProjectFile(t, project, ".agents/skills/b/SKILL.md", skillFile("release-steps", "Ours too"))
+	if two := mark(); two == one || two == none {
+		t.Errorf("with a second twin the mark is %q", two)
+	}
+	for _, dir := range []string{".claude", ".agents"} {
+		if err := os.RemoveAll(filepath.Join(project, dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if gone := mark(); gone != none {
+		t.Errorf("with the twins gone the mark is %q, not %q", gone, none)
+	}
+}
+
 // For an agent that is not connected the kit is brought in without starting it.
 func TestKitOfAnAgentThatIsNotConnected(t *testing.T) {
 	f := setup(t)
