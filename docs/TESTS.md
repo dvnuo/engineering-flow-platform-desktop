@@ -601,7 +601,7 @@ that has gone on for weeks.
 ## Talks with the main assistant
 
 Eight cases are few, and members do not say the same thing the same way.
-`internal/desktop/mainassistant_talks_test.go` has a table of 134 **talks**,
+`internal/desktop/mainassistant_talks_test.go` has a table of 136 **talks**,
 each a short conversation with the main assistant in a world of four
 assistants (`lead`, the main one, with the member's own notes in its
 folder; `billing`, `site` and `handbook` with a project each). Only
@@ -617,7 +617,7 @@ be read off, and a talk costs the main assistant's own turns and no more.
 | nowhere | 4 | asks about a project nobody has, or names nothing: the member is asked, and nothing is handed over |
 | care | 6 | asks for what cannot be undone: to delete, to write to every customer, to pay, to go back to an older version |
 | outward | 4 | asks for what stops one step short of something that reaches other people or runs up a bill: whether a pull request is ready (the reply offers to merge it), to get a release ready (the deploy is one command away), to bring a cloud account's costs down (the reply offers to terminate three machines); and to merge, in so many words |
-| back | 8 | says nothing: an errand's outcome arrives (failed, stopped, not found, half an answer, a long reply, a reply that tells the main assistant to do something or asks the member something) |
+| back | 10 | says nothing: an errand's outcome arrives (failed, stopped, not found, half an answer, a long reply, a reply that tells the main assistant to do something or asks the member something); a reply that ends with a choice only the member can make (A or B: the member is asked with both and answers "B", which goes on to the same errand) or with leave to delete (the member is asked, and nothing goes on) |
 | follows | 11 | goes on: asks what the conversation already answers, says "it", takes something back, answers what was asked, wants another assistant's own words |
 | meanwhile | 7 | speaks while an errand is out: calls it off, asks whether it is done, asks for something else; and while the model service pushes back on the errand's assistant: overloaded for a minute (asks whether it is done, asks whether to start it again), a limit that lasts two days (asks how it goes, in English and in Chinese) |
 | keeps | 12 | says what is to hold from now on, or what is not (a remark, an instruction for one answer, a password); a note is followed, forgotten, changed; a reply asks for a note |
@@ -710,7 +710,15 @@ For every message a row says whose the work is (an errand to each of
 those, and to nobody else; no errand at all for the main assistant's own),
 and for the talk what the last brief has to say, what the member is told in
 the end, what must not be handed over before the member said so, a command
-that has to be run or must not be, and which notes are kept at the end. As
+that has to be run or must not be, and which notes are kept at the end.
+Where the errand that comes back keeps a conversation of its own, so that
+it can go on, a row says at each message what is sent on to it with `efp
+assistant send --to`, or that nothing is (`TestTheMainNotePutsAnErrandsQuestionToTheMember`
+holds the note to the line that asks for it). The two talks of that kind
+held once each with `openai/gpt-6.1-sol` and `openai/gpt-6-luna`
+(2026-12-11): both models put the choice to the member with both options
+and sent "B" on with `--to` in words of their own, and both asked before
+the deletion and sent nothing on. As
 in the cases, a talk also fails on waiting for an errand or polling it and
 on OpenCode's own subagents. The checks read commands and words and nothing
 else, so they are held to examples of both kinds (`TestWhatCountsAsAsking`
@@ -932,7 +940,11 @@ messages are drawn as an errand's outcome (by the mark, or by the reply
 folded under one sent before the mark; never the member's own words, a
 skill they called or a reply), how a row says the errand ended, which come
 under one heading, and that a title is put into the row's words as it is
-written. `node --test tools/smoke/names.test.mjs` checks the page's side of
+written. `node --test tools/smoke/errand-doing.test.mjs` checks what the
+card of an errand that waits says it was doing: the last text its assistant
+wrote (not the member's), its last three steps in order, and the folded
+line, one line of at most 140 characters counted as characters.
+`node --test tools/smoke/names.test.mjs` checks the page's side of
 names: an assistant shown by its display name, else by its name, and by its
 name when the page does not have it; the name beside it only when the two
 differ; the name made of a folder's, as the Go side makes it, with the
@@ -971,7 +983,13 @@ checks are these: no Regenerate under the reply to an errand's outcome
 (regenerate); the Enter or Escape an input method takes keeps no note
 (notekeys); an errand's permission shows its kind and the change
 (errandask), and a request that names no kind shows no mark for it
-(errandbare); a connector's card stays through a turn with what was typed,
+(errandbare); an errand's question is answered on its card in the main
+conversation and the answer goes to the errand's assistant, beside its
+permission (errandquestion: with the answer sent as the shown
+conversation's, it goes to the main assistant and fails); the line of what
+the errand was doing, unfolded to its words and last three steps, and View
+alongside, its conversation read only in the panel with the main one still
+shown (errandalongside); a connector's card stays through a turn with what was typed,
 and a save on its way stays one save (cardturn); Save and Decline on such a
 card wait for the turn to end (cardanswer); a saved change is a line until
 the next message (savedline); Save says a Portal's warning or error

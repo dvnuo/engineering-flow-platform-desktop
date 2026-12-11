@@ -13,7 +13,7 @@ export type {
 export { boot, saveSettings } from './boot';
 export { answerClose } from './closing';
 export { openApp, openConnector, setView, togglePane } from './views';
-export { closePanel, loadBrowserProfiles, openPanel, patchTrial, putBrowser, putBrowserProfiles, setTrial, showPreview, togglePanel } from './panel';
+export { closePanel, loadBrowserProfiles, openPanel, patchTrial, putBrowser, putBrowserProfiles, setTrial, showPreview, togglePanel, viewAlongside } from './panel';
 export {
   addToComposer, againOf, asSent, asTyped, asWritten, attachDropped, attachPasted, clearDraft, dropPreview, fillComposer, focusComposer, setDraft, setDragging, splitAttachments,
   undoDraft, withAttachments,

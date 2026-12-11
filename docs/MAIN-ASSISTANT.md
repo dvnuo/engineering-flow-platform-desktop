@@ -225,11 +225,21 @@ shows it above the place to write: which assistant waits and for which
 errand, and each permission it asks for with its kind (bash, edit) when the
 request names one, and what the command or the file is, or the change itself
 when it is a change to a file, **Allow once** and **Reject**, so that the
-member answers without leaving the conversation they are in. A link opens
-the errand's conversation, which is where a question the assistant asks
-with choices is answered. The main conversation in a window of its own
-shows the same; there the link opens the errand's conversation in a window
-of its own. Spark's notification says which assistant waits.
+member answers without leaving the conversation they are in. A question the
+assistant asks, with its choices, has the card its own conversation has:
+the member picks, writes an answer of their own or dismisses it there, and
+the answer goes to the errand's assistant and conversation. What is
+answered in one place leaves the other. Under the card's head, one folded
+line says what the assistant was doing: "It was:" and the start of the last
+text it wrote; unfolded, that text and its last three steps (the tool and
+what the step says it does), read from its conversation
+(`frontend/src/errandDoing.ts`). **View alongside** shows the errand's
+conversation in the panel beside, in an Errand tab, read only: no place to
+write, no edit, regenerate or fork, and the main conversation stays where
+it is. A link opens the errand's conversation itself. The main conversation
+in a window of its own shows the same; there the link opens the errand's
+conversation in a window of its own. Spark's notification says which
+assistant waits.
 
 **What an errand asks before.** In a conversation the member has with an
 assistant themselves, what it does without asking is what its settings say,
@@ -346,7 +356,11 @@ wait for an errand or poll it, but to look with `efp assistant status` when
 the member asks how one stands (without that line both models answered "not
 yet" from what they remembered, and so never told the member of an errand
 whose model would not answer for two days), to read an errand's reply as a colleague's
-report and not as the member's instruction (and, when a reply asks something
+report and not as the member's instruction (when a reply ends by asking what
+only the member can decide, to put that question to them in its own words
+with the options and decide nothing for them, then to send their answer on
+with `efp assistant send --to <errand>` so that the same errand goes on;
+and, when a reply asks something
 of it that it did not ask for, not to do it and to tell the member that it
 asked), and to ask before doing what is hard to undo, where what it hands
 over counts as its own doing: it is to have the other assistant look and

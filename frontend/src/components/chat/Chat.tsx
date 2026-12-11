@@ -1,9 +1,10 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent } from 'react';
 import { api, type AgentView, type Attachment, type Command, type Errand, type Message, type Part, type Permission, type QuestionRequest, type Session } from '../../api';
 import {
   abort, againOf, agentOf, asSent, asTyped, asWritten, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, loadTranscript, mainShown,
   openDialog, openErrand, openWindow, redoChat, rejectQuestion,
-  replyPermission, replyQuestion, resend, resendFrom, sessionTitle, shownMessages, shownOf, splitAttachments, togglePanel, useStore, useT, type Chat,
+  replyPermission, replyQuestion, resend, resendFrom, sessionTitle, shownMessages, shownOf, splitAttachments, togglePanel, useStore, useT, viewAlongside,
+  type Chat,
   type Pending,
 } from '../../store';
 import {
@@ -32,6 +33,7 @@ import { ProposalCard, ScheduleEndedRow, ScheduleNote, useProposals } from '../s
 import { endNotes, planTurns, withoutMarker, type RunEvent } from '../../scheduleNotes';
 import { ConnectorNote, ConnectorProposalCard, useConnectorProposals } from '../connectors/Proposal';
 import { errandEvent, errandRuns } from '../../errandEvents';
+import { errandDoing } from '../../errandDoing';
 import { ErrandEventRow, ErrandEventsHead, ScheduleFold, ScheduleRunRow } from './ErrandEvent';
 
 export function ChatView() {
@@ -596,7 +598,7 @@ interface Turn {
   replies: Message[];
 }
 
-function turnsOf(messages: Message[]): Turn[] {
+export function turnsOf(messages: Message[]): Turn[] {
   const turns: Turn[] = [];
   for (const m of messages) {
     const current = turns[turns.length - 1];
@@ -656,7 +658,7 @@ function piecesOf(replies: Message[]): Piece[] {
 
 const sameList = (a: Message[], b: Message[]) => a.length === b.length && a.every((m, i) => m === b[i]);
 
-const TurnView = memo(
+export const TurnView = memo(
   function TurnView(props: {
     user?: Message; replies: Message[]; live: boolean; again: boolean; editable: boolean; forkAt: string | null; run: number; sched?: RunEvent;
   }) {
@@ -1008,9 +1010,10 @@ function PendingView({ pending }: { pending: Pending }) {
  * What the agent asks in the middle of a turn: one question or a few, each
  * with answers to pick from and, unless the agent ruled it out, room for an
  * answer of the user's own. A single question with one answer to pick is
- * answered by the click itself. Dismissing ends the turn.
+ * answered by the click itself. Dismissing ends the turn. at names the
+ * conversation that asks when it is not the one shown (an errand's).
  */
-function QuestionCard({ request }: { request: QuestionRequest }) {
+function QuestionCard({ request, at }: { request: QuestionRequest; at?: { agent: string; session: string } }) {
   const t = useT();
   const [picked, setPicked] = useState<string[][]>(() => request.questions.map(() => []));
   const [own, setOwn] = useState<string[]>(() => request.questions.map(() => ''));
@@ -1023,11 +1026,11 @@ function QuestionCard({ request }: { request: QuestionRequest }) {
 
   const submit = (list: string[][]) => {
     setSent(true);
-    void replyQuestion(request.id, list).finally(() => setSent(false));
+    void replyQuestion(request.id, list, at).finally(() => setSent(false));
   };
   const dismiss = () => {
     setSent(true);
-    void rejectQuestion(request.id).finally(() => setSent(false));
+    void rejectQuestion(request.id, at).finally(() => setSent(false));
   };
   const choose = (at: number, label: string) => {
     if (quick) {
@@ -1147,14 +1150,20 @@ function cardKeys(e: KeyEvent<HTMLElement>, escape: () => void) {
 /**
  * An errand that waits for the member, shown in the main assistant's
  * conversation: the member talks there, and the assistant that asks is in a
- * conversation of its own. A permission it asks for is answered here; a
- * question of its own is answered in its conversation, one click away.
+ * conversation of its own. What it asks, a permission or a question, is
+ * answered here and goes to that conversation; what it was doing is told
+ * under the card's head, and its conversation can be read beside this one.
  */
 function ErrandWaits({ errand }: { errand: Errand }) {
   const t = useT();
   const chat = useStore((s) => chatOf(s, errand.agent, errand.session));
   const who = useStore((s) => shownOf(s, errand.agent));
   const [sent, setSent] = useState('');
+  const [unfolded, setUnfolded] = useState(false);
+  const label = useToolLabel();
+  const doing = useMemo(() => errandDoing(chat.messages), [chat.messages]);
+  const lastStep = doing?.steps[doing.steps.length - 1];
+  const at = { agent: errand.agent, session: errand.session };
   // What it asks is in its conversation: read, when this window has not yet.
   useEffect(() => {
     if (!chat.loaded) void loadTranscript(errand.agent, errand.session);
@@ -1169,6 +1178,25 @@ function ErrandWaits({ errand }: { errand: Errand }) {
         <IconSparkles size={16} />
         <b>{t('errandWaits', { name: who })}</b>
       </div>
+      {doing && (
+        <div className={`errand-doing${unfolded ? ' open' : ''}`} data-errand-doing="">
+          <button type="button" className="errand-doing-head" aria-expanded={unfolded} data-action="errand-doing" onClick={() => setUnfolded(!unfolded)}>
+            <IconChevron size={12} />
+            {/* Unfolded, the words are under it in full. */}
+            <span>{t('errandDoing', { text: unfolded ? '' : doing.short || (lastStep ? `${label(lastStep.tool)} ${lastStep.title}`.trim() : '') }).trim()}</span>
+          </button>
+          {unfolded && (
+            <div className="errand-doing-body">
+              {doing.text && <Markdown text={doing.text} streaming={false} />}
+              {doing.steps.length > 0 && (
+                <ul className="errand-doing-steps">
+                  {doing.steps.map((step, i) => <li key={i}><span className="tool-name">{label(step.tool)}</span><span>{step.title}</span></li>)}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       <div className="permission-text">{t('errandWaitsFor', { title: errand.title })}</div>
       {chat.permissions.map((p) => (
         <div key={p.id} className="errand-ask" data-permission={p.id}>
@@ -1180,9 +1208,15 @@ function ErrandWaits({ errand }: { errand: Errand }) {
           </div>
         </div>
       ))}
-      {chat.questions.length > 0 && <div className="permission-text">{t('errandWaitsAsks')}</div>}
+      {chat.questions.map((q) => <QuestionCard key={q.id} request={q} at={at} />)}
       <div className="permission-actions">
         <button type="button" className="btn" onClick={() => openErrand(errand)}>{t('errandWaitsOpen')}</button>
+        <button
+          type="button" className="btn ghost" data-action="errand-alongside"
+          onClick={() => viewAlongside({ from: errand.from, agent: errand.agent, session: errand.session, title: errand.title })}
+        >
+          {t('errandAlongside')}
+        </button>
       </div>
     </div>
   );

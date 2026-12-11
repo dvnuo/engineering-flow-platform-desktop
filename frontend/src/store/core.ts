@@ -180,6 +180,7 @@ export interface State {
   panel: Panel | null; // the tab the panel beside the conversation shows; null when it is closed
   preview: PreviewState | null; // what its Preview tab shows
   trial: Trial | null; // the app being made, tried in its App tab (trial.ts)
+  alongside: Alongside | null; // the errand whose conversation its Errand tab shows, read only
   browsers: Record<string, BrowserState>; // by agent: its browser, as its Browser tab shows it
   browserProfiles: BrowserProfile[] | null; // the browser's named profiles, on this computer; null until read
   proxy: ProxyView | null; // the connectors' proxy, kept on this computer; null until read
@@ -281,7 +282,15 @@ export interface PublishRun {
 }
 
 /** The tabs of the panel beside the conversation. */
-export type Panel = 'files' | 'preview' | 'terminal' | 'app' | 'browser' | 'mobile';
+export type Panel = 'files' | 'preview' | 'terminal' | 'app' | 'browser' | 'mobile' | 'errand';
+
+/** An errand's conversation, shown beside the main assistant's (from) that handed it over. */
+export interface Alongside {
+  from: string;
+  agent: string;
+  session: string;
+  title: string;
+}
 
 /** What the preview panel is asked to show: a file of a project folder, or a block of a reply. */
 export type PreviewSource =
@@ -313,7 +322,7 @@ export let state: State = {
   sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, tools: null, toolsBusy: '', update: null,
   kits: {}, apps: noListing, running: null, opening: '', icons: {}, making: [], publish: null, schedules: noListing, appRuns: [],
   view: 'agents', connector: '', app: '', schedule: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,
-  dialog: null, closeAsk: false, toasts: [], pane: true, single: null, elsewhere: {}, order: {}, pinned: {}, folded: {}, panel: null, preview: null, trial: null,
+  dialog: null, closeAsk: false, toasts: [], pane: true, single: null, elsewhere: {}, order: {}, pinned: {}, folded: {}, panel: null, preview: null, trial: null, alongside: null,
   browsers: {}, browserProfiles: null, proxy: null, find: null, indexed: {}, mobile: {}, mobileLibrary: {},
 };
 

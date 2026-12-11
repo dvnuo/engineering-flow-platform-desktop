@@ -2,7 +2,7 @@
 // tried there, and the Preview tab.
 
 import { api, errorText, type BrowserProfile, type BrowserState, type Preview } from '../api';
-import { set, shown, state, t, toast, type Panel, type PreviewSource, type State, type Trial } from './core';
+import { set, shown, state, t, toast, type Alongside, type Panel, type PreviewSource, type State, type Trial } from './core';
 
 // --- the panel beside the conversation: files, preview, terminal ---
 
@@ -22,6 +22,11 @@ export function setTrial(trial: Trial | null) {
   const patch: Partial<State> = { trial };
   if (!trial && state.panel === 'app') patch.panel = null;
   set(patch);
+}
+
+/** Shows an errand's conversation in the Errand tab, beside the main assistant's, without leaving it. */
+export function viewAlongside(alongside: Alongside) {
+  set({ alongside, panel: 'errand' });
 }
 
 // --- the browser beside a conversation (internal/desktop/browser.go) ---
