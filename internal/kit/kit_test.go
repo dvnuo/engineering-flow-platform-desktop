@@ -958,3 +958,42 @@ func TestASkillFileInsideAGuideIsNotCopied(t *testing.T) {
 		t.Fatalf("skills %v, skipped:\n%s", names(b.summary.Skills), strings.Join(b.summary.Skipped, "\n"))
 	}
 }
+
+// A guide left out while a skill of the skills folder has its name is named
+// as such, whatever else keeps it out: the skill is in the kit where the
+// guide would be. A kit without one says nothing of it, and its kit.json
+// reads as it did.
+func TestAGuideASkillHasTheNameOfIsNamed(t *testing.T) {
+	src := tree(t, map[string]string{
+		"AGENTS.md":                                  "# You\n",
+		"skills/rota-notes/SKILL.md":                 "---\nname: rota-notes\ndescription: The vendor's rota\n---\nthe skill's\n",
+		"skills/bridge/SKILL.md":                     "---\nname: local-bridge\ndescription: Named otherwise than its folder\n---\nthe skill's\n",
+		"instructions/skills/rota-notes/SKILL.md":    guide("rota-notes", "The team's rota", "", "the guide's\n"),
+		"instructions/skills/local-bridge/SKILL.md":  guide("local-bridge", "The bridge", "hosted_only: true\n", "bridge\n"),
+		"instructions/skills/release-steps/SKILL.md": guide("release-steps", "How a release is cut", "", "steps\n"),
+	})
+	dst := filepath.Join(t.TempDir(), "kit")
+	got, err := Build(src, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Shadowed, []string{"local-bridge", "rota-notes"}) || !reflect.DeepEqual(got.Guides, []string{"release-steps"}) {
+		t.Errorf("shadowed %q, guides %q", got.Shadowed, got.Guides)
+	}
+	if again, ok := Read(dst); !ok || !reflect.DeepEqual(again.Shadowed, got.Shadowed) {
+		t.Errorf("read back %+v", again)
+	}
+
+	plain := tree(t, map[string]string{
+		"AGENTS.md":                  "# You\n",
+		"skills/rota-notes/SKILL.md": "---\nname: rota-notes\ndescription: The vendor's rota\n---\nthe skill's\n",
+		"instructions/skills/release-steps/SKILL.md": guide("release-steps", "How a release is cut", "", "steps\n"),
+	})
+	dst = filepath.Join(t.TempDir(), "kit")
+	if got, err = Build(plain, dst); err != nil || got.Shadowed != nil {
+		t.Fatalf("%v %+v", err, got)
+	}
+	if text := read(t, dst, "kit.json"); strings.Contains(text, "shadowed") {
+		t.Errorf("kit.json of a kit without one:\n%s", text)
+	}
+}
