@@ -332,7 +332,7 @@ const maxRosterNoted = 30
 // model that has to run a command to learn that there is an assistant for
 // the billing project does not always run it: asked about "the billing
 // project", it looks in its own folder, finds nothing, and asks the member
-// where the project is (seen with a smaller model, see the README's Tests).
+// where the project is (seen with a smaller model, see docs/TESTS.md).
 // So who there is to hand work to is before it on every turn. What a README
 // says is that project's own words: it is quoted, short, and called so.
 func (a *App) mainRoster(main string) string {

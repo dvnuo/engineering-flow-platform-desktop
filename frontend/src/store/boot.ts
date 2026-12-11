@@ -25,10 +25,12 @@ export async function boot() {
   if (!single) {
     void loadSchedules();
     void loadAppRuns();
-    void loadErrands();
     void loadNotes();
-    void loadProposals();
   }
+  // What the main assistant handed over or proposed waits for the member in
+  // its conversation, whichever window shows it.
+  void loadErrands();
+  void loadProposals();
   // Whether a member is signed in to the Portal decides what the rail offers.
   void api.ToolsStatus().then(putTools).catch(() => undefined);
   await refreshAgents();
