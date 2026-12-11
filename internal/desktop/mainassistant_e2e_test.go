@@ -960,6 +960,10 @@ func TestWordsOnStandardInputArriveAsWritten(t *testing.T) {
 			return fakemodel.Say("Done: " + r.Last().Text)
 		case !strings.Contains(r.System(), mainMark):
 			return fakemodel.Say("Looked.")
+		case strings.Contains(r.Said(), "has replied"):
+			// An outcome names its errand, whose title is one of the cases
+			// below: it is passed on, not handed over again.
+			return fakemodel.Say("billing has replied.")
 		case strings.Contains(r.Said(), "On standard input"):
 			return fakemodel.Shell("efp assistant send billing --title \"As written\" <<'WORDS'\n" + words + "\nWORDS")
 		case strings.Contains(r.Said(), "In quotes"):
@@ -978,7 +982,7 @@ func TestWordsOnStandardInputArriveAsWritten(t *testing.T) {
 	if _, err := a.SetMainAssistant("lead", ""); err != nil {
 		t.Fatal(err)
 	}
-	connected(t, a, "lead")
+	h := connected(t, a, "lead")
 	session, err := a.CreateSession("lead")
 	if err != nil {
 		t.Fatal(err)
@@ -1006,6 +1010,9 @@ func TestWordsOnStandardInputArriveAsWritten(t *testing.T) {
 		t.Errorf("given in double quotes, the errand's words arrived as:\n%s", got)
 	}
 
+	// The turn the outcome began is over before the member asks: a message
+	// that joined it would not have a note kept at their word.
+	rested(t, a, h, "lead", session.ID, 2*time.Minute)
 	if stand := turn(t, a, "lead", session.ID, "Remember what the Pro plan costs.", 2*time.Minute); !strings.Contains(stand.Reply, "Kept as note") {
 		t.Fatalf("the turn that keeps a note ended with %+v", stand)
 	}
