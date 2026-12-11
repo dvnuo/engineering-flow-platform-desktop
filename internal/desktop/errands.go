@@ -246,7 +246,8 @@ func (a *App) roster(main string) string {
 		}
 	}
 	var b strings.Builder
-	for _, agent := range st.Agents() {
+	agents := st.Agents()
+	for _, agent := range agents {
 		if agent.Name == main {
 			continue
 		}
@@ -270,7 +271,7 @@ func (a *App) roster(main string) string {
 				state = "it did not start last time: " + h.Status().Detail
 			}
 		}
-		fmt.Fprintf(&b, "%s  %s\n", agent.Name, state)
+		fmt.Fprintf(&b, "%s%s  %s\n", agent.Name, calledNote(agent), state)
 		fmt.Fprintf(&b, "    project folder: %s (its /workspace)\n", agent.Workspace)
 		if about := projectAbout(agent.Workspace); about != "" {
 			fmt.Fprintf(&b, "    its README begins: %s\n", about)
@@ -295,7 +296,11 @@ func (a *App) roster(main string) string {
 	if b.Len() == 0 {
 		return "The member has no other assistant. They make one in Spark's Assistants view (New assistant); say so, and do the work yourself meanwhile."
 	}
-	return "The member's other assistants. Hand one work with its words on standard input: efp assistant send <name> <<'WORDS'\n\n" + strings.TrimRight(b.String(), "\n")
+	head := "The member's other assistants. Hand one work with its words on standard input: efp assistant send <name> <<'WORDS'\n"
+	if titled := titledAmong(agents, main); titled != "" {
+		head += eitherName(titled) + "\n"
+	}
+	return head + "\n" + strings.TrimRight(b.String(), "\n")
 }
 
 // projectAbout is what a project says of itself at the top of its README,
@@ -429,14 +434,18 @@ func (a *App) sendErrand(main string, c hosttools.BuiltinCall, p scheduleArgs) (
 		if len(words) == 0 {
 			return "", errors.New(`name the assistant and say what to do on standard input: efp assistant send <name> <<'WORDS' (efp assistant list shows them)`)
 		}
-		target, words = strings.TrimSpace(words[0]), words[1:]
+		// By its name or by what the member calls it now (titles.go).
+		agents := st.Agents()
+		called, ok := assistantCalled(agents, words[0])
+		if !ok {
+			return "", notCalled(agents, main, words[0])
+		}
+		target, words = called.Name, words[1:]
 	}
 	info, ok := st.Agent(target)
 	switch {
-	case !ok && to != "":
-		return "", fmt.Errorf("the assistant %s is gone", target)
 	case !ok:
-		return "", fmt.Errorf("the member has no assistant named %q; efp assistant list shows them", target)
+		return "", fmt.Errorf("the assistant %s is gone", target)
 	case target == main:
 		return "", errors.New("that is you: do the work yourself, or hand it to another assistant")
 	}
@@ -966,7 +975,7 @@ func (a *App) followErrand(st *store.Store, e store.Errand) bool {
 		// conversation that waits (background.go).
 		if !a.inTray.Load() {
 			w := a.words()
-			go a.notify(fmt.Sprintf(w.errandWaitingTitle, e.Agent), fmt.Sprintf(w.errandWaitingBody, e.Title), e.Agent, e.Session)
+			go a.notify(fmt.Sprintf(w.errandWaitingTitle, a.shownNameOf(e.Agent)), fmt.Sprintf(w.errandWaitingBody, e.Title), e.Agent, e.Session)
 		}
 		return true
 	case stand.Busy:
@@ -1044,7 +1053,10 @@ func (a *App) tellMain(st *store.Store, e store.Errand) bool {
 	if e.Run != "" {
 		by = byRun(e.Run)
 	}
-	if err := h.SendNote(by, session.ID, fmt.Sprintf(w.errandReplyTitle, e.Agent), shown.String(), reply, a.modelFor(main), main.Effort); err != nil {
+	// The conversation draws the message as what came of the errand, by the
+	// mark, and not as the member's words; the model reads the words alone.
+	mark := &opencode.ErrandMark{ID: e.ID, Agent: e.Agent, Title: e.Title, State: e.State, Error: e.Error}
+	if err := h.SendNote(by, session.ID, mark, fmt.Sprintf(w.errandReplyTitle, e.Agent), shown.String(), reply, a.modelFor(main), main.Effort); err != nil {
 		return false
 	}
 	return told()

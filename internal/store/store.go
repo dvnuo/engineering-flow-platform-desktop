@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 
 	"engineering-flow-platform-spark/internal/schedule"
@@ -18,7 +19,6 @@ import (
 // Settings are the few things the user can change.
 type Settings struct {
 	LorPath       string `json:"lorPath"`       // absolute path of lor (lor.exe on Windows)
-	WorkspaceRoot string `json:"workspaceRoot"` // host folder Lorica allows projects under
 	Demo          bool   `json:"demo"`          // run against the built-in stand-in instead of Lorica
 	Language      string `json:"language"`      // en, zh-Hans or zh-Hant-HK; empty follows the system
 	Theme         string `json:"theme"`         // light or dark; empty follows the system
@@ -57,6 +57,13 @@ type Agent struct {
 	Name      string `json:"name"`      // the sandbox name
 	Workspace string `json:"workspace"` // host folder the sandbox sees as /workspace
 	Model     string `json:"model"`     // provider/model the user picked; empty for the platform default
+	// Title is what the member calls the agent, shown in place of its name;
+	// empty when it is shown by its name. The name stays what the sandbox and
+	// everything kept of the agent know it by.
+	Title string `json:"title,omitempty"`
+	// Titles are the display names it had before, the latest first, at most
+	// five: a model told one of them is told what the agent is called now.
+	Titles []string `json:"titles,omitempty"`
 	// Effort is the thinking level the user picked (an OpenCode variant name
 	// such as high); empty for the model's default.
 	Effort string `json:"effort,omitempty"`
@@ -136,9 +143,6 @@ func (s *Store) Settings() Settings {
 	defer s.mu.Unlock()
 	settings := Settings{}
 	_ = s.read("settings.json", &settings)
-	if settings.WorkspaceRoot == "" {
-		settings.WorkspaceRoot = `C:\workspace`
-	}
 	return settings
 }
 
@@ -183,6 +187,26 @@ func (s *Store) PutAgent(agent Agent) error {
 	return s.write("agents.json", append(agents, agent))
 }
 
+// PutAgentChecked adds an agent as PutAgent does, unless check refuses: it
+// sees every agent as stored and may change the one to be added, and the
+// read, the check and the write are one step. It returns the agent as stored.
+func (s *Store) PutAgentChecked(agent Agent, check func(agent *Agent, all []Agent) error) (Agent, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	agents := []Agent{}
+	_ = s.read("agents.json", &agents)
+	if err := check(&agent, agents); err != nil {
+		return agent, err
+	}
+	for i := range agents {
+		if agents[i].Name == agent.Name {
+			agents[i] = agent
+			return agent, s.write("agents.json", agents)
+		}
+	}
+	return agent, s.write("agents.json", append(agents, agent))
+}
+
 // UpdateAgent changes one managed agent in place and returns it as stored.
 // The read and the write are one step, so two windows changing different
 // things of the same agent at once both keep their change. ok is false when
@@ -196,6 +220,27 @@ func (s *Store) UpdateAgent(name string, change func(*Agent)) (agent Agent, ok b
 		if agents[i].Name == name {
 			change(&agents[i])
 			return agents[i], true, s.write("agents.json", agents)
+		}
+	}
+	return Agent{}, false, nil
+}
+
+// UpdateAgentChecked changes one managed agent in place as UpdateAgent does,
+// unless change refuses: it sees every agent as stored, and the read, the
+// check and the write are one step. ok is false when there is no such agent.
+func (s *Store) UpdateAgentChecked(name string, change func(agent *Agent, all []Agent) error) (agent Agent, ok bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	agents := []Agent{}
+	_ = s.read("agents.json", &agents)
+	for i := range agents {
+		if agents[i].Name == name {
+			changed := agents[i]
+			if err := change(&changed, agents); err != nil {
+				return agents[i], true, err
+			}
+			agents[i] = changed
+			return changed, true, s.write("agents.json", agents)
 		}
 	}
 	return Agent{}, false, nil
@@ -289,7 +334,32 @@ func (s *Store) RemoveSchedule(id string) error {
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 
 func cachePath(agent, name string) string {
-	return filepath.Join("cache", unsafeName.ReplaceAllString(agent, "_"), unsafeName.ReplaceAllString(name, "_")+".json")
+	return filepath.Join("cache", cacheName(agent), cacheName(name)+".json")
+}
+
+// cacheName is a name as a file or folder of the cache has it: what is not an
+// ASCII letter, a digit, - or _ becomes _, and a name Windows keeps for a
+// device, where nothing can be written, gets a ~ after it, which no other
+// name has.
+func cacheName(name string) string {
+	name = unsafeName.ReplaceAllString(name, "_")
+	if DeviceName(name) {
+		name += "~"
+	}
+	return name
+}
+
+// DeviceName says whether Windows keeps a name for a device, in any case: no
+// file or folder can be called so. CON, PRN, AUX, NUL, COM0 to COM9 and LPT0
+// to LPT9.
+func DeviceName(name string) bool {
+	switch name = strings.ToLower(name); {
+	case name == "con", name == "prn", name == "aux", name == "nul":
+		return true
+	case len(name) == 4 && (strings.HasPrefix(name, "com") || strings.HasPrefix(name, "lpt")):
+		return name[3] >= '0' && name[3] <= '9'
+	}
+	return false
 }
 
 // SaveCache keeps a copy of an agent's session list ("sessions") or of one

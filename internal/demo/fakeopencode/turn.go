@@ -418,13 +418,17 @@ func (s *Server) reply(ctx context.Context, sess *fsession, sessionID string, us
 	}
 	// What the conversation so far costs the model: it grows with each message.
 	before := len(sess.Messages)
+	refused := s.refuses(modelOf(model), sess.Messages)
 	sess.Messages = append(sess.Messages, msg)
 	s.publish("message.updated", obj{"info": clone(msg.Info)})
 	s.mu.Unlock()
 
 	r := &run{s: s, ctx: ctx, sessionID: sessionID, msg: msg, zh: hasCJK(text), hant: traditional(text)}
 	r.addPart(obj{"type": "step-start"}) // a part the UI does not show
-	failure := r.play(text)
+	failure := copilotRefusal
+	if !refused {
+		failure = r.play(text)
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

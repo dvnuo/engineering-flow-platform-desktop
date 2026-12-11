@@ -42,6 +42,13 @@ func realApp(t *testing.T, config map[string]any) (a *App, projects map[string]s
 // assistant's is a real one.
 func realAppWith(t *testing.T, config map[string]any, names []string, others string) (a *App, projects map[string]string) {
 	t.Helper()
+	return realAppIn(t, config, names, nil, others)
+}
+
+// realAppIn is realAppWith with the project folders of some assistants named
+// otherwise than the assistants: folders has the name of each such folder.
+func realAppIn(t *testing.T, config map[string]any, names []string, folders map[string]string, others string) (a *App, projects map[string]string) {
+	t.Helper()
 	program := os.Getenv(envOpenCode)
 	if program == "" {
 		t.Skip("no OpenCode to run the assistants on (" + envOpenCode + ")")
@@ -58,8 +65,9 @@ func realAppWith(t *testing.T, config map[string]any, names []string, others str
 	projects = map[string]string{}
 	sandboxes := map[string]any{}
 	for _, name := range names {
-		// A folder named as the assistant: a model sees the path.
-		project := filepath.Join(t.TempDir(), name)
+		// A folder named as the assistant, unless folders says otherwise: a
+		// model sees the path.
+		project := filepath.Join(t.TempDir(), cmpOr(folders[name], name))
 		if err := os.MkdirAll(project, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -288,15 +296,29 @@ func TestSparkOnARealOpenCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	folded := ""
+	var marked *opencode.ErrandMark
 	for _, m := range tr.Messages {
 		for _, p := range m.Parts {
 			if m.Role == "user" && p.Type == "note" {
 				folded += p.Title + ": " + p.Text
 			}
+			if m.Role == "user" && p.Errand != nil {
+				marked = p.Errand
+			}
 		}
 	}
 	if !strings.Contains(folded, "What billing replied: ") || !strings.Contains(folded, "INV-<year>") {
 		t.Errorf("the reply is not folded under its message: %q", folded)
+	}
+	// OpenCode keeps the mark that the message tells an errand's end, and
+	// the model is not sent it.
+	if marked == nil || marked.Agent != "billing" || marked.State != "done" || marked.ID == "" {
+		t.Errorf("the message of the errand's end is marked %+v", marked)
+	}
+	for _, r := range model.Asked() {
+		if strings.Contains(r.Said(), opencode.ErrandMeta) || strings.Contains(r.System(), opencode.ErrandMeta) {
+			t.Errorf("the model was sent the mark: %q", r.Said())
+		}
 	}
 	if calls := ran(tr, 0); len(calls) != 1 || !strings.HasPrefix(calls[0], "bash: efp assistant send billing") {
 		t.Errorf("the main assistant ran %q", calls)

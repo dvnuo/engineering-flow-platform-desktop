@@ -37,6 +37,19 @@ export interface Part {
   todos?: Todo[];
   /** What a subagent the task tool started has done so far. */
   steps?: Step[];
+  /** On the text of the message Spark sends when an errand ends: which errand, and how it ended. */
+  errand?: ErrandMark;
+}
+
+/** An errand whose end a message of Spark's tells. */
+export interface ErrandMark {
+  id: string;
+  /** The assistant it was handed to. */
+  agent: string;
+  title: string;
+  /** done, failed or stopped. */
+  state: string;
+  error?: string;
 }
 
 export interface Todo {

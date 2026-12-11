@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"slices"
 	"time"
 )
@@ -15,6 +16,16 @@ const (
 // maxProposals is how many proposed changes are kept: the answered ones go
 // first, the oldest of them.
 const maxProposals = 100
+
+// MaxWaitingProposals is how many proposed changes of one assistant may wait
+// for the member at a time in one conversation. Each is a card in that
+// conversation that the member answers by itself, and each is told to the
+// assistant again whenever it looks at the connectors.
+const MaxWaitingProposals = 20
+
+// ErrProposalsFull says that as many proposed changes of the assistant wait
+// for the member in the conversation as may.
+var ErrProposalsFull = errors.New("as many proposed changes wait for the member as may wait")
 
 // ProposedField is one field of a connector's form in a proposed change.
 type ProposedField struct {
@@ -54,13 +65,19 @@ type ConnectorProposal struct {
 	// types on the card.
 	Fields []ProposedField `json:"fields,omitempty"`
 	Asks   []ProposedField `json:"asks,omitempty"`
-	// KeepsSecret says an address changes and the credential stored with it
-	// stays: it would be used with the new address.
+	// KeepsSecret says an address changes and a credential is stored with
+	// it: it would be used with the new address, unless it is one of Asks and
+	// the member types a new one.
 	KeepsSecret bool `json:"keepsSecret,omitempty"`
 
-	State   string    `json:"state"`
-	Message string    `json:"message,omitempty"` // what the Portal said of the save
-	Ended   time.Time `json:"ended,omitzero"`
+	State   string `json:"state"`
+	Message string `json:"message,omitempty"` // what the Portal said of the save
+	// Level is how the Portal said the save went: success, warning or error.
+	// All three are stored: a warning or an error is about handing the change
+	// to the assistants on the Portal, which Message tells. A save the Portal
+	// had no part in (the switch on this computer alone) is a success.
+	Level string    `json:"level,omitempty"`
+	Ended time.Time `json:"ended,omitzero"`
 }
 
 func (s *Store) proposalsLocked() []ConnectorProposal {
@@ -88,7 +105,15 @@ func (s *Store) ConnectorProposal(id string) (ConnectorProposal, bool) {
 
 // PutConnectorProposal adds a proposed change. One that still waits for the
 // same assistant, connector and card is taken away, and returned: the new one
-// is in its place. Past maxProposals the oldest answered ones are dropped.
+// is in its place. The new one is refused with ErrProposalsFull, and nothing
+// is written, when MaxWaitingProposals of the assistant wait in its
+// conversation besides the one it takes the place of: one that waits is
+// never dropped for another of the same conversation, so nothing else bounds
+// them. Those of a conversation that is no longer the main assistant's are
+// not counted: the member may not see them any more. Past maxProposals the
+// oldest answered ones are dropped, and should that not do, the oldest that
+// wait in another conversation: one of an assistant that was the main
+// assistant before, or the main assistant's conversation before this one.
 func (s *Store) PutConnectorProposal(p ConnectorProposal) (replaced []ConnectorProposal, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -99,13 +124,28 @@ func (s *Store) PutConnectorProposal(p ConnectorProposal) (replaced []ConnectorP
 		}
 		return same
 	})
-	list = append(list, p)
-	for i := 0; len(list) > maxProposals && i < len(list); {
-		if list[i].State != ProposalWaiting {
-			list = slices.Delete(list, i, i+1)
-			continue
+	here := func(o ConnectorProposal) bool { return o.Agent == p.Agent && o.Session == p.Session }
+	waiting := 0
+	for _, o := range list {
+		if o.State == ProposalWaiting && here(o) {
+			waiting++
 		}
-		i++
+	}
+	if waiting >= MaxWaitingProposals {
+		return nil, ErrProposalsFull
+	}
+	list = append(list, p)
+	for _, drop := range []func(o ConnectorProposal) bool{
+		func(o ConnectorProposal) bool { return o.State != ProposalWaiting },
+		func(o ConnectorProposal) bool { return !here(o) },
+	} {
+		for i := 0; len(list) > maxProposals && i < len(list); {
+			if drop(list[i]) {
+				list = slices.Delete(list, i, i+1)
+				continue
+			}
+			i++
+		}
 	}
 	return replaced, s.write("connector-proposals.json", list)
 }
