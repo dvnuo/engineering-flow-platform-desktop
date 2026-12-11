@@ -249,7 +249,8 @@ func (a *App) quitNow() {
 
 // heard follows the conversations' events on their way to the page (emit),
 // and while the window is in the notification area tells the member of a turn
-// that ended and of an assistant that asks them something.
+// that ended and of an assistant that asks them something. An assistant that
+// connected has its main conversation renamed if need be.
 func (a *App) heard(event string, payload any) {
 	tell := a.away.tell
 	if tell == nil {
@@ -298,6 +299,12 @@ func (a *App) heard(event string, payload any) {
 		if event == chat.EvQuestion && a.inTray.Load() {
 			tell(p.Agent, p.SessionID, a.words().runWaiting)
 		}
+	case chat.AgentStatus:
+		// The main assistant may have been renamed while it was not
+		// connected (titles.go).
+		if event == chat.EvAgent && p.State == chat.StateReady {
+			a.retitleOnConnect(p.Name)
+		}
 	}
 }
 
@@ -343,7 +350,7 @@ func (a *App) awayTitle(agent, session string) (string, bool) {
 			return s.Title, true
 		}
 	}
-	return agent, true
+	return a.shownNameOf(agent), true
 }
 
 // notify tells the member of something that waits for them: a system

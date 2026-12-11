@@ -215,6 +215,12 @@ func TestTheMainAssistantIsToldWhoTheOthersAre(t *testing.T) {
 		return others
 	}
 	others := told()
+	// The part on the other assistants is the last: the paragraph on Spark's
+	// folder comes before the main assistant's part.
+	if note, _ := os.ReadFile(tools); strings.Contains(others, "# Spark's own folder") ||
+		strings.Index(string(note), "# Spark's own folder") > strings.Index(string(note), "# You are the member's main assistant") {
+		t.Errorf("the paragraph on Spark's folder is not before the main assistant's part:\n%s", note)
+	}
 	// The other assistant by its name, its folder and what its README says, in that project's own words and no code of them.
 	for _, want := range []string{"- `hand`, for the project folder " + hand, "(its README begins “Billing 'service': Invoices.”)", "is one of theirs"} {
 		if !strings.Contains(others, want) {
@@ -226,7 +232,7 @@ func TestTheMainAssistantIsToldWhoTheOthersAre(t *testing.T) {
 	}
 	// It is not told of another assistant's part.
 	connected(t, a, "hand")
-	if note, _ := os.ReadFile(filepath.Join(hand, chat.FolderName, hosttools.ToolsFile)); strings.Contains(string(note), "other assistants") {
+	if note, _ := os.ReadFile(filepath.Join(hand, chat.FolderName, hosttools.ToolsFile)); strings.Contains(string(note), "## The member's other assistants") {
 		t.Errorf("an assistant that is not the main one is told of the others:\n%s", note)
 	}
 	// An assistant that goes, goes from the note at once.
@@ -317,11 +323,15 @@ func TestAnErrandComesBackToTheMainConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	var shown, folded, called string
+	var marked *opencode.ErrandMark
 	for _, m := range tr.Messages {
 		for _, p := range m.Parts {
 			switch {
 			case m.Role == "user" && p.Type == "text":
 				shown += p.Text
+				if p.Errand != nil {
+					marked = p.Errand
+				}
 			case m.Role == "user" && p.Type == "note":
 				folded += p.Text
 				called = p.Title
@@ -330,6 +340,11 @@ func TestAnErrandComesBackToTheMainConversation(t *testing.T) {
 	}
 	if strings.Contains(shown, e.Reply[:40]) || !strings.Contains(folded, e.Reply[:40]) || called != "What hand replied" {
 		t.Fatalf("the reply is not folded under the message: shown %q, folded %q under %q", shown, folded, called)
+	}
+	// And the message is marked as what came of the errand, for the
+	// conversation to draw it as that and not as the member's words.
+	if want := (opencode.ErrandMark{ID: e.ID, Agent: "hand", Title: "Invoice numbers", State: "done"}); marked == nil || *marked != want {
+		t.Fatalf("the message is marked %+v, want %+v", marked, want)
 	}
 	if out, _, _ := runAssistant(t, a, "lead", "", "status"); !strings.Contains(out, e.ID+"  Invoice numbers") || !strings.Contains(out, "; done") {
 		t.Fatalf("status: %q", out)

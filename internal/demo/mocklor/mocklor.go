@@ -39,9 +39,31 @@ func home() string {
 	return filepath.Join(os.TempDir(), "spark-mocklor")
 }
 
+// lockState keeps the state file to one process from its reading to its
+// writing, and returns what lets it go. Processes of the stand-in run at once
+// (an agent started in the background while a test makes another), and one
+// that read the file before another wrote it would undo that write. A lock
+// left by a process killed while it held it is broken after a minute.
+func lockState() func() {
+	path := filepath.Join(home(), "state.lock")
+	if err := os.MkdirAll(home(), 0o700); err != nil {
+		return func() {}
+	}
+	for start := time.Now(); time.Since(start) < 2*time.Minute; time.Sleep(10 * time.Millisecond) {
+		if f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600); err == nil {
+			_ = f.Close()
+			return func() { _ = os.Remove(path) }
+		}
+		if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) > time.Minute {
+			_ = os.Remove(path)
+		}
+	}
+	return func() {}
+}
+
 func load() *state {
 	st := &state{Sandboxes: map[string]*sandbox{}}
-	for attempt := 0; attempt < 5; attempt++ { // another process may be replacing the file
+	for attempt := 0; attempt < 100; attempt++ { // another process may be replacing the file
 		data, err := os.ReadFile(filepath.Join(home(), "state.json"))
 		if os.IsNotExist(err) {
 			return st
@@ -68,7 +90,7 @@ func (st *state) save() error {
 		return err
 	}
 	var err error
-	for attempt := 0; attempt < 5; attempt++ {
+	for attempt := 0; attempt < 100; attempt++ {
 		if err = os.Rename(tmp, path); err == nil {
 			return nil
 		}
@@ -160,6 +182,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "lor: run needs a real console")
 		return 69
 	}
+	if code := startOrMake(name, workspace, positional, stderr); code != 0 {
+		return code
+	}
+	if name != "" && os.Getenv("MOCKLOR_RUN_FAILS") == "1" { // a lor that made the sandbox and then failed, as one whose agent did not come up
+		fmt.Fprintln(stderr, "lor: the agent did not start")
+		return 1
+	}
+	return agentScreen(stdout)
+}
+
+// startOrMake starts the sandbox `lor run <name>` names, or makes the one
+// `lor run opencode -w <dir> --name <name>` does; 0 when it did.
+func startOrMake(name, workspace string, positional []string, stderr io.Writer) int {
+	defer lockState()()
 	st := load()
 	if name == "" && len(positional) == 1 { // an existing sandbox, started again
 		sb := st.Sandboxes[positional[0]]
@@ -169,7 +205,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		sb.State = "running"
 		_ = st.save()
-		return agentScreen(stdout)
+		return 0
 	}
 	if len(positional) != 1 || positional[0] != "opencode" || name == "" || workspace == "" {
 		fmt.Fprintln(stderr, "lor: the demo supports `lor run opencode -w <dir> --name <name>`")
@@ -188,7 +224,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "lor:", err)
 		return 1
 	}
-	return agentScreen(stdout)
+	return 0
 }
 
 // agentScreen is the agent that `lor run` ends in. Asked for its version it
@@ -213,6 +249,7 @@ func named(args []string) string {
 }
 
 func setState(args []string, value string, stderr io.Writer) int {
+	defer lockState()()
 	st := load()
 	sb := st.Sandboxes[named(args)]
 	if sb == nil {
@@ -225,6 +262,7 @@ func setState(args []string, value string, stderr io.Writer) int {
 }
 
 func remove(args []string, stderr io.Writer) int {
+	defer lockState()()
 	st := load()
 	name := named(args)
 	if st.Sandboxes[name] == nil {
@@ -257,19 +295,9 @@ func execIn(args []string, stdout, stderr io.Writer) int {
 			name = a
 		}
 	}
-	st := load()
-	sb := st.Sandboxes[name]
+	sb, code := wake(name, stderr)
 	if sb == nil {
-		fmt.Fprintf(stderr, "lor: no sandbox named %q\n", name)
-		return 1
-	}
-	if sb.State != "running" {
-		if os.Getenv("MOCKLOR_EXEC_NO_WAKE") == "1" { // a lor whose exec leaves a stopped sandbox stopped
-			fmt.Fprintf(stderr, "lor: sandbox %q is not running\n", name)
-			return 69
-		}
-		sb.State = "running" // exec wakes a stopped sandbox
-		_ = st.save()
+		return code
 	}
 	if len(argv) == 0 {
 		fmt.Fprintln(stderr, "lor: exec needs a command after --")
@@ -319,6 +347,27 @@ func execIn(args []string, stdout, stderr io.Writer) int {
 	return 127
 }
 
+// wake is the sandbox called name, started when it is stopped, as exec
+// starts one; nil and the exit code when there is none or it stays stopped.
+func wake(name string, stderr io.Writer) (*sandbox, int) {
+	defer lockState()()
+	st := load()
+	sb := st.Sandboxes[name]
+	if sb == nil {
+		fmt.Fprintf(stderr, "lor: no sandbox named %q\n", name)
+		return nil, 1
+	}
+	if sb.State != "running" {
+		if os.Getenv("MOCKLOR_EXEC_NO_WAKE") == "1" { // a lor whose exec leaves a stopped sandbox stopped
+			fmt.Fprintf(stderr, "lor: sandbox %q is not running\n", name)
+			return nil, 69
+		}
+		sb.State = "running" // exec wakes a stopped sandbox
+		_ = st.save()
+	}
+	return sb, 0
+}
+
 // serve is the fake `opencode serve`: it runs until this process is killed.
 // Asked to, it is a real one (real.go).
 func serve(name, workspace string, stderr io.Writer) int {
@@ -330,13 +379,17 @@ func serve(name, workspace string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "opencode serve:", err)
 		return 1
 	}
+	unlock := lockState()
 	st := load()
 	sb := st.Sandboxes[name]
 	if sb == nil {
+		unlock()
 		return 1
 	}
 	sb.Port = listener.Addr().(*net.TCPAddr).Port
-	if err := st.save(); err != nil {
+	err = st.save()
+	unlock()
+	if err != nil {
 		fmt.Fprintln(stderr, "opencode serve:", err)
 		return 1
 	}
@@ -391,6 +444,33 @@ func curl(sb *sandbox, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	rest, ok := strings.CutPrefix(url, "http://127.0.0.1:4096")
+	// MOCKLOR_CURL_FAILS names requests that time out, as "GET /session/status"
+	// separated by commas, the path without its query: a server, or a lor,
+	// that does not answer one request in time.
+	if path, _, _ := strings.Cut(rest, "?"); ok && os.Getenv("MOCKLOR_CURL_FAILS") != "" {
+		for _, failing := range strings.Split(os.Getenv("MOCKLOR_CURL_FAILS"), ",") {
+			if strings.TrimSpace(failing) == method+" "+path {
+				fmt.Fprintln(stderr, "curl: (28) Operation timed out")
+				return 28
+			}
+		}
+	}
+	// MOCKLOR_CURL_HANGS names requests, as MOCKLOR_CURL_FAILS does, that
+	// get no answer: curl waits out its --max-time (a minute without one), or
+	// until it is stopped, and then times out.
+	if path, _, _ := strings.Cut(rest, "?"); ok && os.Getenv("MOCKLOR_CURL_HANGS") != "" {
+		for _, hanging := range strings.Split(os.Getenv("MOCKLOR_CURL_HANGS"), ",") {
+			if strings.TrimSpace(hanging) == method+" "+path {
+				wait := time.Minute
+				if maxTime > 0 {
+					wait = time.Duration(maxTime) * time.Second
+				}
+				time.Sleep(wait)
+				fmt.Fprintln(stderr, "curl: (28) Operation timed out")
+				return 28
+			}
+		}
+	}
 	if !ok || sb.Port == 0 {
 		fmt.Fprintln(stderr, "curl: (7) Failed to connect to 127.0.0.1 port 4096: Connection refused")
 		return 7

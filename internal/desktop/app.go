@@ -53,11 +53,17 @@ type App struct {
 
 	choiceMu sync.Mutex // picks of a model or level are stored and told in one order
 
+	madeMu sync.Mutex
+	made   map[string]madeName // the names CreateAgent made, by project folder, for CreateCommand (under madeMu); see agents.go
+
 	mainMu       sync.Mutex      // one making of the main assistant's conversation at a time; see mainassistant.go
 	rulesMu      sync.Mutex      // one settling of the main conversation's rules at a time
 	errandMu     sync.Mutex      // one look at the errands at a time; see errands.go
 	errandStarts map[string]bool // the errands being sent now, by id (under errandMu)
 	errandRead   map[string]bool // the errands whose conversation was read once to see how it stands (under errandMu)
+
+	savingMu sync.Mutex
+	saving   map[string]bool // the proposed changes to a connector being saved now, by id (under savingMu); see connectors_chat.go
 
 	appsMu    sync.Mutex
 	apps      *appHost            // Spark apps, once one was listed or opened; see apps.go

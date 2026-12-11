@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { chatKey, mainOf, mainShown, openAssistants, openDialog, openMain, setView, togglePane, useStore, useT, type View } from '../../store';
+import { chatKey, mainOf, mainShown, openAssistants, openDialog, openMain, setView, shownOf, togglePane, useStore, useT, type View } from '../../store';
 import { IconChat, IconClock, IconDownload, IconGrid, IconPlug, IconSettings, IconSidebar, IconSparkles } from '../../icons';
 
 /**
@@ -22,6 +22,7 @@ export function Rail() {
   const update = useStore((s) => s.update);
   const member = useStore((s) => s.tools?.signedIn === true);
   const main = useStore((s) => mainOf(s)?.name ?? '');
+  const mainCalled = useStore((s) => shownOf(s, mainOf(s)?.name ?? ''));
   const mainOpen = useStore((s) => mainShown(s) !== '');
   // The main assistant is the one selected, in whatever view: the Agents view opens another.
   const mainPicked = useStore((s) => !!s.agent && mainOf(s)?.name === s.agent);
@@ -56,7 +57,7 @@ export function Rail() {
       </div>
       {main && (
         <button
-          type="button" data-nav="main" className={`rail-btn marked${mainOpen ? ' on' : ''}`} title={`${t('mainAssistant')}: ${main}`}
+          type="button" data-nav="main" className={`rail-btn marked${mainOpen ? ' on' : ''}`} title={`${t('mainAssistant')}: ${mainCalled}`}
           aria-label={t('mainAssistant')} aria-pressed={mainOpen} onClick={() => (mainOpen ? togglePane() : openMain())}
         >
           <IconSparkles size={18} />

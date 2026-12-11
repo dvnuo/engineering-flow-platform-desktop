@@ -127,6 +127,40 @@ func TestSearchFindsWhatWasSaid(t *testing.T) {
 	}
 }
 
+// The message Spark sends when an errand ends is found by what the
+// conversation shows of it, and is not the member's.
+func TestSearchFindsAnErrandsOutcomeAsItIsShown(t *testing.T) {
+	h, st := offline(t)
+	st.SaveCache("demo", "sessions", []opencode.Session{{ID: "ses_main", Title: "Main", Updated: 100}})
+	told := say("msg_e", "user", "Errand e7 “Invoice numbers” failed with billing: the sandbox did not answer.\n\n(Sent by Spark for the assistant “billing”.)")
+	told.Parts[0].Errand = &opencode.ErrandMark{ID: "e7", Agent: "billing", Title: "Invoice numbers", State: "failed", Error: "the sandbox did not answer"}
+	told.Parts = append(told.Parts, opencode.Part{ID: "msg_e-n", Type: "note", Title: "What billing replied", Text: "Numbers run by year."})
+	st.SaveCache("demo", "ses_main", []opencode.Message{
+		say("msg_1", "user", "Ask billing how invoices are numbered."),
+		told,
+		say("msg_2", "assistant", "Billing could not start; I will try again later."),
+	})
+
+	r := h.Search("invoice numbers sandbox")
+	if len(r.Hits) != 1 || r.Hits[0].MessageID != "msg_e" || r.Hits[0].Role != "spark" {
+		t.Fatalf("what the row shows: %+v", r.Hits)
+	}
+	// Words the row does not show find nothing there.
+	for _, words := range []string{"sent by spark", "errand e7", "numbers run by year"} {
+		if r := h.Search(words); len(r.Hits) != 0 {
+			t.Errorf("%q found %+v", words, r.Hits)
+		}
+	}
+	// The member's own message is still theirs.
+	if r := h.Search("ask billing"); len(r.Hits) != 1 || r.Hits[0].Role != "user" {
+		t.Errorf("the member's: %+v", r.Hits)
+	}
+	// What the main assistant reads back keeps the message's words.
+	if said := Said(told); !strings.Contains(said, "Sent by Spark") || !strings.Contains(said, "Numbers run by year.") {
+		t.Errorf("said: %q", said)
+	}
+}
+
 func TestSearchFollowsTheCopies(t *testing.T) {
 	h, st := offline(t)
 	st.SaveCache("demo", "sessions", []opencode.Session{{ID: "ses_1", Title: "One", Updated: 1, Revert: "msg_3"}})

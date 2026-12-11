@@ -26,8 +26,16 @@ func folderApp(t *testing.T) (a *App, root string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root = t.TempDir()
-	if err := st.SaveSettings(store.Settings{LorPath: self, WorkspaceRoot: root}); err != nil {
+	// Project folders go under the folder Lorica shares them from
+	// (projectsRoot): a folder of the test's own here, on every system.
+	root = filepath.Join(t.TempDir(), "workspace")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	was := projectsRootOf
+	projectsRootOf = func(string) string { return root }
+	t.Cleanup(func() { projectsRootOf = was })
+	if err := st.SaveSettings(store.Settings{LorPath: self}); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(mockEnv, "1") // what this test starts as lor is the stand-in
@@ -104,18 +112,18 @@ func otherWays(t *testing.T, folder string) map[string]string {
 func TestANewAssistantIsNotGivenAFolderAnotherAssistantHas(t *testing.T) {
 	a, root := folderApp(t)
 	billing := filepath.Join(root, "billing")
-	if _, err := a.CreateAgent("first", billing, store.KitChoice{}); err != nil {
+	if _, err := a.CreateAgent("first", billing, "", store.KitChoice{}); err != nil {
 		t.Fatal(err)
 	}
 	connected(t, a, "first")
 
-	_, err := a.CreateAgent("second", billing, store.KitChoice{})
+	_, err := a.CreateAgent("second", billing, "", store.KitChoice{})
 	refusedFor(t, err, "first", "the same path")
 	if !strings.Contains(err.Error(), billing) {
 		t.Fatalf("the refusal does not say which folder the other assistant has: %v", err)
 	}
 	for what, path := range otherWays(t, billing) {
-		_, err := a.CreateAgent("second", path, store.KitChoice{})
+		_, err := a.CreateAgent("second", path, "", store.KitChoice{})
 		refusedFor(t, err, "first", what)
 		if command := a.CreateCommand("second", path); command != "" {
 			t.Fatalf("%s: a command is offered that makes the refused sandbox in a terminal: %s", what, command)
@@ -133,7 +141,7 @@ func TestANewAssistantIsNotGivenAFolderAnotherAssistantHas(t *testing.T) {
 	if command := a.CreateCommand("second", payments); !strings.Contains(command, payments) {
 		t.Fatalf("no command for a folder nobody has: %q", command)
 	}
-	view, err := a.CreateAgent("second", payments, store.KitChoice{})
+	view, err := a.CreateAgent("second", payments, "", store.KitChoice{})
 	if err != nil || view.Workspace != payments {
 		t.Fatalf("a folder nobody has was refused: %+v, %v", view, err)
 	}
@@ -198,17 +206,17 @@ func TestASandboxIsNotAddedOverAFolderAnotherAssistantHas(t *testing.T) {
 func TestTheFolderOfARemovedAssistantIsFreeAgain(t *testing.T) {
 	a, root := folderApp(t)
 	billing := filepath.Join(root, "billing")
-	if _, err := a.CreateAgent("first", billing, store.KitChoice{}); err != nil {
+	if _, err := a.CreateAgent("first", billing, "", store.KitChoice{}); err != nil {
 		t.Fatal(err)
 	}
 	connected(t, a, "first")
-	if _, err := a.CreateAgent("second", billing, store.KitChoice{}); err == nil {
+	if _, err := a.CreateAgent("second", billing, "", store.KitChoice{}); err == nil {
 		t.Fatal("the folder was given to a second assistant")
 	}
 	if err := a.RemoveAgent("first", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.CreateAgent("second", billing, store.KitChoice{}); err != nil {
+	if _, err := a.CreateAgent("second", billing, "", store.KitChoice{}); err != nil {
 		t.Fatalf("the folder of a removed assistant was refused: %v", err)
 	}
 	connected(t, a, "second")
@@ -237,14 +245,14 @@ func TestARefusedFolderThatIsNotThereIsNotMade(t *testing.T) {
 			if err := a.data().PutAgent(store.Agent{Name: "first", Workspace: gone}); err != nil {
 				t.Fatal(err)
 			}
-			_, err := a.CreateAgent("second", gone, store.KitChoice{})
+			_, err := a.CreateAgent("second", gone, "", store.KitChoice{})
 			refusedFor(t, err, "first", "a folder that is not there")
 			if _, err := os.Stat(gone); err == nil {
 				t.Fatal("the refused folder was made")
 			}
 
 			command := a.CreateCommand("second", shouted)
-			_, err = a.CreateAgent("second", shouted, store.KitChoice{})
+			_, err = a.CreateAgent("second", shouted, "", store.KitChoice{})
 			if !rule.caseless {
 				if err != nil || !strings.Contains(command, shouted) {
 					t.Fatalf("a folder of another name was refused: %v, and the command for it is %q", err, command)
@@ -271,21 +279,21 @@ func TestARefusedFolderThatIsNotThereIsNotMade(t *testing.T) {
 func TestAFolderInsideAnotherAssistantsFolderIsNotRefused(t *testing.T) {
 	a, root := folderApp(t)
 	repo := filepath.Join(root, "repo")
-	if _, err := a.CreateAgent("repo", repo, store.KitChoice{}); err != nil {
+	if _, err := a.CreateAgent("repo", repo, "", store.KitChoice{}); err != nil {
 		t.Fatal(err)
 	}
 	connected(t, a, "repo")
-	if _, err := a.CreateAgent("package", filepath.Join(repo, "packages", "app"), store.KitChoice{}); err != nil {
+	if _, err := a.CreateAgent("package", filepath.Join(repo, "packages", "app"), "", store.KitChoice{}); err != nil {
 		t.Fatalf("a folder inside another assistant's folder was refused: %v", err)
 	}
 	connected(t, a, "package")
 
 	inner := filepath.Join(root, "group", "inner")
-	if _, err := a.CreateAgent("inner", inner, store.KitChoice{}); err != nil {
+	if _, err := a.CreateAgent("inner", inner, "", store.KitChoice{}); err != nil {
 		t.Fatal(err)
 	}
 	connected(t, a, "inner")
-	if _, err := a.CreateAgent("group", filepath.Dir(inner), store.KitChoice{}); err != nil {
+	if _, err := a.CreateAgent("group", filepath.Dir(inner), "", store.KitChoice{}); err != nil {
 		t.Fatalf("a folder that holds another assistant's folder was refused: %v", err)
 	}
 	connected(t, a, "group")
@@ -426,7 +434,7 @@ func TestAFolderOnADriveThatIsNotThere(t *testing.T) {
 	if err := a.data().PutAgent(store.Agent{Name: "first", Workspace: billing}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := a.CreateAgent("second", billing+sep, store.KitChoice{})
+	_, err := a.CreateAgent("second", billing+sep, "", store.KitChoice{})
 	refusedFor(t, err, "first", "a folder on a drive that is not there")
 	if command := a.CreateCommand("second", billing); command != "" {
 		t.Fatalf("a command is offered for the refused folder: %s", command)

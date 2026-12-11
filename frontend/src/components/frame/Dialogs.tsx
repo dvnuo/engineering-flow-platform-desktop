@@ -3,9 +3,10 @@ import { api, errorText, type AppGrant, type KitChoice, type Settings } from '..
 import { isMac } from '../../platform';
 import { MAX_CHAT_ZOOM, MIN_CHAT_ZOOM, resetChatLook, setChatLook, useChatLook, zoomChat } from '../../chatlook';
 import {
-  addAgent, allowApp, checkForUpdate, forgetApp, deleteSession, installUpdate, mainOf, openDialog, removeAgent, removeSchedule, saveSettings, sessionTitle,
-  setMainAssistant, updating, useStore, useT, type Dialog,
+  addAgent, agentOf, allowApp, checkForUpdate, forgetApp, deleteSession, installUpdate, mainOf, openDialog, refreshAgents, removeAgent, removeSchedule, saveSettings,
+  sessionTitle, setAgentTitle, setMainAssistant, shownOf, updating, useStore, useT, type Dialog,
 } from '../../store';
+import { checkTitle, fixedName, newName, shownName } from '../../names';
 import { builtIns } from '../../commands';
 import { langForTag, languages } from '../../i18n';
 import { IconAlert, IconCheck, IconChevron, IconCopy } from '../../icons';
@@ -24,6 +25,7 @@ export function DialogHost() {
     case 'new-agent': return <NewAgent />;
     case 'adopt': return <Adopt dialog={dialog} />;
     case 'remove-agent': return <RemoveAgent dialog={dialog} />;
+    case 'rename-agent': return <RenameAgent name={dialog.name} />;
     case 'main-assistant': return dialog.leave ? <LeaveMain name={dialog.name} /> : <MakeMain name={dialog.name} />;
     case 'kit': return <KitDialog dialog={dialog} />;
     case 'delete-session': return <DeleteSession dialog={dialog} />;
@@ -44,39 +46,73 @@ export function DialogHost() {
 
 const close = () => openDialog(null);
 
+/** A folder under root, with root's own separator. */
 function joinPath(root: string, name: string) {
   if (!root) return name;
-  return root.replace(/[\\/]+$/, '') + '\\' + name;
+  const sep = root.includes('/') && !root.includes('\\') ? '/' : '\\';
+  const parts = name.split(/[\\/]+/).map((part) => part.trim()).filter(Boolean);
+  return root.replace(/[\\/]+$/, '') + sep + parts.join(sep);
+}
+
+/** Whether a path is a full one: a drive or a share on Windows, / elsewhere. */
+function isFull(path: string) {
+  return /^([A-Za-z]:[\\/]|[\\/])/.test(path.trim());
+}
+
+/** Where path is under root, with / between its parts; null when it is not under it. Case is ignored, as Windows and a Mac do. */
+function under(root: string, path: string): string | null {
+  const plain = (p: string) => p.trim().replace(/[\\/]+/g, '/').replace(/\/+$/, '');
+  const r = plain(root);
+  const p = plain(path);
+  if (!r || p.length <= r.length + 1 || p[r.length] !== '/') return null;
+  const head = p.slice(0, r.length);
+  return head.toLowerCase() === r.toLowerCase() ? p.slice(r.length + 1) : null;
 }
 
 function baseName(path: string) {
   return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
 }
 
-function suggestName(folder: string) {
-  const base = baseName(folder).replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
-  return base ? `opencode-${base}`.slice(0, 64) : '';
-}
-
 function NewAgent() {
   const t = useT();
   const env = useStore((s) => s.env)!;
-  const [folder, setFolder] = useState(joinPath(env.workspaceRoot, ''));
-  const [name, setName] = useState('');
-  const [nameEdited, setNameEdited] = useState(false);
+  // The project folder is one under the folder Lorica shares folders from:
+  // the member names it, or picks it with Browse.
+  const root = env.workspaceRoot;
+  const [sub, setSub] = useState('');
+  const [outside, setOutside] = useState('');
+  // A full path typed or pasted counts by its part under the root.
+  // The root itself is no name yet.
+  const typed = root && isFull(sub) ? under(root, sub) ?? (under(root, sub.trim() + '/x') === 'x' ? '' : null) : sub;
+  const folder = typed === null ? '' : joinPath(root, typed);
+  // The member names it as they like; Spark names it after the folder.
+  const [title, setTitle] = useState('');
+  const agents = useStore((s) => s.agents);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [command, setCommand] = useState('');
   const [copied, setCopied] = useState(false);
   const [kit, setKit] = useState<KitChoice>(noKit);
   const [kitProblem, setKitProblem] = useState('');
-  const shownName = nameEdited ? name : suggestName(folder);
-  const valid = /^[A-Za-z0-9_-]{1,64}$/.test(shownName) && baseName(folder) !== '' && folder.trim().length > 3 && kitValid(kit);
+  const folderName = typed?.trim() ? baseName(folder) : '';
+  // What Spark will call it, as the Go side works it out from the same list: with a number when an assistant or a
+  // sandbox has that name. The list is read again as the dialog opens, for a sandbox made in a terminal meanwhile.
+  useEffect(() => {
+    void refreshAgents();
+  }, []);
+  const made = folderName ? newName(agents, folderName) : { name: '', sandbox: '' };
+  const fixed = made.name;
+  const titled = checkTitle(agents, fixed, title);
+  const subValid = typed !== null && typed.trim() !== '' && !typed.split(/[\\/]/).some((part) => part.trim() === '..') && (!!root || typed.trim().length > 3);
+  const valid = folderName !== '' && subValid && kitValid(kit) && !('error' in titled);
 
   const browse = async () => {
     try {
-      const picked = await api.PickFolder(t('projectFolder'), env.workspaceRoot);
-      if (picked) setFolder(picked);
+      const picked = await api.PickFolder(t('projectFolder'), root);
+      if (!picked) return;
+      const inside = root ? under(root, picked) : picked;
+      setOutside(inside === null ? picked : '');
+      setSub(inside ?? '');
     } catch (e) {
       setError(errorText(e));
     }
@@ -97,16 +133,19 @@ function NewAgent() {
         setBusy(false);
         return;
       }
-      const view = await api.CreateAgent(shownName, folder.trim(), choice);
+      const view = await api.CreateAgent('', folder.trim(), title.trim(), choice);
       await addAgent(view);
       close();
     } catch (e) {
       setError(errorText(e));
       try {
-        setCommand(await api.CreateCommand(shownName, folder.trim()));
+        // The Go side names the sandbox as it named it for this Create: lor may have made it before it failed.
+        setCommand(await api.CreateCommand('', folder.trim()));
       } catch {
         // The hint is optional.
       }
+      // A sandbox lor made before it failed is listed, to be added.
+      void refreshAgents();
       setBusy(false);
     }
   };
@@ -127,21 +166,32 @@ function NewAgent() {
       <label className="field">
         <span>{t('projectFolder')}</span>
         <div className="row">
-          <input value={folder} onChange={(e) => setFolder(e.target.value)} disabled={busy} spellCheck={false} data-autofocus />
+          <div className={`prefixed${busy ? ' disabled' : ''}`}>
+            {/* A long one loses its start, not the end next to the name. */}
+            {root && <span className="prefix" dir="rtl" title={root}><bdi dir="ltr">{joinPath(root, '')}</bdi></span>}
+            <input
+              value={sub} disabled={busy} spellCheck={false} data-autofocus data-field="folder" placeholder={root ? 'my-project' : ''}
+              aria-label={t('projectFolder')}
+              onChange={(e) => {
+                setSub(e.target.value);
+                setOutside('');
+              }}
+            />
+          </div>
           <button type="button" className="btn" onClick={() => void browse()} disabled={busy}>{t('browse')}</button>
         </div>
-        <small>{t('projectFolderHint', { root: env.workspaceRoot })}</small>
+        <small>
+          {outside || typed === null
+            ? <span className="bad">{t('projectFolderOutside', { root, folder: outside || sub.trim() })}</span>
+            : t('projectFolderHint')}
+        </small>
       </label>
       <label className="field">
-        <span>{t('agentName')}</span>
-        <input
-          value={shownName} disabled={busy} spellCheck={false} maxLength={64}
-          onChange={(e) => {
-            setName(e.target.value);
-            setNameEdited(true);
-          }}
-        />
-        <small>{t('agentNameHint')}</small>
+        <span>{t('agentTitleOptional')}</span>
+        <input value={title} disabled={busy} spellCheck={false} placeholder={folderName} data-field="agent-title" onChange={(e) => setTitle(e.target.value)} />
+        {'error' in titled && <small><span className="bad">{titled.error}</span></small>}
+        {fixed && <small data-fixed-name={fixed}>{t('agentFixedNew', { name: fixed })}</small>}
+        {made.sandbox && <small data-unmanaged={made.sandbox}>{t('agentNameUnmanaged', { sandbox: made.sandbox, name: fixed })}</small>}
       </label>
       <KitPicker
         value={kit} disabled={busy} problem={kitProblem}
@@ -184,7 +234,8 @@ function Adopt({ dialog }: { dialog: Extract<Dialog, { kind: 'adopt' }> }) {
   const t = useT();
   const env = useStore((s) => s.env)!;
   // lor may print the project folder in one of its columns; offer it when it does.
-  const guess = Object.values(dialog.fields).find((v) => /^[A-Za-z]:[\\/]/.test(v)) ?? '';
+  const fields = Object.values(dialog.fields);
+  const guess = fields.find((v) => under(env.workspaceRoot, v) !== null) ?? fields.find((v) => /^[A-Za-z]:[\\/]/.test(v)) ?? '';
   const [folder, setFolder] = useState(guess);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -234,6 +285,7 @@ function Adopt({ dialog }: { dialog: Extract<Dialog, { kind: 'adopt' }> }) {
 
 function RemoveAgent({ dialog }: { dialog: Extract<Dialog, { kind: 'remove-agent' }> }) {
   const t = useT();
+  const agent = useStore((s) => agentOf(s, dialog.name));
   const exists = dialog.sandbox !== 'missing';
   const [wipe, setWipe] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -244,7 +296,7 @@ function RemoveAgent({ dialog }: { dialog: Extract<Dialog, { kind: 'remove-agent
   };
   return (
     <Modal
-      title={t('removeTitle', { name: dialog.name })} onClose={close} busy={busy}
+      title={t('removeTitle', { name: agent ? shownName(agent) : dialog.name })} onClose={close} busy={busy}
       footer={
         <>
           <span className="grow" />
@@ -255,6 +307,7 @@ function RemoveAgent({ dialog }: { dialog: Extract<Dialog, { kind: 'remove-agent
         </>
       }
     >
+      {agent && fixedName(agent) && <p className="lead" data-fixed-name>{t('agentFixedIs', { name: dialog.name })}</p>}
       <p className="lead">{t('removeIntro')}</p>
       {exists && (
         <div className="choices">
@@ -281,6 +334,8 @@ function MakeMain({ name }: { name: string }) {
   // The conversation of this assistant the window shows, if it does: it can be the one that goes on.
   const open = useStore((s) => (s.agent === name && s.session ? s.sessions[name]?.list.find((x) => x.id === s.session) : undefined));
   const before = useStore((s) => mainOf(s)?.name ?? '');
+  const shown = useStore((s) => shownOf(s, name));
+  const beforeShown = useStore((s) => shownOf(s, before));
   const [keep, setKeep] = useState(false);
   const [busy, setBusy] = useState(false);
   const run = async () => {
@@ -290,7 +345,7 @@ function MakeMain({ name }: { name: string }) {
   };
   return (
     <Modal
-      title={t('mainMakeTitle', { name })} onClose={close} busy={busy}
+      title={t('mainMakeTitle', { name: shown })} onClose={close} busy={busy}
       footer={
         <>
           <span className="grow" />
@@ -304,7 +359,7 @@ function MakeMain({ name }: { name: string }) {
       <p className="lead">{t('mainMakeOne')}</p>
       <p className="lead">{t('mainMakeWork')}</p>
       <p className="lead">{t('mainMakeKept')}</p>
-      {before && before !== name && <p className="lead">{t('mainMakeReplaces', { name: before })}</p>}
+      {before && before !== name && <p className="lead">{t('mainMakeReplaces', { name: beforeShown })}</p>}
       {open && (
         <div className="choices">
           <label className="choice">
@@ -324,6 +379,7 @@ function MakeMain({ name }: { name: string }) {
 /** The main assistant becomes an assistant like the others again. */
 function LeaveMain({ name }: { name: string }) {
   const t = useT();
+  const shown = useStore((s) => shownOf(s, name));
   const [busy, setBusy] = useState(false);
   const run = async () => {
     setBusy(true);
@@ -332,7 +388,7 @@ function LeaveMain({ name }: { name: string }) {
   };
   return (
     <Modal
-      title={t('mainLeaveTitle', { name })} onClose={close} busy={busy}
+      title={t('mainLeaveTitle', { name: shown })} onClose={close} busy={busy}
       footer={
         <>
           <span className="grow" />
@@ -342,6 +398,60 @@ function LeaveMain({ name }: { name: string }) {
       }
     >
       <p className="lead">{t('mainLeaveBody')}</p>
+    </Modal>
+  );
+}
+
+/**
+ * Gives an assistant a display name: what the member calls it, shown in place
+ * of its name. The name stays; cleared, the field shows it again.
+ */
+function RenameAgent({ name }: { name: string }) {
+  const t = useT();
+  const agent = useStore((s) => agentOf(s, name));
+  const [title, setTitle] = useState(agent?.title ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const save = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    const problem = await setAgentTitle(name, title);
+    if (!problem) {
+      close();
+      return;
+    }
+    setError(problem);
+    setBusy(false);
+  };
+  return (
+    <Modal
+      title={t('renameAgentTitle', { name: agent ? shownName(agent) : name })} onClose={close} busy={busy}
+      footer={
+        <>
+          <span className="grow" />
+          <button type="button" className="btn" onClick={close} disabled={busy}>{t('cancel')}</button>
+          <button type="button" className="btn primary" data-action="rename-agent-save" onClick={() => void save()} disabled={busy}>
+            {busy ? <Spinner /> : null} {t('save')}
+          </button>
+        </>
+      }
+    >
+      <label className="field">
+        <span>{t('agentTitle')}</span>
+        <input
+          value={title} placeholder={name} disabled={busy} spellCheck={false} data-field="agent-title" data-autofocus
+          onChange={(e) => {
+            setTitle(e.target.value);
+            setError('');
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) void save();
+          }}
+        />
+        {error && <small data-error><span className="bad">{error}</span></small>}
+        <small data-fixed-name={name}>{t('agentFixedKept', { name })}</small>
+      </label>
     </Modal>
   );
 }
@@ -411,12 +521,12 @@ function Segmented(props: { label: string; value: string; options: Array<{ value
   );
 }
 
-type Advanced = Pick<Settings, 'demo' | 'portalUrl' | 'lorPath' | 'workspaceRoot'>;
-const advancedOf = (s: Settings): Advanced => ({ demo: s.demo, portalUrl: s.portalUrl, lorPath: s.lorPath, workspaceRoot: s.workspaceRoot });
+type Advanced = Pick<Settings, 'demo' | 'portalUrl' | 'lorPath'>;
+const advancedOf = (s: Settings): Advanced => ({ demo: s.demo, portalUrl: s.portalUrl, lorPath: s.lorPath });
 
 /**
  * Settings. The language and the look take effect as they are picked. Where
- * lor is, the Portal's address and the projects folder are set up once, for
+ * lor is and the Portal's address are set up once, for
  * the most part by whoever installs the app: they sit under Advanced, open
  * only while lor has not been found, and are saved together.
  */
@@ -546,16 +656,6 @@ function SettingsDialog() {
                   ? <span className="ok">{t('lorFound', { version: env.lorVersion })}</span>
                   : <span className="bad">{t('lorNotFound')}{env.lorError && env.lorPath ? `: ${env.lorError}` : ''}</span>)}
               </small>
-            </label>
-            <label className="field">
-              <span>{t('workspaceRoot')}</span>
-              <div className="row">
-                <input value={form.workspaceRoot} onChange={(e) => put({ workspaceRoot: e.target.value })} spellCheck={false} />
-                <button type="button" className="btn" onClick={() => void api.PickFolder(t('workspaceRoot'), form.workspaceRoot).then((p) => p && put({ workspaceRoot: p })).catch(() => undefined)}>
-                  {t('browse')}
-                </button>
-              </div>
-              <small>{t('workspaceRootHint')}</small>
             </label>
           </fieldset>
           <div className="row advanced-foot">

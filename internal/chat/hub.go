@@ -159,7 +159,7 @@ exit 0
 
 // configFor is the OpenCode configuration the server is started with: the
 // tools' note, and what the agent's kit holds.
-func configFor(k kit.Summary) []byte {
+func configFor(k kit.Summary, textOnly map[string]bool) []byte {
 	base := guestDir + "/" + kit.FolderName
 	instructions := []string{hosttools.InstructionsPath}
 	if k.Agents {
@@ -175,6 +175,9 @@ func configFor(k kit.Summary) []byte {
 	config := map[string]any{"instructions": instructions}
 	if len(k.Skills) > 0 {
 		config["skills"] = map[string]any{"paths": []string{base + "/" + kit.SkillsDir}}
+	}
+	if providers := textOnlyConfig(textOnly); len(providers) > 0 {
+		config["provider"] = providers
 	}
 	data, _ := json.MarshalIndent(config, "", "  ")
 	return append(data, '\n')
@@ -296,6 +299,10 @@ type session struct {
 	fetching bool
 	dirty    bool
 	loaded   bool // memory holds the whole conversation, not only what arrived as events
+	// pictures says whether the conversation keeps pictures (pictures.go);
+	// pictureEvents counts the parts with pictures that arrived as events.
+	pictures      int8
+	pictureEvents int
 }
 
 type pending struct {
@@ -368,6 +375,8 @@ type Hub struct {
 	haveCmds    bool
 	streaming   bool            // an event has arrived on this connection
 	listed      bool            // tops holds the server's list, read on this connection
+	blind       bool            // which conversations are in a turn has not been read on this connection (lookAtTurns)
+	looking     bool            // the reconcile loop's look at which conversations are in a turn runs (lookAtTurns)
 	fetching    bool            // conversations are being fetched for the search
 	unfetched   map[string]bool // conversations the server would not give for the search
 
@@ -380,6 +389,10 @@ type Hub struct {
 	kitErr     string
 	kitPending bool
 	kitRead    bool // kit is known in this run
+
+	defaultModel string // the server's own model, as it last said (pictures.go)
+	// learn is learnModels; tests put a server started before it in its place.
+	learn func(context.Context) bool
 }
 
 // New prepares a hub; nothing runs until Connect.
@@ -389,6 +402,7 @@ func New(name, workspace string, lor *lorica.Client, st *store.Store, emit Emitt
 		FlushEvery: 60 * time.Millisecond, ReconcileEvery: 3 * time.Second, QuietAfter: 6 * time.Second,
 		state: StateStopped,
 	}
+	h.learn = h.learnModels
 	h.oc = &opencode.Client{
 		Run:      func(ctx context.Context, argv ...string) *exec.Cmd { return lor.Exec(ctx, name, argv...) },
 		BaseURL:  serverURL,
@@ -408,6 +422,7 @@ func (h *Hub) reset() {
 	h.settled = map[string]bool{}
 	h.commands, h.haveCmds = nil, false
 	h.streaming, h.listed = false, false
+	h.blind = true
 	h.unfetched = map[string]bool{}
 }
 
@@ -613,7 +628,7 @@ func (h *Hub) prepareFolder() (dir string, err error) {
 // It is not for a server in the middle of a turn, which reads these files.
 func (h *Hub) bringKit(ctx context.Context, dir string) (mark string, err error) {
 	summary := h.syncKit(ctx)
-	config := configFor(summary)
+	config := configFor(summary, h.textOnlyModels())
 	if err := os.WriteFile(filepath.Join(dir, "opencode.json"), config, 0o644); err != nil {
 		return "", err
 	}
@@ -935,28 +950,13 @@ func (h *Hub) retire(ctx context.Context, mark string) (stale bool) {
 	return true // it would not stop
 }
 
-func (h *Hub) bringUp(ctx context.Context) error {
-	// One start at a time: a start that was dropped is done with the project
-	// folder, and with the mark of what it started, before the next begins.
-	h.upMu.Lock()
-	defer h.upMu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	dir, err := h.prepareFolder()
-	if err != nil {
-		return fmt.Errorf("prepare %s in the project folder: %w", FolderName, err)
-	}
-
-	if err := h.wake(ctx); err != nil {
-		return fmt.Errorf("the sandbox does not answer: %w", err)
-	}
-
-	if h.held(ctx) {
-		// In the middle of a turn: the server stays, and so do the kit and
-		// the configuration it was started with.
-		h.peekKit(ctx)
-	} else {
+// bringServer writes the kit and the configuration, and starts the server
+// with them unless it runs with them already and is not to be replaced. A
+// server that has just started tells which of its models take no pictures;
+// when they are not those the configuration named, it is started once more
+// with the new list (pictures.go).
+func (h *Hub) bringServer(ctx context.Context, dir string) error {
+	for pass := 0; ; pass++ {
 		if h.Kit != nil {
 			h.setState(ctx, StateStarting, "kit")
 		}
@@ -991,40 +991,104 @@ func (h *Hub) bringUp(ctx context.Context) error {
 		// A server that could not be replaced after all runs with the kit it
 		// was started with.
 		h.setKitPending(stale && kitOf(h.started()) != kitOf(mark))
+		if pass > 0 || !h.oc.Healthy(ctx) || !h.learn(ctx) {
+			return nil
+		}
+	}
+}
+
+func (h *Hub) bringUp(ctx context.Context) error {
+	// One start at a time: a start that was dropped is done with the project
+	// folder, and with the mark of what it started, before the next begins.
+	h.upMu.Lock()
+	defer h.upMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	dir, err := h.prepareFolder()
+	if err != nil {
+		return fmt.Errorf("prepare %s in the project folder: %w", FolderName, err)
 	}
 
-	// Not fatal: the event stream and the UI's own requests fill these in.
-	sync, cancel := context.WithTimeout(ctx, 30*time.Second)
+	if err := h.wake(ctx); err != nil {
+		return fmt.Errorf("the sandbox does not answer: %w", err)
+	}
+
+	if h.held(ctx) {
+		// In the middle of a turn: the server stays, and so do the kit and
+		// the configuration it was started with.
+		h.peekKit(ctx)
+	} else if err := h.bringServer(ctx, dir); err != nil {
+		return err
+	}
+
+	// Not fatal: the event stream and the UI's own requests fill these in,
+	// and the reconcile loop looks again.
+	h.lookAtTurns(ctx, false)
+	return nil
+}
+
+// lookAtTurns asks the server which conversations it has and which of them
+// are in a turn. A turn found running that was not begun from here is one
+// nobody began from here (Standing.Shared), and what it waits for is shown
+// again. Until both answers have come in, the connection is blind: a message
+// sent then may join a turn that runs already, so the turn it begins is not
+// taken for one at its word alone. tell says the UI is to hear of a
+// conversation found in a turn. ctx is the connection's.
+func (h *Hub) lookAtTurns(ctx context.Context, tell bool) {
+	look, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if list, err := h.oc.Sessions(sync); err == nil {
+	list, listErr := h.oc.Sessions(look)
+	if listErr == nil {
 		h.rememberSessions(list)
 	}
-	if busy, err := h.oc.Busy(sync); err == nil {
-		h.mu.Lock()
-		for id := range busy {
-			if _, top := h.tops[id]; top {
-				s := h.sess(id)
-				if !s.busy {
-					s.shared = true // a turn nobody began from here
-				}
-				s.busy, s.touched = true, time.Now()
-			}
-		}
+	busy, err := h.oc.Busy(look)
+	if err != nil {
+		return
+	}
+	var found []string
+	h.mu.Lock()
+	if h.ctx != ctx { // a look of a connection that has ended since
 		h.mu.Unlock()
-		// A turn that was waiting for the member when the connection ended is
-		// waiting still: what it asked is shown again at once.
-		if len(busy) > 0 {
-			for _, p := range h.oc.PendingPermissions(sync) {
-				h.addPermission(ctx, p)
+		return
+	}
+	for id := range busy {
+		// Without the list, which of them are conversations is not known: each
+		// is taken for one, but a subagent's known as such.
+		_, top := h.tops[id]
+		if _, child := h.parents[id]; listErr != nil && !child {
+			top = true
+		}
+		if top {
+			s := h.sess(id)
+			if !s.busy {
+				s.shared = true // a turn nobody began from here
+				found = append(found, id)
 			}
-			if questions, ok := h.oc.PendingQuestions(sync); ok {
-				for _, q := range questions {
-					h.addQuestion(ctx, q)
-				}
+			s.busy, s.touched = true, time.Now()
+		}
+	}
+	if listErr == nil {
+		h.blind = false
+	}
+	h.mu.Unlock()
+	if tell {
+		for _, id := range found {
+			h.emit(EvStatus, SessionStatus{Agent: h.name, SessionID: id, Busy: true})
+		}
+	}
+	// A turn that was waiting for the member when the connection ended is
+	// waiting still: what it asked is shown again at once.
+	if len(busy) > 0 {
+		for _, p := range h.oc.PendingPermissions(look) {
+			h.addPermission(ctx, p)
+		}
+		if questions, ok := h.oc.PendingQuestions(look); ok {
+			for _, q := range questions {
+				h.addQuestion(ctx, q)
 			}
 		}
 	}
-	return nil
 }
 
 // wake makes sure the sandbox runs and answers. A stopped one is started the
@@ -1267,6 +1331,10 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 	case opencode.KindPart:
 		s := h.sess(d.SessionID)
 		m := s.msg(d.SessionID, d.MessageID)
+		if d.Part.Pictures > 0 {
+			s.pictures = picturesSome
+			s.pictureEvents++
+		}
 		if !d.Visible {
 			m.dropPart(d.PartID)
 		} else if p := m.part(d.PartID); p != nil {
@@ -1590,6 +1658,9 @@ func (h *Hub) refresh(ctx context.Context, sessionID string) error {
 		s.messages[m.ID] = m
 	}
 	s.dirty, s.loaded = false, true
+	if s.pictures != picturesSome {
+		s.pictures = picturesOf(s)
+	}
 	t := h.transcript(sessionID, s)
 	_, top := h.tops[sessionID]
 	used := h.usedLocked(sessionID, list...)
@@ -1733,6 +1804,7 @@ func (h *Hub) flush() {
 // has been silent for a while, it asks the server directly. If lor does not
 // pass the stream through as it is produced, this is what keeps the UI moving.
 func (h *Hub) reconcileLoop(ctx context.Context) {
+	const lookEvery = 3 * time.Second // while blind, the most often lookAtTurns is begun
 	every := h.ReconcileEvery
 	if every > time.Second {
 		every = time.Second
@@ -1740,11 +1812,33 @@ func (h *Hub) reconcileLoop(ctx context.Context) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	last := time.Now()
+	var looked time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		}
+		// The look when connecting did not get its answers: look again, every
+		// few seconds and one look at a time, beside the loop, which may be
+		// the only thing following a turn while the look waits for a sandbox
+		// that does not answer.
+		h.mu.Lock()
+		look := h.blind && !h.looking && time.Since(looked) >= lookEvery
+		if look {
+			h.looking = true
+		}
+		h.mu.Unlock()
+		if look {
+			looked = time.Now()
+			go func() {
+				defer func() {
+					h.mu.Lock()
+					h.looking = false
+					h.mu.Unlock()
+				}()
+				h.lookAtTurns(ctx, true)
+			}()
 		}
 		h.mu.Lock()
 		// Not one event so far means the stream is not getting through, and
@@ -1837,7 +1931,9 @@ var ErrInTurn = errors.New("the conversation is in a turn")
 // the turn that runs. One that has to start a turn of its own (alone) is
 // refused then, and where the conversation waits for the member, with
 // nothing changed: checking and marking are one step, so of two such
-// messages sent at once only one begins a turn.
+// messages sent at once only one begins a turn. While the connection is
+// blind (lookAtTurns), a turn that seems to begin may be one that runs
+// already, and is not taken for one at by's word alone.
 func (h *Hub) begin(sessionID, by string, alone bool) (turn int, running bool, err error) {
 	h.mu.Lock()
 	s := h.sess(sessionID)
@@ -1847,7 +1943,7 @@ func (h *Hub) begin(sessionID, by string, alone bool) (turn int, running bool, e
 		return 0, running, ErrInTurn
 	}
 	if !running {
-		s.shared = false
+		s.shared = h.blind
 	} else if s.by != by {
 		s.shared = true
 	}
@@ -2036,6 +2132,9 @@ func (h *Hub) SendFor(by string, alone bool, sessionID, text, model, variant str
 		// the way for the other commands, and for a skill that runs a shell
 		// command as it is used, which only OpenCode's call does.
 		if c.Source != "skill" || c.Template == "" || opencode.RunsShell(c.Template) {
+			if err := h.clearPictures(ctx, sessionID, model); err != nil {
+				return err
+			}
 			return h.inBackground(sessionID, by, alone, func(run context.Context) error {
 				return h.oc.Command(run, sessionID, c.Name, args, model, variant)
 			})
@@ -2049,20 +2148,24 @@ func (h *Hub) SendFor(by string, alone bool, sessionID, text, model, variant str
 // is the message, and body goes with it for the model to read, folded under
 // the message in the conversation, under title (opencode.NoteParts). It is
 // never read as a slash command. by says at whose word it is sent, as for
-// SendFor; it joins a turn that runs.
-func (h *Hub) SendNote(by, sessionID, title, shown, body, model, variant string) error {
+// SendFor; it joins a turn that runs. mark, when there is one, says which
+// errand's end the message tells, for the conversation to draw it so.
+func (h *Hub) SendNote(by, sessionID string, mark *opencode.ErrandMark, title, shown, body, model, variant string) error {
 	ctx, cancel, err := h.request()
 	if err != nil {
 		return err
 	}
 	defer cancel()
-	return h.prompt(ctx, sessionID, by, false, opencode.NoteParts(title, shown, body), model, variant)
+	return h.prompt(ctx, sessionID, by, false, opencode.NoteParts(title, shown, body, mark), model, variant)
 }
 
 // prompt sends a message's parts. A message sent while a turn runs joins it:
 // OpenCode keeps it at once and the agent reads it when it has finished the
 // step it is on.
 func (h *Hub) prompt(ctx context.Context, sessionID, by string, alone bool, parts []map[string]any, model, variant string) error {
+	if err := h.clearPictures(ctx, sessionID, model); err != nil {
+		return err
+	}
 	turn, running, err := h.begin(sessionID, by, alone)
 	if err != nil {
 		return err
@@ -2163,6 +2266,9 @@ func (h *Hub) Compact(sessionID, model string) error {
 	}
 	if model == "" {
 		return errors.New("no model to write the summary with")
+	}
+	if err := h.clearPictures(ctx, sessionID, model); err != nil {
+		return err
 	}
 	return h.inBackground(sessionID, "", false, func(run context.Context) error {
 		return h.oc.Summarize(run, sessionID, model)

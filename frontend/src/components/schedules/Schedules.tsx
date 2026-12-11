@@ -17,6 +17,7 @@ import {
 import type { Key, Lang } from '../../i18n';
 import { IconChevron, IconClock, IconPlus } from '../../icons';
 import { Problem, Spinner } from '../Common';
+import { nameAmong } from '../../names';
 import { Header } from '../chat/Chat';
 import { ComposerFile } from '../chat/Images';
 import { confirmSchedule } from '../../store/schedules';
@@ -172,6 +173,7 @@ export function SchedulesView() {
 function ScheduleHead({ schedule: s }: { schedule: ScheduleView }) {
   const t = useT();
   const lang = useStore((x) => x.lang);
+  const who = useStore((x) => nameAmong(x.agents, s.agent));
   const [switching, setSwitching] = useState(false);
   const watch = s.rule.kind === 'watch';
   const going = busy(s);
@@ -219,7 +221,7 @@ function ScheduleHead({ schedule: s }: { schedule: ScheduleView }) {
           </>
         )}
       </div>
-      {s.proposed && <p className="panel-text" data-proposed>{t('scheduleProposedHint', { agent: s.agent })}</p>}
+      {s.proposed && <p className="panel-text" data-proposed>{t('scheduleProposedHint', { agent: who })}</p>}
       {watch && going && last?.status && <p className="panel-text" data-watch-status>{last.status}</p>}
     </section>
   );
@@ -548,7 +550,7 @@ function ScheduleForm({ schedule }: { schedule?: ScheduleView }) {
               <select value={draft.agent} data-field="agent" onChange={(e) => change({ agent: e.target.value, files: [], model: '', effort: '' })}>
                 {!draft.agent && <option value="" />}
                 {agentList.map((name) => (
-                  <option key={name} value={name}>{managed.includes(name) ? name : t('scheduleAgentGone', { name })}</option>
+                  <option key={name} value={name}>{managed.includes(name) ? nameAmong(agents, name) : t('scheduleAgentGone', { name })}</option>
                 ))}
               </select>
             </label>

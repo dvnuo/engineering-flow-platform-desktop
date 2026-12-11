@@ -3,7 +3,7 @@ import { api, type AgentView, type Attachment, type Command, type Errand, type M
 import {
   abort, againOf, agentOf, asSent, asTyped, asWritten, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, loadTranscript, mainShown,
   openDialog, openErrand, openWindow, redoChat, rejectQuestion,
-  replyPermission, replyQuestion, resend, resendFrom, sessionTitle, shownMessages, splitAttachments, togglePanel, useStore, useT, type Chat,
+  replyPermission, replyQuestion, resend, resendFrom, sessionTitle, shownMessages, shownOf, splitAttachments, togglePanel, useStore, useT, type Chat,
   type Pending,
 } from '../../store';
 import {
@@ -26,9 +26,12 @@ import { useMobileOn } from '../panel/Mobile';
 import { Starters, useStarters, Welcome } from './Starters';
 import { previewClick } from '../panel/Preview';
 import { stateLabel } from '../agents/Sidebar';
+import { shownName, whoIs } from '../../names';
 import { DiffView, Markdown, Reasoning, TodoCard, ToolRow, useToolLabel, WorkGroup } from './Tools';
 import { ProposalCard, ScheduleNote, useProposals } from '../schedules/Proposal';
 import { ConnectorNote, ConnectorProposalCard, useConnectorProposals } from '../connectors/Proposal';
+import { errandEvent, errandRuns } from '../../errandEvents';
+import { ErrandEventRow, ErrandEventsHead } from './ErrandEvent';
 
 export function ChatView() {
   const t = useT();
@@ -65,7 +68,7 @@ export function ChatView() {
                 <h1>{t('greeting')}</h1>
                 {starters.welcome && <Welcome agent={agent.name} text={starters.welcome} />}
                 {agent.main && <p className="home-sub">{t('mainGreeting')}</p>}
-                <p className="home-sub">{t('greetingSub', { agent: agent.name, folder: agent.workspace })}</p>
+                <p className="home-sub">{t('greetingSub', { agent: shownName(agent), folder: agent.workspace })}</p>
                 <Composer key={`${agentName}\n`} agent={agent} chat={chat} session="" />
                 <Starters key={agentName} agent={agent} cards={starters.cards} />
               </div>
@@ -102,9 +105,9 @@ export function Header({ title, agent, session }: { title: string; agent?: Agent
       <span className="grow" />
       {agent && (
         <>
-          <div className={`pill ${agent.state}`} title={agent.state === 'error' ? agent.detail : agent.workspace}>
+          <div className={`pill ${agent.state}`} title={agent.state === 'error' ? agent.detail : `${whoIs(agent)}\n${agent.workspace}`}>
             <span className={`dot ${agent.state}`} />
-            <span className="pill-name">{agent.name}</span>
+            <span className="pill-name" data-agent={agent.name}>{shownName(agent)}</span>
             <span className="pill-state">{t(stateLabel(agent))}</span>
           </div>
           {(agent.state === 'stopped' || agent.state === 'error') && agent.sandbox !== 'missing' && (
@@ -414,6 +417,8 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   const shown = shownMessages(chat.messages, revert);
   const undone = chat.messages.slice(shown.length).filter((m) => m.role === 'user').length;
   const turns = turnsOf(shown);
+  // What came of errands, sent by Spark, is drawn as events, those that come one after another under one heading.
+  const runs = errandRuns(turns.map((turn) => ({ event: !!errandEvent(turn.user), replies: turn.replies.length })));
   const editable = agent.sandbox !== 'missing';
   // A copy from a reply holds its turn and ends before what came next: the
   // next message, shown or undone; none when the turn is the last.
@@ -444,7 +449,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
             const latest = i === turns.length - 1 && chat.pending.length === 0;
             return (
               <TurnView
-                key={turn.key} user={turn.user} replies={turn.replies} live={chat.busy && latest}
+                key={turn.key} user={turn.user} replies={turn.replies} live={chat.busy && latest} run={runs[i]}
                 again={latest && !chat.busy && editable && chat.pending.length === 0} editable={editable}
                 forkAt={editable && !agent.main ? after(turn.replies[turn.replies.length - 1]) : null}
               />
@@ -458,7 +463,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
           )}
           {chat.pending.map((p) => <PendingView key={p.id} pending={p} />)}
           {failed && (
-            <div className="callout error"><IconAlert size={16} /><div><b>{t('turnFailed')}</b><div>{chat.error}</div></div></div>
+            <div className="callout error"><IconAlert size={16} /><div><b>{t('turnFailed')}</b><Failure error={chat.error} /></div></div>
           )}
           {/* What the agent waits for comes right after the step that asks it. */}
           {chat.questions.map((q) => <QuestionCard key={q.id} request={q} />)}
@@ -622,18 +627,21 @@ function piecesOf(replies: Message[]): Piece[] {
 const sameList = (a: Message[], b: Message[]) => a.length === b.length && a.every((m, i) => m === b[i]);
 
 const TurnView = memo(
-  function TurnView(props: { user?: Message; replies: Message[]; live: boolean; again: boolean; editable: boolean; forkAt: string | null }) {
+  function TurnView(props: { user?: Message; replies: Message[]; live: boolean; again: boolean; editable: boolean; forkAt: string | null; run: number }) {
+    // A turn Spark began with what came of an errand: the event, and no asking it again, which would send Spark's words as the member's.
+    const event = errandEvent(props.user);
     return (
       <>
-        {props.user && <UserMessage message={props.user} editable={props.editable} />}
+        {props.run > 1 && <ErrandEventsHead count={props.run} />}
+        {props.user && (event ? <ErrandEventRow message={props.user} event={event} /> : <UserMessage message={props.user} editable={props.editable} />)}
         {props.replies.length > 0 && (
-          <Reply user={props.user} replies={props.replies} live={props.live} again={props.again} forkAt={props.forkAt} />
+          <Reply user={props.user} replies={props.replies} live={props.live} again={props.again && !event} forkAt={props.forkAt} />
         )}
       </>
     );
   },
   (a, b) => a.user === b.user && sameList(a.replies, b.replies) && a.live === b.live && a.again === b.again &&
-    a.editable === b.editable && a.forkAt === b.forkAt,
+    a.editable === b.editable && a.forkAt === b.forkAt && a.run === b.run,
 );
 
 const textOf = (m: Message, join: string) => m.parts.filter((p) => p.type === 'text').map((p) => p.text ?? '').join(join);
@@ -880,7 +888,7 @@ function Reply(props: { user?: Message; replies: Message[]; live: boolean; again
               ? <div key={`${piece.message.id}-error`} className="stopped">{t('stopped')}</div>
               : (
                 <div key={`${piece.message.id}-error`} className="callout error">
-                  <IconAlert size={16} /><div><b>{t('turnFailed')}</b><div>{piece.message.error}</div></div>
+                  <IconAlert size={16} /><div><b>{t('turnFailed')}</b><Failure error={piece.message.error} /></div>
                 </div>
               );
           case 'work': {
@@ -1100,6 +1108,7 @@ function cardKeys(e: KeyEvent<HTMLElement>, escape: () => void) {
 function ErrandWaits({ errand }: { errand: Errand }) {
   const t = useT();
   const chat = useStore((s) => chatOf(s, errand.agent, errand.session));
+  const who = useStore((s) => shownOf(s, errand.agent));
   const [sent, setSent] = useState('');
   // What it asks is in its conversation: read, when this window has not yet.
   useEffect(() => {
@@ -1110,10 +1119,10 @@ function ErrandWaits({ errand }: { errand: Errand }) {
     void replyPermission(id, response, errand).finally(() => setSent(''));
   };
   return (
-    <div className="permission errand-waits" role="group" aria-label={t('errandWaits', { name: errand.agent })} data-errand={errand.id}>
+    <div className="permission errand-waits" role="group" aria-label={t('errandWaits', { name: who })} data-errand={errand.id}>
       <div className="permission-head">
         <IconSparkles size={16} />
-        <b>{t('errandWaits', { name: errand.agent })}</b>
+        <b>{t('errandWaits', { name: who })}</b>
       </div>
       <div className="permission-text">{t('errandWaitsFor', { title: errand.title })}</div>
       {chat.permissions.map((p) => (
@@ -1180,5 +1189,19 @@ function PermissionCard({ permission }: { permission: Permission }) {
         </button>
       </div>
     </div>
+  );
+}
+
+/** GitHub Copilot's answer when a conversation holds a picture (internal/chat/pictures.go). */
+const noPictures = /vision (has been |is )?disabled/i;
+
+/** Why a turn failed, and what to do when GitHub Copilot turned down a picture. */
+function Failure({ error }: { error?: string }) {
+  const t = useT();
+  return (
+    <>
+      <div>{error}</div>
+      {error && noPictures.test(error) && <div className="callout-note" data-hint="no-pictures">{t('noPicturesHint')}</div>}
+    </>
   );
 }

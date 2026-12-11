@@ -46,10 +46,15 @@ func openTerminal() (ours, theirs *os.File, err error) {
 	for end < len(name) && name[end] != 0 {
 		end++
 	}
-	_ = unix.IoctlSetWinsize(fd, unix.TIOCSWINSZ, &unix.Winsize{Row: 40, Col: 120})
 	theirs, err = os.OpenFile(string(name[:end]), os.O_RDWR|syscall.O_NOCTTY, 0)
 	if err != nil {
 		return nil, nil, err
+	}
+	// The size is given once both ends are open: the system clears it when the
+	// terminal's own end is first opened, and lor refuses a terminal of 0x0.
+	if err = unix.IoctlSetWinsize(int(theirs.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Row: 40, Col: 120}); err != nil {
+		_ = theirs.Close()
+		return nil, nil, fmt.Errorf("give the terminal a size: %w", err)
 	}
 	return ours, theirs, nil
 }

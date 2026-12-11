@@ -10,6 +10,7 @@ import {
   type Session, type ToolsStatus, type UpdateState, type WindowTarget,
 } from '../api';
 import { systemLang, translate, type Key, type Lang } from '../i18n';
+import { nameAmong } from '../names';
 
 /** A message the user sent that the server has not echoed back yet. */
 export interface Pending {
@@ -19,6 +20,16 @@ export interface Pending {
   error: string;
   /** Handed to the assistant: until then no message that comes is this one. */
   sent?: boolean;
+  /** Messages that came and stand for others on their way: never this one. */
+  others?: string[];
+  /**
+   * A message with the same words failed after a message was taken for it,
+   * which may have been this one's: this one has failed with these words if
+   * the turn ends before its own comes.
+   */
+  doubt?: string;
+  /** Its send has answered: the assistant has it, and a turn runs for it. */
+  kept?: boolean;
 }
 
 /** A message written while a turn runs, which waits for the turn to end. */
@@ -61,6 +72,7 @@ export type Dialog =
   | { kind: 'new-agent' }
   | { kind: 'adopt'; name: string; fields: Record<string, string> }
   | { kind: 'remove-agent'; name: string; sandbox: string }
+  | { kind: 'rename-agent'; name: string }
   | { kind: 'main-assistant'; name: string; leave?: true }
   | { kind: 'kit'; name: string }
   | { kind: 'delete-session'; agent: string; session: Session }
@@ -164,6 +176,7 @@ export interface State {
   elsewhere: Record<string, true>; // conversations open in windows of their own, by chatKey; the main window's
   order: Record<string, string[]>; // by agent: the order the member dragged its conversations into; none is by latest activity
   pinned: Record<string, string[]>; // by agent: the conversations pinned to the top of its list, the latest pinned first
+  folded: Record<string, string[]>; // by agent: the parts of its list the member folded ('list', or a heading's key)
   panel: Panel | null; // the tab the panel beside the conversation shows; null when it is closed
   preview: PreviewState | null; // what its Preview tab shows
   trial: Trial | null; // the app being made, tried in its App tab (trial.ts)
@@ -299,7 +312,7 @@ export let state: State = {
   sessions: {}, chats: {}, models: {}, commands: {}, mcp: {}, tools: null, toolsBusy: '', update: null,
   kits: {}, apps: noListing, running: null, opening: '', icons: {}, making: [], publish: null, schedules: noListing, appRuns: [],
   view: 'agents', connector: '', app: '', schedule: '', seed: { nonce: 0 }, drafts: {}, unread: {}, dragging: false,
-  dialog: null, closeAsk: false, toasts: [], pane: true, single: null, elsewhere: {}, order: {}, pinned: {}, panel: null, preview: null, trial: null,
+  dialog: null, closeAsk: false, toasts: [], pane: true, single: null, elsewhere: {}, order: {}, pinned: {}, folded: {}, panel: null, preview: null, trial: null,
   browsers: {}, browserProfiles: null, find: null, indexed: {}, mobile: {}, mobileLibrary: {},
 };
 
@@ -354,6 +367,12 @@ export function updateChat(agent: string, session: string, change: (c: Chat) => 
 export function agentOf(s: State, name: string): AgentView | undefined {
   return s.agents.find((a) => a.name === name);
 }
+
+/** What the page calls the assistant named name: its display name, else the name (names.ts). */
+export const shownOf = (s: State, name: string) => nameAmong(s.agents, name);
+
+/** That, now: for what is said once, such as a note. */
+export const shown = (name: string) => shownOf(state, name);
 
 let toastId = 0;
 

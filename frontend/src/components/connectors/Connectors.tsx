@@ -18,7 +18,8 @@ import {
 import type { Key } from '../../i18n';
 import { IconAlert, IconChevronDown, IconPlug, IconRefresh } from '../../icons';
 import { BROWSER, BrowserConnector } from './BrowserConnector';
-import { megabytes, Menu, Spinner } from '../Common';
+import { AgentShown, megabytes, Menu, Spinner } from '../Common';
+import { shownName, whoIs } from '../../names';
 import { ConnectorSettings } from './ConnectorForm';
 import { LocalDevicesCheck } from './LocalDevices';
 import { Header } from '../chat/Chat';
@@ -114,10 +115,10 @@ export function ConnectorsPane() {
             {ofAgent.before && <span>{ofAgent.before}</span>}
             <Menu
               className="agent-pick inline" title={t('mcpPickAgent')} data={{ 'data-action': 'mcp-agent' }}
-              items={managed.map((a) => ({ label: a.name, checked: a.name === name, onSelect: () => selectAgent(a.name, '', 'connectors') }))}
+              items={managed.map((a) => ({ label: shownName(a), checked: a.name === name, onSelect: () => selectAgent(a.name, '', 'connectors') }))}
             >
               <span className={`dot ${agent.state}`} />
-              <span className="agent-name">{name}</span>
+              <span className="agent-name" title={whoIs(agent)}>{shownName(agent)}</span>
               <IconChevronDown size={12} />
             </Menu>
             {ofAgent.after && <span>{ofAgent.after}</span>}
@@ -437,7 +438,7 @@ function McpPanel({ agent, server, switching }: { agent: string; server: McpServ
       {server.error && <div className="callout error selectable"><IconAlert size={16} /><div>{server.error}</div></div>}
       {(server.status === 'needs_auth' || server.status === 'needs_client_registration') && <div className="notice">{t('mcpAuthHint')}</div>}
       <dl className="facts">
-        <dt>{t('factAgent')}</dt><dd>{agent}</dd>
+        <dt>{t('factAgent')}</dt><dd><AgentShown name={agent} /></dd>
         <dt>{t('factTools')}</dt><dd><code>{toolPrefix(server.name)}…</code></dd>
         <dt>{t('factSource')}</dt><dd>{t('factSourceMcp')}</dd>
       </dl>

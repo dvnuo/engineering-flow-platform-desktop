@@ -3,7 +3,7 @@
 // The state and set live in core.ts; each other module of this folder holds
 // one part of the page, and this file names what components may use.
 
-export { agentOf, chatKey, chatOf, dismissToast, emptyDraft, fail, getState, openDialog, toast, useStore, useT } from './core';
+export { agentOf, chatKey, chatOf, dismissToast, emptyDraft, fail, getState, openDialog, shown, shownOf, toast, useStore, useT } from './core';
 export { saveCopy, saveDrawn, takeCells, takeDocument, takeFile, takePath, takePicture, takeText } from './take';
 export type { TakenFile } from './take';
 export type {
@@ -19,12 +19,12 @@ export {
   undoDraft, withAttachments,
 } from './composer';
 export { dropQueued, editQueued, queueMessage, sendQueued } from './queue';
-export { addAgent, connect, newChat, openSession, refreshAgents, removeAgent, selectAgent, stopAgent } from './agents';
+export { addAgent, connect, newChat, openSession, refreshAgents, removeAgent, selectAgent, setAgentTitle, stopAgent } from './agents';
 export { addNote, forgetNote, loadErrands, loadNotes, mainOf, mainShown, openAssistants, openErrand, openMain, setMainAssistant } from './main';
 export { contextUse, effortCommand, effortLabel, effortOf, modelChoices, modelOf, setEffort, setModel } from './models';
 export { abort, clearFind, deleteSession, dropPending, loadSessions, loadTranscript, openFound, rejectQuestion, renameSession, replyPermission, replyQuestion, resend, resendFrom, send } from './chats';
 export { openWindow, windowFocused } from './windows';
-export { inOrder, moveSession, orderByTime, pinSession, splitPinned, unpinSession } from './order';
+export { inOrder, moveSession, orderByTime, pinSession, splitPinned, toggleFold, unpinSession } from './order';
 export { declineProposal, loadMcp, loadProposals, loadTools, portalCancelSignIn, portalSignIn, portalSignOut, refreshTools, saveProposal, setMcp, setToolConnector } from './connectors';
 export { loadApps } from './portal';
 export { allowApp, closeApp, endPublish, forgetApp, forgetDraft, keepMaking, loadMaking, makeApp, publishApp, reloadApp, runApp, runAppFolder } from './apps';
