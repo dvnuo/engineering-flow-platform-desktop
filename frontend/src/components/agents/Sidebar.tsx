@@ -266,7 +266,8 @@ function Notes() {
             autoFocus rows={2} value={text} maxLength={400} placeholder={t('notesAddHint')} aria-label={t('notesAdd')}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return; // an input method is still composing
+              if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 void keep();
               } else if (e.key === 'Escape') {

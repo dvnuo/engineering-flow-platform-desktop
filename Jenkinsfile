@@ -13,7 +13,7 @@
 // builds for Windows alone, as it always did, and tools/mac/release.sh makes
 // the Mac's part of the release by hand, on a Mac.
 //
-// The steps are the ones in the README and run the same on a laptop:
+// The steps are the ones in docs/BUILDING.md and run the same on a laptop:
 //   frontend   npm ci, npm run build      the type check and the bundle (frontend/dist)
 //   checks     go vet, go test            the Go tests run a whole conversation against stand-ins
 //   package    go tool wails build        embeds the bundle, the icon and the version information
@@ -33,8 +33,8 @@
 // line tools (xcode-select --install) for the compiler and for codesign. The
 // app is signed ad hoc, which a Mac with Apple silicon needs before it runs
 // anything; it carries no Developer ID and is not notarised, so a member
-// allows it once in System Settings > Privacy & Security (README, "On a
-// Mac").
+// allows it once in System Settings > Privacy & Security (docs/BUILDING.md,
+// "On a Mac").
 //
 // The job is a "Pipeline script from SCM" job, or a multibranch one, pointing
 // at this repository.

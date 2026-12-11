@@ -770,6 +770,7 @@ button.session-group:hover { color: var(--text); }
 /* A schedule the assistant proposed: what it asks, in the member's words, not code. */
 .errand-waits .permission-head { color: var(--primary); }
 .errand-ask { margin-bottom: 9px; }
+.errand-ask-tool { margin-bottom: 6px; }
 .proposal .permission-head { color: var(--primary); }
 .proposal .permission-tool { font-family: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proposal-prompt { font-family: inherit; max-height: 120px; }

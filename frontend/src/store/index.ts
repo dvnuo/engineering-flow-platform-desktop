@@ -26,8 +26,8 @@ export { abort, clearFind, deleteSession, dropPending, loadSessions, loadTranscr
 export { openWindow, windowFocused } from './windows';
 export { inOrder, moveSession, orderByTime, pinSession, splitPinned, toggleFold, unpinSession } from './order';
 export {
-  declineProposal, loadMcp, loadProposals, loadProxy, loadTools, portalCancelSignIn, portalSignIn, portalSignOut, refreshTools, saveProposal, saveProxy, setMcp,
-  setToolConnector,
+  declineProposal, loadMcp, loadProposals, loadProxy, loadTools, portalCancelSignIn, portalSignIn, portalSignOut, refreshTools, savedShown, saveProposal, saveProxy,
+  setMcp, setToolConnector,
 } from './connectors';
 export { loadApps } from './portal';
 export { allowApp, closeApp, endPublish, forgetApp, forgetDraft, keepMaking, loadMaking, makeApp, publishApp, reloadApp, runApp, runAppFolder } from './apps';

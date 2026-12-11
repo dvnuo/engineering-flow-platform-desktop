@@ -1,7 +1,8 @@
 // What an assistant can reach: its MCP servers, and the tools that run on this PC.
 
-import { api, errorText, type ConnectorProposal, type ProxyInput, type ProxyView, type ToolsStatus } from '../api';
-import { fail, noListing, set, shown, state, t, toast, type McpOf, type State } from './core';
+import { api, errorText, type ConnectorProposal, type Message, type ProxyInput, type ProxyView, type ToolsStatus } from '../api';
+import { proposalRefusal, savedMark, savedStill, type SavedMark } from '../proposals';
+import { chatOf, fail, noListing, set, shown, state, t, toast, type McpOf, type State } from './core';
 import { asked } from './portal';
 import { mine } from './windows';
 
@@ -105,8 +106,33 @@ export async function portalCancelSignIn() {
 
 // --- changes the main assistant proposed (internal/desktop/connectors_chat.go) ---
 
+/**
+ * The changes saved while this page was open, each with where its line ends
+ * (savedMark): the last message of its conversation at the time, or the time
+ * of the save when the page had none of its messages. A saved change is a
+ * line under the reply it follows until the next message of the member's;
+ * one saved before the page was opened is not shown again.
+ */
+const savedAfter = new Map<string, SavedMark>();
+
+function seenSaved(p: ConnectorProposal) {
+  if (savedAfter.has(p.id)) return;
+  savedAfter.set(p.id, savedMark(chatOf(state, p.agent, p.session).messages, p.ended, Date.now()));
+}
+
+/** Whether a saved change is still shown: it was saved in this page, and no message of the member's came after. */
+export function savedShown(p: ConnectorProposal, messages: Message[]): boolean {
+  return savedStill(savedAfter.get(p.id), messages);
+}
+
+/** Says why a save or a decline was refused: in the member's language when Go gave the refusal a code. */
+function refused(e: unknown) {
+  const key = proposalRefusal(errorText(e));
+  if (key) toast(t(key), 'error');
+  else fail(e);
+}
+
 export async function loadProposals() {
-  if (state.single) return; // the main window keeps them
   try {
     set({ proposals: await api.ListConnectorProposals() });
   } catch {
@@ -114,12 +140,17 @@ export async function loadProposals() {
   }
 }
 
-/** The proposed changes as they are now (connectors:proposals). One that is new and not in view gets a word. */
+/**
+ * The proposed changes as they are now (connectors:proposals). One that is new
+ * and not in view gets a word from the main window; a window of one
+ * conversation shows the cards of its own.
+ */
 export function putProposals(list: ConnectorProposal[]) {
-  if (state.single) return;
   const known = new Set(state.proposals.map((p) => p.id));
+  const waited = new Set(state.proposals.filter((p) => p.state === 'proposed').map((p) => p.id));
   for (const p of list) {
-    if (known.has(p.id) || p.state !== 'proposed') continue;
+    if (p.state === 'saved' && waited.has(p.id)) seenSaved(p);
+    if (state.single || known.has(p.id) || p.state !== 'proposed') continue;
     const inView = state.view === 'agents' && state.agent === p.agent && state.session === p.session && !!p.session;
     if (!inView || !mine(p.agent, p.session)) toast(t('connProposalToast', { agent: shown(p.agent) }));
   }
@@ -130,11 +161,14 @@ export function putProposals(list: ConnectorProposal[]) {
 export async function saveProposal(id: string, typed: Record<string, string>): Promise<boolean> {
   try {
     const saved = await api.SaveConnectorProposal(id, typed);
+    seenSaved(saved);
     set({ proposals: state.proposals.map((p) => (p.id === id ? saved : p)) });
-    toast(t('connSaved'));
+    // As the connector's own page says it.
+    if (!saved.level || saved.level === 'success') toast(t('connSaved'));
+    else toast(t('connSavedWarn', { message: saved.message ?? '' }), 'error');
     return true;
   } catch (e) {
-    fail(e);
+    refused(e);
     return false;
   }
 }
@@ -144,6 +178,6 @@ export async function declineProposal(id: string) {
     await api.DeclineConnectorProposal(id);
     set({ proposals: state.proposals.map((p) => (p.id === id ? { ...p, state: 'declined' as const } : p)) });
   } catch (e) {
-    fail(e);
+    refused(e);
   }
 }

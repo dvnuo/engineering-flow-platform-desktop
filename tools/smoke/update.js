@@ -1,7 +1,7 @@
 // Drives an update of the app itself: run.ps1 -Script update.js -Exe <a build>.
 //
-// The build must be made with -tags smoke and with a Portal address (README,
-// "Releases and updates"), and that Portal must offer a newer build. The script
+// The build must be made with -tags smoke and with a Portal address
+// (docs/BUILDING.md, "Releases and updates"), and that Portal must offer a newer build. The script
 // waits for the app to notice it, presses "Update and restart", and the newer
 // build, started in the old one's place, runs this same script, finds nothing
 // newer and ends the run. The report then reads: running <old>, the dialog,
