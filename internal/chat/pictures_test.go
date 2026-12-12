@@ -29,13 +29,10 @@ func picturesIn(tr Transcript) (pictures, notes int) {
 
 // answered reads a conversation until the reply to its n-th message is whole
 // and check finds nothing wrong with it; it returns what check last found.
-// That the hub said the turn ended is not enough. OpenCode tells a turn's end
-// twice, session.status and then session.idle, and the second can come in
-// after the next message was sent: the hub then says idle again while that
-// turn runs. And a copy of the conversation fetched while it changed (the
-// pictures taken out before a message, the next turn's start) can stand in
-// memory until the next fetch, which Transcript does not wait for when one is
-// on its way.
+// That the hub said the turn ended is not enough. A copy of the conversation
+// fetched while it changed (the pictures taken out before a message, the next
+// turn's start) can stand in memory until the next fetch, which Transcript
+// does not wait for when one is on its way.
 func (f *fixture) answered(sessionID string, n int, check func(tr Transcript, reply opencode.Message) error) error {
 	deadline := time.Now().Add(10 * time.Second)
 	for {

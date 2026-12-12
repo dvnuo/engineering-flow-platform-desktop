@@ -205,14 +205,32 @@ type Run struct {
 // Over says the run has ended one way or another.
 func (r Run) Over() bool { return r.Outcome != Running && r.Outcome != Waiting }
 
-// Busy says the schedule's latest run has not ended.
-func (s Schedule) Busy() bool { return len(s.Runs) > 0 && !s.Runs[0].Over() }
+// ActiveRun finds a run still going, even after a later due time was skipped.
+func (s Schedule) ActiveRun() (Run, bool) {
+	for _, r := range s.Runs {
+		if !r.Over() {
+			return r, true
+		}
+	}
+	return Run{}, false
+}
 
-// Add puts a run in front and keeps the newest KeepRuns.
+// Busy says a run is working or waiting for the member.
+func (s Schedule) Busy() bool {
+	_, ok := s.ActiveRun()
+	return ok
+}
+
+// Add puts a run in front. Drop the oldest ended run first: a member can
+// take longer to answer than KeepRuns skipped times.
 func (s *Schedule) Add(r Run) {
 	s.Runs = append([]Run{r}, s.Runs...)
-	if len(s.Runs) > KeepRuns {
-		s.Runs = s.Runs[:KeepRuns]
+	for len(s.Runs) > KeepRuns {
+		i := len(s.Runs) - 1
+		for i > 0 && !s.Runs[i].Over() {
+			i--
+		}
+		s.Runs = slices.Delete(s.Runs, i, i+1)
 	}
 }
 

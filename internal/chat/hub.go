@@ -363,6 +363,14 @@ type session struct {
 	model    string // the model the member's last message went with ("" for the default): the judge's last choice
 	blocks   int    // requests the judge stopped in a row: from the third on, the member is asked
 	loaded   bool   // memory holds the whole conversation, not only what arrived as events
+	// before is how the conversation stood when a turn was last begun from
+	// here (Standing.Before).
+	before *Standing
+	// OpenCode reports the same turn's end as session.status (idle) and
+	// then session.idle. A local send can begin a turn between the two.
+	idleReported bool
+	// The latest reply that finished while a transcript read was in flight.
+	finishedInRead string
 	// pictures says whether the conversation keeps pictures (pictures.go);
 	// pictureEvents counts the parts with pictures that arrived as events.
 	pictures      int8
@@ -543,6 +551,16 @@ func (h *Hub) setState(ctx context.Context, state, detail string) {
 // events flowing. It returns when that is done or has failed. Calling it while
 // connected or connecting does nothing.
 func (h *Hub) Connect() error {
+	return h.connect(false)
+}
+
+// ConnectAsync registers the start before returning. An immediate Disconnect
+// can then cancel it even if the worker has not run yet.
+func (h *Hub) ConnectAsync() {
+	_ = h.connect(true)
+}
+
+func (h *Hub) connect(async bool) error {
 	h.mu.Lock()
 	if h.state == StateStarting || h.state == StateReady {
 		h.mu.Unlock()
@@ -560,17 +578,33 @@ func (h *Hub) Connect() error {
 			kept = append(kept, ch)
 		}
 	}
-	h.owned = kept
+	started := make(chan struct{})
+	h.owned = append(kept, started)
 	h.reset()
 	h.mu.Unlock()
 
-	h.emit(EvAgent, AgentStatus{Name: h.name, State: StateStarting, Detail: "sandbox"})
+	run := func() error {
+		defer close(started)
+		return h.startConnection(ctx, cancel)
+	}
+	if async {
+		go func() { _ = run() }()
+		return nil
+	}
+	return run()
+}
+
+func (h *Hub) startConnection(ctx context.Context, cancel context.CancelFunc) error {
+	h.setState(ctx, StateStarting, "sandbox")
 	if err := h.bringUp(ctx); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err() // disconnected while starting
 		}
 		h.setState(ctx, StateError, err.Error())
 		cancel()
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	h.setState(ctx, StateReady, "")
@@ -602,18 +636,24 @@ func (h *Hub) Connect() error {
 func (h *Hub) Disconnect() {
 	h.mu.Lock()
 	ctx, cancel := h.ctx, h.cancel
-	h.mu.Unlock()
 	if cancel == nil {
+		h.mu.Unlock()
 		return
 	}
-	h.setState(ctx, StateStopped, "")
-	// Taken and ended in one step: what own registers after this was never
-	// started (a command does not start once its context has ended).
-	h.mu.Lock()
+	// End this connection before announcing the stop. A worker registering
+	// late sees a cancelled context, and a reconnect from the notification
+	// keeps its own workers.
+	notify := ctx.Err() == nil
+	if notify {
+		h.state, h.detail = StateStopped, ""
+	}
 	owned := h.owned
 	h.owned = nil
 	cancel()
 	h.mu.Unlock()
+	if notify {
+		h.emit(EvAgent, AgentStatus{Name: h.name, State: StateStopped})
+	}
 	h.keep()
 	deadline := time.After(disconnectWait)
 	for _, ch := range owned {
@@ -1430,12 +1470,25 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 	now := time.Now()
 
 	h.mu.Lock()
+	// Coalesce only the paired events from the server, per conversation.
+	// begin must not clear this marker: the second event still belongs to
+	// the previous turn, even if the page already sent the next message.
+	if s := h.sessions[d.SessionID]; s != nil && s.idleReported {
+		s.idleReported = false
+		if ev.Type == "session.idle" {
+			h.mu.Unlock()
+			return
+		}
+	}
 	switch d.Kind {
 	case opencode.KindMessage:
 		s := h.sess(d.SessionID)
 		_, had := s.messages[d.MessageID]
 		m := s.msg(d.SessionID, d.MessageID)
 		opencode.ApplyInfo(&m.Message, d.Info)
+		if s.fetching && m.Role == "assistant" && m.Completed > 0 {
+			s.finishedInRead = m.ID
+		}
 		m.head, s.dirty, s.touched = true, true, now
 		if _, top := h.tops[d.SessionID]; top && !had && m.Role == "user" && (m.Agent == "plan" || m.Agent == "build") {
 			go h.followAgent(d.SessionID, m.Agent)
@@ -1510,6 +1563,7 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 			break // the conversation that started the subagent stays busy on its own
 		}
 		s := h.sess(d.SessionID)
+		s.idleReported = ev.Type == "session.status" && !d.Busy
 		changed := s.busy != d.Busy || s.retry != d.Retry
 		if d.Busy && !s.busy {
 			s.shared = true // a turn nobody began from here
@@ -1774,7 +1828,7 @@ func (h *Hub) refresh(ctx context.Context, sessionID string) error {
 		h.mu.Unlock()
 		return nil
 	}
-	s.fetching = true
+	s.fetching, s.finishedInRead = true, ""
 	h.mu.Unlock()
 
 	fetch, cancel := context.WithTimeout(ctx, 60*time.Second)
@@ -1783,7 +1837,8 @@ func (h *Hub) refresh(ctx context.Context, sessionID string) error {
 
 	h.mu.Lock()
 	s = h.sess(sessionID)
-	s.fetching = false
+	finishedID := s.finishedInRead
+	s.fetching, s.finishedInRead = false, ""
 	if err != nil {
 		h.mu.Unlock()
 		return err
@@ -1800,10 +1855,22 @@ func (h *Hub) refresh(ctx context.Context, sessionID string) error {
 			newer = append(newer, s.messages[id])
 		}
 	}
+	// The last message may be the same one, still half written in the
+	// fetched copy. Keep its end if it came during this read. A later read,
+	// a finished copy, and the server's usage figures are authoritative.
+	finished := s.messages[finishedID]
 	s.order, s.messages = nil, map[string]*message{}
-	for i := range list {
-		s.order = append(s.order, list[i].ID)
-		s.messages[list[i].ID] = &message{Message: list[i]}
+	for _, m := range list {
+		if m.ID == finishedID && finishedID != "" {
+			if finished == nil {
+				continue // removed while the read was in flight
+			}
+			if m.Completed == 0 && m.Error == "" {
+				m = finished.Message
+			}
+		}
+		s.order = append(s.order, m.ID)
+		s.messages[m.ID] = &message{Message: m}
 	}
 	for _, m := range newer {
 		m.head, m.parts = false, nil
@@ -2096,6 +2163,10 @@ func (h *Hub) begin(sessionID, by string, alone bool) (turn int, running bool, e
 		return 0, running, ErrInTurn
 	}
 	if !running {
+		// What the turn that ended said, for one that followed it and looks
+		// only now, when this one has begun.
+		was := h.standing(sessionID)
+		s.before = &Standing{By: was.By, Shared: was.Shared, Reply: was.Reply, Error: was.Error, Stopped: was.Stopped}
 		s.shared, s.failed = h.blind, ""
 	} else if s.by != by {
 		s.shared = true

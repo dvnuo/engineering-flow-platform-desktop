@@ -292,11 +292,11 @@ func (a *App) heard(event string, payload any) {
 			tell(p.Agent, p.SessionID, a.words().runDone)
 		}
 	case chat.PermissionRequest:
-		if event == chat.EvPermission && a.inTray.Load() {
+		if event == chat.EvPermission && a.inTray.Load() && !a.refusedIn(p.Agent, p.SessionID) {
 			tell(p.Agent, p.SessionID, a.words().runWaiting)
 		}
 	case chat.QuestionAsked:
-		if event == chat.EvQuestion && a.inTray.Load() {
+		if event == chat.EvQuestion && a.inTray.Load() && !a.refusedIn(p.Agent, p.SessionID) {
 			tell(p.Agent, p.SessionID, a.words().runWaiting)
 		}
 	case chat.AgentStatus:
@@ -323,7 +323,8 @@ func (a *App) tellAway(agent, session, body string) {
 // latest update gave it, else as the copy of the list on this computer has it,
 // else the assistant's. Not ok for one shown in a window of its own,
 // which is there to be seen, nor for one a scheduled run follows, which tells
-// of itself (schedules.go).
+// of itself (schedules.go): until the next turn there has begun at another
+// word, which the run no longer follows (turnPassed).
 func (a *App) awayTitle(agent, session string) (string, bool) {
 	if b := a.bridge.Load(); b != nil {
 		for _, t := range b.List().Open {
@@ -334,8 +335,13 @@ func (a *App) awayTitle(agent, session string) (string, bool) {
 	}
 	st := a.data()
 	for _, s := range st.Schedules() {
-		if s.Agent == agent && s.Busy() && s.Runs[0].Session == session {
-			return "", false
+		if s.Agent != agent {
+			continue
+		}
+		for _, run := range s.Runs {
+			if !run.Over() && run.Session == session && !a.turnPassed(agent, session, run.ID) {
+				return "", false
+			}
 		}
 	}
 	a.away.mu.Lock()

@@ -55,9 +55,12 @@ go tool wails build -ldflags "-X main.PortalURL=https://portal.example"
 
 The model a main assistant works with is named the same way
 (`-X main.MainModel=google-vertex/gemini-3.7-pro`, the pipeline's
-`DESKTOP_MAIN_MODEL`); a build that names none has GPT-6.1 Sol, and
+`DESKTOP_MAIN_MODEL`); a build that names no model has GPT-6.1 Sol, and
 `-X main.MainModel=none` has the platform's default (see [The main
 assistant, Its model](MAIN-ASSISTANT.md#what-it-is-told-and-its-model)).
+When `DESKTOP_MAIN_MODEL` is left unset for the Mac release, it is left
+unset for the Windows build of the same version too, not set to `none`, as
+`tools/mac/release.sh` says.
 
 The frontend comes first because the app embeds `frontend\dist`. Behind a
 company proxy, point `GOPROXY` and npm's `registry` at it; every Go module,

@@ -384,7 +384,7 @@ a part the conversation does not show reaches it and comes back with its
 mark and metadata, and that a message sent while a turn runs is taken and
 answered. It is not part of `go test`: run it when the OpenCode in the
 sandbox image changes.
-Twenty-five tests put a real OpenCode under the app's own Go side, and are skipped
+Twenty-six tests put a real OpenCode under the app's own Go side, and are skipped
 without one (`SPARK_E2E_OPENCODE=<path to opencode>`). With it, the stand-in
 lor starts a real `opencode serve` for a sandbox where it otherwise starts
 the stand-in OpenCode (`internal/demo/mocklor/real.go`): in the sandbox's
@@ -419,6 +419,12 @@ Spark's message. `TestAnOutcomeThatArrivesDuringATurnIsReadAtItsNextStep`
 sends an errand's outcome while the main assistant's turn runs a command:
 the model is given it when that command has ended, as the latest thing said
 to it, and not only when the turn is over.
+`TestAWatchReadsItsCheckOnARealOpenCode` has the member's message begin a
+turn the moment a watch's check has ended. The check's `[WAITING]` line is
+read from the turn before, whole, as OpenCode sent it by that turn's end.
+With `SPARK_E2E_MODEL` (and `SPARK_E2E_OPENCODE_AUTH` for a model signed
+in to) the check is that model's reply, streamed in steps: the watch's
+prompt tells it what to find, as there is no build to look at.
 `TestAKitsGuidesAreSkillsOnARealOpenCode` gives an assistant a kit with
 three guides under `instructions/skills`, with the stand-in for the model,
 once as an assistant that is not the main one and once as the main one.

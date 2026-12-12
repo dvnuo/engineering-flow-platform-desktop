@@ -124,7 +124,18 @@ the same way, for as long as to the check after them at most; one that
 cannot get in is left out and the watch looks again at the next. And the
 run refuses what a turn asks (**Asks: refuse**), and stops it at the limit,
 only while the turn is its own: once the member has spoken into it, what it
-asks waits for them, and the limit ends the run, not the turn.
+asks waits for them, and the limit ends the run, not the turn. A run's turn
+is over when the next turn of the conversation begins at another word,
+though the run did not look in between: the member's message, or another
+schedule's prompt, sent the moment the run's turn ended. What that turn
+asks, works and replies is not the run's, and the run does not tell of it.
+The run reads its own end from how the conversation stood when the next
+turn began (`chat.Standing.Before`): the reply, a watch's `[DONE]` or
+`[WAITING]` line, or a failure. When the member spoke into the run's turn
+and theirs was the last message sent into it, and the next turn began
+before the run looked, the run has no reply of its own to read: it is over
+with none, and a watch counts that check as not over, with no status. When
+the run looks first, it reads the reply of the turn the member spoke into.
 
 **When**: once at a date and time, every day, weekdays, some days of the
 week, every few hours from a time of day, the first use each day, or a cron
@@ -170,7 +181,10 @@ minutes before Spark saw it (Spark was not running, or the computer slept):
 run once when Spark is next up, for all the times missed together, or skip
 them. *When the assistant asks* for a permission or answers: wait for the
 member, who is told, or refuse each request; a schedule never allows
-anything by itself. *Longest run*, 60 minutes by default: past it the turn
+anything by itself. For a schedule of the main assistant, refusing also
+covers what the run's errands ask, as long as only the main assistant has
+spoken in that errand's turn. The member is not told of a request that was
+refused. *Longest run*, 60 minutes by default: past it the turn
 is stopped, and time spent waiting for the member does not count. *Tell me
 when it is done* is on unless the member switches it off; a failure and a
 run waiting for the member are always told. *Model* and *Thinking level* are
@@ -192,11 +206,13 @@ chat but *Until done* and *When the assistant asks*.
 
 ## Runs, notices and the background
 
-A run due while the schedule's run before still goes on is skipped. **Run
-now** starts one at once, whatever the condition, to try a schedule out. The
-last 20 runs are kept with each schedule (`schedules.json` beside the agent
-list; the demo mode keeps its own), with how each ended and why, and open
-their conversations.
+While a run is working or waiting for the member, Spark skips later due
+times of that schedule and disables **Run now**. Once the run ends, **Run
+now** starts a new run at once, whatever the condition. The history keeps
+up to 20 runs per schedule, dropping the oldest finished run first. It shows
+how each run ended and why, and lets the member open its conversation.
+Spark saves the history in `schedules.json` beside the list of agents.
+Demo mode keeps its own copy.
 
 The member hears through the system's notifications (a toast on Windows; a
 Mac asks once for permission) and the taskbar's flash, and a click on one

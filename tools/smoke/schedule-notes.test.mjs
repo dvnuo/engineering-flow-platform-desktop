@@ -98,6 +98,9 @@ test('the latest check of a watch still going stays shown; one ended row closes 
   const turns = [run(waiting, true), run(waiting), run(waiting)];
   const on = sch('sch_490', { on: true, runs: [{ outcome: 'running' }] });
   assert.deepEqual(shape(planTurns(turns, [], [on]).items), [[0, 1], 2]);
+  // A skipped due time goes ahead of a run that still waits for the member.
+  const skipped = sch('sch_490', { on: false, runs: [{ outcome: 'skipped' }, { outcome: 'waiting' }] });
+  assert.deepEqual(shape(planTurns(turns, [], [skipped]).items), [[0, 1], 2]);
   // Not known (a conversation's own window): the latest stays shown.
   assert.deepEqual(shape(planTurns(turns, [], undefined).items), [[0, 1], 2]);
   // Over (or gone), the last one folds too.

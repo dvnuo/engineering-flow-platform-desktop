@@ -133,7 +133,10 @@ export type Item =
   | { kind: 'ended'; schedule: ScheduleView }
   | { kind: 'fold'; indexes: number[]; latest: number };
 
-const going = (s: ScheduleView) => !s.endedWhy && (s.on || s.runs[0]?.outcome === 'running' || s.runs[0]?.outcome === 'waiting');
+/** A later skipped time can appear ahead of the run still in progress. */
+export const activeRun = (s: ScheduleView) => s.runs.find((r) => r.outcome === 'running' || r.outcome === 'waiting');
+
+const going = (s: ScheduleView) => !s.endedWhy && (s.on || !!activeRun(s));
 
 /**
  * Lays the turns out with the rows of ended schedules (proposals: those
