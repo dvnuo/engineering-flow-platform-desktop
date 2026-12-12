@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"engineering-flow-platform-spark/internal/demo/fakegithub"
 )
@@ -261,7 +262,10 @@ func TestDraftsAreKeptBetweenRuns(t *testing.T) {
 	if err != nil || a.ID == "" || a.Created.IsZero() {
 		t.Fatalf("%+v %v", a, err)
 	}
-	b, _ := d.Add(Draft{Agent: "demo", Folder: "/p/apps/b", Name: "B"})
+	b, err := d.Add(Draft{Agent: "demo", Folder: "/p/apps/b", Name: "B"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := d.Update(a.ID, func(x *Draft) { x.AppID, x.Repo = "app-1", "alice/spark-app-a" }, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +274,10 @@ func TestDraftsAreKeptBetweenRuns(t *testing.T) {
 	if err != nil || got.AppID != "app-1" || got.Repo != "alice/spark-app-a" {
 		t.Fatalf("%+v %v", got, err)
 	}
-	list, _ := again.List()
+	list, err := again.List()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(list) != 2 || list[0].ID != b.ID {
 		t.Fatalf("newest first: %+v", list)
 	}
@@ -283,6 +290,59 @@ func TestDraftsAreKeptBetweenRuns(t *testing.T) {
 	if err := again.Update("nope", func(*Draft) {}, nil); !errors.Is(err, ErrNoDraft) {
 		t.Fatalf("update of none: %v", err)
 	}
+}
+
+func TestDraftsWithTheSameCreationTime(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "drafts.json")
+	// The existing file has no sequence numbers. Its last entry for an ID wins.
+	const old = `[
+		{"id":"m","name":"superseded","created":"2026-01-01T00:00:00Z"},
+		{"id":"z","created":"2026-01-01T00:00:00Z"},
+		{"id":"a","created":"2026-01-01T00:00:00Z"},
+		{"id":"m","created":"2026-01-01T00:00:00Z"}
+	]`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	check := func(want ...string) {
+		t.Helper()
+		list, err := OpenDrafts(path).List()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, item := range list {
+			ids = append(ids, item.ID)
+			if item.Name == "superseded" {
+				t.Fatal("loaded an older copy of the draft")
+			}
+		}
+		if !reflect.DeepEqual(ids, want) {
+			t.Fatalf("newest first: got %v, want %v", ids, want)
+		}
+	}
+	check("m", "a", "z")
+	d := OpenDrafts(path)
+	add := func(created time.Time) string {
+		t.Helper()
+		item, err := d.Add(Draft{Created: created})
+		if err != nil || !item.Created.Equal(created) {
+			t.Fatalf("add at %v: %+v %v", created, item, err)
+		}
+		return item.ID
+	}
+	newer := add(at.Add(time.Second))
+	first, second := add(at), add(at)
+	older := add(at.Add(-time.Second))
+	if err := d.Update("z", func(x *Draft) { x.AppID = "published" }, nil); err != nil {
+		t.Fatal(err)
+	}
+	check(newer, second, first, "m", "a", "z", older)
+	if err := d.Remove(first); err != nil {
+		t.Fatal(err)
+	}
+	check(newer, second, "m", "a", "z", older)
 }
 
 func TestThePublishingMemberIsAnOwnerOfWhatIsSent(t *testing.T) {

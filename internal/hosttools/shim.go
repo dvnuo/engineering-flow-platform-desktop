@@ -80,7 +80,12 @@ const entryScript = `#!/bin/sh
 # Written by Spark and rewritten on every connect; do not edit.
 home=${EFP_DESKTOP_HOME:-` + guestFolder + `}
 dir=$home/` + RequestsDir + `
-self=$(basename "$0")
+# Use shell expansion for ordinary tool names (safeName). Leave unusual
+# paths, including native Windows separators, to the system's basename.
+self=${0##*/}
+case "$self" in
+  ''|-*|*[!a-zA-Z0-9_-]*) self=$(basename "$0") ;;
+esac
 if [ "$self" != ` + Entry + ` ]; then
   set -- "$self" "$@"
 elif [ $# -eq 0 ] || [ "$1" = list ] || [ "$1" = help ] || [ "$1" = --help ] || [ "$1" = -h ]; then
@@ -104,6 +109,13 @@ trap ': > "$req/cancel" 2>/dev/null' INT TERM HUP
 copy() {
   shown=$2
   [ -f "$1" ] || return 0
+  [ -s "$1" ] || return 0
+  # Once the exit code is present the files will not grow. Read the
+  # remaining bytes directly instead of measuring and clipping each stream.
+  if [ -n "$code" ]; then
+    tail -c +$(($2 + 1)) "$1"
+    return
+  fi
   size=$(wc -c < "$1" 2>/dev/null | tr -d ' ')
   [ -n "$size" ] && [ "$size" -gt "$2" ] || return 0
   tail -c +$(($2 + 1)) "$1" | head -c $((size - $2))
@@ -120,7 +132,14 @@ while :; do
   beat=$((beat + 1))
   # Look for the end first: the output is whole once "exit" is there.
   code=
-  [ -f "$req/exit" ] && code=$(cat "$req/exit" 2>/dev/null)
+  if [ -f "$req/exit" ]; then
+    # The runner writes a number without a newline: read sets code but
+    # returns EOF. Keep the old whole-file read for a newline (there may
+    # be more than one line) or a shell that gave us no value at EOF.
+    if IFS= read -r code 2>/dev/null < "$req/exit" || [ -z "$code" ]; then
+      code=$(cat "$req/exit" 2>/dev/null)
+    fi
+  fi
   copy "$req/out" "$out"; out=$shown
   copy "$req/err" "$err" >&2; err=$shown
   if [ -n "$code" ]; then

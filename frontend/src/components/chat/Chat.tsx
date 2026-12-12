@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent } from 'react';
 import { api, type AgentView, type Attachment, type Command, type Errand, type Message, type Part, type Permission, type QuestionRequest, type Session } from '../../api';
 import {
-  abort, againOf, agentOf, asSent, asTyped, asWritten, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, loadTranscript, mainShown,
+  abort, againOf, agentOf, asSent, asTyped, asWritten, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, hasUserBubble, loadTranscript, mainShown,
   openDialog, openErrand, openWindow, redoChat, rejectQuestion,
   replyPermission, replyQuestion, resend, resendFrom, sessionTitle, showPreview, shownMessages, shownOf, splitAttachments, togglePanel, useStore, useT, viewAlongside,
   type Chat,
@@ -17,6 +17,7 @@ import { isMac } from '../../platform';
 import { useChatLook } from '../../chatlook';
 import { copyText, Spinner } from '../Common';
 import { Composer } from './Composer';
+import { useAutoHeight } from './autoHeight';
 import { Quoted, QuoteSelection } from './Quote';
 import { PasteChip } from './PastedText';
 import { withoutFrames } from '../../pastedText';
@@ -733,6 +734,8 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
   const { ran, typed, again } = skill ? { ran: undefined, typed: body, again: body } : asTyped(body, commands);
   // What was quoted and pasted beside the words shows beside them, not among them.
   const pasted = asWritten(typed);
+  const bubble = hasUserBubble(message);
+  if (!bubble && !skill && !note) return null;
   if (editing) {
     return (
       <EditBox
@@ -742,7 +745,7 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
   }
   return (
     <div className="msg user" data-msg={message.id}>
-      <div className="bubble">
+      {bubble && <div className="bubble">
         {pasted.quotes.map((q, i) => <Quoted key={i} text={q} />)}
         {pasted.text}
         {pasted.pastes.length > 0 && <div className="bubble-files">{pasted.pastes.map((p) => <PasteChip key={p.id} artifact={p} />)}</div>}
@@ -752,7 +755,7 @@ function UserMessage({ message, editable }: { message: Message; editable: boolea
             {own.map((f) => <FileChip key={f.id} name={f.text ?? ''} />)}
           </div>
         )}
-      </div>
+      </div>}
       {(skill || ran) && (
         <div className={`msg-skill${unfolded ? ' open' : ''}`} data-skill={skill?.title ?? ran?.name}>
           <button type="button" className="msg-skill-head" aria-expanded={unfolded} data-action="message-skill" onClick={() => setUnfolded(!unfolded)}>
@@ -818,33 +821,12 @@ function EditBox(props: { agent: string; initial: string; files: Attachment[]; o
   const [quotes, setQuotes] = useState(original.quotes);
   const [pastes, setPastes] = useState(original.pastes);
   const [sending, setSending] = useState(false);
-  const area = useRef<HTMLTextAreaElement>(null);
-  const { zoom, width } = useChatLook();
+  const area = useAutoHeight(text, 320, useChatLook());
 
   useEffect(() => {
     const el = area.current;
     el?.focus();
     el?.setSelectionRange(el.value.length, el.value.length);
-  }, []);
-  useLayoutEffect(() => {
-    const el = area.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 320)}px`;
-  }, [text, zoom, width]);
-  // As the message box does: wrap the text again when the column's width changes.
-  useEffect(() => {
-    const el = area.current;
-    if (!el?.parentElement) return;
-    let lastWidth = -1;
-    const watch = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.width === lastWidth) return;
-      lastWidth = entry.contentRect.width;
-      el.style.height = 'auto';
-      el.style.height = `${Math.min(el.scrollHeight, 320)}px`;
-    });
-    watch.observe(el.parentElement);
-    return () => watch.disconnect();
   }, []);
 
   const canSend = (text.trim().length > 0 || props.files.length > 0 || pastes.length > 0 || quotes.length > 0) && !sending;

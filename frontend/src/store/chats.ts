@@ -1,7 +1,7 @@
 // Conversations: their lists and messages, what is sent, and the find bar's requests.
 
 import {
-  DEFAULT_LEVEL, LEVELS, api, errorText, type Attachment, type Level, type Message, type MessageUpdate, type Part, type SearchHit,
+  DEFAULT_LEVEL, LEVELS, api, errorText, type Attachment, type Command, type Level, type Message, type MessageUpdate, type Part, type SearchHit,
   type SearchIndexed, type Session, type SessionStatus, type Transcript,
 } from '../api';
 import { joinPastes } from '../pastedText';
@@ -9,6 +9,7 @@ import { mergeQuotes } from '../quotes';
 import { ensureReady, openSession } from './agents';
 import { dropDraftHistory, moveDraftHistory, setDraft, withAttachments } from './composer';
 import { agentOf, chatKey, chatOf, emptyChat, fail, set, state, updateChat, type Draft, type Pending } from './core';
+import { afterRead, fitsCommand } from './echoes';
 import { effortOf } from './models';
 import { dropFromOrder } from './order';
 import { turnEnded } from './windows';
@@ -78,8 +79,11 @@ export function putSession(agent: string, session: Session, removed = false) {
 }
 
 export async function loadTranscript(agent: string, session: string) {
+  const before = chatOf(state, agent, session);
   try {
-    applyTranscript(await api.GetTranscript(agent, session));
+    const read = await api.GetTranscript(agent, session);
+    const current = afterRead(before, chatOf(state, agent, session), read);
+    if (current) applyTranscript(current);
   } catch (e) {
     updateChat(agent, session, (c) => ({ ...c, loaded: true, error: errorText(e) }));
   }
@@ -88,7 +92,7 @@ export async function loadTranscript(agent: string, session: string) {
 export function applyTranscript(tr: Transcript) {
   const was = state.chats[chatKey(tr.agent, tr.sessionId)]?.busy ?? false;
   updateChat(tr.agent, tr.sessionId, (c) => {
-    const settled = settle(c.pending, tr.messages);
+    const settled = settle(c.pending, tr.messages, state.commands[tr.agent]);
     const pending = tr.live && !tr.busy ? doubted(settled) : settled;
     return {
       ...c,
@@ -118,13 +122,13 @@ const said = (m: Message) => m.parts.filter((part) => part.type === 'text').map(
  * stands for it, and for that one alone. Of several on their way, each is
  * the one that says what it said, in whatever order they come: the words go
  * to OpenCode as they were written. A slash command comes in OpenCode's own
- * words, so the first message that is no other's stands for it. Until a
+ * words, identified by the command's lead where known. Until a
  * message is handed over nothing that comes is that message; nor is a
  * message of Spark's own that carries somebody's words (an errand's outcome
  * in the main assistant's conversation), nor one whose words have not come
  * yet.
  */
-function settle(pending: Pending[], messages: Message[]): Pending[] {
+function settle(pending: Pending[], messages: Message[], commands: Command[] = []): Pending[] {
   const open = (p: Pending) => !!p.sent && !p.error;
   if (!pending.some(open)) return pending;
   const echoes = messages.filter((m) => m.role === 'user' && !errandEvent(m));
@@ -149,7 +153,7 @@ function settle(pending: Pending[], messages: Message[]): Pending[] {
   };
   for (const p of pending) {
     if (!command(p)) continue;
-    const echo = echoes.filter((m) => free(p, m) && said(m) !== '' &&
+    const echo = echoes.filter((m) => free(p, m) && said(m) !== '' && fitsCommand(p.text, said(m), commands) &&
       !pending.some((q) => open(q) && !echoOf.has(q.id) && said(m) === q.text.trim()));
     take(p, echo.find((m) => carries(m, p)) ??
       echo.find((m) => !pending.some((q) => q !== p && command(q) && carries(m, q))));
@@ -175,7 +179,7 @@ export function onMessage(u: MessageUpdate) {
     } else {
       messages = [...c.messages, merged].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     }
-    return { ...c, messages, pending: settle(c.pending, messages) };
+    return { ...c, messages, pending: settle(c.pending, messages, state.commands[u.agent]) };
   });
 }
 

@@ -7,7 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"sync"
 	"time"
 )
@@ -43,33 +43,41 @@ type Drafts struct {
 // OpenDrafts keeps the list in that file.
 func OpenDrafts(path string) *Drafts { return &Drafts{path: path} }
 
-func (d *Drafts) load() (map[string]Draft, error) {
-	all := map[string]Draft{}
+func (d *Drafts) load() ([]Draft, error) {
 	data, err := os.ReadFile(d.path)
 	if errors.Is(err, os.ErrNotExist) {
-		return all, nil
+		return []Draft{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	var list []Draft
-	if err := json.Unmarshal(data, &list); err != nil {
-		return all, nil // a damaged list starts again rather than stop Spark
+	if err := json.Unmarshal(data, &list); err != nil || list == nil {
+		return []Draft{}, nil // a damaged list starts again rather than stop Spark
 	}
-	for _, item := range list {
-		if item.ID != "" {
-			all[item.ID] = item
+	// Keep the file order, still ignoring empty IDs and taking the last
+	// entry for an ID if an old file has more than one.
+	last := make(map[string]int, len(list))
+	for i, item := range list {
+		last[item.ID] = i
+	}
+	kept := list[:0]
+	for i, item := range list {
+		if item.ID != "" && last[item.ID] == i {
+			kept = append(kept, item)
 		}
 	}
-	return all, nil
+	return kept, nil
 }
 
-func (d *Drafts) save(all map[string]Draft) error {
-	list := make([]Draft, 0, len(all))
-	for _, item := range all {
-		list = append(list, item)
-	}
-	sort.Slice(list, func(i, j int) bool { return list[i].Created.Before(list[j].Created) })
+// The file is oldest first. When the clock gives two additions the same
+// time, their positions in the file keep the order in which they were added.
+func oldestFirst(list []Draft) {
+	slices.SortStableFunc(list, func(a, b Draft) int { return a.Created.Compare(b.Created) })
+}
+
+func (d *Drafts) save(list []Draft) error {
+	oldestFirst(list)
 	data, err := json.MarshalIndent(list, "", "  ")
 	if err != nil {
 		return err
@@ -88,31 +96,32 @@ func (d *Drafts) save(all map[string]Draft) error {
 func (d *Drafts) List() ([]Draft, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	all, err := d.load()
+	list, err := d.load()
 	if err != nil {
 		return nil, err
 	}
-	list := make([]Draft, 0, len(all))
-	for _, item := range all {
-		list = append(list, item)
-	}
-	sort.Slice(list, func(i, j int) bool { return list[i].Created.After(list[j].Created) })
+	oldestFirst(list)
+	slices.Reverse(list)
 	return list, nil
+}
+
+func draftIndex(list []Draft, id string) int {
+	return slices.IndexFunc(list, func(item Draft) bool { return item.ID == id })
 }
 
 // Get is one app being made.
 func (d *Drafts) Get(id string) (Draft, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	all, err := d.load()
+	list, err := d.load()
 	if err != nil {
 		return Draft{}, err
 	}
-	item, ok := all[id]
-	if !ok {
+	i := draftIndex(list, id)
+	if i < 0 {
 		return Draft{}, ErrNoDraft
 	}
-	return item, nil
+	return list[i], nil
 }
 
 // Add keeps a new one; it gets its id here.
@@ -130,30 +139,32 @@ func (d *Drafts) Add(item Draft) (Draft, error) {
 func (d *Drafts) Update(id string, change func(*Draft), add *Draft) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	all, err := d.load()
+	list, err := d.load()
 	if err != nil {
 		return err
 	}
-	if add != nil {
-		all[id] = *add
+	i := draftIndex(list, id)
+	if i < 0 {
+		if add == nil {
+			return ErrNoDraft
+		}
+		i = len(list)
+		list = append(list, *add)
+	} else if add != nil {
+		list[i] = *add
 	}
-	item, ok := all[id]
-	if !ok {
-		return ErrNoDraft
-	}
-	change(&item)
-	all[id] = item
-	return d.save(all)
+	change(&list[i])
+	return d.save(list)
 }
 
 // Remove forgets one; its folder stays.
 func (d *Drafts) Remove(id string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	all, err := d.load()
+	list, err := d.load()
 	if err != nil {
 		return err
 	}
-	delete(all, id)
-	return d.save(all)
+	list = slices.DeleteFunc(list, func(item Draft) bool { return item.ID == id })
+	return d.save(list)
 }

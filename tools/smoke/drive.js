@@ -141,14 +141,21 @@
     await report('compact: summary written');
 
     const chatsBefore = all('.session').length;
+    const activeTitle = () => one('.session.open .session-title')?.textContent.trim();
+    const originalTitle = activeTitle();
+    expect(originalTitle, 'the original conversation has a title');
     type('/fork');
     enter();
-    await until('the copy', () => all('.session').length === chatsBefore + 1 && one('.session.open') && all('.msg').length > 0);
+    // The session event can list the copy before the fork call returns and opens it.
+    await until('the copy to open', () => all('.session').length === chatsBefore + 1 &&
+      activeTitle() === originalTitle + ' (fork)' && all('.msg').length > 0 && idle());
     await report('fork: ' + chatsBefore + ' -> ' + all('.session').length + ' conversations, ' + all('.msg').length + ' messages in the copy');
 
     type('/rename Smoke check');
     enter();
-    await until('the new title', () => /Smoke check/.test(one('.session.open').innerText));
+    await until('the new title', () => activeTitle() === 'Smoke check');
+    expect(all('.session:not(.open) .session-title').some((el) => el.textContent.trim() === originalTitle),
+      'renaming the copy leaves the original title alone');
     await report('rename: ' + one('.session.open').innerText.trim());
 
     // Ctrl+K finds a conversation by its title; Escape brings the whole list back.

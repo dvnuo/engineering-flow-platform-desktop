@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { api, type AgentView, type Attachment, type Command, type Model } from '../../api';
 import {
   abort, asSent, asTyped, asWritten, attachPasted, chatKey, clearDraft, compactChat, contextUse, dropPreview, dropQueued, editQueued, effortLabel, effortOf, emptyDraft, fail,
@@ -18,6 +18,7 @@ import { ComposerFile } from './Images';
 import { PasteChip, pasteLabel } from './PastedText';
 import { Quoted } from './Quote';
 import { changedEnd, useUndoStep } from './typing';
+import { useAutoHeight } from './autoHeight';
 import { shownName } from '../../names';
 import { errandEvent } from '../../errandEvents';
 
@@ -124,8 +125,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
   const [pick, setPick] = useState(0);
   const [menuOff, setMenuOff] = useState(false); // the user closed the slash menu with Escape
   const single = useStore((s) => s.single !== null);
-  const area = useRef<HTMLTextAreaElement>(null);
-  const { zoom, width } = useChatLook();
+  const area = useAutoHeight(text, 260, useChatLook());
   const commands = useStore((s) => s.commands[agent.name]) ?? noCommands;
   const models = useStore((s) => s.models[agent.name]);
   // The thinking levels of the model a message goes to, and the one it goes with.
@@ -165,28 +165,6 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
     // The caret is after what is written either way: what is typed while the card has the keys lands there.
     el.setSelectionRange(el.value.length, el.value.length);
     if (card && document.activeElement !== card) card.focus({ preventScroll: true });
-  }, []);
-
-  useLayoutEffect(() => {
-    const el = area.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
-  }, [text, zoom, width]);
-
-  // Rewrap an existing draft when the window or side panel changes width.
-  useEffect(() => {
-    const el = area.current;
-    if (!el?.parentElement) return;
-    let lastWidth = -1;
-    const watch = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.width === lastWidth) return;
-      lastWidth = entry.contentRect.width;
-      el.style.height = 'auto';
-      el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
-    });
-    watch.observe(el.parentElement);
-    return () => watch.disconnect();
   }, []);
 
   // Everything "/" can call: the app's own commands, then what the server lists.
