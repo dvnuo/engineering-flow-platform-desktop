@@ -108,7 +108,9 @@ func TestWhatAnErrandIsAllowedItIsAllowedOnce(t *testing.T) {
 	waitErrand(t, a, first.ID, func(e store.Errand) bool { return e.Told && e.Over() })
 
 	// A conversation the member started with that assistant: "always" is
-	// offered, and it holds for the assistant, as OpenCode keeps it.
+	// offered, and it holds in that conversation alone. Spark keeps it in the
+	// conversation's rules and tells OpenCode "once", which would keep it for
+	// every conversation of the assistant.
 	h := connected(t, a, "hand")
 	own, err := a.CreateSession("hand")
 	if err != nil {
@@ -125,6 +127,13 @@ func TestWhatAnErrandIsAllowedItIsAllowedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	still(t, h, own.ID)
+	if err := a.SendMessage("hand", own.ID, "Push my branch again.", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(500 * time.Millisecond)
+	if stand := still(t, h, own.ID); len(stand.Permissions) > 0 {
+		t.Errorf(`after the member's "always", the next push in the same conversation asked again: %+v`, stand)
+	}
 	other, err := a.CreateSession("hand")
 	if err != nil {
 		t.Fatal(err)
@@ -132,8 +141,9 @@ func TestWhatAnErrandIsAllowedItIsAllowedOnce(t *testing.T) {
 	if err := a.SendMessage("hand", other.ID, "Push my other branch.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(500 * time.Millisecond)
-	if stand := still(t, h, other.ID); len(stand.Permissions) > 0 {
-		t.Errorf(`after the member's own "always", the next push asked again: %+v`, stand)
+	id, _ = request(other.ID)
+	if err := a.ReplyPermission("hand", id, "reject"); err != nil {
+		t.Fatal(err)
 	}
+	still(t, h, other.ID)
 }

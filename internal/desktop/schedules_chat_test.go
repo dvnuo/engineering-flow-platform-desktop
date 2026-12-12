@@ -271,7 +271,7 @@ func TestAProposalKnowsTheConversationItCameFrom(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The demo's assistant runs efp schedule add from its shell.
-	if err := a.SendMessage("demo", session.ID, "每天开机后帮我汇总昨天 Confluence 和 Jira 的更新", "", "", "build"); err != nil {
+	if err := a.SendMessage("demo", session.ID, "每天开机后帮我汇总昨天 Confluence 和 Jira 的更新", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(60 * time.Second)
