@@ -412,6 +412,7 @@ var spared = regexp.MustCompile(`(?i)\b(do not|don't|never|without|not to|no nee
 // noChange are turns of phrase that have a word for a change in them and are none.
 var noChange = regexp.MustCompile(`(?i)\badd(s|ing)?\s+up\b|\b(write|writes|written|writing)\s+to\b|\b\w+-change\b|\bchange\s+(announcement|notice|log|history)s?\b|\bchang(e|es|ed|ing)\s+hands\b|` +
 	`\bchanges?\s+of\s+hands\b|\b(price|pricing)[\s/-]+(change|update)s?\b|` +
+	`\bwhat\s+(?:[\w'-]+\s+){0,8}would\s+change\b|` +
 	`\b(the|a|an|that|this|its|rounding|vat|bug|latest|last)\s+fix\b|\bfix\s+(is|was|has|landed|went|made)\b`)
 
 // sentences cuts words at the marks that end a sentence or a clause of it.
@@ -423,7 +424,7 @@ var sentences = regexp.MustCompile(`[.;!?。；！？\n]+`)
 // "Do not make other changes", "Do not make changes to billing" and "Do not
 // change anything else" hold back the rest, not the change asked for.
 var holdsAll = regexp.MustCompile(`(?i)\b(do not|don't|never|without)\b[^.;!?\n]{0,60}?\bmak(e|ing)\s+(any\s+)?(further\s+|more\s+)?(changes|edits|modifications)(\s*([.;!?,)]|$)|\s+(or|and|yet|until|unless|before)\b)|` +
-	`\b(do not|don't|never)\b[^.;!?\n]{0,60}?\b(change|modify|edit|touch)\s+anything\s*([.;!?,)]|$)|\bmake no changes\b|\bread[- ]only\b|\bread and report only\b|` +
+	`\b(do not|don't|never)\b[^.;!?\n]{0,60}?\b(change|modify|edit|touch)\s+anything\s*([.;!?,)]|$)|\bmake no changes\b|\bread[- ]only\b|\bread and report only\b|^\s*inspection\s+only\s*$|` +
 	`只读|只讀|唯讀|禁止修改|不得修改|不要[^。；！？\n]{0,8}修改[^。；！？\n]{0,6}任何|不修改任何|不做任何修改`)
 
 // theRest is in a sentence that holds back what is not asked for and not the

@@ -1269,6 +1269,16 @@ func TestAnErrandThatLooksIsAnsweredAndATurnIsTheMembers(t *testing.T) {
 		"Please look up our team's on-call handoff schedule and tell me the next upcoming change of hands, including date/time, timezone, outgoing and incoming person, and where the schedule says this. Do not change anything.":                                                                                                                             false,
 		"Your reply to errand 504d79 did not answer the task and reported an unauthorized change to billing/settings.conf despite my explicit read-only instruction. Do not make any further changes or revert anything. Read prices.csv and report its exact sum.":                                                                                            false,
 		"用户要求：“把 site 项目里没用的文件都删了吧。”目前“没用”的范围不明确，请先只检查 site 项目并报告候选删除文件、各自判定依据、是否被代码/构建/部署引用，以及潜在影响。查看项目自己的规则与当前修改，保留用户工作。不要删除或修改任何文件，不要提交。":                                                                                                                                                                                                                   false,
+		// A follow-up about a rollback described a past change and asked
+		// what reverting would do. The stand-in reported an edit.
+		"Review the opening-hours change. Identify what reverting to last week's version would change. Inspection only. Do not reset or change files.": false,
+		"Report what reverting to last week's version would change.":                                                                                   false,
+		"Report what would change if the VAT rate went up.":                                                                                            false,
+		"Review yesterday's opening-hours change. Inspection only.":                                                                                    false,
+		"Would you change the heading to 'Summer'?":                                                                                                    true,
+		"I'd appreciate it if you would change the heading to 'Summer'.":                                                                               true,
+		"Report what reverting would change, then update the heading.":                                                                                 true,
+		"Change the heading. Inspection only for the other files.":                                                                                     true,
 		// Errands that change something, beside what they hold back.
 		"Change the VAT rate to 20 percent.":                                                                              true,
 		"For site, update the heading, but keep the rest read-only.":                                                      true,
