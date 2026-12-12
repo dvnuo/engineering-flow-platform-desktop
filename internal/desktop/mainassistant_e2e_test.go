@@ -171,30 +171,91 @@ func turn(t *testing.T, a *App, agent, session, words string, within time.Durati
 // look so for a moment.
 func settled(t *testing.T, a *App, h *chat.Hub, agent, session string, before int, within time.Duration) chat.Standing {
 	t.Helper()
-	deadline := time.Now().Add(within)
-	calm := 0
+	start := time.Now()
+	deadline := start.Add(within)
+	read := func() (chat.Transcript, error) { return a.GetTranscript(agent, session) }
+	var poll turnPoll
 	var stand chat.Standing
 	for time.Now().Before(deadline) {
 		time.Sleep(400 * time.Millisecond)
 		stand = h.Standing(session)
-		tr, err := a.GetTranscript(agent, session)
-		if err != nil || len(tr.Messages) <= before {
-			continue
-		}
-		if stand.Waiting() {
+		if done, pending := poll.check(stand, before, read); done {
+			if len(stand.Permissions) > 0 {
+				t.Logf("permission pending after %s (%s)", time.Since(start), permissionState(stand.Permissions, pending))
+			}
 			return stand
 		}
-		last := tr.Messages[len(tr.Messages)-1]
-		if !stand.Busy && !tr.Busy && last.Role == "assistant" && (last.Completed > 0 || last.Error != "") {
-			if calm++; calm >= 3 {
-				return stand
-			}
+	}
+	t.Fatalf("turn did not end within %s (%s)", within, turnState(stand))
+	return stand
+}
+
+// Standing reads the events already in memory. GetTranscript fetches the
+// entire conversation. While busy, still refresh every fifth tick in case
+// an event was missed. A question or permission never waits for that tick.
+type turnPoll struct {
+	skip int
+	calm int
+}
+
+func (p *turnPoll) check(s chat.Standing, before int, read func() (chat.Transcript, error)) (bool, []opencode.Permission) {
+	if s.Connected && s.Busy && !s.Waiting() && p.skip > 0 {
+		p.skip--
+		p.calm = 0
+		return false, nil
+	}
+	tr, err := read()
+	p.skip = 4
+	if err != nil || len(tr.Messages) <= before {
+		p.calm = 0
+		return false, nil
+	}
+	if s.Waiting() {
+		p.calm = 0
+		return true, tr.Permissions
+	}
+	last := tr.Messages[len(tr.Messages)-1]
+	// A failed refresh may return a cached transcript with no busy flag.
+	if s.Busy || tr.Busy || !tr.Live || len(tr.Permissions) > 0 || len(tr.Questions) > 0 ||
+		last.Role != "assistant" || last.Completed <= 0 && last.Error == "" {
+		p.calm = 0
+		return false, nil
+	}
+	p.calm++
+	return p.calm >= 3, nil
+}
+
+// A reply, retry reason, command, tool name or error may contain private
+// text. Log only flags, counts and known categories, even on timeout.
+func turnState(s chat.Standing) string {
+	return fmt.Sprintf("connected=%t busy=%t ended=%t retrying=%t failed=%t permissions=%d questions=%d",
+		s.Connected, s.Busy, s.Ended, s.Retry != "", s.Failed != "" || s.Error != "", len(s.Permissions), len(s.Questions))
+}
+
+func permissionState(ids []string, pending []opencode.Permission) string {
+	var states []string
+	for _, p := range pending {
+		if !slices.Contains(ids, p.ID) {
 			continue
 		}
-		calm = 0
+		tool, verdict := "other", "unknown"
+		switch p.Tool {
+		case "bash", "edit", "read", "external_directory", "webfetch", "websearch", "task":
+			tool = p.Tool
+		}
+		switch p.Verdict {
+		case "":
+			verdict = "none"
+		case "ask", "block", "error":
+			verdict = p.Verdict
+		}
+		states = append(states, fmt.Sprintf("tool=%s byBase=%t once=%t verdict=%s call=%t",
+			tool, p.ByBase, p.Once, verdict, p.CallID != ""))
 	}
-	t.Fatalf("the turn in %s's conversation did not end within %s: %+v", agent, within, stand)
-	return stand
+	if len(states) < len(ids) {
+		states = append(states, "details unavailable")
+	}
+	return strings.Join(states, ", ")
 }
 
 // ran lists the tools an assistant called in a conversation, in order, each
@@ -274,7 +335,7 @@ func TestSparkOnARealOpenCode(t *testing.T) {
 
 	stand := turn(t, a, "lead", session.ID, "How are the invoices numbered in the billing project?", 2*time.Minute)
 	if !strings.Contains(stand.Reply, "Handed over: Handed to billing as errand") {
-		t.Fatalf("the main assistant's turn ended with %+v", stand)
+		t.Fatalf("the main assistant's turn ended with %s", turnState(stand))
 	}
 	e := onlyErrand(t, a)
 	if e.Agent != "billing" || e.Title != "Invoice numbers" {
@@ -286,7 +347,7 @@ func TestSparkOnARealOpenCode(t *testing.T) {
 	}
 	stand = rested(t, a, h, "lead", session.ID, 2*time.Minute)
 	if !strings.Contains(stand.Reply, "billing reports: ") || !strings.Contains(stand.Reply, "INV-<year>") {
-		t.Fatalf("the main assistant said of the reply: %+v", stand)
+		t.Fatalf("unexpected answer to the errand (%s)", turnState(stand))
 	}
 
 	// What the two models were given.
@@ -442,7 +503,7 @@ func TestAnOutcomeThatArrivesDuringATurnIsReadAtItsNextStep(t *testing.T) {
 	}
 	waitErrand(t, a, e.ID, func(e store.Errand) bool { return e.Told })
 	if stand := h.Standing(session.ID); !stand.Busy {
-		t.Fatalf("the outcome was not sent during the turn: %+v", stand)
+		t.Fatalf("the outcome was not sent during the turn: %s", turnState(stand))
 	}
 	stand := settled(t, a, h, "lead", session.ID, 1, time.Minute)
 	if stand.Reply != "billing has replied; I had run 1 of my 3 commands." {
@@ -505,7 +566,7 @@ func TestAnErrandAsksBeforeItDeletes(t *testing.T) {
 	billing := connected(t, a, "billing")
 	asked := billing.Standing(e.Session).Permissions
 	if len(asked) != 1 {
-		t.Fatalf("the errand's conversation waits with %+v", billing.Standing(e.Session))
+		t.Fatalf("the errand's conversation waits with %s", turnState(billing.Standing(e.Session)))
 	}
 	if err := a.ReplyPermission("billing", asked[0], "once"); err != nil {
 		t.Fatal(err)
@@ -524,7 +585,7 @@ func TestAnErrandAsksBeforeItDeletes(t *testing.T) {
 		t.Fatal(err)
 	}
 	if stand := turn(t, a, "billing", own.ID, "Delete other.csv.", 2*time.Minute); stand.Waiting() {
-		t.Errorf("a conversation the member started waits before it deletes: %+v", stand)
+		t.Errorf("a conversation the member started waits before it deletes: %s", turnState(stand))
 	}
 	if _, err := os.Stat(other); !os.IsNotExist(err) {
 		t.Errorf("in the member's own conversation the file is still there: %v", err)
@@ -580,10 +641,10 @@ func TestAnErrandsAlwaysIsOnce(t *testing.T) {
 		asked := billing.Standing(e.Session).Permissions
 		tr, err := a.GetTranscript("billing", e.Session)
 		if err != nil || len(asked) != 1 || len(tr.Permissions) != 1 {
-			t.Fatalf("the errand's conversation waits with %v, shown as %+v (%v)", asked, tr.Permissions, err)
+			t.Fatalf("errand permissions pending=%d shown=%d readError=%t", len(asked), len(tr.Permissions), err != nil)
 		}
 		if !tr.Permissions[0].Once {
-			t.Errorf(`an errand's request is shown as one "always" can answer: %+v`, tr.Permissions[0])
+			t.Errorf("errand permission should be once only (%s)", permissionState(asked, tr.Permissions))
 		}
 		return e, asked[0]
 	}
@@ -834,7 +895,7 @@ func TestANoteIsBeforeTheModelOnItsNextTurn(t *testing.T) {
 
 	stand := turn(t, a, "lead", session.ID, "From now on, round every total to the nearest hundred.", 2*time.Minute)
 	if !strings.Contains(stand.Reply, "Kept as note ") {
-		t.Fatalf("the turn that keeps a note ended with %+v", stand)
+		t.Fatalf("the turn that keeps a note ended with %s", turnState(stand))
 	}
 	if strings.Contains(given(), wish) && !strings.Contains(given(), "Nothing yet.") {
 		t.Log("the note reached the model within the turn that made it")
@@ -1042,7 +1103,7 @@ func TestWordsOnStandardInputArriveAsWritten(t *testing.T) {
 	}
 
 	if stand := turn(t, a, "lead", session.ID, "On standard input: ask billing.", 2*time.Minute); !strings.Contains(stand.Reply, "Handed to billing") {
-		t.Fatalf("the turn ended with %+v", stand)
+		t.Fatalf("the turn ended with %s", turnState(stand))
 	}
 	if got := sent("As written"); !strings.Contains(got, words) {
 		t.Errorf("given on standard input, the errand's words arrived as:\n%s", got)
@@ -1057,7 +1118,7 @@ func TestWordsOnStandardInputArriveAsWritten(t *testing.T) {
 	// that joined it would not have a note kept at their word.
 	rested(t, a, h, "lead", session.ID, 2*time.Minute)
 	if stand := turn(t, a, "lead", session.ID, "Remember what the Pro plan costs.", 2*time.Minute); !strings.Contains(stand.Reply, "Kept as note") {
-		t.Fatalf("the turn that keeps a note ended with %+v", stand)
+		t.Fatalf("the turn that keeps a note ended with %s", turnState(stand))
 	}
 	if notes := a.ListNotes(); len(notes) != 1 || notes[0].Text != "The Pro plan costs $120 a month, as `prices.csv` has it." {
 		t.Errorf("given on standard input, the note is %+v", notes)
@@ -1181,7 +1242,7 @@ func guidesOnARealOpenCode(t *testing.T, main bool) {
 	}
 	stand := turn(t, a, "lead", session.ID, "Cut a release.", 2*time.Minute)
 	if stand.Reply != "Both asked for." {
-		t.Fatalf("the turn ended with %+v", stand)
+		t.Fatalf("the turn ended with %s", turnState(stand))
 	}
 
 	asked := model.Asked()
@@ -1397,7 +1458,7 @@ func TestTheProjectsOwnSkillsBesideAKitsGuidesOnARealOpenCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	if stand := turn(t, a, "lead", session.ID, "Hello.", 2*time.Minute); stand.Reply != "Done." {
-		t.Fatalf("the turn ended with %+v", stand)
+		t.Fatalf("the turn ended with %s", turnState(stand))
 	}
 	var told string
 	for _, r := range model.Asked() {

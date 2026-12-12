@@ -19,6 +19,7 @@ export {
   undoDraft, withAttachments,
 } from './composer';
 export { dropQueued, editQueued, queueMessage, sendQueued } from './queue';
+export { hasUserBubble } from './echoes';
 export { addAgent, connect, newChat, openSession, refreshAgents, removeAgent, selectAgent, setAgentTitle, stopAgent } from './agents';
 export { addNote, forgetNote, loadErrands, loadNotes, mainOf, mainShown, openAssistants, openErrand, openMain, setMainAssistant } from './main';
 export { contextUse, effortCommand, effortLabel, effortOf, modelChoices, modelOf, setEffort, setModel } from './models';

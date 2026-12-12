@@ -104,6 +104,13 @@ trap ': > "$req/cancel" 2>/dev/null' INT TERM HUP
 copy() {
   shown=$2
   [ -f "$1" ] || return 0
+  [ -s "$1" ] || return 0
+  # Once the exit code is present the files will not grow. Read the
+  # remaining bytes directly instead of measuring and clipping each stream.
+  if [ -n "$code" ]; then
+    tail -c +$(($2 + 1)) "$1"
+    return
+  fi
   size=$(wc -c < "$1" 2>/dev/null | tr -d ' ')
   [ -n "$size" ] && [ "$size" -gt "$2" ] || return 0
   tail -c +$(($2 + 1)) "$1" | head -c $((size - $2))
