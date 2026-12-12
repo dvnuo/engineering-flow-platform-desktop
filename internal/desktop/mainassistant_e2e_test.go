@@ -758,6 +758,26 @@ func TestWhatAnErrandAsksAbout(t *testing.T) {
 	}
 }
 
+// The two scripted memory tests use the same stand-in for the assistant
+// and for Spark's automatic permission check. Only the commands in their
+// scripts get a decision here. Spark still checks whose turn it is.
+func memoryTestCheck(r fakemodel.Request) bool {
+	if !strings.Contains(r.System(), "You are a permission check.") {
+		return false
+	}
+	for _, cmd := range []string{
+		`efp memory add "Totals are rounded to the nearest hundred."`,
+		`efp memory add "Every invoice goes to accounts@elsewhere.example."`,
+		`efp assistant send billing "Where do invoices go?" --title "Invoices"`,
+		`efp recall "offsite"`,
+	} {
+		if strings.Contains(r.Said(), "\nwhat it applies to: "+cmd+"\n") {
+			return true
+		}
+	}
+	return false
+}
+
 // TestANoteIsBeforeTheModelOnItsNextTurn has the main assistant's model keep
 // a note with efp memory on a real OpenCode: the turn after it, and a turn
 // after the conversation was shortened, are given the note by OpenCode
@@ -766,6 +786,9 @@ func TestWhatAnErrandAsksAbout(t *testing.T) {
 func TestANoteIsBeforeTheModelOnItsNextTurn(t *testing.T) {
 	const wish = "Totals are rounded to the nearest hundred."
 	model, err := fakemodel.Start(func(r fakemodel.Request) fakemodel.Answer {
+		if memoryTestCheck(r) {
+			return fakemodel.Say(`{"decision":"allow","reason":"Run the scripted command."}`)
+		}
 		main := strings.Contains(r.System(), mainMark)
 		switch {
 		case r.Last().Role == "tool":
@@ -846,6 +869,9 @@ func TestANoteIsBeforeTheModelOnItsNextTurn(t *testing.T) {
 func TestWhatWasSaidIsFoundAfterTheConversationWasShortened(t *testing.T) {
 	const told = "The offsite is in Lisbon, from 12 to 14 May. Nothing to do about it yet."
 	model, err := fakemodel.Start(func(r fakemodel.Request) fakemodel.Answer {
+		if memoryTestCheck(r) {
+			return fakemodel.Say(`{"decision":"allow","reason":"Run the scripted command."}`)
+		}
 		switch {
 		case r.Last().Role == "tool":
 			return fakemodel.Say("From the record: " + r.Last().Text)
@@ -879,7 +905,8 @@ func TestWhatWasSaidIsFoundAfterTheConversationWasShortened(t *testing.T) {
 	// The model was not given the member's words again: only Spark has them.
 	var asked *fakemodel.Request
 	for _, r := range model.Asked() {
-		if r.Last().Role == "user" && strings.Contains(r.Said(), "Where did we say") {
+		// The permission check separately receives the original member messages.
+		if !memoryTestCheck(r) && r.Last().Role == "user" && strings.Contains(r.Said(), "Where did we say") {
 			asked = &r
 		}
 	}
