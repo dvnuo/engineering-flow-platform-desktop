@@ -13,7 +13,8 @@ test('the saved password fits the proxy and the user name it was saved with, and
   for (const address of ['proxy.example.com:3128', 'HTTP://Proxy.Example.com:3128/', ' http://proxy.example.com:3128 ']) {
     assert.equal(savedPasswordFits(view, address, ' corp\\me '), true, address);
   }
-  assert.equal(proxyAddressKey('Proxy.Example.com:3128/'), 'http://proxy.example.com:3128');
+  assert.equal(proxyAddressKey('Proxy.Example.com:3128/'), 'proxy.example.com:3128');
+  assert.equal(proxyAddressKey('https://proxy.example.com:3128'), proxyAddressKey('http://Proxy.example.com:3128'));
   assert.equal(savedPasswordFits(view, 'other.example.com:3128', 'corp\\me'), false);
   assert.equal(savedPasswordFits(view, 'proxy.example.com:8080', 'corp\\me'), false);
   assert.equal(savedPasswordFits(view, 'proxy.example.com:3128', 'corp\\you'), false);

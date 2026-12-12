@@ -2,6 +2,8 @@ package desktop
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -14,6 +16,7 @@ import (
 
 	"engineering-flow-platform-spark/internal/demo/fakegithub"
 	"engineering-flow-platform-spark/internal/demo/fakeportal"
+	"engineering-flow-platform-spark/internal/demo/mocktool"
 	"engineering-flow-platform-spark/internal/hosttools"
 	"engineering-flow-platform-spark/internal/portalapi"
 	"engineering-flow-platform-spark/internal/sysproxy"
@@ -77,7 +80,15 @@ func (a *App) toolbox() *hosttools.Manager {
 		self, _ := os.Executable()
 		m.DataDir, m.BinDir = a.demoDir(), filepath.Join(a.demoDir(), "tools-bin")
 		m.Stand = self
-		m.StandEnv = func(tool string) []string { return []string{mockToolEnv + "=" + tool} }
+		m.StandEnv = func(tool string) []string {
+			env := []string{mockToolEnv + "=" + tool}
+			// mobile-auto's environment starts afresh (hosttools/mobileauto.go):
+			// the tests' switch of its stand-in is handed on here.
+			if value := os.Getenv(mocktool.MobileFailEnv); value != "" {
+				env = append(env, mocktool.MobileFailEnv+"="+value)
+			}
+			return env
+		}
 		// Nobody has to press Allow in the demo: the stand-in Portal answers
 		// the approval page itself, so the app fetches it in place of a browser.
 		m.OpenBrowser = func(address string) error {
@@ -123,19 +134,27 @@ func (n named) RoundTrip(req *http.Request) (*http.Response, error) {
 // the client itself sets no time limit; each request carries its own. It
 // follows the system's proxy whatever the member chose for the connectors.
 func portalClient() *http.Client {
-	return clientVia(sysproxy.ForRequest)
+	return clientVia(sysproxy.ForRequest, nil)
 }
 
 // connectorClient is how the app reaches a connector's system itself (app
 // publishing, to the member's GitHub): through the connectors' proxy, the
-// way the connector's tool would.
+// way the connector's tool would, trusting the authorities its Test trusts,
+// for the address and for an https:// proxy alike.
 func connectorClient(m *hosttools.Manager) *http.Client {
-	return clientVia(m.ProxyFor)
+	return clientVia(m.ProxyFor, m.Trusted())
 }
 
-func clientVia(proxy func(*http.Request) (*url.URL, error)) *http.Client {
+// clientVia is a client through proxy; roots are the authorities it trusts,
+// nil for this computer's.
+func clientVia(proxy func(*http.Request) (*url.URL, error), roots *x509.CertPool) *http.Client {
+	var config *tls.Config
+	if roots != nil {
+		config = &tls.Config{RootCAs: roots}
+	}
 	return &http.Client{Transport: named{&http.Transport{
 		Proxy:                 proxy,
+		TLSClientConfig:       config,
 		DialContext:           (&net.Dialer{Timeout: 20 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		TLSHandshakeTimeout:   20 * time.Second,
 		ResponseHeaderTimeout: 60 * time.Second,

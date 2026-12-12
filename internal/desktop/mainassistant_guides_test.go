@@ -587,7 +587,7 @@ func playGuide(t *testing.T, a *App, c guideCase, model string, patience time.Du
 // openCodeLogEnd is the end of the log of an assistant's OpenCode on mocklor
 // (real.go), which goes when the test's folders do.
 func openCodeLogEnd(name string, lines int) string {
-	logs, _ := filepath.Glob(filepath.Join(os.Getenv("MOCKLOR_HOME"), name+".opencode", "data", "opencode", "log", "*.log"))
+	logs, _ := filepath.Glob(filepath.Join(os.Getenv("MOCKLOR_HOME"), name+".opencode", "home", ".local", "share", "opencode", "log", "*.log"))
 	if len(logs) == 0 {
 		return "(no log)"
 	}

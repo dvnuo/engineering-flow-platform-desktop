@@ -6,6 +6,7 @@ import { IconAlert, IconChevron, IconX } from '../icons';
 export interface MenuItem {
   label: string;
   hint?: string;
+  title?: string;
   icon?: ReactNode;
   danger?: boolean;
   checked?: boolean;
@@ -33,7 +34,7 @@ function MenuItems(props: {
     const nested = !!item.submenu && !!props.toggle;
     return (
       <button
-        key={i} type="button" role="menuitem" disabled={item.disabled} data-item={item.name}
+        key={i} type="button" role="menuitem" disabled={item.disabled} data-item={item.name} title={item.title}
         aria-haspopup={nested ? 'menu' : undefined} aria-expanded={nested ? props.sub === i : undefined}
         className={`menu-item${item.danger ? ' danger' : ''}${item.checked ? ' checked' : ''}${nested ? ' has-sub' : ''}${nested && props.sub === i ? ' open' : ''}`}
         onMouseEnter={(e) => props.point?.(i, e.currentTarget)}
@@ -100,7 +101,7 @@ export function Menu(props: {
   data?: Record<`data-${string}`, string>;
 }) {
   const [open, setOpen] = useState(false);
-  const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  const [place, setPlace] = useState<{ left: number; top: number; maxHeight?: number } | null>(null);
   const [sub, setSub] = useState<{ index: number; anchor: HTMLElement; focus: boolean } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -111,13 +112,17 @@ export function Menu(props: {
   useLayoutEffect(() => {
     if (!open || !button.current || !list.current) return;
     const b = button.current.getBoundingClientRect();
+    const roomAbove = Math.max(120, Math.floor(b.top - 14));
+    const roomBelow = Math.max(120, Math.floor(window.innerHeight - b.bottom - 14));
+    const naturalHeight = list.current.scrollHeight + 2;
+    const openUp = props.up ? roomAbove >= Math.min(naturalHeight, roomBelow) : naturalHeight > roomBelow && roomAbove > roomBelow;
+    const maxHeight = openUp ? roomAbove : roomBelow;
+    const height = Math.min(naturalHeight, maxHeight);
     const m = list.current.getBoundingClientRect();
     let left = props.align === 'right' ? b.right - m.width : b.left;
     left = Math.max(8, Math.min(left, window.innerWidth - m.width - 8));
-    let top = props.up ? b.top - m.height - 6 : b.bottom + 6;
-    if (top + m.height > window.innerHeight - 8) top = Math.max(8, b.top - m.height - 6);
-    if (top < 8) top = Math.min(b.bottom + 6, window.innerHeight - m.height - 8);
-    setPlace({ left, top });
+    const top = openUp ? Math.max(8, b.top - height - 6) : Math.min(b.bottom + 6, window.innerHeight - height - 8);
+    setPlace({ left, top, maxHeight });
   }, [open, props.align, props.up, props.items.length]);
 
   const close = () => {
@@ -198,7 +203,7 @@ export function Menu(props: {
       {open && (
         <div
           ref={list} className="menu" role="menu"
-          style={{ left: place?.left ?? 0, top: place?.top ?? 0, visibility: place ? 'visible' : 'hidden' }}
+          style={{ left: place?.left ?? 0, top: place?.top ?? 0, maxHeight: place?.maxHeight, visibility: place ? 'visible' : 'hidden' }}
           onClick={(e) => e.stopPropagation()}
           onScroll={() => setSub(null)}
         >

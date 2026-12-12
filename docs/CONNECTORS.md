@@ -8,6 +8,7 @@ in a sandbox.
 
 - [Connectors](#connectors)
 - [Tools on this PC](#tools-on-this-pc)
+- [When a tool fails](#when-a-tool-fails)
 
 ## Connectors
 
@@ -116,7 +117,9 @@ exit code. There is no question before a tool runs: a connector that is
 switched on may be used. Exit codes of the app's own: 124 the tool ran over
 30 minutes, 126 refused (not signed in, connector off, unknown tool), 130
 cancelled. Every call is one line in `%APPDATA%\Spark\logs\tools.log`
-(arguments, exit code, duration; never output).
+(arguments, exit code, duration; never output), with the connectors'
+credentials and the proxy's password taken out as it is written. A call that
+fails also leaves a log of its own with all it printed ([When a tool fails](#when-a-tool-fails)).
 
 **The app's folder is not the project's.** `.spark\TOOLS.md` says that
 too, in a paragraph of its own that every agent gets, one with no connector
@@ -359,9 +362,9 @@ started with.
   and mobile-auto and BrowserStack Local are told not to look for one
   (`disable_proxy_discovery`). The recording core behind the Mobile tab still
   reads Windows' proxy setting by itself when it is given none.
-- **This proxy**: one HTTP proxy (`host:port`, an IPv6 address in brackets;
-  an `https://` or SOCKS proxy is refused, as mobile-auto and BrowserStack
-  Local take a plain HTTP host and port) for every address but `localhost`,
+- **This proxy**: one HTTP proxy (`host:port` or `http://host:port`, an IPv6
+  address in brackets), or one reached over TLS (`https://host:port`, kept
+  with its scheme); a SOCKS proxy is refused. It serves every address but `localhost`,
   `127.0.0.1`, `::1` and the ones the member lists to reach directly: host
   names, `.domain` or `*.domain` (kept as `.domain`) and single IP addresses.
   Ranges (`10.0.0.0/8`, `10.*`) and `<local>` are refused: not every tool
@@ -373,7 +376,11 @@ started with.
   begins nor ends with a space (mobile-auto would take it off). mobile-auto
   gets the proxy in its settings (`browserstack.http_proxy`,
   `browserstack.local`) and the user name and password in `SPARK_PROXY_USER`
-  and `SPARK_PROXY_PASSWORD`. The password is sealed for this Windows account
+  and `SPARK_PROXY_PASSWORD`. mobile-auto and BrowserStack Local reach a
+  proxy over plain HTTP alone: with an `https://` one the proxy fields that
+  came from the Portal are taken out and none are written, and the page says
+  that the Mobile tab and BrowserStack Local need an `http://` proxy. The
+  password is sealed for this Windows account
   and never shown again: an empty box keeps it, Remove the saved password
   forgets it, and a new address or user name leaves it behind, so it goes to
   no proxy but the one it was saved for. It is replaced by `••••••` in what a
@@ -384,7 +391,8 @@ started with.
 The app's own requests to the Portal and its updates follow the system's
 proxy whatever is chosen, and so does the browser beside a conversation; app
 publishing's requests to GitHub follow the choice, as the GitHub connector's
-`gh` does. With the System proxy choice they skip the proxy for the
+`gh` does, and trust what the Test trusts, for the address and for an
+`https://` proxy alike. With the System proxy choice they skip the proxy for the
 exceptions in Windows' setting, as the tools do, which the app's requests to
 the Portal do not. The section's Test reaches an address (one of the member's
 connectors' is filled in) the way a tool would with the setting as the form
@@ -392,8 +400,12 @@ has it, saved or not, trusting what the tools trust (this computer's
 authorities and the file below), and says how it went: reached, with the
 answer's status; the proxy asked for a sign-in (407); the proxy refused to
 open the way there (403 or another 4xx); the proxy could not be reached; the
-proxy could not reach the address (502, 503 or 504, or no answer); or a
-certificate the tools do not trust.
+proxy could not reach the address (502, 503 or 504, or no answer); a
+certificate the tools do not trust; or, for an `https://` proxy, that it
+speaks plain HTTP: its TLS handshake failed before any certificate came (the
+first answer was not TLS, the connection ended, or an alert came). That one
+offers a button that changes the address to `http://`; nothing is saved until
+Save.
 
 **Certificates.** The AWS CLI and the sign-in helper `aws-auth` starts
 (`adfs-assume`) are Python programs that carry a list of certificate
@@ -415,3 +427,84 @@ replaces a program's list, and one without the public authorities would
 refuse every address the network leaves as it is. A member who set
 `AWS_CA_BUNDLE` themself keeps theirs. The Go tools read the system's store
 already and need none of this.
+
+## When a tool fails
+
+**A log of each run that fails.** A run of a connector's tool fails when its
+exit code is not 0 or its JSON answer says `ok: false` (for aws-auth also a
+sign-in AWS did not confirm, and a run in which aws-auth wrote a log of its
+own), and a card's Test that says it failed. Each such run leaves one file in
+`%APPDATA%\Spark\logs\runs` (on a Mac, `logs/runs` in Spark's own folder),
+named by when it ran (UTC), the tool and a short random id: an assistant's
+command, an app's call, a card's Test, the AWS console sign-in and Image
+analysis alike. A run that goes well leaves none. The log has:
+
+- the time in Hong Kong, Spark's version, the build of the tool that ran
+  next to the one the Portal offers, the system, the assistant, the
+  connector, the tool's path, its arguments, the folder it ran in, the exit
+  code and how long it took;
+- the environment the tool was given: `AWS_DEFAULT_REGION` and
+  `AWS_REGION`; `AWS_CA_BUNDLE` with the file's size and SHA-256;
+  `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` as scheme, host and port
+  only; where the tool's `PATH` finds `adfs-assume` and `saml2aws`; and
+  the names of the other variables, without their values;
+- all the tool printed, standard output and standard error.
+
+**What a log never holds.** Every credential Spark gave the tool for that
+connector (each token and password of six characters or more) shows as
+`••••••`, as it is, URL-escaped (also in a URL's user info, and with
+small-letter escapes), JSON- and %q-escaped and in base64, also inside a longer base64
+text such as a Basic sign-in of `user:token`; so do a proxy's user name and
+password, and every form of the proxy's password the tool was handed, in the
+arguments too. A log is 2 MB at most: a longer one keeps its start and its end and
+says how much was cut between them, and a credential a cut goes through
+leaves no part of it on either side. The newest 50 logs are kept. The folder
+and the files are the member's alone (modes 0700 and 0600 where the system
+has them). A log that cannot be written changes nothing about the run, and
+the assistant is given what it was given before.
+
+**A tool's own log.** A tool says far more in its own log than in its
+answer: aws-auth's answer keeps the first 1000 characters of what the
+sign-in helper `adfs-assume` said, for one. Spark starts every connector's
+tool with `EFP_TOOL_LOG_DIR` naming `tools\state\aws-auth-logs` in its
+folder (the name it had when only aws-auth wrote there), and aws-auth with
+`AWS_AUTH_LOG_DIR` naming the same folder as well, which aws-auth reads
+first and an older aws-auth reads alone. A tool that knows the variable,
+such as aws-auth, mobile-auto or browser, writes a full log of each command
+that fails there, as `<tool>-<UTC time>-<command>-<pid>.log`, with `-2` and
+on before `.log` when the name is taken (its own credentials taken out
+already; each tool keeps its newest few itself; aws-auth's are 2 MiB at
+most, and it logs its `login`, `status`, `console` and `eks` commands).
+Each such file named for the tool that ran and its process (its `<pid>`)
+that is new or changed since the run began is added to the end of that
+run's log, through the same redaction, and makes the run one that failed
+even when it answered `ok: true` with exit code 0 (a sign-in AWS did not
+confirm, one account of `login --all` that failed). A file named for
+another tool, or for another process, is left out: the time after the
+tool's name tells `aws-…` from `aws-auth-…`. Neither the answer nor the
+assistant hears of the folder. A tool that does not know the variable
+writes nothing there, and the log of its run has only what it printed.
+The variable is set after a tool's own environment, so mobile-auto and gh,
+whose environment starts afresh, are handed it too. Every connector's tool
+runs on this computer; the sandbox has only the commands that hand a
+request to Spark.
+
+**Copy details.** A card's Test that fails shows **Copy details** under the
+reason, which puts the log of that run on the clipboard: all of it, or its
+first and last 100 KB when it is longer. The page asks for a log by an id
+that names a file of `logs\runs` and nothing else.
+
+**Export diagnostics.** Settings, then **Keys and commands**, has **Export
+diagnostics…**: it asks where to save `Spark-diagnostics-<date>.zip` (the
+date in Hong Kong), then says where the file went and that the member can
+send it to the person helping them. The zip holds `summary.txt` (Spark's
+version, the system, the tools' builds, the Portal's host, whether the
+member is signed in, and each connector with its switch and state), the run
+logs, `tools.log` and `tools.log.1`, and Spark's other logs in `logs`
+(such as `appium.log`; of a longer one its last 8 MB). Every file goes
+through the same redaction, with the credentials of all the member's
+connectors. It never holds the credentials Spark keeps, the profile the
+Portal sent, sealed secrets, browser profiles, conversations or files of a
+project folder. Signed out, Spark does not have the credentials to take
+out, so the zip holds the run logs (written without them) and
+`summary.txt` alone, which says to sign in to include the other logs.

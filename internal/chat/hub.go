@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"engineering-flow-platform-spark/internal/attach"
 	"engineering-flow-platform-spark/internal/hosttools"
 	"engineering-flow-platform-spark/internal/kit"
 	"engineering-flow-platform-spark/internal/lorica"
@@ -80,6 +81,23 @@ export PATH="$bin:$PATH"
 # Spark put into the project folder. OpenCode reads the files of the
 # instructions again on every turn, so switching a connector takes effect at
 # once; the skills it reads when it starts.
+# Plans are kept in the project, where Spark's preview reads them: OpenCode
+# writes a plan in its data folder when the project is no git repository, so
+# that folder is a link to the project's; plans it held already move there.
+# Git ignores the plans folder. Spark's own plan files (ses_*.md) go after a
+# week; OpenCode's are the member's.
+mkdir -p /workspace/.opencode/plans ~/.local/share/opencode 2>/dev/null
+[ -f /workspace/.opencode/plans/.gitignore ] || printf '*\n' > /workspace/.opencode/plans/.gitignore 2>/dev/null
+find /workspace/.opencode/plans -maxdepth 1 -type f -name 'ses_*.md' -mtime +7 -delete 2>/dev/null || true
+if [ ! -L ~/.local/share/opencode/plans ]; then
+  if [ -d ~/.local/share/opencode/plans ]; then
+    mv -n ~/.local/share/opencode/plans/* /workspace/.opencode/plans/ 2>/dev/null
+    rmdir ~/.local/share/opencode/plans 2>/dev/null
+  fi
+  [ -e ~/.local/share/opencode/plans ] || ln -s /workspace/.opencode/plans ~/.local/share/opencode/plans 2>/dev/null
+fi
+export OPENCODE_EXPERIMENTAL_PLAN_MODE=1
+
 if [ -z "${OPENCODE_CONFIG_CONTENT:-}" ]; then
   export OPENCODE_CONFIG_CONTENT="$(cat "$home/opencode.json")"
 elif [ -z "${OPENCODE_CONFIG:-}" ]; then
@@ -96,7 +114,7 @@ exec opencode serve --hostname 127.0.0.1 --port 4096
 // server is started with. What a server was started with is written down as
 // this and a mark of its configuration, so a server is also replaced when
 // the agent's instructions or skills have changed.
-const serverGen = "3"
+const serverGen = "4"
 
 // desktopNote is the file that tells an agent with instructions from the
 // Portal where those do not fit a member's own computer.
@@ -194,6 +212,22 @@ func configFor(k kit.Summary, textOnly map[string]bool, own []string) []byte {
 		instructions = append(instructions, guestDir+"/"+desktopNote) // last, so that it has the last word
 	}
 	config := map[string]any{"instructions": instructions}
+	// The sandbox's own permissions would otherwise come after OpenCode's
+	// for its plan agent and let it write any file: it writes its plan
+	// alone. The judge of the auto level (judge.go) is an agent too.
+	config["agent"] = map[string]any{
+		"plan": map[string]any{"permission": map[string]any{
+			"plan_exit": "allow",
+			"edit": map[string]any{
+				"*":                                  "deny",
+				".opencode/plans/*.md":               "allow",
+				"*/.opencode/plans/*.md":             "allow",
+				"~/.local/share/opencode/plans/*.md": "allow",
+				"*/.local/share/opencode/plans/*.md": "allow",
+			},
+		}},
+		JudgeAgent: JudgeConfig(),
+	}
 	if len(k.Skills) > 0 {
 		paths := []string{base + "/" + kit.SkillsDir}
 		for _, p := range own {
@@ -326,7 +360,9 @@ type session struct {
 	shared   bool      // the turn is not at one word alone (Standing.Shared)
 	fetching bool
 	dirty    bool
-	loaded   bool // memory holds the whole conversation, not only what arrived as events
+	model    string // the model the member's last message went with ("" for the default): the judge's last choice
+	blocks   int    // requests the judge stopped in a row: from the third on, the member is asked
+	loaded   bool   // memory holds the whole conversation, not only what arrived as events
 	// before is how the conversation stood when a turn was last begun from
 	// here (Standing.Before).
 	before *Standing
@@ -379,6 +415,21 @@ type Hub struct {
 	// answer for every other one. It is called without the hub's lock.
 	Once func(sessionID string) bool
 
+	// Extra, when set before Connect, gives the rules a conversation has
+	// besides those of its permission level, which come after them (the main
+	// assistant's, levelhub.go). It is called without the hub's lock.
+	Extra func(sessionID string) []opencode.Rule
+
+	// Refusal, when set before Connect, gives what the agent is told of an
+	// action Spark's check stopped, in the member's language, with the check's
+	// reason; English without it. It is called without the hub's lock.
+	Refusal func(reason string) string
+
+	// Language, when set before Connect, names the language the member reads
+	// Spark in, which Spark's check writes its reason in; English without it.
+	// It is called without the hub's lock.
+	Language func() string
+
 	// Usage, when set before Connect, hears what each model request used
 	// once it has ended: from the events, and from every conversation the hub
 	// loads, so the same request comes more than once. It is called without
@@ -401,7 +452,9 @@ type Hub struct {
 	parents     map[string]string           // subagent session -> the session that started it
 	permissions map[string]pending
 	questions   map[string]asked
-	settled     map[string]bool // requests and questions that wait no longer: a list the server gave before does not bring them back
+	settled     map[string]bool            // requests and questions that wait no longer: a list the server gave before does not bring them back
+	judging     map[string]string          // requests Spark's judge looks at -> the session that asked (judge.go)
+	base        map[string][]opencode.Rule // each OpenCode agent's own rules, read once a connection (levelhub.go)
 	commands    []opencode.Command
 	haveCmds    bool
 	streaming   bool            // an event has arrived on this connection
@@ -451,6 +504,8 @@ func (h *Hub) reset() {
 	h.permissions = map[string]pending{}
 	h.questions = map[string]asked{}
 	h.settled = map[string]bool{}
+	h.judging = map[string]string{}
+	h.base = nil
 	h.commands, h.haveCmds = nil, false
 	h.streaming, h.listed = false, false
 	h.blind = true
@@ -621,9 +676,13 @@ func (h *Hub) keep() {
 }
 
 // ownFolder makes the app's folder in the project and keeps it out of the
-// project's version control.
+// project's version control. One that the sandbox made a link or a junction
+// is refused: what Spark writes there would land where it leads.
 func (h *Hub) ownFolder() (string, error) {
 	dir := filepath.Join(h.workspace, FolderName)
+	if err := attach.RealFolder(dir); err != nil {
+		return "", fmt.Errorf("the project's %s folder %w: remove it from the project folder, then start the assistant again", FolderName, err)
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
@@ -1377,9 +1436,13 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 	switch d.Kind {
 	case opencode.KindMessage:
 		s := h.sess(d.SessionID)
+		_, had := s.messages[d.MessageID]
 		m := s.msg(d.SessionID, d.MessageID)
 		opencode.ApplyInfo(&m.Message, d.Info)
 		m.head, s.dirty, s.touched = true, true, now
+		if _, top := h.tops[d.SessionID]; top && !had && m.Role == "user" && (m.Agent == "plan" || m.Agent == "build") {
+			go h.followAgent(d.SessionID, m.Agent)
+		}
 		if used := h.usedLocked(d.SessionID, m.Message); len(used) > 0 {
 			h.mu.Unlock()
 			h.report(used)
@@ -1564,7 +1627,23 @@ func (h *Hub) putPermission(ctx context.Context, p opencode.Permission, was map[
 	root := h.root(p.SessionID)
 	h.mu.Unlock()
 	p.Once = h.once(root)
+	if !p.Once {
+		// What the assistant's own rules ask for is no level's to let
+		// through, nor the judge's to answer, and is never allowed for
+		// good. At LevelBypass Spark asks for nothing of its own.
+		l := h.LevelOf(root)
+		base, err := h.baseRules(ctx, l.Agent())
+		p.ByBase = err != nil || l == LevelBypass || Asked(p, base)
+		p.Once = p.ByBase
+		if l == LevelAuto && !p.ByBase && h.judgeLater(ctx, p, root, was) {
+			return
+		}
+	}
+	h.show(p, root, was)
+}
 
+// show puts a request before the member, in the conversation root.
+func (h *Hub) show(p opencode.Permission, root string, was map[string]bool) {
 	h.mu.Lock()
 	if _, known := h.permissions[p.ID]; known || h.settled[p.ID] || h.over(root, was) {
 		h.mu.Unlock()
@@ -2202,8 +2281,10 @@ func (h *Hub) Read(sessionID string) error {
 // Send posts the user's message, with the model and thinking level to answer
 // it with (empty for the defaults). A message that starts with the name of a
 // slash command runs that command, which is how an EFP skill is called.
-func (h *Hub) Send(sessionID, text, model, variant string) error {
-	return h.SendFor("", false, sessionID, text, model, variant)
+// level, when given, is the conversation's permission level (Level) from
+// this message on; without it the conversation keeps the one it has.
+func (h *Hub) Send(sessionID, text, model, variant string, level ...string) error {
+	return h.SendFor("", false, sessionID, text, model, variant, level...)
 }
 
 // SendFor is Send for a message Spark sends: by says at whose word (a
@@ -2211,19 +2292,49 @@ func (h *Hub) Send(sessionID, text, model, variant string) error {
 // own. alone has the message start a turn of its own: while a turn runs in
 // the conversation, or it waits for the member, nothing is sent and the
 // answer is ErrInTurn.
-func (h *Hub) SendFor(by string, alone bool, sessionID, text, model, variant string) error {
+func (h *Hub) SendFor(by string, alone bool, sessionID, text, model, variant string, level ...string) error {
+	var l Level
+	if len(level) > 0 {
+		var err error
+		if l, err = ParseLevel(level[0]); err != nil {
+			return err
+		}
+		if l != "" && h.once(sessionID) {
+			return ErrOwnRules
+		}
+	}
 	ctx, cancel, err := h.request()
 	if err != nil {
 		return err
 	}
 	defer cancel()
 	c, args, ok := h.asCommand(ctx, text)
-	return h.sendFor(ctx, by, alone, sessionID, text, model, variant, c, args, ok)
+	return h.sendFor(ctx, by, alone, sessionID, text, model, variant, c, args, ok, nil, l)
+}
+
+// SendRun is SendFor for the message of a scheduled run: mark goes with the
+// message's text, for the conversation to draw it as the run's event; the
+// model reads the same text as without it. A command other than a skill is
+// run by OpenCode and goes unmarked.
+func (h *Hub) SendRun(by string, alone bool, sessionID, text, model, variant string, mark opencode.ScheduleMark) error {
+	ctx, cancel, err := h.request()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	c, args, ok := h.asCommand(ctx, text)
+	return h.sendFor(ctx, by, alone, sessionID, text, model, variant, c, args, ok, &mark, "")
 }
 
 // sendFor is SendFor once the message was looked up as a command: c and args
-// are what asCommand found, and ok says it found one.
-func (h *Hub) sendFor(ctx context.Context, by string, alone bool, sessionID, text, model, variant string, c opencode.Command, args string, ok bool) error {
+// are what asCommand found, and ok says it found one. mark, when there is
+// one, marks the message as a scheduled run's.
+func (h *Hub) sendFor(ctx context.Context, by string, alone bool, sessionID, text, model, variant string, c opencode.Command, args string, ok bool, mark *opencode.ScheduleMark, level Level) error {
+	agent, err := h.applyLevel(ctx, sessionID, level)
+	if err != nil {
+		return err
+	}
+	h.usedModel(sessionID, model)
 	parts := []map[string]any{{"type": "text", "text": text}}
 	if ok {
 		// A skill goes with the message as it was typed, in a part the
@@ -2232,16 +2343,26 @@ func (h *Hub) sendFor(ctx context.Context, by string, alone bool, sessionID, tex
 		// the way for the other commands, and for a skill that runs a shell
 		// command as it is used, which only OpenCode's call does.
 		if c.Source != "skill" || c.Template == "" || opencode.RunsShell(c.Template) {
+			if agent == "plan" && opencode.RunsShell(c.Template) {
+				return errors.New("a command that runs a shell command cannot be used at the plan level")
+			}
 			if err := h.clearPictures(ctx, sessionID, model); err != nil {
 				return err
 			}
 			return h.inBackground(sessionID, by, alone, func(run context.Context) error {
-				return h.oc.Command(run, sessionID, c.Name, args, model, variant)
+				return h.oc.Command(run, sessionID, c.Name, args, model, variant, agent)
 			})
 		}
 		parts = opencode.SkillParts(c.Name, c.Template, args, strings.TrimSpace(text))
 	}
-	return h.prompt(ctx, sessionID, by, alone, parts, model, variant)
+	return h.prompt(ctx, sessionID, by, alone, opencode.MarkSchedule(parts, mark), model, variant, agent)
+}
+
+// usedModel notes the model a message went with, for the judge.
+func (h *Hub) usedModel(sessionID, model string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.sess(sessionID).model = model
 }
 
 // SendNote posts a message Spark sends that carries somebody's words: shown
@@ -2256,13 +2377,18 @@ func (h *Hub) SendNote(by, sessionID string, mark *opencode.ErrandMark, title, s
 		return err
 	}
 	defer cancel()
-	return h.prompt(ctx, sessionID, by, false, opencode.NoteParts(title, shown, body, mark), model, variant)
+	agent, err := h.applyLevel(ctx, sessionID, "")
+	if err != nil {
+		return err
+	}
+	return h.prompt(ctx, sessionID, by, false, opencode.NoteParts(title, shown, body, mark), model, variant, agent)
 }
 
-// prompt sends a message's parts. A message sent while a turn runs joins it:
-// OpenCode keeps it at once and the agent reads it when it has finished the
-// step it is on.
-func (h *Hub) prompt(ctx context.Context, sessionID, by string, alone bool, parts []map[string]any, model, variant string) error {
+// prompt sends a message's parts to the OpenCode agent named ("" for
+// OpenCode's choice). A message sent while a turn runs joins it: OpenCode
+// keeps it at once and the agent reads it when it has finished the step it
+// is on.
+func (h *Hub) prompt(ctx context.Context, sessionID, by string, alone bool, parts []map[string]any, model, variant, agent string) error {
 	if err := h.clearPictures(ctx, sessionID, model); err != nil {
 		return err
 	}
@@ -2270,7 +2396,7 @@ func (h *Hub) prompt(ctx context.Context, sessionID, by string, alone bool, part
 	if err != nil {
 		return err
 	}
-	if err := h.oc.PromptParts(ctx, sessionID, parts, model, variant); err != nil {
+	if err := h.oc.PromptParts(ctx, sessionID, parts, model, variant, agent); err != nil {
 		if !running {
 			h.settle(sessionID, turn)
 		}
@@ -2591,8 +2717,16 @@ func (h *Hub) ReplyPermission(permissionID, response string) error {
 		return errors.New("this request is no longer waiting")
 	}
 	// Asked again here: the conversation may have become one of those since
-	// the request was shown.
-	if response == "always" && (p.Once || h.once(p.root)) {
+	// the request was shown. Spark never answers OpenCode "always", which
+	// would hold for every conversation of the assistant and even over what
+	// its own rules ask for: what the member allows always is kept in the
+	// conversation's rules (allowAlways), and OpenCode is told "once".
+	if response == "always" {
+		if !p.Once && !p.ByBase && !h.once(p.root) {
+			if err := h.allowAlways(ctx, p); err != nil {
+				return err
+			}
+		}
 		response = "once"
 	}
 	if err := h.oc.ReplyPermission(ctx, p.SessionID, p.ID, response); err != nil {
@@ -2603,6 +2737,7 @@ func (h *Hub) ReplyPermission(permissionID, response string) error {
 	h.settled[permissionID] = true
 	if s := h.sessions[p.root]; s != nil {
 		s.touched = time.Now()
+		s.blocks = 0
 	}
 	h.mu.Unlock()
 	h.emit(EvPermissionResolved, PermissionResolved{Agent: h.name, SessionID: p.root, ID: p.ID})

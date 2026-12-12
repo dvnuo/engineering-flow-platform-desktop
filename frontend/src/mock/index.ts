@@ -22,11 +22,11 @@
 
 import type {
   AgentChoice, AgentView, Api, AppCard, AppDraft, AppList, AppOpening, AppRelease, AppTask, AppVisibility, Attachment,
-  ConnectorForm, ConnectorProposal, Environment, Errand, ErrandMark, FormField, FormItem, FormRows, FormValue, MainView, ManagedApp, ManagedView, McpServer, Message, Note, Part,
+  CardTest, ConnectorForm, ConnectorProposal, Environment, Errand, ErrandMark, FormField, FormItem, FormRows, FormValue, MainView, ManagedApp, ManagedView, McpServer, Message, Note, Part,
   Permission, Published, PublishReady, PublishStep, QuestionRequest, SearchHit, SearchResult, Session,
   Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState, WindowTarget,
 } from '../api';
-import { demoFolder, demoPicture, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './files';
+import { demoFolder, demoPicture, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoPlan, writeDemoReport } from './files';
 import { demoTerminals } from './terminal';
 import { isMac } from '../platform';
 import { demoBrowser } from './browser';
@@ -34,6 +34,7 @@ import { demoProxy } from './proxy';
 import { demoMobile } from './mobile';
 import { demoSchedules, proposeInDemo, scheduledCall } from './schedules';
 import { emit, handlers, id, lorAt, none, query, sleep, type Handler } from './core';
+import { demoDiagnostics, withLog } from './diagnostics';
 import { mockForms } from './forms';
 import { splitPastes } from '../pastedText';
 import { splitQuotes } from '../quotes';
@@ -143,6 +144,38 @@ function seed() {
     });
     return sid;
   };
+  // Schedules were set up from this one (mock/schedules.ts): one on, one paused, and a watch that replied here, waiting
+  // five times and then done; it ended before the member's last message.
+  {
+    const sid = id('ses');
+    const base = Date.now() - 2 * day;
+    const minute = 60_000;
+    const messages: Message[] = [];
+    const say = (at: number, words: string, answer: string, mark?: { id: string; run: string; name: string }) => {
+      messages.push({ id: id('msg'), sessionId: sid, role: 'user', created: at, completed: 0, parts: [{ id: id('prt'), type: 'text', text: words, ...(mark ? { schedule: mark } : {}) }] });
+      messages.push({
+        id: id('msg'), sessionId: sid, role: 'assistant', created: at + 2000, completed: at + 9000, model: 'google-vertex/gemini-3.7-flash', tokens: 1800,
+        context: 16000 + messages.length * 900, parts: [{ id: id('prt'), type: 'text', text: answer }],
+      });
+    };
+    say(base, 'Watch release-build #490 and tell me when it is done. Also remind me each Monday to write the release notes, and add a daily smoke check on staging, paused until the freeze ends.',
+      'I proposed three schedules: a watch on build #490, the Monday reminder and the smoke check. Confirm them on their cards.');
+    const mark = { id: 'sch_490', run: 'run_490', name: 'release-build #490' };
+    const stamp = new Date(base + 5 * minute + 8 * 3600_000).toISOString().slice(0, 16).replace('T', ' ');
+    const day3 = new Date(base + 5 * minute).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'Asia/Hong_Kong' });
+    const prompt = `Check whether build #490 of release-build has finished.\n\n(Sent by the schedule “release-build #490”, ${stamp} ${day3}, Hong Kong time.)` +
+      '\n\n---\nSpark asks this again every 10 minutes, in this conversation, until you say it is over. Each time, check it now; do not wait or loop inside one reply. ' +
+      'End your reply with one line: `[DONE]` and one sentence on the result once it is over (whatever the result, or if you cannot check it at all), or `[WAITING]` and one sentence on where it stands.';
+    const again = 'Check it again now, and end with the `[DONE]` or `[WAITING]` line as before.';
+    const stages = ['is compiling', 'is compiling', 'is running the unit tests', 'is running the unit tests', 'is running the integration tests'];
+    stages.forEach((stage, k) => say(base + (5 + k * 10) * minute, k ? again : prompt, `Build #490 ${stage}.\n\n[WAITING] Build #490 ${stage}.`, mark));
+    say(base + 55 * minute, again, 'Build #490 passed: 1,212 tests, 0 failures.\n\n[DONE] Build #490 passed.', mark);
+    say(base + 70 * minute, 'Good. Draft the release notes from the merged PRs.', 'Here is a first draft, grouped by area.');
+    conversations('opencode-lor-work').set(sid, {
+      session: { id: sid, title: 'Release 4.2 follow-ups', created: base, updated: base + 70 * minute }, messages, busy: false, stop: false,
+      waiting: new Map(), permissions: [], asking: new Map(), questions: [],
+    });
+  }
   talk('opencode-lor-work', 'Nginx 反向代理与 WebSocket', 3 * day, [
     ['帮我看看 nginx 的反向代理配置，WebSocket 一直连不上。',
       '问题在于没有转发 `Upgrade` 和 `Connection` 头。在 `location /ws/` 里加上：\n\n```nginx\nproxy_http_version 1.1;\nproxy_set_header Upgrade $http_upgrade;\nproxy_set_header Connection "upgrade";\nproxy_read_timeout 3600s;\n```\n\n改完后执行 `nginx -s reload`。'],
@@ -410,29 +443,43 @@ function handOver(main: string, to: string, title: string, brief: string): Erran
     const told = `Errand ${errand.id} “${title}” ${c.stop ? `was stopped before ${to} had finished.` : `is done: ${to} has replied.`}\n\n(Sent by Spark for the assistant “${to}”.)`;
     const mark: ErrandMark = { id: errand.id, agent: to, title, state: c.stop ? 'stopped' : 'done' };
     carriedWith.set(told, reply ? { title: `What ${to} replied`, text: reply, errand: mark } : { errand: mark });
-    void mock.SendMessage(main, mainConversation(main).session.id, told, '', '');
+    void mock.SendMessage(main, mainConversation(main).session.id, told, '', '', '');
   })();
   return errand;
 }
 
-async function turn(agent: string, c: Conversation, text: string, model: string, effort = '') {
+async function turn(agent: string, c: Conversation, text: string, model: string, effort = '', mode: 'plan' | 'build' = 'build') {
   const sessionId = c.session.id;
   c.busy = true;
   c.stop = false;
   dropReverted(agent, c);
   const first = c.messages.length === 0;
   const variant = effort || undefined; // OpenCode records the level on both messages
-  const user: Message = { id: id('msg'), sessionId, role: 'user', created: Date.now(), completed: 0, variant, parts: userParts(text) };
+  const user: Message = { id: id('msg'), sessionId, role: 'user', agent: mode, created: Date.now(), completed: 0, variant, parts: userParts(text) };
   c.messages.push(user);
   emit('chat:message', { agent, sessionId, message: user, order: user.parts.map((p) => p.id) });
   emit('chat:status', { agent, sessionId, busy: true });
 
-  const newReply = (): Message => ({ id: id('msg'), sessionId, role: 'assistant', created: Date.now(), completed: 0, model: model || models.default, variant, parts: [] });
+  const newReply = (): Message => ({ id: id('msg'), sessionId, role: 'assistant', agent: mode, created: Date.now(), completed: 0, model: model || models.default, variant, parts: [] });
   let reply = newReply();
   c.messages.push(reply);
   const push = (changed: Part[]) =>
     emit('chat:message', { agent, sessionId, message: { ...reply, parts: changed }, order: reply.parts.map((p) => p.id) });
   push([]);
+  if (mode === 'plan') {
+    const planPath = `/workspace/.opencode/plans/${sessionId}.md`;
+    const planText = `# Implementation Plan\n\n## 1. Context & Scope\nInspect the relevant code paths, contracts, and tests before modifying behavior.\n\n## 2. Proposed Changes\n- Update the mode selector and synchronize session state with OpenCode.\n- Render and edit the generated plan in the side panel.\n\n## 3. Verification\n1. Run unit and type checks.\n2. Verify the end-to-end flow in the desktop window.\n`;
+    writeDemoPlan(sessionId, planPath, planText);
+    reply.parts = [
+      { id: id('prt'), type: 'tool', tool: 'write', status: 'completed', title: 'Write plan', summary: planPath, input: JSON.stringify({ filePath: planPath }) },
+      { id: id('prt'), type: 'text', text: planText },
+    ];
+    reply.completed = Date.now();
+    push(reply.parts);
+    c.busy = false;
+    emit('chat:status', { agent, sessionId, busy: false });
+    return;
+  }
   // OpenCode writes each step of a turn (one call of the model) as a message of its own.
   const nextStep = () => {
     reply.completed = Date.now();
@@ -631,6 +678,45 @@ async function turn(agent: string, c: Conversation, text: string, model: string,
         '其他文件：`output/flow.mmd`、`output/summary.md`、`output/chart.svg`、`output/deck.pptx`、`src/server.go:5`。',
       ].join('\n'));
     }
+  } else if (!lead && /old builds|旧构建|舊構建/i.test(text)) {
+    // An errand that writes what it found, takes a few steps, then asks the member two things at once:
+    // a question and a permission, both answered from the main assistant's conversation.
+    await stream('text', 'I read the release checklist and listed the build folders. build/2026-10 and build/2026-11 are older than the last release; before I touch them, two things need your word.');
+    await tool('read', 'docs/RELEASE.md', '# Release checklist\n');
+    await tool('bash', 'ls build', '2026-10\n2026-11\n2026-12\n');
+    await tool('glob', 'build/**/manifest.json', 'build/2026-12/manifest.json\n');
+    const request: QuestionRequest = {
+      id: id('que'), sessionId,
+      questions: [{
+        text: 'Keep a copy of the old builds before they go?', header: 'Old builds', custom: true,
+        options: [{ label: 'Archive them', description: 'Zip them into archive/ first' }, { label: 'Delete them', description: 'Nothing is kept' }],
+      }],
+    };
+    const permission: Permission = {
+      id: id('per'), sessionId, tool: 'bash', title: 'bash', patterns: ['rm -rf build/2026-10 build/2026-11'], detail: 'rm -rf build/2026-10 build/2026-11',
+      once: ofErrand(agent, sessionId),
+    };
+    const part: Part = { id: id('prt'), type: 'tool', tool: 'question', status: 'running', summary: request.questions[0].text };
+    reply.parts.push(part);
+    push([part]);
+    const answered = new Promise<string[][] | null>((resolve) => {
+      c.questions.push(request);
+      c.asking.set(request.id, resolve);
+      emit('chat:question', { agent, sessionId, question: request });
+    });
+    const allowed = new Promise<boolean>((resolve) => {
+      c.permissions.push(permission);
+      c.waiting.set(permission.id, (answer) => resolve(answer !== 'reject'));
+      emit('chat:permission', { agent, sessionId, permission });
+    });
+    const answers = await answered;
+    c.questions = c.questions.filter((q) => q.id !== request.id);
+    emit('chat:question-resolved', { agent, sessionId, id: request.id });
+    part.status = answers ? 'completed' : 'error';
+    part.output = answers ? `"${request.questions[0].text}"="${answers[0].join(', ')}"` : 'The user dismissed this question';
+    push([part]);
+    const removed = await allowed;
+    if (!c.stop) await stream('text', removed ? `Done: ${answers ? answers[0].join(', ') : 'no answer'}; the old builds are gone.` : 'I left the old builds as they are.');
   } else if (/push|commit|提交|推送/i.test(text)) {
     await stream('reasoning', '推送会改动远端仓库，按策略要先问用户。');
     await tool('bash', 'git status --short', ' M src/server.go\n M src/server_test.go\n');
@@ -1153,6 +1239,35 @@ function putUpdate(patch: Partial<UpdateState>) {
   emit('update:state', update);
 }
 
+/** A card's Test in the stand-in, as the connector's tool answers it. */
+async function testInDemo(id: string, instance: string): Promise<CardTest> {
+  await sleep(900);
+  const row = toolRows.find((c) => c.id === id);
+  if (!row?.test || !mockForms[id]) throw `Spark has no test for ${id}`;
+  if (row.state !== 'ready') throw `${id} is switched off. The member can switch the ${row.title} connector on in Spark, under Connectors`;
+  // The tool reads the saved cards, the switched-off ones left out, as the Portal hands them over.
+  const f = mockForms[id];
+  if (row.test === 'whole') {
+    if (instance) throw `${id} is tested as a whole: it has no cards`;
+    const password = Object.entries(f.own.values).find(([name]) => /password|token|key/.test(name))?.[1];
+    return String(password ?? '').trim() ? { ok: true } : { ok: false, message: `${row.title} needs its credentials.`, hint: 'Set them above and save.' };
+  }
+  if (id === 'aws') {
+    // As aws-auth: it signs in to the account, and AWS says which role that is.
+    const account = (f.own.rows.aws_accounts ?? []).find((c) => c.values.enabled !== false && String(c.values.name ?? '').trim() === instance.trim());
+    if (!account) return { ok: false, message: `No AWS account is named ${instance}.`, hint: 'Run aws-auth account list --json.' };
+    if (!/^\d{12}$/.test(String(account.values.account_id ?? ''))) return { ok: false, message: 'The sign-in page offered no role for this account.', hint: 'Check the account id and the role on this card.' };
+    return { ok: true, who: `arn:aws:sts::${account.values.account_id}:assumed-role/${account.values.role || 'ADFS-ReadOnly'}/demo.member` };
+  }
+  const card = ((f.mode === 'system' ? f.group : f.own).rows[id] ?? [])
+    .find((c) => c.values.enabled !== false && String(c.values.url ?? '').trim() && String(c.values.name ?? '').trim() === instance.trim());
+  if (!card) return { ok: false, message: `No ${id} instance is named ${instance}.`, hint: `Run ${id} auth list --json to see the instances.` };
+  if (/fail/i.test(String(card.values.url)) || !String(card.values.token ?? '').trim()) {
+    return { ok: false, message: `${row.title} answered 401 Unauthorized: the credentials were refused.`, hint: 'Check the API token and the email on this card.' };
+  }
+  return { ok: true, who: 'Demo Member' };
+}
+
 const mock: Api = {
   async Environment() {
     const boot = query.get('boot');
@@ -1282,31 +1397,12 @@ const mock: Api = {
     emit('connectors:proposals', proposals);
   },
   async TestConnectorCard(id, instance) {
-    await sleep(900);
+    // A test that failed has a log, which Copy details copies (diagnostics.ts).
     const row = toolRows.find((c) => c.id === id);
-    if (!row?.test || !mockForms[id]) throw `Spark has no test for ${id}`;
-    if (row.state !== 'ready') throw `${id} is switched off. The member can switch the ${row.title} connector on in Spark, under Connectors`;
-    // The tool reads the saved cards, the switched-off ones left out, as the Portal hands them over.
-    const f = mockForms[id];
-    if (row.test === 'whole') {
-      if (instance) throw `${id} is tested as a whole: it has no cards`;
-      const password = Object.entries(f.own.values).find(([name]) => /password|token|key/.test(name))?.[1];
-      return String(password ?? '').trim() ? { ok: true } : { ok: false, message: `${row.title} needs its credentials.`, hint: 'Set them above and save.' };
-    }
-    if (id === 'aws') {
-      // As aws-auth: it signs in to the account, and AWS says which role that is.
-      const account = (f.own.rows.aws_accounts ?? []).find((c) => c.values.enabled !== false && String(c.values.name ?? '').trim() === instance.trim());
-      if (!account) return { ok: false, message: `No AWS account is named ${instance}.`, hint: 'Run aws-auth account list --json.' };
-      if (!/^\d{12}$/.test(String(account.values.account_id ?? ''))) return { ok: false, message: 'The sign-in page offered no role for this account.', hint: 'Check the account id and the role on this card.' };
-      return { ok: true, who: `arn:aws:sts::${account.values.account_id}:assumed-role/${account.values.role || 'ADFS-ReadOnly'}/demo.member` };
-    }
-    const card = ((f.mode === 'system' ? f.group : f.own).rows[id] ?? [])
-      .find((c) => c.values.enabled !== false && String(c.values.url ?? '').trim() && String(c.values.name ?? '').trim() === instance.trim());
-    if (!card) return { ok: false, message: `No ${id} instance is named ${instance}.`, hint: `Run ${id} auth list --json to see the instances.` };
-    if (/fail/i.test(String(card.values.url)) || !String(card.values.token ?? '').trim()) {
-      return { ok: false, message: `${row.title} answered 401 Unauthorized: the credentials were refused.`, hint: 'Check the API token and the email on this card.' };
-    }
-    return { ok: true, who: 'Demo Member' };
+    const tool = id === 'aws' ? 'aws-auth' : row?.tools[0]?.name ?? id;
+    const args = row?.test === 'whole' ? ['--json', 'auth', 'test']
+      : id === 'aws' ? ['login', `--account=${instance}`, '--json'] : [`--instance=${instance}`, '--json', 'auth', 'test'];
+    return withLog(id, row?.title ?? id, tool, args, await testInDemo(id, instance));
   },
   async SaveSettings(s) {
     if (s.lorPath && !/(\.exe|\/lor)$/i.test(s.lorPath)) throw `${s.lorPath} is not a file`;
@@ -1627,18 +1723,29 @@ const mock: Api = {
     if (agents.find((a) => a.name === agent)?.state === 'ready') notHere.delete(sessionId);
     return { ...transcript(agent, c), live: agents.find((a) => a.name === agent)?.state === 'ready' };
   },
-  async SendMessage(agent, sessionId, text, model, effort) {
+  async SendMessage(agent, sessionId, text, model, effort, level = '') {
     if (agents.find((a) => a.name === agent)?.state !== 'ready') throw 'the assistant is not connected';
     const c = find(agent, sessionId);
+    if (level && c.session.level !== level) {
+      c.session = { ...c.session, level };
+      emit('chat:session', { agent, session: c.session, removed: false });
+    }
+    const mode = (c.session.level ?? 'auto') === 'plan' ? 'plan' : 'build';
     if (c.busy) {
       // As OpenCode does: the message is kept at once and joins the running turn.
-      const user: Message = { id: id('msg'), sessionId, role: 'user', created: Date.now(), completed: 0, variant: effort || undefined, parts: userParts(text) };
+      const user: Message = { id: id('msg'), sessionId, role: 'user', agent: mode, created: Date.now(), completed: 0, variant: effort || undefined, parts: userParts(text) };
       c.messages.push(user);
       emit('chat:message', { agent, sessionId, message: user, order: user.parts.map((p) => p.id) });
       c.steer = [...(c.steer ?? []), text];
       return;
     }
-    void turn(agent, c, text, model, effort);
+    void turn(agent, c, text, model, effort, mode);
+  },
+  async SetLevel(agent, sessionId, level) {
+    if (!['plan', 'ask', 'edits', 'auto', 'bypass'].includes(level)) throw `unknown permission level "${level}"`;
+    const c = find(agent, sessionId);
+    c.session = { ...c.session, level };
+    emit('chat:session', { agent, session: c.session, removed: false });
   },
   async Abort(agent, sessionId) {
     const c = find(agent, sessionId);
@@ -1834,6 +1941,9 @@ const mock: Api = {
   async PreviewStamp(_agent, path) {
     return demoStamp(path);
   },
+  async SavePlan(_agent, sessionId, path, content) {
+    return writeDemoPlan(sessionId, path, content);
+  },
   async OpenFile(_agent, path) {
     if (/\.(bat|exe|ps1|sh)$/i.test(path)) throw `${path.split('/').pop()} is not opened from Spark: show it in its folder and open it from there if you trust it`;
     console.info(`[mock] opened ${path} in its app`);
@@ -1876,6 +1986,7 @@ const mock: Api = {
     return demoFolder(path);
   },
   ...demoTerminals(emit),
+  ...demoDiagnostics(),
   async OpenExternal(url) { window.open(url, '_blank', 'noreferrer'); },
   // A window of one conversation is a browser tab here, with a demo of its
   // own: it finds the conversation by its title.
@@ -1914,7 +2025,7 @@ const mock: Api = {
       emit('chat:session', { agent, session: find(agent, session.id).session, removed: false });
       return session.id;
     },
-    send: (agent, session, text, model, effort) => mock.SendMessage(agent, session, text, model, effort),
+    send: (agent, session, text, model, effort) => mock.SendMessage(agent, session, text, model, effort, ''),
     busy: (agent, session) => find(agent, session).busy,
     has: (agent, session) => conversations(agent).has(session),
     seeded: (agent, title) => [...conversations(agent).values()].find((c) => c.session.title === title)?.session.id,

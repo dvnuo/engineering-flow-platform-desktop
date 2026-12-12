@@ -42,7 +42,40 @@ func Folder(dir, source string) (string, error) {
 	if real, err := filepath.EvalSymlinks(dir); err == nil && within(source, real) {
 		return "", fmt.Errorf("%s holds the project folder, so it cannot be copied into it", base)
 	}
-	if err := walk(source, func(string, fs.DirEntry) error { return nil }); err != nil {
+	return copyFolder(byPath(dir), base,
+		func(visit func(string, fs.DirEntry) error) error { return walk(source, visit) },
+		func(rel string) (*os.File, error) { return os.Open(filepath.Join(source, rel)) })
+}
+
+// A place is the folder a copy goes into: by its path, as what the member
+// attaches goes, or below a root that a project folder was opened as, as what
+// a model has copied goes (across.go). A name is a path below the folder.
+type place interface {
+	Mkdir(name string, perm fs.FileMode) error
+	OpenFile(name string, flag int, perm fs.FileMode) (*os.File, error)
+	Remove(name string) error
+	RemoveAll(name string) error
+}
+
+type byPath string
+
+func (p byPath) Mkdir(name string, perm fs.FileMode) error {
+	return os.Mkdir(filepath.Join(string(p), name), perm)
+}
+
+func (p byPath) OpenFile(name string, flag int, perm fs.FileMode) (*os.File, error) {
+	return os.OpenFile(filepath.Join(string(p), name), flag, perm)
+}
+
+func (p byPath) Remove(name string) error    { return os.Remove(filepath.Join(string(p), name)) }
+func (p byPath) RemoveAll(name string) error { return os.RemoveAll(filepath.Join(string(p), name)) }
+
+// copyFolder copies a folder into a place under a name like base that is not
+// taken yet. walk visits what the folder holds and open opens a file of it,
+// each by its path below the folder. Nothing is copied when the folder is
+// over the limits.
+func copyFolder(to place, base string, walk func(visit func(rel string, d fs.DirEntry) error) error, open func(rel string) (*os.File, error)) (string, error) {
+	if err := walk(func(string, fs.DirEntry) error { return nil }); err != nil {
 		return "", fmt.Errorf("%s: %w", base, err)
 	}
 	name := ""
@@ -51,7 +84,7 @@ func Folder(dir, source string) (string, error) {
 		if n > 1 {
 			try = fmt.Sprintf("%s-%d", base, n)
 		}
-		err := os.Mkdir(filepath.Join(dir, try), 0o755)
+		err := to.Mkdir(try, 0o755)
 		if errors.Is(err, os.ErrExist) {
 			continue
 		}
@@ -63,15 +96,19 @@ func Folder(dir, source string) (string, error) {
 	if name == "" {
 		return "", fmt.Errorf("too many folders named %s", base)
 	}
-	target := filepath.Join(dir, name)
-	err := walk(source, func(rel string, d fs.DirEntry) error {
+	err := walk(func(rel string, d fs.DirEntry) error {
 		if d.IsDir() {
-			return os.Mkdir(filepath.Join(target, rel), 0o755)
+			return to.Mkdir(filepath.Join(name, rel), 0o755)
 		}
-		return copyFile(filepath.Join(source, rel), filepath.Join(target, rel))
+		in, err := open(rel)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		return copyFile(in, to, filepath.Join(name, rel))
 	})
 	if err != nil {
-		_ = os.RemoveAll(target)
+		_ = to.RemoveAll(name)
 		return "", fmt.Errorf("%s: %w", base, err)
 	}
 	return name, nil
@@ -81,7 +118,7 @@ func Folder(dir, source string) (string, error) {
 // and a folder before what it holds. It stops with an error once the folder
 // is over the limits.
 func walk(source string, visit func(rel string, d fs.DirEntry) error) error {
-	items, size := 0, int64(0)
+	var t taken
 	return filepath.WalkDir(source, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -89,24 +126,13 @@ func walk(source string, visit func(rel string, d fs.DirEntry) error) error {
 		if path == source {
 			return nil
 		}
-		// A link, a junction or a device is not followed, nor copied.
-		if leftOut[d.Name()] || (d.Type() != 0 && d.Type() != fs.ModeDir) {
+		if take, err := t.takes(d); err != nil {
+			return err
+		} else if !take {
 			if d.IsDir() {
 				return fs.SkipDir
 			}
 			return nil
-		}
-		if items++; items > maxFolderItems {
-			return fmt.Errorf("it holds more than %d files and folders, not counting .git and node_modules; choose a smaller folder", maxFolderItems)
-		}
-		if !d.IsDir() {
-			info, err := d.Info()
-			if err != nil {
-				return err
-			}
-			if size += info.Size(); size > maxFolderBytes {
-				return fmt.Errorf("it is larger than %d MB, not counting .git and node_modules; choose a smaller folder", maxFolderBytes>>20)
-			}
 		}
 		rel, err := filepath.Rel(source, path)
 		if err != nil {
@@ -116,14 +142,37 @@ func walk(source string, visit func(rel string, d fs.DirEntry) error) error {
 	})
 }
 
-// copyFile copies a file to a new path.
-func copyFile(from, to string) error {
-	in, err := os.Open(from)
-	if err != nil {
-		return err
+// taken counts what a folder copy has taken so far.
+type taken struct {
+	items int
+	size  int64
+}
+
+// takes says whether a folder copy takes what a folder holds there, and
+// counts it. It is an error once the folder is over the limits.
+func (t *taken) takes(d fs.DirEntry) (bool, error) {
+	// A link, a junction or a device is not followed, nor copied.
+	if leftOut[d.Name()] || (d.Type() != 0 && d.Type() != fs.ModeDir) {
+		return false, nil
 	}
-	defer in.Close()
-	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if t.items++; t.items > maxFolderItems {
+		return false, fmt.Errorf("it holds more than %d files and folders, not counting .git and node_modules; choose a smaller folder", maxFolderItems)
+	}
+	if !d.IsDir() {
+		info, err := d.Info()
+		if err != nil {
+			return false, err
+		}
+		if t.size += info.Size(); t.size > maxFolderBytes {
+			return false, fmt.Errorf("it is larger than %d MB, not counting .git and node_modules; choose a smaller folder", maxFolderBytes>>20)
+		}
+	}
+	return true, nil
+}
+
+// copyFile copies an open file to a new name in a place.
+func copyFile(in *os.File, to place, name string) error {
+	out, err := to.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err
 	}
@@ -178,6 +227,12 @@ func Write(dir, base string, content io.Reader) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
+	return write(byPath(dir), base, content)
+}
+
+// write writes content into a place as base, or under a numbered name when
+// base is taken.
+func write(to place, base string, content io.Reader) (string, error) {
 	ext := filepath.Ext(base)
 	stem := strings.TrimSuffix(base, ext)
 	for n := 1; n < 1000; n++ {
@@ -185,7 +240,7 @@ func Write(dir, base string, content io.Reader) (string, error) {
 		if n > 1 {
 			name = fmt.Sprintf("%s-%d%s", stem, n, ext)
 		}
-		out, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		out, err := to.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if errors.Is(err, os.ErrExist) {
 			continue
 		}
@@ -197,7 +252,7 @@ func Write(dir, base string, content io.Reader) (string, error) {
 			err = closeErr
 		}
 		if err != nil {
-			_ = os.Remove(filepath.Join(dir, name))
+			_ = to.Remove(name)
 			return "", err
 		}
 		return name, nil
@@ -209,6 +264,26 @@ func Write(dir, base string, content io.Reader) (string, error) {
 func within(root, path string) bool {
 	rel, err := filepath.Rel(root, path)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+// ErrLinked is RealFolder's refusal.
+var ErrLinked = errors.New("is a link or a junction, or not a folder, and Spark does not write through it")
+
+// RealFolder checks a folder of a project that Spark writes into (uploads,
+// .spark) by what it is itself, not where it leads (Lstat): a folder, or
+// nothing yet. A link, a junction or anything else that the sandbox could
+// have put there is refused with ErrLinked; the error names no path.
+func RealFolder(path string) error {
+	info, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return errors.New("could not be read")
+	case info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 || !info.IsDir():
+		return ErrLinked
+	}
+	return nil
 }
 
 // MakeDir makes dir, a folder in project, with no link or junction on the

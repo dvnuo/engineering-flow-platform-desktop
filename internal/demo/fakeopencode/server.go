@@ -46,7 +46,11 @@ type Server struct {
 	// NoRules stands for an OpenCode that refuses a session's own permission
 	// rules when one is created with them.
 	NoRules bool
+	// BaseAsks are shell commands the agents' own rules ask for, as a
+	// company's configuration has them (levels.go).
+	BaseAsks []string
 
+	judged   []string // what the judge was given to read
 	mu       sync.Mutex
 	sessions map[string]*fsession
 	subs     map[chan []byte]bool
@@ -105,6 +109,10 @@ func New() *Server {
 	mux.HandleFunc("POST /session/{id}/abort", s.abort)
 	mux.HandleFunc("POST /session/{id}/permissions/{pid}", s.replyPermission)
 	mux.HandleFunc("GET /permission", s.pendingPermissions)
+	mux.HandleFunc("POST /permission/{pid}/reply", s.replyPermissionV2)
+	mux.HandleFunc("POST /session/{id}/message", s.message)
+	mux.HandleFunc("GET /agent", s.agents)
+	mux.HandleFunc("GET /fake/judged", s.judgedInputs)
 	mux.HandleFunc("GET /question", s.pendingQuestions)
 	mux.HandleFunc("POST /question/{qid}/reply", s.replyQuestion)
 	mux.HandleFunc("POST /question/{qid}/reject", s.replyQuestion)
@@ -553,6 +561,10 @@ func (s *Server) patchSession(w http.ResponseWriter, r *http.Request) {
 		s.publish("session.updated", obj{"info": sess.Info})
 		s.save()
 	}
+	if meta, ok := body["metadata"].(map[string]any); ok {
+		sess.Info["metadata"] = meta
+		s.save()
+	}
 	// More rules of its own, after those it has, as OpenCode takes them:
 	// none is taken away, and an empty list changes nothing.
 	if rules, _ := body["permission"].([]any); len(rules) > 0 && !s.NoRules {
@@ -744,6 +756,9 @@ func (s *Server) prompt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	model, _ := body["model"].(obj)
+	if agent, _ := body["agent"].(string); agent != "" {
+		model = withAgent(model, agent)
+	}
 	variant, _ := body["variant"].(string)
 	go s.turn(r.PathValue("id"), parts, text, model, variant)
 	w.WriteHeader(204)
@@ -783,6 +798,9 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 	}
 	if text = strings.TrimSpace(text); text == "" {
 		text = "/" + name + " " + args
+	}
+	if agent, _ := body["agent"].(string); agent != "" {
+		model = withAgent(model, agent)
 	}
 	s.turn(r.PathValue("id"), []obj{{"type": "text", "text": text}}, "/"+name+" "+args, model, variant)
 	writeJSON(w, 200, obj{})

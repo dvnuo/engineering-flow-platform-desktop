@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTheFilesOfAProjectArePreviewedByKind(t *testing.T) {
@@ -124,6 +125,61 @@ func TestLongTextIsCutAtAWholeCharacter(t *testing.T) {
 	text, more, err := readText(file, 7) // two characters and a third of one
 	if err != nil || !more || text != "中中" {
 		t.Errorf("%q %v %v", text, more, err)
+	}
+}
+
+func TestSavePlanWritesIntoOpenCodePlansFolder(t *testing.T) {
+	app, project := attachApp(t)
+	p, err := app.SavePlan("demo", "ses_123", "", "# Plan\n\n1. Step one\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Path != "/workspace/.opencode/plans/ses_123.md" || p.Kind != "markdown" || p.Text != "# Plan\n\n1. Step one\n" {
+		t.Fatalf("saved plan preview = %+v", p)
+	}
+	// Git ignores the plans folder alone: the rest of .opencode may be the member's.
+	if data, err := os.ReadFile(filepath.Join(project, ".opencode", "plans", ".gitignore")); err != nil || string(data) != "*\n" {
+		t.Fatalf(".opencode/plans/.gitignore = %q, %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(project, ".opencode", ".gitignore")); err == nil {
+		t.Error("a .gitignore was written for the whole .opencode folder")
+	}
+	// Paths from OpenCode's data directory or relative .opencode/plans map to the shared folder.
+	p2, err := app.SavePlan("demo", "ses_123", "/home/agent/.local/share/opencode/plans/1700-feature.md", "# Updated\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p2.Path != "/workspace/.opencode/plans/1700-feature.md" || p2.Text != "# Updated\n" {
+		t.Fatalf("mapped plan preview = %+v", p2)
+	}
+
+	// Old plans: Spark's own go, OpenCode's (the member's) stay.
+	plans := filepath.Join(project, ".opencode", "plans")
+	old := time.Now().Add(-8 * 24 * time.Hour)
+	for _, name := range []string{"ses_old.md", "1600-old-feature.md"} {
+		if err := os.WriteFile(filepath.Join(plans, name), []byte("# Old\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Chtimes(filepath.Join(plans, name), old, old)
+	}
+	if _, err := app.SavePlan("demo", "ses_456", "", "# Another\n"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(plans, "ses_old.md")); err == nil {
+		t.Error("Spark's week-old plan file was kept")
+	}
+	if _, err := os.Stat(filepath.Join(plans, "1600-old-feature.md")); err != nil {
+		t.Errorf("OpenCode's plan was removed: %v", err)
+	}
+	// A conversation removed takes its plan files along, its turns' too.
+	for _, name := range []string{"ses_789.md", "ses_789-msg_1.md", "ses_7890.md"} {
+		_ = os.WriteFile(filepath.Join(plans, name), []byte("# P\n"), 0o644)
+	}
+	app.removeSessionPlan("demo", "ses_789")
+	for name, kept := range map[string]bool{"ses_789.md": false, "ses_789-msg_1.md": false, "ses_7890.md": true} {
+		if _, err := os.Stat(filepath.Join(plans, name)); (err == nil) != kept {
+			t.Errorf("%s kept = %v", name, err == nil)
+		}
 	}
 }
 

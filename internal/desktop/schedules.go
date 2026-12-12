@@ -14,6 +14,7 @@ import (
 
 	"engineering-flow-platform-spark/internal/chat"
 	"engineering-flow-platform-spark/internal/computer"
+	"engineering-flow-platform-spark/internal/opencode"
 	"engineering-flow-platform-spark/internal/platform"
 	"engineering-flow-platform-spark/internal/schedule"
 	"engineering-flow-platform-spark/internal/store"
@@ -90,6 +91,7 @@ func newScheduleID() string {
 func (a *App) ListSchedules() ScheduleList {
 	st := a.data()
 	a.closeLeftRuns(st)
+	endPastOnce(st, time.Now())
 	now := time.Now()
 	out := ScheduleList{Schedules: []ScheduleView{}, Background: platform.IsWindows(platform.Name()), Wake: canWake()}
 	for _, s := range st.Schedules() {
@@ -113,6 +115,8 @@ func (a *App) SaveSchedule(s schedule.Schedule) (ScheduleView, error) {
 	// What the member saves is theirs: one the assistant proposed is confirmed
 	// by it. Where it was proposed from is not the form's to change.
 	s.Proposed, s.Origin, s.Chat, s.Replaces = false, "", false, ""
+	// Whether it ended is Spark's to say, and over once it is switched on.
+	s.Unend()
 	s, err := schedule.Clean(s)
 	if err != nil {
 		return ScheduleView{}, err
@@ -171,6 +175,9 @@ func (a *App) SaveSchedule(s schedule.Schedule) (ScheduleView, error) {
 		var refused error
 		saved, ok, err := st.UpdateSchedule(s.ID, func(old *schedule.Schedule) bool {
 			s.Created, s.Runs, s.Last, s.Origin, s.Chat = old.Created, old.Runs, old.Last, old.Origin, old.Chat
+			if !s.On {
+				s.Ended, s.EndedWhy = old.Ended, old.EndedWhy
+			}
 			if old.Proposed {
 				replaces = old.Replaces // confirmed now: the one it takes the place of goes
 			}
@@ -255,6 +262,7 @@ func (a *App) RunScheduleNow(id string) error {
 		}
 		if s.Rule.Kind == schedule.Watch {
 			s.On = true
+			s.Unend()
 		}
 		s.Add(run)
 		a.markLive(run.ID)
@@ -342,9 +350,29 @@ func (a *App) closeLeftRuns(st *store.Store) {
 				}
 			}
 			if changed && s.Rule.Kind == schedule.Watch {
-				s.On = false // started again by hand: what it watched may be over by now
+				// Paused, not ended: what it watched may be over by now, or
+				// not; the member starts it again by hand.
+				s.On = false
 			}
 			return changed
+		})
+	}
+}
+
+// endPastOnce marks as ended a schedule for once that is off, ran, and whose
+// time has passed: one saved before Spark said why a schedule is off, which
+// would read as paused with nothing to resume. It ended with its latest run.
+func endPastOnce(st *store.Store, now time.Time) {
+	for _, s := range st.Schedules() {
+		if s.Rule.Kind != schedule.Once || s.On || s.Proposed || s.EndedWhy != "" || len(s.Runs) == 0 || !schedule.Next(s.Rule, now).IsZero() {
+			continue
+		}
+		_, _, _ = st.UpdateSchedule(s.ID, func(s *schedule.Schedule) bool {
+			if s.On || s.Proposed || s.EndedWhy != "" || len(s.Runs) == 0 {
+				return false
+			}
+			s.End(schedule.EndedOnce, s.Runs[0].Started)
+			return true
 		})
 	}
 }
@@ -352,6 +380,9 @@ func (a *App) closeLeftRuns(st *store.Store) {
 // watchSchedules starts what is due, every half minute while Spark runs.
 func (a *App) watchSchedules(ctx context.Context) {
 	a.closeLeftRuns(a.data())
+	if a.sweepEnded(time.Now()) {
+		a.emitSchedules()
+	}
 	a.planWake(a.ListSchedules().Schedules)
 	tick := time.NewTicker(scheduleEvery)
 	defer tick.Stop()
@@ -372,7 +403,7 @@ func (a *App) checkSchedules(now time.Time) {
 	st := a.data()
 	a.closeLeftRuns(st)
 	var presence *schedule.Presence
-	changed := false
+	changed := a.sweepEnded(now)
 	for _, s := range st.Schedules() {
 		if _, _, due := schedule.Due(s, now); !due {
 			continue
@@ -425,7 +456,7 @@ func (a *App) checkSchedules(now time.Time) {
 			}
 			s.Add(run)
 			if s.Rule.Kind == schedule.Once {
-				s.On = false // its one time was dealt with: nothing is to come
+				s.End(schedule.EndedOnce, now) // its one time was dealt with: nothing is to come
 			}
 			return true
 		})
@@ -446,6 +477,27 @@ func (a *App) checkSchedules(now time.Time) {
 		// The wake timer follows the clock too: a once schedule's time passes.
 		a.planWake(a.ListSchedules().Schedules)
 	}
+}
+
+// endedKeep is how long a schedule set up from the chat is kept after it
+// ended; then Spark removes it.
+const endedKeep = 7 * 24 * time.Hour
+
+// sweepEvery is how often the scheduler looks for ended schedules to remove.
+const sweepEvery = time.Hour
+
+// sweepEnded removes the schedules the assistant set up from the chat that
+// ended more than endedKeep ago, at most once each sweepEvery; it says
+// whether it removed any. What the member made, and what is paused, stays.
+func (a *App) sweepEnded(now time.Time) bool {
+	if last := a.swept.Load(); last != 0 && now.Sub(time.Unix(0, last)) < sweepEvery {
+		return false
+	}
+	a.swept.Store(now.UnixNano())
+	gone, _ := a.data().RemoveSchedules(func(s schedule.Schedule) bool {
+		return s.Chat && !s.On && !s.Proposed && s.EndedWhy != "" && !s.Ended.IsZero() && now.Sub(s.Ended) > endedKeep && !s.Busy()
+	})
+	return gone > 0
 }
 
 // scheduleRun is one run as it goes.
@@ -751,14 +803,16 @@ func (r *scheduleRun) again(h *chat.Hub, session string) error {
 
 // send uses the schedule's model and thinking level, or with none picked,
 // the assistant's as they are now. The message begins a turn of its own, at
-// the run's word, or is not sent (chat.ErrInTurn).
+// the run's word, or is not sent (chat.ErrInTurn). It is marked as the run's
+// (opencode.ScheduleMark), which the conversation draws as an event; the
+// model reads the text alone.
 func (r *scheduleRun) send(h *chat.Hub, session, text string) error {
 	model, effort := r.s.Model, r.s.Effort
 	if model == "" {
 		agent, _ := r.st.Agent(r.s.Agent)
 		model, effort = r.a.modelFor(agent), agent.Effort
 	}
-	return h.SendFor(r.word(), true, session, text, model, effort)
+	return h.SendRun(r.word(), true, session, text, model, effort, opencode.ScheduleMark{ID: r.s.ID, Run: r.id, Name: r.s.Name})
 }
 
 // wait waits for a watch's next check. It says false when the watch ended
@@ -1084,14 +1138,24 @@ func (r *scheduleRun) change(change func(*schedule.Run)) {
 }
 
 // end records how the run ended. A watch switches off with it: it has
-// nothing more to watch, or the member has to look at why not.
+// nothing more to watch, or the member has to look at why not. It has ended
+// when its check said it is over or its hours ran out; otherwise (a failure,
+// a turn past the limit, Spark closing, the member switching it off) it is
+// paused.
 func (r *scheduleRun) end(outcome, why, problem string) {
+	now := time.Now()
 	_, _, _ = r.st.UpdateSchedule(r.s.ID, func(s *schedule.Schedule) bool {
 		if s.Rule.Kind == schedule.Watch {
 			s.On = false
+			switch {
+			case outcome == schedule.Done:
+				s.End(schedule.EndedDone, now)
+			case why == schedule.WhyGaveUp:
+				s.End(schedule.EndedLimit, now)
+			}
 		}
 		return s.Change(r.id, func(run *schedule.Run) {
-			run.Outcome, run.Why, run.Error, run.Ended, run.NextCheck = outcome, why, problem, time.Now(), time.Time{}
+			run.Outcome, run.Why, run.Error, run.Ended, run.NextCheck = outcome, why, problem, now, time.Time{}
 		})
 	})
 	r.a.emitSchedules()

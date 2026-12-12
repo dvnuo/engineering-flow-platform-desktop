@@ -81,6 +81,10 @@ type Agent struct {
 	// MainRuled is the conversation Spark gave the main assistant's rules,
 	// from which they are taken again when it is that no longer.
 	MainRuled string `json:"mainRuled,omitempty"`
+	// Stopped says the member stopped its sandbox with Spark's Stop, and
+	// nothing has started it since. An errand left under way does not start
+	// it again when Spark starts.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 // Store reads and writes JSON files under one folder.
@@ -314,6 +318,25 @@ func (s *Store) UpdateSchedule(id string, change func(*schedule.Schedule) bool) 
 		}
 	}
 	return schedule.Schedule{}, false, nil
+}
+
+// RemoveSchedules removes the schedules drop picks, in one step, and says
+// how many went.
+func (s *Store) RemoveSchedules(drop func(schedule.Schedule) bool) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := s.schedulesLocked()
+	kept := list[:0]
+	for _, one := range list {
+		if !drop(one) {
+			kept = append(kept, one)
+		}
+	}
+	gone := len(list) - len(kept)
+	if gone == 0 {
+		return 0, nil
+	}
+	return gone, s.write("schedules.json", kept)
 }
 
 // RemoveSchedule forgets a scheduled conversation; the conversations of its

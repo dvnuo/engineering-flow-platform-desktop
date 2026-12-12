@@ -155,6 +155,9 @@ func Main(name string, args []string, stdout, stderr io.Writer) int {
 	if name == "mobile-auto" && has("record", "serve") {
 		return recordServe(args, stdout, stderr)
 	}
+	if name == "mobile-auto" && os.Getenv(MobileFailEnv) != "" {
+		return mobileFail(args, fail)
+	}
 	switch {
 	case has("auth", "test") && (name == "inspect-image" || name == "heet" || name == "mobile-auto"):
 		return signInTest(name, say, fail)
@@ -220,6 +223,21 @@ func Main(name string, args []string, stdout, stderr io.Writer) int {
 		return say(obj{"job": "demo/main", "last_build": obj{"number": 412, "result": "SUCCESS", "duration_seconds": 318}})
 	}
 	return say(obj{"tool": name, "arguments": args, "note": "A made-up answer of the demo mode."})
+}
+
+// MobileFailEnv, set, makes every command of the stand-in mobile-auto fail
+// as one does when BrowserStack starts no session, and write its own log
+// into the folder ToolLogVar names. Beside it goes a log named for another
+// tool under the same process id. The tests set it; the demo never does.
+const MobileFailEnv = "SPARK_DEMO_MOBILE_FAIL"
+
+// mobileFail is a mobile-auto command that failed.
+func mobileFail(args []string, fail func(code, message string) int) int {
+	dir := os.Getenv(ToolLogVar)
+	toolLog(dir, "mobile-auto", args, os.Getpid(), "mobile-auto log, format 1\nmobile-auto "+strings.Join(args, " ")+
+		"\n[demo] POST https://api-cloud.browserstack.com/app-automate/sessions\n[demo] BrowserStack answered 504 after 30 s\n")
+	toolLog(dir, "browser", []string{"open"}, os.Getpid(), "browser log, format 1\nanother tool's log\n")
+	return fail("session_failed", "BrowserStack started no session.")
 }
 
 // signInTest is `auth test` of a tool with one sign-in: it has the settings

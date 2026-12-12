@@ -1,15 +1,17 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent } from 'react';
 import { api, type AgentView, type Attachment, type Command, type Errand, type Message, type Part, type Permission, type QuestionRequest, type Session } from '../../api';
 import {
   abort, againOf, agentOf, asSent, asTyped, asWritten, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, loadTranscript, mainShown,
   openDialog, openErrand, openWindow, redoChat, rejectQuestion,
-  replyPermission, replyQuestion, resend, resendFrom, sessionTitle, shownMessages, shownOf, splitAttachments, togglePanel, useStore, useT, type Chat,
+  replyPermission, replyQuestion, resend, resendFrom, sessionTitle, showPreview, shownMessages, shownOf, splitAttachments, togglePanel, useStore, useT, viewAlongside,
+  type Chat,
   type Pending,
 } from '../../store';
 import {
-  IconAlert, IconArrowDown, IconCheck, IconChevron, IconCopy, IconEdit, IconFiles, IconFolder, IconFork, IconHelp, IconPlus, IconRefresh, IconShare,
+  IconAlert, IconArrowDown, IconCheck, IconChevron, IconCopy, IconEdit, IconEye, IconFiles, IconFolder, IconFork, IconHelp, IconPlus, IconRefresh, IconShare,
   IconShield, IconGlobe, IconGrid, IconPhone, IconSparkles, IconTerminal, IconWindow,
 } from '../../icons';
+import { planArtifactOfTurn } from '../../chatMode';
 import { Mark, type MarkState } from '../../brand';
 import { isMac } from '../../platform';
 import { useChatLook } from '../../chatlook';
@@ -28,10 +30,12 @@ import { previewClick } from '../panel/Preview';
 import { stateLabel } from '../agents/Sidebar';
 import { shownName, whoIs } from '../../names';
 import { DiffView, Markdown, Reasoning, TodoCard, ToolRow, useToolLabel, WorkGroup } from './Tools';
-import { ProposalCard, ScheduleNote, useProposals } from '../schedules/Proposal';
+import { ProposalCard, ScheduleEndedRow, ScheduleNote, useProposals } from '../schedules/Proposal';
+import { endNotes, planTurns, withoutMarker, type RunEvent } from '../../scheduleNotes';
 import { ConnectorNote, ConnectorProposalCard, useConnectorProposals } from '../connectors/Proposal';
 import { errandEvent, errandRuns } from '../../errandEvents';
-import { ErrandEventRow, ErrandEventsHead } from './ErrandEvent';
+import { errandDoing } from '../../errandDoing';
+import { ErrandEventRow, ErrandEventsHead, ScheduleFold, ScheduleRunRow } from './ErrandEvent';
 
 export function ChatView() {
   const t = useT();
@@ -292,6 +296,8 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   // What the agent waits for is brought into view, from where the view is
   // going: the message held at the top, while one is.
   const proposals = useProposals(agent.name, useStore((s) => s.session));
+  // Not known in a conversation's own window, which does not load them: it shows no notes, and folds no latest run.
+  const schedules = useStore((s) => s.schedules.data?.schedules);
   const changes = useConnectorProposals(agent.name, useStore((s) => s.session));
   useEffect(() => {
     if (!chat.busy) for (const c of changes) if (c.state === 'proposed') cardsShown.add(c.id);
@@ -431,6 +437,31 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   const turns = turnsOf(shown);
   // What came of errands, sent by Spark, is drawn as events, those that come one after another under one heading.
   const runs = errandRuns(turns.map((turn) => ({ event: !!errandEvent(turn.user), replies: turn.replies.length })));
+  const latestTurn = turns[turns.length - 1];
+  const latestPlan = latestTurn ? planArtifactOfTurn(latestTurn.user, latestTurn.replies, session, chat.questions) : null;
+  // A plan that comes while the conversation is open opens beside it; one it
+  // had when it was opened does not. Until its messages are read, which plan
+  // it had is not known (null).
+  const openedPlanKey = useRef<string | null>(chat.loaded ? latestPlan?.key ?? '' : null);
+  useEffect(() => {
+    if (!chat.loaded) return;
+    if (openedPlanKey.current === null) {
+      openedPlanKey.current = latestPlan?.key ?? '';
+      return;
+    }
+    if (!latestPlan || latestPlan.key === openedPlanKey.current) return;
+    openedPlanKey.current = latestPlan.key;
+    void showPreview({
+      kind: 'plan',
+      agent: agent.name,
+      sessionId: session,
+      path: latestPlan.path,
+      fallbackText: latestPlan.fallbackText,
+    });
+  }, [agent.name, session, latestPlan?.key, chat.loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A schedule proposed here that ended is a row at the time it ended, among the turns; a scheduled run's message is
+  // an event, and a watch's checks that found it still waiting fold into one row.
+  const plan = planTurns(turns, chat.loaded ? proposals : [], schedules?.filter((s) => s.agent === agent.name));
   const editable = agent.sandbox !== 'missing';
   // A copy from a reply holds its turn and ends before what came next: the
   // next message, shown or undone; none when the turn is the last.
@@ -456,15 +487,25 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
               {agent.state === 'starting' && <Spinner />}
             </div>
           )}
-          {turns.map((turn, i) => {
-            // A message on its way starts a turn of its own; the one before it is over.
-            const latest = i === turns.length - 1 && chat.pending.length === 0;
+          {plan.items.map((item) => {
+            if (item.kind === 'ended') return <ScheduleEndedRow key={`ended-${item.schedule.id}`} schedule={item.schedule} />;
+            const turnView = (i: number) => {
+              const turn = turns[i];
+              // A message on its way starts a turn of its own; the one before it is over.
+              const latest = i === turns.length - 1 && chat.pending.length === 0;
+              return (
+                <TurnView
+                  key={turn.key} user={turn.user} replies={turn.replies} live={chat.busy && latest} run={runs[i]} sched={plan.events[i]}
+                  again={latest && !chat.busy && editable && chat.pending.length === 0} editable={editable}
+                  forkAt={editable && !agent.main ? after(turn.replies[turn.replies.length - 1]) : null}
+                />
+              );
+            };
+            if (item.kind === 'turn') return turnView(item.index);
             return (
-              <TurnView
-                key={turn.key} user={turn.user} replies={turn.replies} live={chat.busy && latest} run={runs[i]}
-                again={latest && !chat.busy && editable && chat.pending.length === 0} editable={editable}
-                forkAt={editable && !agent.main ? after(turn.replies[turn.replies.length - 1]) : null}
-              />
+              <ScheduleFold key={`fold-${turns[item.indexes[0]].key}`} count={item.indexes.length} latest={item.latest}>
+                {item.indexes.map(turnView)}
+              </ScheduleFold>
             );
           })}
           {undone > 0 && !chat.busy && (
@@ -482,7 +523,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
           {chat.permissions.map((p) => <PermissionCard key={p.id} permission={p} />)}
           {errandsWaiting.map((e) => <ErrandWaits key={e.id} errand={e} />)}
           {/* A schedule the assistant proposed here waits for the member too, once the turn is over. */}
-          {!chat.busy && proposals.map((s) => (s.proposed ? <ProposalCard key={s.id} schedule={s} /> : <ScheduleNote key={s.id} schedule={s} />))}
+          {!chat.busy && endNotes(proposals).map((s) => (s.proposed ? <ProposalCard key={s.id} schedule={s} /> : <ScheduleNote key={s.id} schedule={s} />))}
           {/* And a change to a connector that it proposed here; its card, once shown, stays while a turn runs. */}
           {changes.map((c) => (c.state === 'proposed'
             ? (!chat.busy || cardsShown.has(c.id)) && <ConnectorProposalCard key={c.id} proposal={c} turn={chat.busy} />
@@ -564,7 +605,7 @@ function Presence(props: { chat: Chat; lastPart: Part | undefined; agent: AgentV
     <footer className={`presence${chat.busy || celebrating ? ' working' : ''}`}>
       <Mark size={20} state={state} still={!chat.busy && !celebrating} />
       {/* While the reply is being written the text itself shows the work. */}
-      {chat.busy && !props.quiet && <span>{label}</span>}
+      {chat.busy && !props.quiet && <span className="presence-label">{label}</span>}
     </footer>
   );
 }
@@ -580,7 +621,7 @@ interface Turn {
   replies: Message[];
 }
 
-function turnsOf(messages: Message[]): Turn[] {
+export function turnsOf(messages: Message[]): Turn[] {
   const turns: Turn[] = [];
   for (const m of messages) {
     const current = turns[turns.length - 1];
@@ -640,22 +681,31 @@ function piecesOf(replies: Message[]): Piece[] {
 
 const sameList = (a: Message[], b: Message[]) => a.length === b.length && a.every((m, i) => m === b[i]);
 
-const TurnView = memo(
-  function TurnView(props: { user?: Message; replies: Message[]; live: boolean; again: boolean; editable: boolean; forkAt: string | null; run: number }) {
-    // A turn Spark began with what came of an errand: the event, and no asking it again, which would send Spark's words as the member's.
+export const TurnView = memo(
+  function TurnView(props: {
+    user?: Message; replies: Message[]; live: boolean; again: boolean; editable: boolean; forkAt: string | null; run: number; sched?: RunEvent;
+  }) {
+    // A turn Spark began with what came of an errand, or a scheduled run's message: the event, and no asking it again,
+    // which would send Spark's words as the member's.
     const event = errandEvent(props.user);
+    const sched = event ? undefined : props.sched;
     return (
       <>
         {props.run > 1 && <ErrandEventsHead count={props.run} />}
-        {props.user && (event ? <ErrandEventRow message={props.user} event={event} /> : <UserMessage message={props.user} editable={props.editable} />)}
+        {props.user && (event
+          ? <ErrandEventRow message={props.user} event={event} />
+          : sched ? <ScheduleRunRow message={props.user} event={sched} /> : <UserMessage message={props.user} editable={props.editable} />)}
         {props.replies.length > 0 && (
-          <Reply user={props.user} replies={props.replies} live={props.live} again={props.again && !event} forkAt={props.forkAt} />
+          <Reply
+            user={props.user} replies={props.replies} live={props.live} again={props.again && !event && !sched} forkAt={props.forkAt} check={!!sched}
+          />
         )}
       </>
     );
   },
   (a, b) => a.user === b.user && sameList(a.replies, b.replies) && a.live === b.live && a.again === b.again &&
-    a.editable === b.editable && a.forkAt === b.forkAt && a.run === b.run,
+    a.editable === b.editable && a.forkAt === b.forkAt && a.run === b.run &&
+    a.sched?.key === b.sched?.key && a.sched?.n === b.sched?.n && a.sched?.name === b.sched?.name,
 );
 
 const textOf = (m: Message, join: string) => m.parts.filter((p) => p.type === 'text').map((p) => p.text ?? '').join(join);
@@ -855,12 +905,14 @@ function duration(t: ReturnType<typeof useT>, seconds: number) {
 }
 
 /** The replies to one message of the user, drawn as one. */
-function Reply(props: { user?: Message; replies: Message[]; live: boolean; again: boolean; forkAt: string | null }) {
+function Reply(props: { user?: Message; replies: Message[]; live: boolean; again: boolean; forkAt: string | null; check?: boolean }) {
   const { user, replies, live, again, forkAt } = props;
   const t = useT();
   const models = useStore((s) => s.models[s.agent]);
   const [copied, setCopied] = useState(false);
   const pieces = piecesOf(replies);
+  // The plan's conversation is the one its messages are in, whichever the window shows.
+  const plan = planArtifactOfTurn(user, replies, replies[0].sessionId);
   const lastMessage = replies[replies.length - 1];
   const running = live && !lastMessage.completed;
   const text = replies.map((m) => textOf(m, '\n\n')).filter(Boolean).join('\n\n');
@@ -895,7 +947,10 @@ function Reply(props: { user?: Message; replies: Message[]; live: boolean; again
         const lastOne = i === pieces.length - 1;
         switch (piece.kind) {
           case 'text':
-            return <Markdown key={piece.part.id} text={piece.part.text ?? ''} streaming={running && lastOne} />;
+            // A scheduled run's reply is drawn without the watch's [DONE] or [WAITING] mark.
+            return (
+              <Markdown key={piece.part.id} text={props.check ? withoutMarker(piece.part.text ?? '') : piece.part.text ?? ''} streaming={running && lastOne} />
+            );
           case 'file':
             return <FileChip key={piece.part.id} name={piece.part.text ?? ''} />;
           case 'todo':
@@ -920,6 +975,28 @@ function Reply(props: { user?: Message; replies: Message[]; live: boolean; again
         }
         return null;
       })}
+      {plan && (
+        <div className="plan-card" data-plan={plan.path}>
+          <div className="plan-card-info">
+            <span className="plan-badge">{t('levelPlan')}</span>
+            <b>{plan.title || t('levelPlan')}</b>
+            {plan.lines > 0 && <span className="muted">{t('pastedLineCount', { count: String(plan.lines) })}</span>}
+          </div>
+          <button
+            type="button" className="btn small" data-action="open-plan-review"
+            onClick={() => void showPreview({
+              kind: 'plan',
+              agent: getState().agent,
+              sessionId: replies[0].sessionId,
+              path: plan.path,
+              fallbackText: plan.fallbackText,
+            })}
+          >
+            <IconEye size={14} />
+            <span>{t('planOpenReview')}</span>
+          </button>
+        </div>
+      )}
       {!live && (text || again || forkAt !== null) && (
         <div className="msg-foot">
           {text && (
@@ -980,9 +1057,10 @@ function PendingView({ pending }: { pending: Pending }) {
  * What the agent asks in the middle of a turn: one question or a few, each
  * with answers to pick from and, unless the agent ruled it out, room for an
  * answer of the user's own. A single question with one answer to pick is
- * answered by the click itself. Dismissing ends the turn.
+ * answered by the click itself. Dismissing ends the turn. at names the
+ * conversation that asks when it is not the one shown (an errand's).
  */
-function QuestionCard({ request }: { request: QuestionRequest }) {
+function QuestionCard({ request, at }: { request: QuestionRequest; at?: { agent: string; session: string } }) {
   const t = useT();
   const [picked, setPicked] = useState<string[][]>(() => request.questions.map(() => []));
   const [own, setOwn] = useState<string[]>(() => request.questions.map(() => ''));
@@ -995,11 +1073,11 @@ function QuestionCard({ request }: { request: QuestionRequest }) {
 
   const submit = (list: string[][]) => {
     setSent(true);
-    void replyQuestion(request.id, list).finally(() => setSent(false));
+    void replyQuestion(request.id, list, at).finally(() => setSent(false));
   };
   const dismiss = () => {
     setSent(true);
-    void rejectQuestion(request.id).finally(() => setSent(false));
+    void rejectQuestion(request.id, at).finally(() => setSent(false));
   };
   const choose = (at: number, label: string) => {
     if (quick) {
@@ -1119,14 +1197,20 @@ function cardKeys(e: KeyEvent<HTMLElement>, escape: () => void) {
 /**
  * An errand that waits for the member, shown in the main assistant's
  * conversation: the member talks there, and the assistant that asks is in a
- * conversation of its own. A permission it asks for is answered here; a
- * question of its own is answered in its conversation, one click away.
+ * conversation of its own. What it asks, a permission or a question, is
+ * answered here and goes to that conversation; what it was doing is told
+ * under the card's head, and its conversation can be read beside this one.
  */
 function ErrandWaits({ errand }: { errand: Errand }) {
   const t = useT();
   const chat = useStore((s) => chatOf(s, errand.agent, errand.session));
   const who = useStore((s) => shownOf(s, errand.agent));
   const [sent, setSent] = useState('');
+  const [unfolded, setUnfolded] = useState(false);
+  const label = useToolLabel();
+  const doing = useMemo(() => errandDoing(chat.messages), [chat.messages]);
+  const lastStep = doing?.steps[doing.steps.length - 1];
+  const at = { agent: errand.agent, session: errand.session };
   // What it asks is in its conversation: read, when this window has not yet.
   useEffect(() => {
     if (!chat.loaded) void loadTranscript(errand.agent, errand.session);
@@ -1141,6 +1225,25 @@ function ErrandWaits({ errand }: { errand: Errand }) {
         <IconSparkles size={16} />
         <b>{t('errandWaits', { name: who })}</b>
       </div>
+      {doing && (
+        <div className={`errand-doing${unfolded ? ' open' : ''}`} data-errand-doing="">
+          <button type="button" className="errand-doing-head" aria-expanded={unfolded} data-action="errand-doing" onClick={() => setUnfolded(!unfolded)}>
+            <IconChevron size={12} />
+            {/* Unfolded, the words are under it in full. */}
+            <span>{t('errandDoing', { text: unfolded ? '' : doing.short || (lastStep ? `${label(lastStep.tool)} ${lastStep.title}`.trim() : '') }).trim()}</span>
+          </button>
+          {unfolded && (
+            <div className="errand-doing-body">
+              {doing.text && <Markdown text={doing.text} streaming={false} />}
+              {doing.steps.length > 0 && (
+                <ul className="errand-doing-steps">
+                  {doing.steps.map((step, i) => <li key={i}><span className="tool-name">{label(step.tool)}</span><span>{step.title}</span></li>)}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       <div className="permission-text">{t('errandWaitsFor', { title: errand.title })}</div>
       {chat.permissions.map((p) => (
         <div key={p.id} className="errand-ask" data-permission={p.id}>
@@ -1152,9 +1255,15 @@ function ErrandWaits({ errand }: { errand: Errand }) {
           </div>
         </div>
       ))}
-      {chat.questions.length > 0 && <div className="permission-text">{t('errandWaitsAsks')}</div>}
+      {chat.questions.map((q) => <QuestionCard key={q.id} request={q} at={at} />)}
       <div className="permission-actions">
         <button type="button" className="btn" onClick={() => openErrand(errand)}>{t('errandWaitsOpen')}</button>
+        <button
+          type="button" className="btn ghost" data-action="errand-alongside"
+          onClick={() => viewAlongside({ from: errand.from, agent: errand.agent, session: errand.session, title: errand.title })}
+        >
+          {t('errandAlongside')}
+        </button>
       </div>
     </div>
   );
@@ -1191,6 +1300,8 @@ function PermissionCard({ permission }: { permission: Permission }) {
         <span className="permission-tool">{permission.tool}</span>
       </div>
       <div className="permission-text">{t('permBody')}</div>
+      {permission.byBase && <div className="permission-note" data-note="company">{t('permCompany')}</div>}
+      {permission.note && <div className="permission-note" data-note="judge">{t(permission.verdict === 'block' ? 'permJudgeBlock' : permission.verdict === 'error' ? 'permJudgeError' : 'permJudge', { note: permission.note })}</div>}
       <PermissionAsked permission={permission} />
       <div
         className="permission-actions"

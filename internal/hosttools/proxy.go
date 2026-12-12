@@ -16,7 +16,9 @@ package hosttools
 //     (localhost, 127.0.0.1 and ::1 always among them), with a user name and a
 //     password when the proxy asks for them. They go into the proxy's address,
 //     each byte but a letter, a digit and -._~ written as %XX, and mobile-auto,
-//     which takes them apart, gets them in variables of their own.
+//     which takes them apart, gets them in variables of their own. The proxy
+//     is http:// or https://; an https:// one is reached over TLS, which
+//     mobile-auto and BrowserStack Local cannot do, so they are not given it.
 //
 // It reaches every tool through its environment (environmentLocked,
 // mobileAutoLocked) and Spark's own requests for a connector (app publishing's
@@ -78,7 +80,7 @@ var systemProxyEnv = sysproxy.Env
 // proxySetting is the setting as Spark uses it.
 type proxySetting struct {
 	Mode     string
-	Address  string   // http://host:port; kept when another choice is made, for the next time
+	Address  string   // http://host:port or https://host:port; kept when another choice is made, for the next time
 	User     string   // "" when the proxy asks for no sign-in
 	Direct   []string // the addresses to reach directly, as the member wrote them
 	Password string
@@ -262,9 +264,10 @@ func (p proxySetting) with(in ProxyInput) (proxySetting, error) {
 	}
 	if in.Password != "" {
 		out.Password = in.Password
-	} else if address != p.Address || user != p.User {
+	} else if proxyHostPort(address) != proxyHostPort(p.Address) || user != p.User {
 		// The one kept goes with the proxy and the user name it was saved
-		// for: it is not handed to another.
+		// for: it is not handed to another. The same proxy reached over
+		// http:// in place of https:// (proxy_is_http) keeps it.
 		out.Password = ""
 	}
 	out.Address, out.User, out.Direct = address, user, direct
@@ -272,6 +275,14 @@ func (p proxySetting) with(in ProxyInput) (proxySetting, error) {
 		return proxySetting{}, errors.New("a password needs the user name it goes with: type the user name, or remove the password")
 	}
 	return out, nil
+}
+
+// proxyHostPort is a kept proxy address without its scheme.
+func proxyHostPort(address string) string {
+	if _, rest, ok := strings.Cut(address, "://"); ok {
+		return rest
+	}
+	return address
 }
 
 // printableASCII says whether s holds printable ASCII alone, a space to ~: what
@@ -286,8 +297,9 @@ func printableASCII(s string) bool {
 	return true
 }
 
-// cleanProxyAddress is a proxy's address as Spark keeps it, http://host:port.
-// The errors never repeat what was typed: it may hold a password.
+// cleanProxyAddress is a proxy's address as Spark keeps it, http://host:port,
+// or https://host:port for a proxy reached over TLS. The errors never repeat
+// what was typed: it may hold a password.
 func cleanProxyAddress(typed string) (string, error) {
 	typed = strings.TrimSpace(typed)
 	if typed == "" {
@@ -304,14 +316,12 @@ func cleanProxyAddress(typed string) (string, error) {
 		}
 		return "", errors.New("the proxy's address is not one Spark can read: type host:port, such as proxy.example.com:8080")
 	}
-	switch scheme := strings.ToLower(u.Scheme); {
-	case scheme == "https":
-		return "", errors.New("an https:// proxy is not supported: BrowserStack Local and mobile-auto reach a proxy over plain HTTP only. " +
-			"A company proxy is usually http://, for https:// sites too")
+	scheme := strings.ToLower(u.Scheme)
+	switch {
 	case strings.HasPrefix(scheme, "socks"):
 		return "", errors.New("a SOCKS proxy is not supported: the AWS CLI, the tools' own clients and BrowserStack Local cannot use one. Type the HTTP proxy")
-	case scheme != "http":
-		return "", errors.New("the proxy's address is host:port or http://host:port")
+	case scheme != "http" && scheme != "https":
+		return "", errors.New("the proxy's address is host:port, http://host:port or https://host:port")
 	}
 	switch {
 	case u.User != nil:
@@ -326,7 +336,7 @@ func cleanProxyAddress(typed string) (string, error) {
 	if port, err := strconv.Atoi(u.Port()); err != nil || port < 1 || port > 65535 {
 		return "", errors.New("the proxy's port is a number from 1 to 65535")
 	}
-	return "http://" + strings.ToLower(u.Host), nil
+	return scheme + "://" + strings.ToLower(u.Host), nil
 }
 
 // cleanDirect is the list of addresses to reach directly as it is kept: each
@@ -437,7 +447,10 @@ func (m *Manager) proxyEnvLocked(targets []string) []string {
 // itself. With the system's proxy nothing changes: mobile-auto finds it as it
 // always has. Otherwise whatever came in those fields is replaced. The user
 // name and password are not written: the fields name variables, which are
-// returned to go into mobile-auto's environment.
+// returned to go into mobile-auto's environment. The two reach a proxy over
+// plain HTTP alone: with an https:// one the fields that came are taken out
+// and none are written, and the page says the Mobile tab and BrowserStack
+// Local need an http:// proxy.
 func (p proxySetting) mobileAutoProxy(section map[string]any) []string {
 	account, _ := section["browserstack"].(map[string]any)
 	if account == nil || (p.Mode != ProxyNone && p.Mode != ProxyManual) {
@@ -455,7 +468,7 @@ func (p proxySetting) mobileAutoProxy(section map[string]any) []string {
 		both["disable_proxy_discovery"] = true
 	case ProxyManual:
 		u, err := url.Parse(p.Address)
-		if err != nil {
+		if err != nil || u.Scheme != "http" {
 			return nil
 		}
 		port, _ := strconv.Atoi(u.Port())
@@ -527,6 +540,7 @@ const (
 	ProxyRefused     = "proxy_refused"     // the proxy would not open the way to the address (403, or another 4xx)
 	ProxyNoRoute     = "no_route"          // the proxy could not reach the address (502, 503, 504); directly, Spark could not
 	ProxyCertificate = "certificate"       // the address's certificate is not trusted
+	ProxyIsHTTP      = "proxy_is_http"     // an https:// proxy answered in plain HTTP: it is an http:// one
 	ProxyFailed      = "failed"            // something else; Detail says what
 )
 
@@ -550,11 +564,8 @@ const proxyTestTime = 30 * time.Second
 func (m *Manager) TestProxy(ctx context.Context, in ProxyInput, address string) (ProxyTest, error) {
 	m.mu.Lock()
 	p, err := m.proxy.with(in)
-	bundle := m.bundle
+	bundle := m.toolsBundleLocked()
 	m.mu.Unlock()
-	if own := os.Getenv(bundleVar); own != "" {
-		bundle = own // the member's own file, which the tools get in its place (bundleEnvLocked)
-	}
 	if err != nil {
 		return ProxyTest{}, err
 	}
@@ -627,7 +638,9 @@ func (m *Manager) TestProxy(ctx context.Context, in ProxyInput, address string) 
 		test.Outcome, test.Status = ProxyRefused, status
 	case status != 0 && status != http.StatusOK:
 		test.Outcome, test.Status = ProxyNoRoute, status
-	case errors.As(err, &op) && op.Op == "proxyconnect":
+	case proxy != nil && proxy.Scheme == "https" && errors.As(err, &op) && op.Op == "proxyconnect" && beforeCertificate(op.Err):
+		test.Outcome = ProxyIsHTTP
+	case errors.As(err, &op) && op.Op == "proxyconnect" && !errors.As(err, &verify):
 		test.Outcome = ProxyUnreachable
 	case errors.As(err, &verify) || errors.As(err, &unknown) || errors.As(err, &invalid) || errors.As(err, &name):
 		test.Outcome = ProxyCertificate
@@ -656,6 +669,45 @@ func testTarget(address string) (*url.URL, error) {
 		return nil, errors.New("the address to reach holds no user name or password")
 	}
 	return u, nil
+}
+
+// beforeCertificate says whether the TLS handshake with an https:// proxy
+// failed before any certificate came: the proxy answered in plain HTTP ("first
+// record does not look like a TLS handshake"), ended the connection, or sent
+// an alert. A certificate that is not trusted came, and is not this.
+func beforeCertificate(err error) bool {
+	var verify *tls.CertificateVerificationError
+	var unknown x509.UnknownAuthorityError
+	var invalid x509.CertificateInvalidError
+	var name x509.HostnameError
+	var record tls.RecordHeaderError
+	switch {
+	case errors.As(err, &verify) || errors.As(err, &unknown) || errors.As(err, &invalid) || errors.As(err, &name):
+		return false
+	case errors.As(err, &record), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return true
+	}
+	return strings.Contains(err.Error(), "tls: ")
+}
+
+// toolsBundleLocked is the file of certificate authorities the tools get as
+// AWS_CA_BUNDLE: the member's own when they set one (bundleEnvLocked), else
+// the company's list.
+func (m *Manager) toolsBundleLocked() string {
+	if own := os.Getenv(bundleVar); own != "" {
+		return own
+	}
+	return m.bundle
+}
+
+// Trusted are the certificate authorities Spark's own requests for a
+// connector trust (ProxyFor): those of the Test, for the address and for an
+// https:// proxy alike.
+func (m *Manager) Trusted() *x509.CertPool {
+	m.mu.Lock()
+	bundle := m.toolsBundleLocked()
+	m.mu.Unlock()
+	return trusted(bundle)
 }
 
 // trusted are the certificate authorities the tools trust: this computer's,

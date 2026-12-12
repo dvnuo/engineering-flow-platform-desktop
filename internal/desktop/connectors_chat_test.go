@@ -482,7 +482,7 @@ func TestTheDemosMainAssistantProposesAChangeToAConnector(t *testing.T) {
 			return ""
 		}
 		before := newest()
-		if err := a.SendMessage("demo", session.ID, words, "", ""); err != nil {
+		if err := a.SendMessage("demo", session.ID, words, "", "", ""); err != nil {
 			t.Fatal(err)
 		}
 		deadline := time.Now().Add(60 * time.Second)

@@ -7,7 +7,8 @@ export { api, appWindow, errorText, on, onFileDrop, windowShows, windowTarget } 
 export type { Api } from './bridge';
 export type { CloseChoice, Environment, Settings, UpdateState, WindowTarget, WindowsOpen } from './app';
 export type { AgentChoice, AgentKitView, AgentList, AgentStatus, AgentView, Command, ConnState, Errand, ErrandState, MainView, Model, Models, Note } from './agents';
-export type { Attachment, ChatError, ErrandMark, Message, MessageUpdate, Part, Permission, PermissionRequest, PermissionResolved, Question, QuestionAsked, QuestionOption, QuestionRequest, QuestionResolved, SearchHit, SearchIndexed, SearchResult, Session, SessionList, SessionStatus, SessionUpdate, Step, Todo, Transcript } from './chat';
+export { DEFAULT_LEVEL, LEVELS } from './chat';
+export type { Attachment, ChatError, ErrandMark, Level, Message, MessageUpdate, Part, Permission, PermissionRequest, PermissionResolved, Question, QuestionAsked, QuestionOption, QuestionRequest, QuestionResolved, SearchHit, SearchIndexed, SearchResult, Session, SessionList, SessionStatus, SessionUpdate, Step, Todo, Transcript } from './chat';
 export type { AssistantType, KitChoice, KitSkill, KitStatus, StarterAsk, StarterCard, StarterField, StarterGroup, StarterInput, StarterItem, StarterList, StarterSource } from './kit';
 export type { FileEntry, FileList, Preview, PreviewKind, Sheet, TerminalExit, TerminalOutput, TerminalView } from './panel';
 export type { BrowserAsk, BrowserBox, BrowserDialog, BrowserLogin, BrowserLoginInput, BrowserProfile, BrowserState, BrowserTabInfo, ProfileColor } from './browser';

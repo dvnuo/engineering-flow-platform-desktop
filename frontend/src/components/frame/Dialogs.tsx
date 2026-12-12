@@ -750,12 +750,42 @@ function UpdateDialog() {
   );
 }
 
+/**
+ * Export diagnostics: Spark's logs and a summary of this computer in a zip, saved where the member says, for
+ * whoever helps them. Once saved, where it is takes the button's place.
+ */
+function ExportDiagnostics() {
+  const t = useT();
+  const [state, setState] = useState<{ busy?: boolean; saved?: string; error?: string }>({});
+  const run = async () => {
+    setState({ busy: true });
+    try {
+      const saved = await api.ExportDiagnostics();
+      setState(saved ? { saved } : {});
+    } catch (e) {
+      setState({ error: errorText(e) });
+    }
+  };
+  return (
+    <span className="foot-note diagnostics">
+      {state.saved
+        ? <span className="diag-note selectable" data-diagnostics-saved>{t('diagSaved', { path: state.saved })}</span>
+        : <button type="button" className="link-btn" data-action="export-diagnostics" disabled={state.busy} onClick={() => void run()}>{t('diagExport')}</button>}
+      {state.busy && <Spinner />}
+      {state.error && <span className="diag-note bad selectable">{state.error}</span>}
+    </span>
+  );
+}
+
 /** The commands the app carries out itself, and the keys of the message box. */
 function Help() {
   const t = useT();
   const mod = isMac ? '⌘' : 'Ctrl';
   return (
-    <Modal title={t('helpTitle')} onClose={close} wide footer={<><span className="grow" /><button type="button" className="btn primary" onClick={close} data-autofocus>{t('close')}</button></>}>
+    <Modal
+      title={t('helpTitle')} onClose={close} wide
+      footer={<><ExportDiagnostics /><span className="grow" /><button type="button" className="btn primary" onClick={close} data-autofocus>{t('close')}</button></>}
+    >
       <p className="lead">{t('helpIntro')}</p>
       <dl className="help">
         {builtIns.map((c) => (

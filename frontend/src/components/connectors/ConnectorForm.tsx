@@ -15,6 +15,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorText, type CardTest, type ConnectorBody, type ConnectorForm, type FormField, type FormRows, type FormValue } from '../../api';
 import { getState, toast, useStore, useT } from '../../store';
+import { copyText } from '../../clipboard';
 import { isMac } from '../../platform';
 import { IconAlert, IconChevron, IconChevronDown, IconEdit, IconSearch, IconUsers, IconX } from '../../icons';
 import { Spinner } from '../Common';
@@ -123,7 +124,36 @@ function TestResult({ test }: { test: Tested }) {
     <span className="conn-test-result bad selectable" data-test-result="failed">
       {r.message}
       {r.hint && <small>{r.hint}</small>}
+      {r.logId && <CopyDetails logId={r.logId} />}
     </span>
+  );
+}
+
+/**
+ * Copies the log Spark kept of a test that failed (its whole output and the facts of this computer, without
+ * credentials), for the member to send to whoever helps them.
+ */
+export function CopyDetails({ logId }: { logId: string }) {
+  const t = useT();
+  const [state, setState] = useState<'' | 'busy' | 'copied'>('');
+  const copy = async () => {
+    setState('busy');
+    try {
+      const text = await api.RunLog(logId);
+      if (!(await copyText(text))) await api.CopyText(text);
+      setState('copied');
+      setTimeout(() => setState(''), 1600);
+    } catch (e) {
+      setState('');
+      toast(errorText(e), 'error');
+    }
+  };
+  return (
+    <small className="conn-test-details">
+      {state === 'copied'
+        ? <span data-test-copied>{t('copied')}</span>
+        : <button type="button" className="link-btn" data-action="copy-test-details" disabled={state === 'busy'} onClick={() => void copy()}>{t('connTestCopy')}</button>}
+    </small>
   );
 }
 

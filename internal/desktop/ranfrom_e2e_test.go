@@ -46,7 +46,7 @@ func TestANoteIsKeptWhileAnotherConversationRunsACommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SendMessage("lead", other.ID, "Take your time over this one.", "", ""); err != nil {
+	if err := a.SendMessage("lead", other.ID, "Take your time over this one.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(2 * time.Minute)

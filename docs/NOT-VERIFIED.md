@@ -13,6 +13,16 @@ version, and for the main assistant with real models.
 
 ## By feature
 
+Permission levels and plans (0.66.0) ran in the Go tests against the
+stand-in OpenCode (levels kept in the session's metadata, the company's
+asks held at every level, Spark's check allowing, refusing and leaving
+requests to the member, Always kept in one conversation, a change of level
+answering what waits, OpenCode's own switch of agent followed), in the
+browser stand-in (the picker, Shift+Tab, the plan panel answering the
+plan's own conversation), and against OpenCode 1.19.6 with real models
+(see [Tests](TESTS.md#permission-levels-with-real-models)). Not tried: the
+company's real managed configuration, a Mac.
+
 The terminal (0.20.0) ran in the built app against the demo's stand-in
 shell only. Not tried on a real sandbox: whether `lor exec` passes what is
 typed on at once (the app's other uses of it send their input in one
@@ -43,6 +53,28 @@ crontab), real OpenCode's bash tool and the timing of its running state, a
 conversation in its own window (the card shows in the main window only; its
 proposal is confirmed in Scheduled), a real morning's first use after
 sign-in, a Mac.
+
+The 0.62.0 decisions ran in the Go tests against stand-ins (an `https://`
+proxy from `httptest`, the stand-in lor and OpenCode, a junction made with
+`mklink /J`), and the errand rule for `git -C … clean … commit` on a real
+OpenCode with the stand-in model; the Proxy page's new line and button were
+built but not seen. Not tried: a real `https://` company proxy and one that
+speaks plain HTTP; mobile-auto and BrowserStack Local with an `https://` proxy
+(they are given none, and may find the system's); a junction or link made by
+a real sandbox in Lorica; Spark started after the member stopped an
+assistant on a real Lorica, and after a real restart of the computer; a
+`lor stop` outside Spark, which Spark cannot tell from a restart; the
+not-begun wording read by a real model (no real-model test reaches it); a Mac.
+
+The logs of tools that fail, Copy details and Export diagnostics ran in the
+Go tests against the stand-in Portal and stand-in tools (aws-auth's own log
+written by the stand-in), and in the page against its stand-in (a card's
+Test that fails, Copy details, the export's note). Not tried: a real Portal
+and real tools; a real aws-auth with `AWS_AUTH_LOG_DIR` (tools PR #112, the
+branch `claude/aws-auth-diagnostics`) and a real `adfs-assume`; a real
+mobile-auto or browser writing its own log into `EFP_TOOL_LOG_DIR`; real AWS and a real
+proxy; the save dialog and the clipboard in the built app (WebView2); a
+Mac, where the folder's and the files' modes apply.
 
 Project folders under the workspace folder and the Mac's terminal size
 (0.56.0) ran in the Go tests (the folder per system, a folder inside it, not
@@ -1595,6 +1627,17 @@ Not tried, in the order it matters:
   with a real model: a run's own turn that runs tools before it replies, a
   run whose next turn is another schedule's, and a run failing because an
   assistant stopped, with a real sandbox's stop and reconnect times.
+- **Links and pipes a real sandbox makes.** The tests make the links, the
+  junctions, the pipes and the swaps on this machine, in the folders the
+  stand-ins use. On Windows 10, Go's `os.Root` refused each junction out of
+  a project folder that the tests made, before a copy and after the look.
+  Not seen: whether a link or a pipe made inside a real sandbox arrives in
+  the project folder as one, and as what on Windows; whether a real lor lets
+  one project folder hold another's; a symbolic link to a file on Windows,
+  which needs a right of its own; the swap tests anywhere but Linux; any of
+  it on a Mac. A project folder in another that its sandbox makes a link out
+  of, and a folder sent into itself through a junction, were tried on
+  Windows 10 only, with junctions.
 - The built app (the page was tried against its stand-in, not against the Go
   side), a real sandbox (in the tests above an assistant's files are at the
   machine's paths, not under `/workspace`, so files sent with an errand and

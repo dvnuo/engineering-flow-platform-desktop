@@ -163,6 +163,53 @@
       expect(ask.querySelector('.permission-detail')?.textContent === '/outside/the/project', 'errandbare: it shows what it asks for', ask.textContent.slice(0, 120));
     },
 
+    // A question an errand asks is answered in the main conversation with the
+    // card its own conversation has, and the answer goes to the errand's
+    // assistant, not to the main one. Its permission waits beside it.
+    async errandquestion() {
+      await until('the main assistant to connect', ready);
+      const answers = tap('ReplyQuestion');
+      const main = getState().agent;
+      await say('Hand this over: clear out the old builds');
+      const card = await until('the errand to ask its question here', () => one('.thread .errand-waits .question'), 60000);
+      expect(!!one('.thread .errand-waits .errand-ask'), 'errandquestion: its permission is asked beside the question');
+      const errand = (await window.go.desktop.App.ListErrands()).find((e) => e.state === 'waiting');
+      const option = [...card.querySelectorAll('.question-option')].find((b) => b.textContent.includes('Archive them'));
+      option.click();
+      await until('the question to go', () => !one('.thread .errand-waits .question'), 20000).catch(() => false);
+      expect(answers.length === 1 && answers[0][0] === errand.agent && answers[0][0] !== main && JSON.stringify(answers[0][2]) === '[["Archive them"]]',
+        'errandquestion: the answer goes to the errand\'s assistant', JSON.stringify({ answers, errand: errand.agent, main }));
+      expect(!one('.thread .errand-waits .question') && !getState().chats[chatKey(errand.agent, errand.session)].questions.length,
+        'errandquestion: answered here, the question is gone here and from its own conversation');
+      one('.thread .errand-waits .errand-ask .btn.primary').click();
+      await until('the card to go', () => !one('.thread .errand-waits'), 20000);
+    },
+
+    // What the errand was doing is one line under the card's head, unfolded
+    // to its words and its last three steps; View alongside shows its
+    // conversation in the panel, read only, and the main one stays shown.
+    async errandalongside() {
+      await until('the main assistant to connect', ready);
+      await say('Hand this over: clear out the old builds');
+      await until('the errand to ask its question here', () => one('.thread .errand-waits .question'), 60000);
+      const shown = [getState().agent, getState().session];
+      const errand = (await window.go.desktop.App.ListErrands()).find((e) => e.state === 'waiting');
+      const doing = one('.thread .errand-waits [data-errand-doing]');
+      expect(!!doing && doing.textContent.startsWith(words('errandDoing').split('{text}')[0] + 'I read the release checklist'), 'errandalongside: the line says what it wrote last',
+        doing?.textContent ?? 'no line');
+      doing.querySelector('[data-action="errand-doing"]').click();
+      const steps = await until('the line to unfold', () => { const list = all('.thread .errand-doing-steps li'); return list.length ? list : null; }, 5000);
+      const seen = steps.map((li) => li.textContent);
+      expect(seen.length === 3 && /ls build/.test(seen[0]) && /manifest/.test(seen[1]) && /Keep a copy/.test(seen[2]), 'errandalongside: unfolded, its last three steps', JSON.stringify(seen));
+      one('.thread [data-action="errand-alongside"]').click();
+      const panel = await until('the errand\'s conversation beside', () => one(`.side-panel [data-alongside="${errand.session}"]`), 5000);
+      await until('its messages', () => panel.querySelector('.msg.assistant'), 5000);
+      expect(!panel.querySelector('.composer, textarea') && !panel.querySelector('[data-action="message-edit"], [data-action="regenerate"], [data-action="reply-fork"]'),
+        'errandalongside: read only: no message box, no edit, regenerate or fork');
+      expect(getState().agent === shown[0] && getState().session === shown[1] && getState().panel === 'errand', 'errandalongside: the main conversation stays shown',
+        JSON.stringify([getState().agent, getState().session, getState().panel]));
+    },
+
     // A connector's card that asks for a token: a turn that begins while the
     // member types it (here their own next message; an errand's outcome or a
     // schedule's run is the same to the page) leaves the card and what was

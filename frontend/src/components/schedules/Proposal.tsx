@@ -4,10 +4,12 @@
 
 import { useState } from 'react';
 import type { ScheduleView } from '../../api';
-import { confirmSchedule, openSchedule, removeSchedule, saveSettings, useStore, useT } from '../../store';
+import { confirmSchedule, openSchedule, removeSchedule, saveSchedule, saveSettings, useStore, useT } from '../../store';
 import { IconClock } from '../../icons';
 import { Spinner } from '../Common';
-import { ruleText } from './when';
+import { endedKey } from '../../scheduleNotes';
+import { inputOf } from './Schedules';
+import { ruleText, shown } from './when';
 
 /** The schedules the assistant proposed in this conversation, confirmed or not, oldest first. */
 export function useProposals(agent: string, session: string): ScheduleView[] {
@@ -15,15 +17,44 @@ export function useProposals(agent: string, session: string): ScheduleView[] {
   return (list ?? []).filter((s) => s.agent === agent && !!session && s.origin === session);
 }
 
-/** A confirmed one: a line that says when it runs, and opens it. */
+/** A confirmed one, on or paused: a line that says when it runs, and opens it; a paused one can be resumed here. */
 export function ScheduleNote({ schedule: s }: { schedule: ScheduleView }) {
   const t = useT();
   const lang = useStore((x) => x.lang);
+  const [busy, setBusy] = useState(false);
+  const resume = async () => {
+    setBusy(true);
+    await saveSchedule({ ...inputOf(s), on: true });
+    setBusy(false);
+  };
   return (
     <div className="notice schedule-note" data-schedule-note={s.id}>
       <IconClock size={14} />
-      <span>{t(s.on ? 'proposalOn' : 'proposalOff', { name: s.name, when: ruleText(t, lang, s.rule) })}</span>
+      <span>{t(s.on ? 'proposalOn' : 'schedulePaused', { name: s.name, when: ruleText(t, lang, s.rule) })}</span>
+      {!s.on && (
+        <button type="button" className="link-btn" data-action="schedule-resume" disabled={busy} onClick={() => void resume()}>
+          {t('scheduleResume')}
+        </button>
+      )}
       <button type="button" className="link-btn" onClick={() => openSchedule(s.id)}>{t('proposalOpen')}</button>
+      {busy && <Spinner />}
+    </div>
+  );
+}
+
+/** An ended one: a quiet row in the conversation, at the time it ended, drawn as an errand's event is. */
+export function ScheduleEndedRow({ schedule: s }: { schedule: ScheduleView }) {
+  const t = useT();
+  const lang = useStore((x) => x.lang);
+  const line = t(endedKey[s.endedWhy ?? 'done'], { name: s.name, at: shown(lang, s.ended) });
+  return (
+    <div className="msg event event-done schedule-ended" data-schedule-ended={s.id}>
+      <div className="event-head" aria-disabled="true">
+        <span className="event-chevron" />
+        <span className="event-icon"><IconClock size={14} /></span>
+        <span className="event-text" title={line}>{line}</span>
+        <button type="button" className="link-btn" onClick={() => openSchedule(s.id)}>{t('proposalOpen')}</button>
+      </div>
     </div>
   );
 }

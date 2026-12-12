@@ -13,9 +13,11 @@ import (
 	"time"
 	"unicode"
 
+	"engineering-flow-platform-spark/internal/attach"
 	"engineering-flow-platform-spark/internal/chat"
 	"engineering-flow-platform-spark/internal/hosttools"
 	"engineering-flow-platform-spark/internal/lorica"
+	"engineering-flow-platform-spark/internal/opencode"
 	"engineering-flow-platform-spark/internal/store"
 )
 
@@ -78,6 +80,18 @@ func (a *App) hub(name string) (*chat.Hub, error) {
 	// An errand's conversation has rules of its own, and what the member
 	// allows there is allowed that once (errandsConversation).
 	h.Once = func(session string) bool { return errandsConversation(st, agent.Name, session) }
+	// The main assistant's conversation has rules of its own after its
+	// permission level's (mainRules).
+	h.Extra = func(session string) []opencode.Rule {
+		if info, ok := st.Agent(agent.Name); ok && info.Main && info.MainSession == session {
+			return mainRules()
+		}
+		return nil
+	}
+	// What an assistant is told of an action Spark's check stopped, in the
+	// language the member reads Spark in.
+	h.Refusal = func(reason string) string { return fmt.Sprintf(a.words().refusal, reason) }
+	h.Language = func() string { return a.words().language }
 	a.hubs[name] = h
 	return h, nil
 }
@@ -237,13 +251,26 @@ func folderHolder(agents []store.Agent, name, folder string, caseless bool) (hol
 // folderFree refuses a project folder that another assistant has. Two
 // assistants over one folder share its .spark: each answers the other's tool
 // calls, so a call runs twice and as the wrong assistant, and each writes its
-// commands, its instructions and the mark of its server over the other's. A
-// folder inside another assistant's folder, or one that holds it, is not
-// refused: there each has a .spark of its own, and what they share is the
-// member's files, as two conversations of one assistant do.
+// commands, its instructions and the mark of its server over the other's.
+// A folder inside another assistant's folder, or one that holds it, is
+// refused too: the outer sandbox writes the inner one's .spark. The folders
+// are compared as written and with their links followed, without regard to
+// case where the system's names have none (holdsFolder). Assistants a list
+// made before this holds over such folders go on as they were, under the
+// guards of mainfolder.go.
 func (a *App) folderFree(name, workspace string) error {
-	if other, taken := folderHolder(a.data().Agents(), name, workspace, caselessFolders); taken {
+	all := a.data().Agents()
+	if other, taken := folderHolder(all, name, workspace, caselessFolders); taken {
 		return fmt.Errorf("the assistant %q already has this project folder (%s); choose another folder, or remove that assistant first", other.Name, other.Workspace)
+	}
+	for _, other := range all {
+		switch {
+		case other.Name == name || !filepath.IsAbs(other.Workspace):
+		case holdsFolder(other.Workspace, workspace, caselessFolders):
+			return fmt.Errorf("this project folder lies inside the project folder of the assistant %q (%s); choose a folder outside it, or remove that assistant first", other.Name, other.Workspace)
+		case holdsFolder(workspace, other.Workspace, caselessFolders):
+			return fmt.Errorf("this project folder holds the project folder of the assistant %q (%s); choose a folder that does not, or remove that assistant first", other.Name, other.Workspace)
+		}
 	}
 	return nil
 }
@@ -581,6 +608,9 @@ func (a *App) AdoptAgent(name, workspace string) (AgentView, error) {
 		return AgentView{}, errors.New("lor was not found; set its path in Settings")
 	}
 	dir := filepath.Join(workspace, chat.FolderName)
+	if err := attach.RealFolder(dir); err != nil {
+		return AgentView{}, fmt.Errorf("the project's %s folder %w: remove it from the project folder, then add the sandbox again", chat.FolderName, err)
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return AgentView{}, err
 	}
@@ -628,7 +658,10 @@ func (a *App) StartAgent(name string) error {
 	return nil
 }
 
-// StopAgent disconnects and stops the sandbox. Its disk is kept.
+// StopAgent disconnects and stops the sandbox. Its disk is kept. Spark
+// remembers that the member stopped it, until it runs again (startedAgain):
+// lor says a sandbox is stopped after the computer started again as well,
+// and only one the member stopped stays stopped for an errand (wakeErrand).
 func (a *App) StopAgent(name string) error {
 	a.mu.Lock()
 	h := a.hubs[name]
@@ -643,7 +676,48 @@ func (a *App) StopAgent(name string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	return lor.Stop(ctx, name)
+	if err := lor.Stop(ctx, name); err != nil {
+		return err
+	}
+	_, _, err := a.data().UpdateAgent(name, func(x *store.Agent) { x.Stopped = true })
+	return err
+}
+
+// startedAgain forgets that the member stopped an assistant: it runs again.
+func (a *App) startedAgain(name string) {
+	st := a.data()
+	if agent, ok := st.Agent(name); ok && agent.Stopped {
+		_, _, _ = st.UpdateAgent(name, func(x *store.Agent) { x.Stopped = false })
+	}
+}
+
+// stoppedByMember says the member stopped an assistant's sandbox with
+// Spark's Stop and it does not run: Spark's mark says the first, lor the
+// second. lor alone cannot tell the two apart: a sandbox is stopped after
+// the computer started again too, and that one is started for its errand.
+// One that runs (started with lor outside Spark) is not stopped. When lor
+// cannot say, the mark decides.
+func (a *App) stoppedByMember(name string) bool {
+	agent, ok := a.data().Agent(name)
+	if !ok || !agent.Stopped {
+		return false
+	}
+	lor := a.lor()
+	if lor.Path == "" {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	list, err := lor.List(ctx)
+	if err != nil {
+		return true
+	}
+	for _, sandbox := range list {
+		if sandbox.Name == name {
+			return sandbox.State != "running"
+		}
+	}
+	return true
 }
 
 // RemoveAgent takes an agent off the list. With deleteSandbox it also deletes
