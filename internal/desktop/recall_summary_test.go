@@ -85,7 +85,7 @@ func TestASummaryIsNotFoundAsWhatWasSaid(t *testing.T) {
 // (SPARK_E2E_OPENCODE) and is skipped without.
 func TestASummaryIsNotFoundAsWhatWasSaidOnARealOpenCode(t *testing.T) {
 	const told = "The offsite is in Lisbon, from 12 to 14 May. Nothing to do about it yet."
-	model, err := fakemodel.Start(func(r fakemodel.Request) fakemodel.Answer {
+	model, err := startMemoryModel(func(r fakemodel.Request) fakemodel.Answer {
 		switch {
 		case r.Last().Role == "tool":
 			return fakemodel.Say("From the record: " + r.Last().Text)

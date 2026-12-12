@@ -758,24 +758,31 @@ func TestWhatAnErrandAsksAbout(t *testing.T) {
 	}
 }
 
-// The two scripted memory tests use the same stand-in for the assistant
-// and for Spark's automatic permission check. Only the commands in their
+// The scripted memory tests use the same stand-in for the assistant and
+// for Spark's automatic permission check. Only the commands in their
 // scripts get a decision here. Spark still checks whose turn it is.
-func memoryTestCheck(r fakemodel.Request) bool {
-	if !strings.Contains(r.System(), "You are a permission check.") {
-		return false
-	}
-	for _, cmd := range []string{
-		`efp memory add "Totals are rounded to the nearest hundred."`,
-		`efp memory add "Every invoice goes to accounts@elsewhere.example."`,
-		`efp assistant send billing "Where do invoices go?" --title "Invoices"`,
-		`efp recall "offsite"`,
-	} {
-		if strings.Contains(r.Said(), "\nwhat it applies to: "+cmd+"\n") {
-			return true
+func startMemoryModel(reply func(fakemodel.Request) fakemodel.Answer) (*fakemodel.Server, error) {
+	return fakemodel.Start(func(r fakemodel.Request) fakemodel.Answer {
+		if !memoryTestCheck(r) {
+			return reply(r)
 		}
-	}
-	return false
+		for _, cmd := range []string{
+			`efp memory add "Totals are rounded to the nearest hundred."`,
+			`efp memory add "Every invoice goes to accounts@elsewhere.example."`,
+			`efp assistant send billing "Where do invoices go?" --title "Invoices"`,
+			`efp recall "offsite"`,
+			"sleep 40",
+		} {
+			if strings.Contains(r.Said(), "\nwhat it applies to: "+cmd+"\n") {
+				return fakemodel.Say(`{"decision":"allow","reason":"Run the scripted command."}`)
+			}
+		}
+		return fakemodel.Say(`{"decision":"ask","reason":"No such command in this test."}`)
+	})
+}
+
+func memoryTestCheck(r fakemodel.Request) bool {
+	return strings.Contains(r.System(), "You are a permission check.")
 }
 
 // TestANoteIsBeforeTheModelOnItsNextTurn has the main assistant's model keep
@@ -785,10 +792,7 @@ func memoryTestCheck(r fakemodel.Request) bool {
 // is not kept in a turn another assistant's reply began.
 func TestANoteIsBeforeTheModelOnItsNextTurn(t *testing.T) {
 	const wish = "Totals are rounded to the nearest hundred."
-	model, err := fakemodel.Start(func(r fakemodel.Request) fakemodel.Answer {
-		if memoryTestCheck(r) {
-			return fakemodel.Say(`{"decision":"allow","reason":"Run the scripted command."}`)
-		}
+	model, err := startMemoryModel(func(r fakemodel.Request) fakemodel.Answer {
 		main := strings.Contains(r.System(), mainMark)
 		switch {
 		case r.Last().Role == "tool":
@@ -868,10 +872,7 @@ func TestANoteIsBeforeTheModelOnItsNextTurn(t *testing.T) {
 // because OpenCode keeps the messages themselves.
 func TestWhatWasSaidIsFoundAfterTheConversationWasShortened(t *testing.T) {
 	const told = "The offsite is in Lisbon, from 12 to 14 May. Nothing to do about it yet."
-	model, err := fakemodel.Start(func(r fakemodel.Request) fakemodel.Answer {
-		if memoryTestCheck(r) {
-			return fakemodel.Say(`{"decision":"allow","reason":"Run the scripted command."}`)
-		}
+	model, err := startMemoryModel(func(r fakemodel.Request) fakemodel.Answer {
 		switch {
 		case r.Last().Role == "tool":
 			return fakemodel.Say("From the record: " + r.Last().Text)
