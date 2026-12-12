@@ -52,7 +52,10 @@ Three columns, as in the EFP Portal:
 - the list of that view: the agents with their conversations, the connectors
   (the MCP servers of the selected agent, then the EFP Portal and its
   connectors), the apps, or the scheduled conversations. Picking
-  the view that is already open folds this column away;
+  the view that is already open folds this column away. Drag its right
+  edge to change the width for all views. Spark remembers the width on
+  this computer. Double-click the edge to restore the default. With the
+  edge focused, use the left and right arrows to resize or Enter to reset.
 - the page the list opens: a conversation, the connectors (the one picked,
   then all of them, each with its switch), the apps as cards, or a schedule
   with its runs.

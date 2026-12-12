@@ -12,6 +12,7 @@ import {
   IconShare, IconSparkles, IconStop, IconTrash, IconWindow, IconX,
 } from '../../icons';
 import { Menu, Spinner, type MenuItem } from '../Common';
+import { errandOver, groupEnded, groupOf } from './errandHistory';
 
 type Activity = 'waiting' | 'busy' | 'unread' | '';
 
@@ -177,14 +178,9 @@ function AssistantsPane() {
   );
 }
 
-const errandOver = (e: Errand) => e.state === 'done' || e.state === 'failed' || e.state === 'stopped';
-
 const errandLabel: Record<Errand['state'], Key> = {
   starting: 'errandStarting', working: 'errandWorking', waiting: 'errandWaiting', done: 'errandDone', failed: 'errandFailed', stopped: 'errandStopped',
 };
-
-/** How many errands that are over the list shows: the main assistant can tell of the earlier ones. */
-const ERRANDS_SHOWN = 40;
 
 function ErrandMark({ state }: { state: Errand['state'] }) {
   if (state === 'starting' || state === 'working') return <span className="activity"><Spinner size={11} /></span>;
@@ -204,24 +200,82 @@ function ErrandRow({ e }: { e: Errand }) {
   const retry = useStore((s) => (e.state === 'working' && s.chats[chatKey(e.agent, e.session)]?.retry) || '');
   const who = useStore((s) => shownOf(s, e.agent));
   return (
-    <div
-      className="session errand" data-errand={e.id} data-state={e.state} onClick={() => openErrand(e)}
+    <button
+      type="button" className="session errand" data-errand={e.id} data-state={e.state} onClick={() => openErrand(e)}
       title={`${e.title}\n${who} · ${retry ? t('retrying', { reason: retry }) : t(errandLabel[e.state])}${e.error ? `\n${e.error}` : ''}`}
     >
       <ErrandMark state={e.state} />
       <span className="session-title">{e.title}</span>
       <span className="errand-who">{who}</span>
+    </button>
+  );
+}
+
+/** Ended and Today start open. For older groups we keep the choice to open them instead. */
+function ErrandGroup({ agent, label, count, children }: { agent: string; label: Key; count: number; children: ReactNode }) {
+  const t = useT();
+  const top = label === 'errandsEnded';
+  const closedAtFirst = !top && label !== 'today';
+  const part = `errands.${closedAtFirst ? 'open.' : ''}${label}`;
+  const changed = useStore((s) => !!s.folded[agent]?.includes(part));
+  const folded = closedAtFirst !== changed;
+  return (
+    <div className="errand-group">
+      <button
+        type="button" className={`session-group fold${top ? ' flat' : ''}`} aria-expanded={!folded}
+        title={t(folded ? 'unfold' : 'fold')} onClick={() => toggleFold(agent, part)}
+      >
+        <span>{t(label)}</span>
+        <span className="group-count">{count}</span>
+        <span className={`fold-mark${folded ? '' : ' open'}`}><IconChevron size={12} /></span>
+      </button>
+      {!folded && children}
     </div>
   );
 }
 
-/**
- * The list column while the main assistant's conversation is open: the
- * assistant, the search of what was said in its conversation, and what it
- * handed to the other assistants. A piece of work handed over is a
- * conversation of the assistant that works on it, and opens as that: there
- * the member reads what was done, and answers what that assistant asks.
- */
+/** Folding a group puts it back to a short preview the next time it opens. */
+function EndedRows({ rows }: { rows: Errand[] }) {
+  const t = useT();
+  const [limit, setLimit] = useState(5);
+  const more = Math.min(10, rows.length - limit);
+  return (
+    <>
+      {rows.slice(0, limit).map((e) => <ErrandRow key={e.id} e={e} />)}
+      {more > 0 && (
+        <button type="button" className="session-more" onClick={() => setLimit(limit + more)}>
+          {t('showMore', { count: String(more) })}
+        </button>
+      )}
+    </>
+  );
+}
+
+function Errands({ name }: { name: string }) {
+  const t = useT();
+  const all = useStore((s) => s.errands);
+  const errands = all.filter((e) => e.from === name);
+  const going = errands.filter((e) => !errandOver(e));
+  const ended = errands.length - going.length;
+  return (
+    <>
+      <div className="side-label"><span>{t('errands')}</span></div>
+      {errands.length === 0 && <div className="session-empty flat">{t('errandsNone')}</div>}
+      {going.length > 0 && <div className="session-group flat">{t('errandsGoing')}</div>}
+      {going.map((e) => <ErrandRow key={e.id} e={e} />)}
+      {ended > 0 && (
+        <ErrandGroup agent={name} label="errandsEnded" count={ended}>
+          {groupEnded(errands, Date.now()).map(({ key, rows }) => (
+            <ErrandGroup key={key} agent={name} label={key} count={rows.length}>
+              <EndedRows rows={rows} />
+            </ErrandGroup>
+          ))}
+        </ErrandGroup>
+      )}
+    </>
+  );
+}
+
 /**
  * The member's notes: what they asked the main assistant to keep, which it
  * is shown on every turn. They are the member's to read, to write and to
@@ -282,18 +336,15 @@ function Notes() {
   );
 }
 
+/** The main assistant's conversation, its handed-over work and the member's notes. */
 function MainPane({ name }: { name: string }) {
   const t = useT();
   const agent = useStore((s) => agentOf(s, name));
-  const all = useStore((s) => s.errands);
   const sessions = useStore((s) => s.sessions[name]);
   const demo = useStore((s) => s.env?.settings.demo === true);
   const activity = useAgentActivity(name);
   const search = useSearch(name);
   if (!agent) return null;
-  const errands = all.filter((e) => e.from === name);
-  const going = errands.filter((e) => !errandOver(e));
-  const ended = errands.filter(errandOver).slice(0, ERRANDS_SHOWN);
   const active = agent.state === 'ready' || agent.state === 'starting';
   const items: MenuItem[] = [
     active
@@ -307,7 +358,6 @@ function MainPane({ name }: { name: string }) {
     { label: t('removeAgent'), icon: <IconTrash size={16} />, danger: true,
       onSelect: () => openDialog({ kind: 'remove-agent', name, sandbox: agent.sandbox }) },
   ];
-  const row = (e: Errand) => <ErrandRow key={e.id} e={e} />;
   return (
     <aside className="pane" data-pane="main">
       <div className="pane-head">
@@ -331,12 +381,7 @@ function MainPane({ name }: { name: string }) {
           <FoundList agent={agent} sessions={sessions} found={search.found} cursor={search.at} />
         ) : (
           <>
-            <div className="side-label"><span>{t('errands')}</span></div>
-            {errands.length === 0 && <div className="session-empty flat">{t('errandsNone')}</div>}
-            {going.length > 0 && <div className="session-group flat">{t('errandsGoing')}</div>}
-            {going.map(row)}
-            {ended.length > 0 && <div className="session-group flat">{t('errandsEnded')}</div>}
-            {ended.map(row)}
+            <Errands key={name} name={name} />
             <Notes />
           </>
         )}
@@ -433,15 +478,6 @@ function AgentItem({ agent, selected, found, cursor }: { agent: AgentView; selec
         : !folded && <SessionList agent={agent.name} sessions={sessions} />)}
     </div>
   );
-}
-
-function groupOf(updated: number, now: number): Key {
-  const day = 24 * 3600 * 1000;
-  const startOfToday = new Date(now).setHours(0, 0, 0, 0);
-  if (updated >= startOfToday) return 'today';
-  if (updated >= startOfToday - day) return 'yesterday';
-  if (updated >= startOfToday - 7 * day) return 'last7';
-  return 'earlier';
 }
 
 const sessionType = 'application/x-efp-session';

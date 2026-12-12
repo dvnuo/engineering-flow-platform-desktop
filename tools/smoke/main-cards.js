@@ -77,6 +77,47 @@
   const lines = () => all('.thread [data-connector-note]');
 
   const checks = {
+    // The separator has to cover the actual border, even after the list changes width.
+    async sidebar() {
+      await until('the main assistant to connect', ready);
+      const pane = one('.pane[data-pane="main"]');
+      const edge = one('.pane-resize');
+      const onBorder = () => document.elementFromPoint(pane.getBoundingClientRect().right, 160) === edge;
+      const key = (key) => edge.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      expect(onBorder(), 'sidebar: the separator can be grabbed on the right edge');
+      const width = pane.offsetWidth;
+      const wider = width < Number(edge.getAttribute('aria-valuemax'));
+      key(wider ? 'ArrowRight' : 'ArrowLeft');
+      await until('the list to resize', () => pane.offsetWidth !== width, 3000);
+      expect(onBorder(), 'sidebar: the separator follows the list');
+      key(wider ? 'ArrowLeft' : 'ArrowRight');
+
+      const { putErrands } = await import('/src/store/main.ts');
+      const { agent: from, agents, errands } = getState();
+      const agent = agents.find((a) => !a.main && a.managed).name;
+      const now = new Date();
+      const stamp = now.toISOString();
+      const row = (id, state, ended) => ({ id, state, ended, agent, from, title: id, started: stamp, sent: stamp, session: '' });
+      const today = Array.from({ length: 16 }, (_, i) => row('done-' + i, 'done', stamp));
+      now.setDate(now.getDate() - 1);
+      const shown = () => all('.errand-group .session.errand').length;
+      const heading = () => one('.errand-group > button.flat');
+      try {
+        putErrands([row('live', 'working'), ...today, row('older', 'failed', now.toISOString())]);
+        await until('ended errands', heading, 3000);
+        expect(heading().querySelector('.group-count').textContent === '17' && shown() === 5, 'sidebar: five today with yesterday folded');
+        one('.errand-group .session-more').click();
+        await until('ten more', () => shown() === 15, 3000);
+        heading().click();
+        await until('the history to fold', () => shown() === 0, 3000);
+        expect(!!one('.pane [data-errand="live"]') && !!one('.pane .side-label button'), 'sidebar: live errands and notes stay visible');
+        heading().click();
+        await until('the short preview again', () => shown() === 5, 3000);
+      } finally {
+        putErrands(errands);
+      }
+    },
+
     // A message Spark sent (an errand's outcome, with the other assistant's
     // reply folded under it, drawn as an event since 0.57.2) is not sent again
     // as the member's: no Regenerate under the reply to it. A message of the

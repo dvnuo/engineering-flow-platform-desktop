@@ -1103,6 +1103,9 @@ written. `node --test tools/smoke/errand-doing.test.mjs` checks what the
 card of an errand that waits says it was doing: the last text its assistant
 wrote (not the member's), its last three steps in order, and the folded
 line, one line of at most 140 characters counted as characters.
+`node --test tools/smoke/errand-history.test.mjs` checks the main assistant's
+ended errands across local midnight, including missing finish times, work
+that started again and a list longer than forty entries.
 `node --test tools/smoke/names.test.mjs` checks the page's side of
 names: an assistant shown by its display name, else by its name, and by its
 name when the page does not have it; the name beside it only when the two
@@ -1137,8 +1140,11 @@ daily one do not.
 
 `tools/smoke/main-cards.js` checks the main assistant's conversation in the
 same stand-in, loaded the same way (`npm run dev`, `?main=1&lang=en`, then
-`await import('/@fs/<the repository>/tools/smoke/main-cards.js')`). Its
-checks are these: no Regenerate under the reply to an errand's outcome
+`await import('/@fs/<the repository>/tools/smoke/main-cards.js')`). The
+`sidebar` check uses a fresh browser profile. It checks that the separator
+stays on the list's edge after a resize and that opening more history and
+folding it leaves work under way and notes visible. Other checks cover
+no Regenerate under the reply to an errand's outcome
 (regenerate); the Enter or Escape an input method takes keeps no note
 (notekeys); an errand's permission shows its kind and the change
 (errandask), and a request that names no kind shows no mark for it

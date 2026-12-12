@@ -8,6 +8,7 @@ import { isMac } from './platform';
 import { setChatLook, zoomChat } from './chatlook';
 import { Mark, Wordmark, reducedMotion } from './brand';
 import { Rail } from './components/frame/Rail';
+import { Columns } from './components/frame/Columns';
 import { AgentsPane } from './components/agents/Sidebar';
 import { ConnectorsPane, ConnectorsView } from './components/connectors/Connectors';
 import { SchedulesPane, SchedulesView } from './components/schedules/Schedules';
@@ -81,7 +82,6 @@ function Splash({ error }: { error: string }) {
 export default function App() {
   const booted = useStore((s) => s.booted);
   const env = useStore((s) => s.env);
-  const pane = useStore((s) => s.pane);
   const view = useStore((s) => s.view);
   const single = useStore((s) => s.single !== null);
   const [error, setError] = useState('');
@@ -152,7 +152,7 @@ export default function App() {
   const list = <List />;
   const page = <Page />;
   return (
-    <div className={`app${pane ? '' : ' no-pane'}`}>
+    <Columns>
       <Rail />
       {list}
       <main className="main">
@@ -171,7 +171,7 @@ export default function App() {
       <CloseAsk />
       <Toasts />
       <WindowControls />
-    </div>
+    </Columns>
   );
 }
 

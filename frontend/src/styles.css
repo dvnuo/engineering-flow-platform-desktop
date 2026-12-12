@@ -43,7 +43,6 @@
   --hl-attr: #8a5a12;
   --bar: 40px;  /* the top row: the page's own title bar */
   --rail: 48px; /* the first column */
-  --pane: 224px; /* the list column */
   --font: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', system-ui, -apple-system, sans-serif;
   --mono: 'Cascadia Code', 'Cascadia Mono', Consolas, 'Courier New', 'Microsoft YaHei UI', monospace;
   color-scheme: light;
@@ -171,10 +170,16 @@ button, input, select, textarea, a, .pill, .menu, .badge { --wails-draggable: no
 
 /* Three columns: the rail picks a view, the pane lists what that view has,
    and the main column shows what the list opens. */
-.app { display: grid; grid-template-columns: var(--rail) var(--pane) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; transition: grid-template-columns 0.18s ease; }
+.app { position: relative; display: grid; grid-template-columns: var(--rail) var(--pane) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; transition: grid-template-columns 0.18s ease; }
 .app.no-pane { grid-template-columns: var(--rail) 0 minmax(0, 1fr); }
 .app.no-pane .pane { visibility: hidden; border-right: none; }
 .app.single { grid-template-columns: minmax(0, 1fr); }
+.app.sizing { transition: none; }
+/* Straddle the list's right border without taking up a grid column or covering its scrollbar. */
+.pane-resize { position: absolute; grid-column: 2 / 3; grid-row: 1 / 2; top: 0; bottom: 0; right: -5px; width: 8px; z-index: 3; cursor: col-resize; touch-action: none; --wails-draggable: no-drag; }
+.pane-resize::before { content: ''; position: absolute; inset: 0 4px 0 2px; }
+.pane-resize:hover::before, .pane-resize:focus-visible::before, .sizing .pane-resize::before { background: var(--focus); }
+.pane-resize:focus-visible { outline: none; }
 
 .splash { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 /* A little above the middle, where the eye looks first. */
@@ -281,8 +286,11 @@ button.session-group:hover { color: var(--text); }
 .session-empty { padding: 4px 8px 8px 24px; color: var(--faint); font-size: 12px; }
 /* What the main assistant handed over: its state, what it is called, and who works on it. */
 .main-row { margin: 0 8px 4px; }
-.session.errand { padding-left: 5px; gap: 6px; cursor: default; }
+.session.errand { width: 100%; padding-left: 5px; gap: 6px; border: none; background: none; text-align: left; }
+.session.errand:hover { background: var(--hover); }
 .session-group.flat { padding-left: 8px; }
+.errand-group .fold-mark { opacity: 1; }
+.errand-group .session.errand { padding-left: 20px; }
 .note { display: flex; align-items: flex-start; gap: 4px; padding: 4px 4px 4px 8px; border-radius: 7px; font-size: 12.5px; line-height: 1.4; color: var(--text); }
 .note:hover { background: var(--hover); }
 .note-text { flex: 1 1 auto; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -1177,7 +1185,6 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border: 1px
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 
 @media (max-width: 760px) {
-  :root { --pane: 200px; }
   .pill-state { display: none; }
   .grid2 { grid-template-columns: 1fr; }
 }

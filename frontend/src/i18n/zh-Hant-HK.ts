@@ -65,6 +65,7 @@ export const hant: typeof hans = {
   optional: '可選',
   collapse: '收起側邊欄',
   expand: '展開側邊欄',
+  paneResize: '拖動調整側邊欄寬度，按兩下還原預設寬度',
   today: '今天',
   yesterday: '昨天',
   last7: '過去 7 天',
