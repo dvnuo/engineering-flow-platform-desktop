@@ -104,9 +104,16 @@ func (a *App) recallCommand(agent string, args []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	t, err := h.Transcript(info.MainSession)
-	if err != nil {
-		return "", err
+	// The whole conversation or none of it: a part read for the whole would
+	// have what it lacks told to the member as never said.
+	// A conversation the server does not have will not be there on a second
+	// try either.
+	t, err := h.Whole(info.MainSession)
+	switch {
+	case opencode.IsStatus(err, 404):
+		return "", errors.New("the conversation could not be read (the server does not have it): what was said earlier cannot be looked up now")
+	case err != nil:
+		return "", fmt.Errorf("the conversation could not be read just now (%v): try again in a moment", err)
 	}
 	return recall(recallable(t.Messages), args)
 }
@@ -189,21 +196,40 @@ func recallable(messages []opencode.Message) []recalled {
 			break
 		}
 		text := chat.Said(m)
-		if text == "" {
-			continue
+		if text == "" || m.Summary {
+			continue // a compaction's summary is the model's words of what was said, not what was
 		}
 		who := "you"
 		if m.Role == "user" {
-			who = "the member"
-			for _, p := range m.Parts {
-				if p.Type == "note" {
-					who = "Spark, with another assistant's reply"
-				}
-			}
+			who = sentBy(m)
 		}
 		list = append(list, recalled{n: len(list) + 1, when: m.Created, who: who, text: text, lower: recallLower(text)})
 	}
 	return list
+}
+
+// sentBy says who a message of the user's side is from. Spark's own carry
+// the word they were sent at (opencode.SentMeta); a message sent before Spark
+// marked them is the member's, unless it carries another assistant's reply.
+func sentBy(m opencode.Message) string {
+	by := ""
+	for _, p := range m.Parts {
+		if p.Type == "note" {
+			return "Spark, with another assistant's reply"
+		}
+		if p.By != "" {
+			by = p.By
+		}
+	}
+	switch {
+	case by == "":
+		return "the member"
+	case strings.HasPrefix(by, "run:"):
+		return "Spark, for a schedule"
+	case by == byErrand:
+		return "Spark, of an errand"
+	}
+	return "Spark"
 }
 
 // recallWords are the words looked for: in lower case, each once, without

@@ -271,24 +271,78 @@ func (a *App) mainNotes() string {
 	return b.String()
 }
 
-// What looks like a credential, by its shape or by what it is called.
+// What looks like a credential, by its shape or by what it is called. It is
+// a filter for the shapes members write, not a proof: a value that is a
+// plain word ("the wifi password is sunshine"), plain words joined, or a
+// short code with no name before it is not caught.
 var (
 	secretShapes = []struct {
 		what string
 		re   *regexp.Regexp
 	}{
-		{"a private key", regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----`)},
-		{"an API key", regexp.MustCompile(`\b(sk|pk|rk)[-_][A-Za-z0-9_-]{16,}`)},
+		{"a private key", regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----`)},
 		{"an access token", regexp.MustCompile(`\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|xox[abprs]-[A-Za-z0-9-]{10,})`)},
 		{"an access key", regexp.MustCompile(`\b(AKIA|ASIA)[0-9A-Z]{16}\b`)},
 		{"a token", regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,}`)},
+		{"a webhook address", regexp.MustCompile(`(?i)hooks\.slack\.com/(services|workflows|triggers)/\S{20,}|discord(app)?\.com/api/webhooks/\d+/[\w-]{20,}`)},
 		{"a password inside an address", addressPassword},
 	}
-	// "my password is …", "API key: …", "密码是 …": a word for a credential and its value.
-	secretNamed = regexp.MustCompile(`(?i)(pass(word|code|phrase)?|passwd|pwd|secret|api[ _-]?key|access[ _-]?key|token|credential|密码|密碼|口令|密钥|密鑰|令牌)` +
-		`\s*(for\s+[\w .-]{1,30}\s*)?(is|are|=|:|：|是|为|為)\s*["'“]?([^\s"'”]{6,})`)
+	// sk_, pk_, rk_ and a key: one with no digit and no capital is a name
+	// (pk_columns_for_invoice_tables).
+	secretPrefixed = regexp.MustCompile(`\b(sk|pk|rk)[-_][A-Za-z0-9_-]{16,}`)
+	// What goes after Bearer or Basic in an Authorization header.
+	secretScheme = regexp.MustCompile(`(?i)\b(?:bearer|basic)\s+([A-Za-z0-9._~+/-]{12,}=*)`)
+	// "my password is …", "password is: …", "API key: …", "pw - …", "the
+	// password for admin@example.com is …", "Password for
+	// https://jira.example.com: …", "密码是 …": a word for a credential and
+	// its value. The value ends where Chinese, Japanese or Korean text
+	// begins: those have no spaces, and "密码是每90天更换一次" is a sentence
+	// about the password.
+	secretNamed = regexp.MustCompile(`(?i)(pass(word|code|phrase)?|passwd|pwd|\bpw\b|\bpin\b(码|碼)?|access[ _-]?code|secret|api[ _-]?key|access[ _-]?key|token|credential|密码|密碼|口令|密钥|密鑰|令牌)s?` +
+		`\s*(for\s+(?:[a-z]+://)?[\w .@:/-]{1,40}?\s*)?((is|are|was)\b\s*[:：=]?|[=:：(]|[-–—](\s|$)|是|为|為|係)\s*["'“「『]?` +
+		`([^\s"'”」』\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]{4,})`)
+	// "VPN 密码 …": in Chinese the value often follows the name with a space
+	// alone.
+	secretNamedSpaced = regexp.MustCompile(`(密码|密碼|口令|密钥|密鑰|令牌)\s+([!-~]{4,})`)
+	// Written before its name: "use … as the deploy password", "… is my
+	// Jira password", "用 … 作为部署密码". The name ends the clause, so "use
+	// 1Password as the password manager" is a note.
+	secretBefore = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)\b(?:use|try)\s+["'“]?([!-~]{4,}?)["'”]?\s+as\s+(?:(?:the|my|our|your|a)\s+)?(?:[\w-]+\s+){0,3}?` +
+			`(password|passcode|passphrase|pin|token|api[ _-]?key|secret)\b\s*(?:[.,;:!)]|$|(?:for|in|on|to|of)\b)`),
+		regexp.MustCompile(`(?i)["'“]?([!-~]{4,}?)["'”]?\s+(?:is|was)\s+(?:the|my|our|your)\s+(?:[\w-]+\s+){0,3}?` +
+			`(password|passcode|passphrase|pin|token|api[ _-]?key|secret)\b\s*(?:[.,;:!)]|$|(?:for|in|on|to|of)\b)`),
+		regexp.MustCompile(`(?:用|拿)\s*["'“「]?([!-~]{4,}?)["'”」]?\s*(?:作为|作為|当作|當作|当|當|做)[^，。,.；;\s]{0,12}?(密码|密碼|口令|密钥|密鑰|令牌)(?:[，。,.；;！!]|$)`),
+		regexp.MustCompile(`([!-~]{4,}?)\s*(?:是|为|為|係)\s*(?:我的|我们的|我們的|你的)?[^，。,.；;\s]{0,12}?(密码|密碼|口令|密钥|密鑰|令牌)(?:[，。,.；;！!]|$)`),
+	}
+	// "login: jx / …", "the login for Jira is jx / …", "账号和密码：jx / …":
+	// a name and the password after it, the name straight after the word,
+	// so that "Login help is in docs/login-2026.md" is a note. \b is for
+	// English words alone: it needs a letter of the Latin alphabet, a digit
+	// or _ on one side.
+	secretLogin = regexp.MustCompile(`(?i)(?:\b(?:login|log-in|sign-in|credentials?)\b|账号|賬號|帳號|账户|帳戶|登录|登錄)` +
+		`(?:\s*\([^)\n]{1,20}\))?(?:\s+(?:for|of|to|on)\s+[\w.@-]+(?:\s+[\w.@-]+){0,2}?)?(?:\s*(?:和|与|與|及)?(?:密码|密碼))?(?:\s+(?:is|are|was))?` +
+		`\s*[:：=]?\s*[\w.@+-]{2,}\s*/\s*([^\s/]{4,})`)
 	// A long run of letters and digits mixed is a key more often than a word.
 	secretRun = regexp.MustCompile(`[A-Za-z0-9+/_=-]{32,}`)
+	// A commit or a checksum named so: "the commit is 9f86d08...", "SHA256: e3b0...".
+	commitBefore = regexp.MustCompile(`(?i)\b(commit|sha(1|256|512)?|revision|rev|checksum|hash|digest)(\s+(id|hash))?(\s+(is|was))?\s*[:#=]?\s*$`)
+	commitID     = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+	// Not a value: a length or a period ("16-character", "90-day"), a date
+	// or a range of years ("2026-12-10", "2026-2027"), or where the value is
+	// kept ("$DB_PASSWORD", "${CI_TOKEN}", "%TOKEN%"). Other digits with
+	// marks between ("2580-1397", "8765.4321") are a value, and so is a $
+	// before small letters ("$ecret123"), as written.
+	notAValue = regexp.MustCompile(`^(?:(?i:\d+-(?:character|char|digit|letter|word|symbol|day|week|month|year|hour|minute|second)s?)|` +
+		`(?:19|20)\d\d[-./]\d{1,2}(?:[-./]\d{1,2})?|\d{1,2}[./]\d{1,2}[./](?:19|20)?\d\d|(?:19|20)\d\d-(?:19|20)?\d\d|` +
+		`[vV]\d+(?:\.\d+)+|\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Z_][A-Z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%)$`)
+	// What follows a year: "Password: 2026 rotation plan", "密码 2026 年起".
+	yearThen = regexp.MustCompile(`^[\s,]*(年|月|[A-Za-z]+)`)
+	// A name after Bearer or Basic: "Bearer JwtBearerDefaults.AuthenticationScheme".
+	schemeName = regexp.MustCompile(`^[A-Z]?[a-z]+([A-Z][a-z]+)*(\.[A-Z]?[a-z]+([A-Z][a-z]+)*)*$`)
+	// A name in words: InvoiceServiceImplementationFactory2.
+	camelName = regexp.MustCompile(`^([a-z]{3,})?([A-Z][a-z]{2,}|[0-9]+)+$`)
+	camelWord = regexp.MustCompile(`[A-Z][a-z]{2,}`)
 )
 
 // secretIn says what in a note looks like a credential; "" when nothing does.
@@ -298,16 +352,152 @@ func secretIn(text string) string {
 			return shape.what
 		}
 	}
+	for _, m := range secretPrefixed.FindAllString(text, -1) {
+		if strings.ContainsAny(m, "0123456789") || m != strings.ToLower(m) {
+			return "an API key"
+		}
+	}
+	for _, m := range secretScheme.FindAllStringSubmatch(text, -1) {
+		if v := m[1]; strings.ContainsAny(v, "0123456789") || mixedCase(v) && !schemeName.MatchString(strings.TrimRight(v, ".")) {
+			return "a token"
+		}
+	}
 	// Named so, and not a plain word: "the password is rotated monthly" is a note.
-	for _, m := range secretNamed.FindAllStringSubmatch(text, -1) {
-		if value := m[len(m)-1]; strings.ContainsAny(value, "0123456789!@#$%^&*_+=") {
+	for _, at := range secretNamed.FindAllStringSubmatchIndex(text, -1) {
+		v := len(at) - 2
+		if secretValue(text[at[v]:at[v+1]], text[at[2]:at[3]], text[at[v+1]:]) {
 			return "a password or a key"
 		}
 	}
-	for _, run := range secretRun.FindAllString(text, -1) {
-		if strings.ContainsAny(run, "0123456789") && strings.ContainsAny(strings.ToLower(run), "abcdefghijklmnopqrstuvwxyz") && !strings.Contains(run, "/") {
+	for _, at := range secretNamedSpaced.FindAllStringSubmatchIndex(text, -1) {
+		if v := text[at[4]:at[5]]; spacedValue(v) && secretValue(v, text[at[2]:at[3]], text[at[5]:]) {
+			return "a password or a key"
+		}
+	}
+	for _, re := range secretBefore {
+		for _, m := range re.FindAllStringSubmatch(text, -1) {
+			if secretValue(m[1], m[2], "") {
+				return "a password or a key"
+			}
+		}
+	}
+	for _, m := range secretLogin.FindAllStringSubmatch(text, -1) {
+		if v := m[1]; len(v) >= 6 && secretValue(v, "password", "") {
+			return "a password or a key"
+		}
+	}
+	for _, at := range secretRun.FindAllStringIndex(text, -1) {
+		if run := text[at[0]:at[1]]; keyRun(run) && !(commitID.MatchString(run) && commitBefore.MatchString(text[:at[0]])) {
 			return "a key or a token"
 		}
 	}
 	return ""
+}
+
+// secretValue says whether what follows a credential's name is a value and
+// not a word: it has a digit or a mark, and is not a length, a date, a
+// version or where the value is kept (notAValue). Four
+// digits or five are a PIN after a password's name, and a year after a
+// token's, or after any name when a word, 年 or 月 follows (after is what
+// follows the value): "Password: 2026 rotation plan", "PIN: 2026 rollout".
+// "PIN: 2014 for the side door" is a PIN.
+func secretValue(v, name, after string) bool {
+	v = strings.TrimRight(v, ".,;:!?)」』”'\"，。；：！？")
+	if !strings.ContainsAny(v, "0123456789!@#$%^&*_+=~") || notAValue.MatchString(v) {
+		return false
+	}
+	if len(v) >= 6 {
+		return true
+	}
+	name = strings.ToLower(name)
+	for _, key := range []string{"token", "secret", "key", "credential", "令牌", "密钥", "密鑰"} {
+		if strings.Contains(name, key) {
+			return false
+		}
+	}
+	if m := yearThen.FindStringSubmatch(after); m != nil && len(v) == 4 && (strings.HasPrefix(v, "19") || strings.HasPrefix(v, "20")) {
+		switch strings.ToLower(m[1]) {
+		case "for", "on", "at", "to", "in", "of", "is", "was", "and", "or", "please", "now":
+		default:
+			return false
+		}
+	}
+	return len(v) >= 4 && strings.Trim(v, "0123456789") == ""
+}
+
+// spacedValue says whether what follows a Chinese name with a space alone is
+// a value rather than the name of a document: digits alone, a mark, or a
+// piece of four characters or more that mixes letters and digits. "重置密码
+// SOP_v2 在 wiki 上" and "密码 checklist-2026 在共享盘" are notes.
+func spacedValue(v string) bool {
+	if strings.Trim(v, "0123456789") == "" || strings.ContainsAny(v, "!@#$%^&*+=~") {
+		return true
+	}
+	for _, piece := range strings.FieldsFunc(v, func(r rune) bool { return r == '-' || r == '_' || r == '.' || r == '/' }) {
+		if len(piece) >= 4 && strings.ContainsAny(piece, "0123456789") && strings.ContainsAny(strings.ToLower(piece), "abcdefghijklmnopqrstuvwxyz") {
+			return true
+		}
+	}
+	return false
+}
+
+// keyRun says whether a long run of letters, digits and marks is a key. A
+// name made of words and numbers ("quarterly_business_review_2026_q4_final",
+// "billing-exports-2026-eu-west-1") is not: a key mixes letters and digits
+// in a long piece, or in most of its pieces. A path is not either, but a key
+// may hold a slash (base64): one that mixes capitals and small letters
+// throughout is a key when a long piece mixes letters and digits and is not
+// a name of words, or when no piece is a plain word.
+func keyRun(run string) bool {
+	if !strings.ContainsAny(run, "0123456789") || !strings.ContainsAny(strings.ToLower(run), "abcdefghijklmnopqrstuvwxyz") {
+		return false
+	}
+	if strings.Contains(run, "/") {
+		if strings.ContainsAny(run, "_-") || !mixedCase(run) {
+			return false
+		}
+		pieces := strings.Split(strings.TrimRight(run, "="), "/")
+		for _, piece := range pieces {
+			if len(piece) >= 12 && strings.ContainsAny(piece, "0123456789") && strings.ContainsAny(strings.ToLower(piece), "abcdefghijklmnopqrstuvwxyz") && !wordsName(piece) {
+				return true
+			}
+		}
+		for _, piece := range pieces {
+			if piece == "" || plainWord.MatchString(piece) {
+				return false
+			}
+		}
+		return true
+	}
+	pieces := strings.FieldsFunc(run, func(r rune) bool { return r == '-' || r == '_' || r == '+' || r == '=' })
+	mixed := 0
+	for _, piece := range pieces {
+		if strings.ContainsAny(piece, "0123456789") && strings.ContainsAny(strings.ToLower(piece), "abcdefghijklmnopqrstuvwxyz") && !wordsName(piece) {
+			if len(piece) >= 8 {
+				return true
+			}
+			mixed++
+		}
+	}
+	return mixed*2 > len(pieces)
+}
+
+// wordsName says whether a piece is a name made of words and a number, as a
+// class is named (InvoiceServiceImplementationFactory2): two capitalised
+// words at least.
+func wordsName(piece string) bool {
+	return camelName.MatchString(piece) && len(camelWord.FindAllString(piece, 3)) >= 2
+}
+
+// plainWord is a word as a folder is named: Reports, billing.
+var plainWord = regexp.MustCompile(`^[A-Z]?[a-z]+$`)
+
+// mixedCase says whether a text has capitals and small letters, past its
+// first letter.
+func mixedCase(s string) bool {
+	if len(s) < 2 {
+		return false
+	}
+	rest := s[1:]
+	return strings.ContainsAny(rest, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") && strings.ContainsAny(rest, "abcdefghijklmnopqrstuvwxyz")
 }

@@ -245,7 +245,7 @@ func (a *App) RemoveSchedule(id string) error {
 
 // RunScheduleNow starts a run at once, whatever the condition says: to try
 // a schedule out, or to start a watch (which switches it on). It refuses
-// while the schedule's last run goes on.
+// while a run of that schedule goes on.
 func (a *App) RunScheduleNow(id string) error {
 	st := a.data()
 	a.closeLeftRuns(st)
@@ -338,7 +338,7 @@ func (a *App) isLive(run string) bool {
 func (a *App) closeLeftRuns(st *store.Store) {
 	now := time.Now()
 	for _, s := range st.Schedules() {
-		if !s.Busy() || a.isLive(s.Runs[0].ID) {
+		if !slices.ContainsFunc(s.Runs, func(r schedule.Run) bool { return !r.Over() && !a.isLive(r.ID) }) {
 			continue
 		}
 		_, _, _ = st.UpdateSchedule(s.ID, func(s *schedule.Schedule) bool {
@@ -842,6 +842,11 @@ func (r *scheduleRun) wait(until time.Time) bool {
 // the turn is its own: one the member spoke into, or that carries the
 // outcome of an errand of theirs, is the member's too. Their questions wait
 // for them, and at the limit the run ends and the turn goes on.
+//
+// A turn begun at another word after the run's (passed) says the run's turn
+// is over, though the run did not look between its end and the next one's
+// beginning: what that one asks or works, and its reply, are not the run's.
+// The run's own end is read from the turn before it (ended).
 func (r *scheduleRun) follow(h *chat.Hub, session string) (chat.Standing, bool) {
 	w := r.a.words()
 	limit := limitOf(r.s)
@@ -864,15 +869,17 @@ func (r *scheduleRun) follow(h *chat.Hub, session string) (chat.Standing, bool) 
 			r.fail(errors.New("the assistant stopped before the reply was done"), session)
 			return chat.Standing{}, false
 		}
+		if r.passed(stand) {
+			if waiting {
+				r.wake()
+				r.change(func(run *schedule.Run) { run.Outcome = schedule.Running })
+			}
+			return r.ended(stand, session)
+		}
 		own := stand.At(r.word())
 		if stand.Waiting() {
 			if r.s.Asks == schedule.AsksRefuse && own {
-				for _, id := range stand.Permissions {
-					_ = h.ReplyPermission(id, "reject")
-				}
-				for _, id := range stand.Questions {
-					_ = h.RejectQuestion(id)
-				}
+				refuse(h, stand)
 				continue
 			}
 			if !waiting {
@@ -909,6 +916,92 @@ func (r *scheduleRun) follow(h *chat.Hub, session string) (chat.Standing, bool) 
 	}
 }
 
+// passed says the conversation's turn, the one that runs or the last one,
+// was begun from here after another, at another word than the run's, and is
+// at that word alone: the member's message, another run's prompt or the
+// outcome of an errand that is not the run's had a turn of its own after the
+// run's. A turn the run's message began stands at the run's word, and one
+// that others spoke into is Shared.
+func (r *scheduleRun) passed(stand chat.Standing) bool { return passedBy(stand, r.word()) }
+
+// passedBy is passed for the turn begun at word.
+func passedBy(stand chat.Standing, word string) bool {
+	return stand.Before != nil && stand.By != word && !stand.Shared
+}
+
+// turnPassed says the conversation's turn has passed the run's (passed): the
+// run no longer follows the conversation, and tells the member nothing of it.
+func (a *App) turnPassed(agent, session, run string) bool {
+	a.mu.Lock()
+	h := a.hubs[agent]
+	a.mu.Unlock()
+	return h != nil && passedBy(h.Standing(session), byRun(run))
+}
+
+// ended is how the run's turn ended when the next one has passed it: as the
+// turn before the one there now ended, when the run's message was the last
+// one sent into it. Otherwise the run can tell no more than that its turn is
+// over. It says false when that turn failed; the run is then recorded and
+// the member told, as follow does.
+func (r *scheduleRun) ended(stand chat.Standing, session string) (chat.Standing, bool) {
+	end := chat.Standing{Connected: true}
+	if b := stand.Before; b != nil && b.By == r.word() {
+		end.By, end.Shared, end.Reply, end.Error, end.Stopped = b.By, b.Shared, b.Reply, b.Error, b.Stopped
+	}
+	if end.Error != "" {
+		r.fail(errors.New(end.Error), session)
+		return chat.Standing{}, false
+	}
+	return end, true
+}
+
+// refuse answers what a conversation asks with no: each request is rejected
+// and each question dismissed.
+func refuse(h *chat.Hub, stand chat.Standing) {
+	for _, id := range stand.Permissions {
+		_ = h.ReplyPermission(id, "reject")
+	}
+	for _, id := range stand.Questions {
+		_ = h.RejectQuestion(id)
+	}
+}
+
+// refusedFor says the scheduled run that handed an errand over refuses what
+// the errand's conversation asks now, as it refuses what its own turn asks:
+// the run goes on, its schedule is set to refuse each request, and the turn
+// is the main assistant's alone. One the member spoke into is theirs too,
+// and what it asks waits for them. A request the run refuses is not the
+// member's to hear of (followErrand, heard). The run is found by its id: a
+// due time skipped while it goes on is recorded in front of it.
+func (a *App) refusedFor(e store.Errand, stand chat.Standing) bool {
+	if e.Run == "" || !stand.At(byMain) || !a.isLive(e.Run) {
+		return false
+	}
+	for _, s := range a.data().Schedules() {
+		for _, run := range s.Runs {
+			if run.ID == e.Run {
+				return s.Asks == schedule.AsksRefuse && !run.Over()
+			}
+		}
+	}
+	return false
+}
+
+// refusedIn is refusedFor for a conversation: false for one that is not an
+// errand's under way.
+func (a *App) refusedIn(agent, session string) bool {
+	for _, e := range a.data().Errands() {
+		if e.Agent != agent || e.Session != session || e.Over() {
+			continue
+		}
+		a.mu.Lock()
+		h := a.hubs[agent]
+		a.mu.Unlock()
+		return h != nil && a.refusedFor(e, h.Standing(session))
+	}
+	return false
+}
+
 // back waits, in a run of the main assistant, for the errands the run handed
 // to other assistants: a run is over when they are back and the main
 // assistant has said what came of them, in the turn Spark starts with each
@@ -922,12 +1015,19 @@ func (r *scheduleRun) follow(h *chat.Hub, session string) (chat.Standing, bool) 
 // The run's errands are the ones its own turns handed over (store.Errand.Run):
 // what the member has the main assistant hand over meanwhile, in the same
 // conversation, is not waited for and not stopped.
+//
+// An assistant the errands need that stopped brings nothing back until the
+// member starts it again: the main assistant, which is to hear of each, or
+// the assistant of one under way. The run fails then, as it does when its
+// own turn's assistant stops, and the errands are left as they are, to be
+// told of when both run again.
 func (r *scheduleRun) back(h *chat.Hub, session string) (chat.Standing, bool) {
 	w := r.a.words()
 	limit := limitOf(r.s)
 	var worked time.Duration
 	last := time.Now()
 	waiting := false
+	var down time.Time // since when an assistant the errands need is found stopped
 	for {
 		var out []store.Errand
 		asking := 0
@@ -951,6 +1051,10 @@ func (r *scheduleRun) back(h *chat.Hub, session string) (chat.Standing, bool) {
 				r.fail(errors.New("the assistant stopped before the reply was done"), session)
 				return chat.Standing{}, false
 			}
+			if r.passed(now) {
+				// What goes on there now, or went on last, is somebody else's.
+				return r.ended(now, session)
+			}
 			if !now.Busy && !now.Waiting() {
 				if now.Error != "" {
 					r.fail(errors.New(now.Error), session)
@@ -970,6 +1074,14 @@ func (r *scheduleRun) back(h *chat.Hub, session string) (chat.Standing, bool) {
 			return chat.Standing{}, false
 		}
 		now := time.Now()
+		if err := r.stopped(h, out); err == nil {
+			down = time.Time{}
+		} else if down.IsZero() {
+			down = now
+		} else if now.Sub(down) > stoppedWait {
+			r.fail(err, session)
+			return chat.Standing{}, false
+		}
 		if asking == len(out) {
 			// Each of them told the member that it waits (watchErrands).
 			if !waiting {
@@ -991,6 +1103,32 @@ func (r *scheduleRun) back(h *chat.Hub, session string) (chat.Standing, bool) {
 		}
 		time.Sleep(followEvery)
 	}
+}
+
+// stoppedWait is how long an assistant a run's errands need may be found
+// stopped before the run ends for it: one connected anew, for a change of
+// its instructions, is stopped for some seconds on its way back.
+var stoppedWait = 15 * time.Second
+
+// stopped says which assistant the run's errands need is not running, or
+// on its way to: the main assistant, h, or the assistant of an errand under
+// way. An errand still being sent is startErrand's to settle.
+func (r *scheduleRun) stopped(h *chat.Hub, out []store.Errand) error {
+	if !h.Live() {
+		return errors.New("the assistant stopped before the reply was done")
+	}
+	for _, e := range out {
+		if e.Over() || e.State == store.ErrandStarting {
+			continue
+		}
+		r.a.mu.Lock()
+		other := r.a.hubs[e.Agent]
+		r.a.mu.Unlock()
+		if other == nil || !other.Live() {
+			return fmt.Errorf("%s stopped before errand %s was done", e.Agent, e.ID)
+		}
+	}
+	return nil
 }
 
 // change applies a change to the run as stored and tells the page.

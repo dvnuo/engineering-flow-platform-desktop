@@ -282,10 +282,23 @@ makes a second conversation with the main assistant. The notes
 (`internal/desktop/memory_test.go`): kept, listed, forgotten and changed
 through `efp memory` and from the page, written into the main assistant's
 `TOOLS.md` and taken out again, only the main assistant's; and what is
-refused: a credential in each of its shapes, from the assistant and from the
-member (and that plain sentences about passwords and tokens are not taken
-for one), one that is too long, one more than
-are kept. A conversation made with rules of its own, and one whose OpenCode
+refused: a credential, from the assistant and from the member, one that is
+too long, one more than are kept; two changes at once, from the shell and
+from the page, both in the file (`notesfile_test.go`, 200 rounds in a turn
+of the member's; without the lock 2 to 17 rounds failed each way in each of
+10 runs, and 4 of 200 in a run since the turn was the member's); and the tools'
+file, which can always be opened while it is written again
+(`internal/hosttools/toolsfile_open_test.go`; with a rename on Windows, 898
+of 5000 reads were refused) and is never read half written on macOS and
+Linux (`internal/hosttools/toolsfile_test.go`). What looks like a
+credential (`secrets_test.go`): 105 credentials as members write them and
+118 plain sentences with digits, names, commit ids, versions, years, ticket
+keys, paths, logins and Chinese clauses, in English and Chinese, with what
+is refused anyway and what is not caught (before the change 56 of the
+credentials were missed and 26 of the sentences refused); and 4000
+random base64 keys of 40 characters and 4000 of 88 with a slash in them, of
+which 4 and 0 are missed (before the change all were). A conversation made
+with rules of its own, and one whose OpenCode
 does not take them (`TestConversationWithRules`); which conversation has
 the main assistant's rule as the mark moves between assistants
 (`TestTheMainConversationHasItsRules`). `efp recall`
@@ -293,7 +306,15 @@ the main assistant's rule as the mark moves between assistants
 up for it (the member's words, the main assistant's, another assistant's
 reply; in Chinese; a sentence where no message has every word; nine hits
 where six are shown), what it leaves out (the question of now, a command's
-output), and that it is the main assistant's alone. `efp connector`
+output), and that it is the main assistant's alone; what it leaves out
+includes eight compactions' summaries that have the place wrong; who each
+message is from (a 1220-character schedule prompt, a watch's check, an
+errand's outcome with no reply, which keeps the errand's mark beside
+Spark's); three searches at once after each of five reconnects; a
+conversation that cannot be read, and one the server does not have, which
+is said to be so without "try again" (`recall_gone_test.go`); on a real
+OpenCode with the stand-in model a wrong summary is not found and the mark
+on Spark's message is kept and not sent to the model. `efp connector`
 (`internal/desktop/connectors_chat_test.go`, against the stand-in Portal):
 that what the main assistant reads of every connector holds none of the
 Portal's stored credentials; a proposed change that changes nothing until
@@ -339,7 +360,8 @@ that began before its assistant was made the main one is in a turn in
 another conversation, for a command Spark does not see in the main
 conversation's shell, and with the main conversation at rest. It does them
 again once the member's own message begins a turn: after the sandbox
-answers again, and beside a question left unanswered in another
+answers again (including a note in Chinese in the first turn before the
+next periodic check), and beside a question left unanswered in another
 conversation of the member's, before and after a restart; and the refusal
 says nothing untrue of a turn the member began. Two schedules of one
 conversation each get a turn; the
@@ -363,6 +385,9 @@ could not see which turns run taken for the member's, every command
 refused while another conversation is in a turn, a command taken for the
 main conversation's whatever another conversation runs, the check that a
 turn runs in the main conversation left out, and the refusal's old words.
+A controlled clock in `internal/chat/hub_test.go` covers a slow first
+answer, an old failed check followed by a fresh one, and a poll that would
+find the conversation idle before the message reached the server.
 How a conversation stands after its server ended
 (`internal/chat/cutoff_test.go`): a reply cut off in the middle, or between
 two of the model's requests, has not ended, also when a tool of the request
@@ -384,6 +409,7 @@ a part the conversation does not show reaches it and comes back with its
 mark and metadata, and that a message sent while a turn runs is taken and
 answered. It is not part of `go test`: run it when the OpenCode in the
 sandbox image changes.
+
 On Windows, use the native `opencode.exe` and Git Bash for these tests.
 The `efp` command in the simulated sandbox is a POSIX shell script.
 PowerShell can finish a tool call with no output and leave no errand in
@@ -401,8 +427,9 @@ Before spending a model's quota, leave `SPARK_E2E_MODEL` unset and run
 both `efp memory add` and an errand to the billing assistant. A tool call
 in the transcript alone does not establish that the errand was sent.
 
-Twenty-five tests put a real OpenCode under the app's own Go side, and are skipped
-without one (`SPARK_E2E_OPENCODE=<path to opencode>`). With it, the stand-in
+In `internal/desktop`, 31 tests run a real OpenCode. Go skips them without
+`SPARK_E2E_OPENCODE=<path to opencode>`. Three also need a real model.
+With the program set, the stand-in
 lor starts a real `opencode serve` for a sandbox where it otherwise starts
 the stand-in OpenCode (`internal/demo/mocklor/real.go`): in the sandbox's
 project folder and as Spark's own script starts it in a sandbox, with
@@ -436,6 +463,12 @@ Spark's message. `TestAnOutcomeThatArrivesDuringATurnIsReadAtItsNextStep`
 sends an errand's outcome while the main assistant's turn runs a command:
 the model is given it when that command has ended, as the latest thing said
 to it, and not only when the turn is over.
+`TestAWatchReadsItsCheckOnARealOpenCode` has the member's message begin a
+turn the moment a watch's check has ended. The check's `[WAITING]` line is
+read from the turn before, whole, as OpenCode sent it by that turn's end.
+With `SPARK_E2E_MODEL` (and `SPARK_E2E_OPENCODE_AUTH` for a model signed
+in to) the check is that model's reply, streamed in steps: the watch's
+prompt tells it what to find, as there is no build to look at.
 `TestAKitsGuidesAreSkillsOnARealOpenCode` gives an assistant a kit with
 three guides under `instructions/skills`, with the stand-in for the model,
 once as an assistant that is not the main one and once as the main one.

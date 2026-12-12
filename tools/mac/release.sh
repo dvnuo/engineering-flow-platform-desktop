@@ -96,7 +96,7 @@ if [[ -n "$model" ]]; then
   [[ "$model" =~ ^$one(,$one)*$ ]] || die "DESKTOP_MAIN_MODEL is not a list of models, each provider/model or a model alone: $model"
   note "The main assistant's model built in: $model"
 else
-  note "No model is named for the main assistant (DESKTOP_MAIN_MODEL): the app names its own, GPT-6.1 Sol. The Windows build must name none either."
+  note "DESKTOP_MAIN_MODEL is not set: the app names its own model for the main assistant, GPT-6.1 Sol. The Windows build must leave it unset too: none is another value, the platform's default."
 fi
 
 if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then

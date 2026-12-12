@@ -344,6 +344,7 @@ type session struct {
 	order    []string // message ids, oldest first
 	messages map[string]*message
 	busy     bool
+	posting  int // prompt_async requests that have not returned yet
 	retry    string
 	// retried is what OpenCode last said of a retry in the turn that runs,
 	// and retryAt when it makes the call again (milliseconds since 1970, 0
@@ -359,10 +360,19 @@ type session struct {
 	by       string    // whose word the last message sent here was (Standing.By)
 	shared   bool      // the turn is not at one word alone (Standing.Shared)
 	fetching bool
+	fetched  chan struct{} // closed when the fetch under way ends
 	dirty    bool
 	model    string // the model the member's last message went with ("" for the default): the judge's last choice
 	blocks   int    // requests the judge stopped in a row: from the third on, the member is asked
 	loaded   bool   // memory holds the whole conversation, not only what arrived as events
+	// before is how the conversation stood when a turn was last begun from
+	// here (Standing.Before).
+	before *Standing
+	// OpenCode reports the same turn's end as session.status (idle) and
+	// then session.idle. A local send can begin a turn between the two.
+	idleReported bool
+	// The latest reply that finished while a transcript read was in flight.
+	finishedInRead string
 	// pictures says whether the conversation keeps pictures (pictures.go);
 	// pictureEvents counts the parts with pictures that arrived as events.
 	pictures      int8
@@ -457,7 +467,7 @@ type Hub struct {
 	streaming   bool            // an event has arrived on this connection
 	listed      bool            // tops holds the server's list, read on this connection
 	blind       bool            // which conversations are in a turn has not been read on this connection (lookAtTurns)
-	looking     bool            // the reconcile loop's look at which conversations are in a turn runs (lookAtTurns)
+	looking     chan struct{}   // closed when the current look at which conversations are in a turn ends
 	fetching    bool            // conversations are being fetched for the search
 	unfetched   map[string]bool // conversations the server would not give for the search
 
@@ -465,6 +475,7 @@ type Hub struct {
 	docs     map[string]*searchDoc // the searchable text of each conversation's copy, by session id
 
 	upMu       sync.Mutex  // one start at a time has the project folder
+	toolsMu    sync.Mutex  // one writer of the tools' file at a time, from what it reads then
 	kitMu      sync.Mutex  // one build of the kit at a time
 	kit        kit.Summary // what the project folder holds
 	kitErr     string
@@ -506,6 +517,7 @@ func (h *Hub) reset() {
 	h.commands, h.haveCmds = nil, false
 	h.streaming, h.listed = false, false
 	h.blind = true
+	h.looking = nil
 	h.unfetched = map[string]bool{}
 }
 
@@ -543,6 +555,16 @@ func (h *Hub) setState(ctx context.Context, state, detail string) {
 // events flowing. It returns when that is done or has failed. Calling it while
 // connected or connecting does nothing.
 func (h *Hub) Connect() error {
+	return h.connect(false)
+}
+
+// ConnectAsync registers the start before returning. An immediate Disconnect
+// can then cancel it even if the worker has not run yet.
+func (h *Hub) ConnectAsync() {
+	_ = h.connect(true)
+}
+
+func (h *Hub) connect(async bool) error {
 	h.mu.Lock()
 	if h.state == StateStarting || h.state == StateReady {
 		h.mu.Unlock()
@@ -560,17 +582,33 @@ func (h *Hub) Connect() error {
 			kept = append(kept, ch)
 		}
 	}
-	h.owned = kept
+	started := make(chan struct{})
+	h.owned = append(kept, started)
 	h.reset()
 	h.mu.Unlock()
 
-	h.emit(EvAgent, AgentStatus{Name: h.name, State: StateStarting, Detail: "sandbox"})
+	run := func() error {
+		defer close(started)
+		return h.startConnection(ctx, cancel)
+	}
+	if async {
+		go func() { _ = run() }()
+		return nil
+	}
+	return run()
+}
+
+func (h *Hub) startConnection(ctx context.Context, cancel context.CancelFunc) error {
+	h.setState(ctx, StateStarting, "sandbox")
 	if err := h.bringUp(ctx); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err() // disconnected while starting
 		}
 		h.setState(ctx, StateError, err.Error())
 		cancel()
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	h.setState(ctx, StateReady, "")
@@ -602,18 +640,24 @@ func (h *Hub) Connect() error {
 func (h *Hub) Disconnect() {
 	h.mu.Lock()
 	ctx, cancel := h.ctx, h.cancel
-	h.mu.Unlock()
 	if cancel == nil {
+		h.mu.Unlock()
 		return
 	}
-	h.setState(ctx, StateStopped, "")
-	// Taken and ended in one step: what own registers after this was never
-	// started (a command does not start once its context has ended).
-	h.mu.Lock()
+	// End this connection before announcing the stop. A worker registering
+	// late sees a cancelled context, and a reconnect from the notification
+	// keeps its own workers.
+	notify := ctx.Err() == nil
+	if notify {
+		h.state, h.detail = StateStopped, ""
+	}
 	owned := h.owned
 	h.owned = nil
 	cancel()
 	h.mu.Unlock()
+	if notify {
+		h.emit(EvAgent, AgentStatus{Name: h.name, State: StateStopped})
+	}
 	h.keep()
 	deadline := time.After(disconnectWait)
 	for _, ch := range owned {
@@ -1020,8 +1064,13 @@ func (h *Hub) Reconnect() error {
 }
 
 // writeTools puts the commands of the tools that are switched on, and the
-// note about them, into the app's folder in the project.
+// note about them, into the app's folder in the project. Each writer reads
+// what it writes and writes it whole, one at a time: of two changes made at
+// once (two notes kept, a note and a tool switched off), the one that writes
+// last read both.
 func (h *Hub) writeTools() error {
+	h.toolsMu.Lock()
+	defer h.toolsMu.Unlock()
 	var commands []hosttools.Command
 	if h.Tools != nil {
 		commands = h.Tools.Commands()
@@ -1218,6 +1267,62 @@ func (h *Hub) lookAtTurns(ctx context.Context, tell bool) {
 			}
 		}
 	}
+}
+
+// lookAgain retries the first look at the sandbox if it did not answer.
+// A message and the reconcile loop can need the same look at once. Share it
+// so a late answer cannot overwrite what a second look found.
+func (h *Hub) lookAgain() <-chan struct{} {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.blind || h.state != StateReady {
+		return nil
+	}
+	if h.looking != nil {
+		return h.looking
+	}
+	ctx, done := h.ctx, make(chan struct{})
+	h.looking = done
+	go func() {
+		h.lookAtTurns(ctx, true)
+		h.mu.Lock()
+		if h.looking == done {
+			h.looking = nil
+		}
+		close(done)
+		h.mu.Unlock()
+	}()
+	return done
+}
+
+// beforeMemberTurn gives a member's message a look at the sandbox before
+// begin decides whose turn it is. A look already in flight may have failed
+// before the sandbox recovered. Wait for it, then start or join one fresh
+// look if still blind. Each look has its own timeout in lookAtTurns. The
+// request to send the message gets its full time after that.
+func (h *Hub) beforeMemberTurn(sessionID string) error {
+	h.mu.Lock()
+	if s := h.sessions[sessionID]; !h.blind || h.state != StateReady || (s != nil && s.busy) {
+		h.mu.Unlock()
+		return nil
+	}
+	ctx, pending := h.ctx, h.looking
+	h.mu.Unlock()
+	if pending != nil {
+		select {
+		case <-pending:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if done := h.lookAgain(); done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return ctx.Err()
 }
 
 // wake makes sure the sandbox runs and answers. A stopped one is started the
@@ -1430,12 +1535,25 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 	now := time.Now()
 
 	h.mu.Lock()
+	// Coalesce only the paired events from the server, per conversation.
+	// begin must not clear this marker: the second event still belongs to
+	// the previous turn, even if the page already sent the next message.
+	if s := h.sessions[d.SessionID]; s != nil && s.idleReported {
+		s.idleReported = false
+		if ev.Type == "session.idle" {
+			h.mu.Unlock()
+			return
+		}
+	}
 	switch d.Kind {
 	case opencode.KindMessage:
 		s := h.sess(d.SessionID)
 		_, had := s.messages[d.MessageID]
 		m := s.msg(d.SessionID, d.MessageID)
 		opencode.ApplyInfo(&m.Message, d.Info)
+		if s.fetching && m.Role == "assistant" && m.Completed > 0 {
+			s.finishedInRead = m.ID
+		}
 		m.head, s.dirty, s.touched = true, true, now
 		if _, top := h.tops[d.SessionID]; top && !had && m.Role == "user" && (m.Agent == "plan" || m.Agent == "build") {
 			go h.followAgent(d.SessionID, m.Agent)
@@ -1510,6 +1628,7 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 			break // the conversation that started the subagent stays busy on its own
 		}
 		s := h.sess(d.SessionID)
+		s.idleReported = ev.Type == "session.status" && !d.Busy
 		changed := s.busy != d.Busy || s.retry != d.Retry
 		if d.Busy && !s.busy {
 			s.shared = true // a turn nobody began from here
@@ -1762,19 +1881,41 @@ func (h *Hub) dropWaiting(root string) {
 }
 
 // refresh replaces a conversation in memory with the server's copy and sends
-// it to the UI whole.
+// it to the UI whole. A caller that finds it being fetched already returns
+// at once with nothing fetched: memory then holds what arrived as events.
 func (h *Hub) refresh(ctx context.Context, sessionID string) error {
+	return h.fetch(ctx, sessionID, false)
+}
+
+// fetch is refresh. whole has a caller that finds the conversation being
+// fetched wait for that, where memory holds only what arrived as events
+// (nothing has read it on this connection yet), and fetch it again if that
+// failed.
+func (h *Hub) fetch(ctx context.Context, sessionID string, whole bool) error {
 	if h.Usage != nil {
 		// Whether it is a subagent's decides the turns its requests belong to.
 		h.place(ctx, sessionID)
 	}
 	h.mu.Lock()
 	s := h.sess(sessionID)
+	for whole && s.fetching && !s.loaded {
+		under := s.fetched
+		h.mu.Unlock()
+		select {
+		case <-under:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		h.mu.Lock()
+		s = h.sess(sessionID)
+	}
 	if s.fetching {
 		h.mu.Unlock()
 		return nil
 	}
-	s.fetching = true
+	done := make(chan struct{})
+	defer close(done)
+	s.fetching, s.fetched, s.finishedInRead = true, done, ""
 	h.mu.Unlock()
 
 	fetch, cancel := context.WithTimeout(ctx, 60*time.Second)
@@ -1783,7 +1924,8 @@ func (h *Hub) refresh(ctx context.Context, sessionID string) error {
 
 	h.mu.Lock()
 	s = h.sess(sessionID)
-	s.fetching = false
+	finishedID := s.finishedInRead
+	s.fetching, s.finishedInRead = false, ""
 	if err != nil {
 		h.mu.Unlock()
 		return err
@@ -1800,10 +1942,22 @@ func (h *Hub) refresh(ctx context.Context, sessionID string) error {
 			newer = append(newer, s.messages[id])
 		}
 	}
+	// The last message may be the same one, still half written in the
+	// fetched copy. Keep its end if it came during this read. A later read,
+	// a finished copy, and the server's usage figures are authoritative.
+	finished := s.messages[finishedID]
 	s.order, s.messages = nil, map[string]*message{}
-	for i := range list {
-		s.order = append(s.order, list[i].ID)
-		s.messages[list[i].ID] = &message{Message: list[i]}
+	for _, m := range list {
+		if m.ID == finishedID && finishedID != "" {
+			if finished == nil {
+				continue // removed while the read was in flight
+			}
+			if m.Completed == 0 && m.Error == "" {
+				m = finished.Message
+			}
+		}
+		s.order = append(s.order, m.ID)
+		s.messages[m.ID] = &message{Message: m}
 	}
 	for _, m := range newer {
 		m.head, m.parts = false, nil
@@ -1976,22 +2130,9 @@ func (h *Hub) reconcileLoop(ctx context.Context) {
 		// few seconds and one look at a time, beside the loop, which may be
 		// the only thing following a turn while the look waits for a sandbox
 		// that does not answer.
-		h.mu.Lock()
-		look := h.blind && !h.looking && time.Since(looked) >= lookEvery
-		if look {
-			h.looking = true
-		}
-		h.mu.Unlock()
-		if look {
+		if time.Since(looked) >= lookEvery {
 			looked = time.Now()
-			go func() {
-				defer func() {
-					h.mu.Lock()
-					h.looking = false
-					h.mu.Unlock()
-				}()
-				h.lookAtTurns(ctx, true)
-			}()
+			h.lookAgain()
 		}
 		h.mu.Lock()
 		// Not one event so far means the stream is not getting through, and
@@ -2003,7 +2144,7 @@ func (h *Hub) reconcileLoop(ctx context.Context) {
 		quiet := map[string]int{}
 		if time.Since(last) >= pace {
 			for id, s := range h.sessions {
-				if s.busy && time.Since(s.touched) > quietAfter {
+				if s.busy && s.posting == 0 && time.Since(s.touched) > quietAfter {
 					quiet[id] = s.turn
 				}
 			}
@@ -2096,6 +2237,10 @@ func (h *Hub) begin(sessionID, by string, alone bool) (turn int, running bool, e
 		return 0, running, ErrInTurn
 	}
 	if !running {
+		// What the turn that ended said, for one that followed it and looks
+		// only now, when this one has begun.
+		was := h.standing(sessionID)
+		s.before = &Standing{By: was.By, Shared: was.Shared, Reply: was.Reply, Error: was.Error, Stopped: was.Stopped}
 		s.shared, s.failed = h.blind, ""
 	} else if s.by != by {
 		s.shared = true
@@ -2258,6 +2403,26 @@ func (h *Hub) Transcript(sessionID string) (Transcript, error) {
 	return t, nil
 }
 
+// Whole returns a whole conversation for a caller that must not take a part
+// of it for all of it (efp recall, where nothing found is told as nothing
+// said). Unlike Transcript it waits for a fetch under way when memory holds
+// only what arrived as events, and a conversation that could not be fetched
+// is an error, not the copy on disk.
+func (h *Hub) Whole(sessionID string) (Transcript, error) {
+	h.mu.Lock()
+	ready, ctx := h.state == StateReady, h.ctx
+	h.mu.Unlock()
+	if !ready {
+		return Transcript{}, ErrNotConnected
+	}
+	if err := h.fetch(ctx, sessionID, true); err != nil {
+		return Transcript{}, err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.transcript(sessionID, h.sess(sessionID)), nil
+}
+
 // Read reads a conversation from the sandbox again, as Transcript does when
 // connected, and says why it could not: ErrNotConnected when the hub is not
 // ready. Nil also when a read of it was already on its way.
@@ -2294,6 +2459,11 @@ func (h *Hub) SendFor(by string, alone bool, sessionID, text, model, variant str
 		}
 		if l != "" && h.once(sessionID) {
 			return ErrOwnRules
+		}
+	}
+	if by == "" {
+		if err := h.beforeMemberTurn(sessionID); err != nil {
+			return err
 		}
 	}
 	ctx, cancel, err := h.request()
@@ -2380,15 +2550,30 @@ func (h *Hub) SendNote(by, sessionID string, mark *opencode.ErrandMark, title, s
 // prompt sends a message's parts to the OpenCode agent named ("" for
 // OpenCode's choice). A message sent while a turn runs joins it: OpenCode
 // keeps it at once and the agent reads it when it has finished the step it
-// is on.
+// is on. One sent at a word other than the member's carries the word
+// (opencode.MarkSent), so that what reads the conversation later does not
+// take it for the member's.
 func (h *Hub) prompt(ctx context.Context, sessionID, by string, alone bool, parts []map[string]any, model, variant, agent string) error {
 	if err := h.clearPictures(ctx, sessionID, model); err != nil {
 		return err
 	}
+	// Until the server has the prompt, its status can still be idle. Keep
+	// the reconcile loop from ending the turn in that gap. Several messages
+	// can be on their way at once, and a new connection has its own session.
+	h.mu.Lock()
+	s := h.sess(sessionID)
+	s.posting++
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		s.posting--
+		h.mu.Unlock()
+	}()
 	turn, running, err := h.begin(sessionID, by, alone)
 	if err != nil {
 		return err
 	}
+	opencode.MarkSent(parts, by)
 	if err := h.oc.PromptParts(ctx, sessionID, parts, model, variant, agent); err != nil {
 		if !running {
 			h.settle(sessionID, turn)

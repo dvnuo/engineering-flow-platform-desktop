@@ -173,6 +173,57 @@ func TestRunsLeftWhenSparkEndedAreClosed(t *testing.T) {
 	}
 }
 
+func TestAnUnfinishedRunBehindASkip(t *testing.T) {
+	a, st := plainApp(t)
+	now := time.Date(2026, 12, 8, 9, 0, 0, 0, schedule.Zone)
+	s := schedule.Schedule{
+		ID: "s", Agent: "demo", Prompt: "x", On: true,
+		Rule: schedule.Rule{Kind: schedule.Daily, At: "09:00"}, Last: now.Add(-24 * time.Hour),
+		Runs: []schedule.Run{
+			{ID: "skip", Outcome: schedule.Skipped, Why: schedule.WhyBusy},
+			{ID: "going", Session: "chat", Outcome: schedule.Waiting},
+		},
+	}
+	if err := st.PutSchedule(s); err != nil {
+		t.Fatal(err)
+	}
+	a.markLive("going")
+	if _, tell := a.awayTitle(s.Agent, "chat"); tell {
+		t.Error("the run already tells the member of its conversation")
+	}
+	if _, tell := a.awayTitle(s.Agent, "other"); !tell {
+		t.Error("another conversation was silenced")
+	}
+	a.checkSchedules(now)
+	got, _ := st.Schedule(s.ID)
+	if len(got.Runs) != 3 || got.Runs[0].Why != schedule.WhyBusy || got.Runs[2].Outcome != schedule.Waiting {
+		t.Fatalf("another run was not skipped: %+v", got.Runs)
+	}
+	if err := a.RunScheduleNow(s.ID); err == nil || !strings.Contains(err.Error(), "still going") {
+		t.Fatalf("Run now did not wait for the earlier run: %v", err)
+	}
+	// On restart the skipped times stay skipped and the old run is closed.
+	a.unmarkLive("going")
+	runs := a.ListSchedules().Schedules[0].Runs
+	if runs[0].Outcome != schedule.Skipped || runs[1].Outcome != schedule.Skipped || runs[2].Why != schedule.WhyClosed {
+		t.Fatalf("after restart: %+v", runs)
+	}
+}
+
+func TestAWakeAfterASkip(t *testing.T) {
+	now := time.Now()
+	s := schedule.Schedule{
+		On: true, Wake: true, Rule: schedule.Rule{Kind: schedule.Watch},
+		Runs: []schedule.Run{
+			{Outcome: schedule.Skipped},
+			{Outcome: schedule.Running, NextCheck: now.Add(10 * time.Minute)},
+		},
+	}
+	if got := wakeAt([]ScheduleView{{Schedule: s}}, now); !got.Equal(s.Runs[1].NextCheck.Add(-wakeEarly)) {
+		t.Fatalf("wake for a watch behind a skip: %v", got)
+	}
+}
+
 func TestDueSchedulesAreDealtWithOnce(t *testing.T) {
 	a, st := plainApp(t)
 	day := func(text string) time.Time {

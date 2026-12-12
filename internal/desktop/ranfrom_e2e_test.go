@@ -16,7 +16,7 @@ import (
 // It needs an opencode program (SPARK_E2E_OPENCODE) and is skipped without.
 func TestANoteIsKeptWhileAnotherConversationRunsACommand(t *testing.T) {
 	const wish = "Totals are rounded to the nearest hundred."
-	model, err := fakemodel.Start(func(r fakemodel.Request) fakemodel.Answer {
+	model, err := startMemoryModel(func(r fakemodel.Request) fakemodel.Answer {
 		switch {
 		case r.Last().Role == "tool":
 			return fakemodel.Say("Done: " + r.Last().Text)

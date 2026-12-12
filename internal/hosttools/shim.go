@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -201,7 +202,38 @@ func WriteCommands(folder string, commands []Command, notes ...string) error {
 			text += note + "\n"
 		}
 	}
-	return os.WriteFile(filepath.Join(folder, ToolsFile), []byte(text), 0o644)
+	return replaceFile(filepath.Join(folder, ToolsFile), []byte(text))
+}
+
+// replaceFile puts data in place of the file at path whole: the agent's
+// server reads the tools' file at any moment, and a file written in place is
+// empty or cut short while it is written. On Windows it is written in place:
+// there a file a reader has open cannot be replaced, and a reader that opens
+// it while it is replaced is refused, which is worse than finding it empty.
+// Where a rename is refused elsewhere, it is written in place too.
+func replaceFile(path string, data []byte) error {
+	if runtime.GOOS == "windows" {
+		return os.WriteFile(path, data, 0o644)
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return os.WriteFile(path, data, 0o644)
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Chmod(0o644)
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+		return os.WriteFile(path, data, 0o644)
+	}
+	return nil
 }
 
 func writeScript(path, text string) error {

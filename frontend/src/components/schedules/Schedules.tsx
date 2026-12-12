@@ -18,6 +18,7 @@ import type { Key, Lang } from '../../i18n';
 import { IconChevron, IconClock, IconPlus } from '../../icons';
 import { Problem, Spinner } from '../Common';
 import { nameAmong } from '../../names';
+import { activeRun } from '../../scheduleNotes';
 import { Header } from '../chat/Chat';
 import { ComposerFile } from '../chat/Images';
 import { confirmSchedule } from '../../store/schedules';
@@ -54,11 +55,9 @@ const kinds: Array<{ kind: ScheduleKind; label: Key }> = [
   { kind: 'watch', label: 'ruleKindWatch' },
 ];
 
-const busy = (s: ScheduleView) => s.runs[0]?.outcome === 'running' || s.runs[0]?.outcome === 'waiting';
-
 /** The dot a schedule gets in the list and on its page. */
 function scheduleDot(s: ScheduleView): string {
-  const last = s.runs[0];
+  const last = activeRun(s) ?? s.runs[0];
   if (last?.outcome === 'running') return 'starting';
   if (last?.outcome === 'waiting') return 'starting still';
   if (s.proposed) return 'starting still';
@@ -68,12 +67,12 @@ function scheduleDot(s: ScheduleView): string {
 
 /** Where the schedule stands, in a few words. */
 function standing(t: T, lang: Lang, s: ScheduleView): string {
-  const last = s.runs[0];
+  const current = activeRun(s);
   const watch = s.rule.kind === 'watch';
-  if (last?.outcome === 'waiting') return t('scheduleWaiting');
-  if (last?.outcome === 'running') {
+  if (current?.outcome === 'waiting') return t('scheduleWaiting');
+  if (current) {
     if (!watch) return t('scheduleRunning');
-    return last.nextCheck ? t('scheduleWatchNext', { at: shown(lang, last.nextCheck, false) }) : t('scheduleWatchChecking');
+    return current.nextCheck ? t('scheduleWatchNext', { at: shown(lang, current.nextCheck, false) }) : t('scheduleWatchChecking');
   }
   if (s.proposed) return t('scheduleProposed');
   if (!s.on) return t('scheduleOff');
@@ -125,7 +124,7 @@ export function SchedulesPane() {
           <div key={s.id} className={`nav-row${open === s.id ? ' open' : ''}`} data-schedule={s.id} onClick={() => openSchedule(s.id)}>
             <span className={`dot ${scheduleDot(s)}`} />
             <span className="agent-name" title={s.name}>{s.name}</span>
-            {s.next && !busy(s) && <span className="nav-meta">{shown(lang, s.next)}</span>}
+            {s.next && !activeRun(s) && <span className="nav-meta">{shown(lang, s.next)}</span>}
           </div>
         ))}
         {open === 'new' && (
@@ -176,8 +175,7 @@ function ScheduleHead({ schedule: s }: { schedule: ScheduleView }) {
   const who = useStore((x) => nameAmong(x.agents, s.agent));
   const [switching, setSwitching] = useState(false);
   const watch = s.rule.kind === 'watch';
-  const going = busy(s);
-  const last = s.runs[0];
+  const current = activeRun(s);
   const flip = async () => {
     setSwitching(true);
     await saveSchedule({ ...inputOf(s), on: !s.on });
@@ -209,8 +207,8 @@ function ScheduleHead({ schedule: s }: { schedule: ScheduleView }) {
         ) : (
           <>
             <button
-              type="button" className="btn small" data-action="schedule-run" disabled={going}
-              title={going ? t('scheduleRunGoing') : undefined} onClick={() => void runScheduleNow(s.id)}
+              type="button" className="btn small" data-action="schedule-run" disabled={!!current}
+              title={current ? t('scheduleRunGoing') : undefined} onClick={() => void runScheduleNow(s.id)}
             >
               {t(watch ? 'scheduleWatchStart' : 'scheduleRunNow')}
             </button>
@@ -222,7 +220,7 @@ function ScheduleHead({ schedule: s }: { schedule: ScheduleView }) {
         )}
       </div>
       {s.proposed && <p className="panel-text" data-proposed>{t('scheduleProposedHint', { agent: who })}</p>}
-      {watch && going && last?.status && <p className="panel-text" data-watch-status>{last.status}</p>}
+      {watch && current?.status && <p className="panel-text" data-watch-status>{current.status}</p>}
     </section>
   );
 }

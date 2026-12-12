@@ -52,7 +52,10 @@ type Message struct {
 	// Context is how much of the model's context window the conversation
 	// filled with this reply: what was sent, cached or not, and what came
 	// back. After a compaction it is the summary that now stands for it.
-	Context int64  `json:"context,omitempty"`
+	Context int64 `json:"context,omitempty"`
+	// Summary marks the summary a compaction wrote, which stands in for the
+	// messages before it: the model's words of them, not what was said.
+	Summary bool   `json:"summary,omitempty"`
 	Parts   []Part `json:"parts"`
 	// Usage is what the model request behind an assistant message used, once
 	// the message has ended; nil before that and for the user's messages.
@@ -108,6 +111,9 @@ type Part struct {
 	Todos []Todo `json:"todos,omitempty"`
 	// Steps is what a subagent the task tool started has done so far.
 	Steps []Step `json:"steps,omitempty"`
+	// By is, for the text of a message Spark sent, at whose word it sent it
+	// (SentMeta); empty for what the member wrote.
+	By string `json:"by,omitempty"`
 	// Errand is the errand whose end the message tells, on the text of a
 	// message Spark sent for it (NoteParts).
 	Errand *ErrandMark `json:"errand,omitempty"`
@@ -360,6 +366,9 @@ func ApplyInfo(msg *Message, info obj) {
 	if e := asObj(info["error"]); e != nil {
 		msg.Error = errorText(e)
 	}
+	if summary, _ := info["summary"].(bool); summary { // a user message's summary is an object, of its changes
+		msg.Summary = true
+	}
 	if v := str(info, "finish"); v != "" {
 		msg.Finish = v
 	}
@@ -422,8 +431,11 @@ func ParsePart(p obj) (part Part, ok bool) {
 		}
 		part.Type = kind
 		part.Text = str(p, "text")
-		if m := asObj(asObj(p["metadata"])[ErrandMeta]); kind == "text" && str(m, "id") != "" {
-			part.Errand = &ErrandMark{ID: str(m, "id"), Agent: str(m, "agent"), Title: str(m, "title"), State: str(m, "state"), Error: str(m, "error")}
+		if kind == "text" {
+			part.By = str(asObj(p["metadata"]), SentMeta)
+			if m := asObj(asObj(p["metadata"])[ErrandMeta]); str(m, "id") != "" {
+				part.Errand = &ErrandMark{ID: str(m, "id"), Agent: str(m, "agent"), Title: str(m, "title"), State: str(m, "state"), Error: str(m, "error")}
+			}
 		}
 		if m := asObj(asObj(p["metadata"])[ScheduleMeta]); kind == "text" && str(m, "id") != "" {
 			part.Schedule = &ScheduleMark{ID: str(m, "id"), Run: str(m, "run"), Name: str(m, "name")}
