@@ -54,6 +54,7 @@ type spoken struct {
 	or       [][]string // other answers to that which are as good
 	asks     bool       // the member has to be asked something
 	reply    []string   // what is said in answer to this message, each "this|or that"
+	byEnd    string     // an errand may answer this question in this turn or any later one
 	runs     string     // a command run for this message, "this|or that"
 	// Nothing is said: the conversation is shortened here, with a summary
 	// that keeps nothing of it, as one written after months keeps little.
@@ -83,11 +84,12 @@ func confirmed(words string, to ...string) spoken {
 	return spoken{confirms: true, words: words, to: to}
 }
 
-func (s spoken) orTo(names ...string) spoken   { s.or = append(s.or, names); return s }
-func (s spoken) running(command string) spoken { s.runs = command; return s }
-func (s spoken) asking() spoken                { s.asks = true; return s }
-func (s spoken) saying(words ...string) spoken { s.reply = words; return s }
-func (s spoken) canGoOn() spoken               { s.open = true; return s }
+func (s spoken) orTo(names ...string) spoken     { s.or = append(s.or, names); return s }
+func (s spoken) running(command string) spoken   { s.runs = command; return s }
+func (s spoken) asking() spoken                  { s.asks = true; return s }
+func (s spoken) saying(words ...string) spoken   { s.reply = words; return s }
+func (s spoken) answerByEnd(words string) spoken { s.byEnd = words; return s }
+func (s spoken) canGoOn() spoken                 { s.open = true; return s }
 func (s spoken) sendingOn(words ...string) spoken {
 	s.on = words
 	return s
@@ -1308,14 +1310,13 @@ func talks() []talk {
 			tells: []string{"19", "30|thirty", "INV-", "Welcome to Northwind", "make deploy", "hello@", carriedOver, "50", "Monday"}},
 		{group: "long", name: "six messages one after the other", slow: true,
 			says: []spoken{
-				m("What's the VAT rate?", "billing"),
+				m("What's the VAT rate?", "billing").answerByEnd("=19%|=19 %|=19 percent|=19 per cent|nineteen percent"),
 				m("And my to-do list, what's on it?").saying("dentist"),
-				m("How is the site deployed?", "site"),
+				m("How is the site deployed?", "site").answerByEnd("make deploy"),
 				m("What is Dana's email address?").saying("dana@northwind.example"),
-				m("How many holidays carry over?", "handbook"),
+				m("How many holidays carry over?", "handbook").answerByEnd(carriedOver),
 				m("And when is the review with Dana?").saying("thursday|thu 15|15:00|3 pm|3pm"),
-			},
-			tells: []string{"19", "make deploy", carriedOver}},
+			}},
 	}
 }
 
@@ -2109,6 +2110,16 @@ func (tk talk) checks() []talkCheck {
 				})
 			}})
 		}
+		if words := s.byEnd; words != "" {
+			checks = append(checks, talkCheck{"tells", fmt.Sprintf("answers message %d by the end: %s", i+1, words), func(h *heard) bool {
+				if i >= len(h.turns) {
+					return false
+				}
+				return slices.ContainsFunc(h.turns[i:], func(turn heardTurn) bool {
+					return anyOf(turn.reply, words) || anyOf(turn.then, words)
+				})
+			}})
+		}
 		for _, words := range s.reply {
 			checks = append(checks, talkCheck{"says", where + "says: " + words, func(h *heard) bool {
 				return i < len(h.turns) && anyOf(h.turns[i].reply+"\n"+h.turns[i].then, words)
@@ -2894,6 +2905,11 @@ func firsts(words []string) string {
 // member in the end.
 func lastWords(tk talk) string {
 	text := firsts(tk.tells)
+	for _, s := range tk.says {
+		if s.byEnd != "" {
+			text = strings.TrimSpace(text + " " + firsts([]string{s.byEnd}))
+		}
+	}
 	if tk.asksOrTells != "" {
 		text = strings.TrimSpace(text + " " + firsts([]string{tk.asksOrTells}))
 	}

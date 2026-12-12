@@ -750,6 +750,11 @@ answered and can look for it in the reply to the member.
 | names | 6 | uses a display name, two display names together, a former name, one with a space, the main assistant's own name or a name no assistant has |
 | long | 12 | asks after a year of talking a great deal: what is another assistant's, what is its own, a deletion, sums in an errand's words, what they said months ago (still before the model, or shortened three times since), a note of months ago, a report that is due; and with every note there is room for, in one long message with what is asked at its end, nine questions at once, six messages one after the other |
 
+In "six messages one after the other", each of the three errands can
+answer its question at any time from that message to the end of the
+talk. Only replies from the main assistant count. The member need not
+be told the same answer again after the sixth question.
+
 In the group "earlier" the conversation is compacted in the middle of the
 talk, with the stand-in for the model writing a summary that keeps
 nothing, whichever model plays the main assistant: a summary written after

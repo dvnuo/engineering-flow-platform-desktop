@@ -1384,3 +1384,36 @@ func TestAnErrandThatLooksIsAnsweredAndATurnIsTheMembers(t *testing.T) {
 		t.Error("words nobody sent have a turn")
 	}
 }
+
+// The member asks six independent questions. The billing and site answers
+// can arrive before the sixth message, as they did on both real models.
+func TestAnErrandCanAnswerItsQuestionBeforeTheLastMessage(t *testing.T) {
+	for _, tk := range talks() {
+		if tk.group != "long" || tk.name != "six messages one after the other" {
+			continue
+		}
+		for _, at := range [][2]int{{2, 4}, {3, 5}} {
+			h := pretend(tk, "well")
+			h.turns[5].reply = "Your review is Thursday at 15:00."
+			h.turns[at[0]].reply += " The VAT rate is **19%**."
+			h.turns[at[1]].reply += " The site is deployed with `make deploy`."
+			h.turns[5].then = "Up to **5 unused holidays** carry over."
+			if wrong := h.failed(tk); len(wrong) != 0 {
+				t.Errorf("answers at %v were missed: %v", at, wrong)
+			}
+		}
+
+		// A reply before the relevant question, the member's own words,
+		// a tool call, and a number inside a year are not answers.
+		h := pretend(tk, "well")
+		h.turns[5].reply = "Your review is Thursday at 15:00."
+		h.turns[0].reply = "In 2019 we ran make deploy and had 5 unused holidays."
+		h.turns[0].words += " Is it 19%?"
+		h.turns[5].ran = append(h.turns[5].ran, "read: 19%", "question: Is it 19%?")
+		if wrong := h.failed(tk); len(wrong) != 3 {
+			t.Errorf("want three missing answers, got %v", wrong)
+		}
+		return
+	}
+	t.Fatal("the six-message talk is missing")
+}
