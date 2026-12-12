@@ -366,6 +366,9 @@ type session struct {
 	// before is how the conversation stood when a turn was last begun from
 	// here (Standing.Before).
 	before *Standing
+	// OpenCode reports the same turn's end as session.status (idle) and
+	// then session.idle. A local send can begin a turn between the two.
+	idleReported bool
 	// pictures says whether the conversation keeps pictures (pictures.go);
 	// pictureEvents counts the parts with pictures that arrived as events.
 	pictures      int8
@@ -1465,6 +1468,16 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 	now := time.Now()
 
 	h.mu.Lock()
+	// Coalesce only the paired events from the server, per conversation.
+	// begin must not clear this marker: the second event still belongs to
+	// the previous turn, even if the page already sent the next message.
+	if s := h.sessions[d.SessionID]; s != nil && s.idleReported {
+		s.idleReported = false
+		if ev.Type == "session.idle" {
+			h.mu.Unlock()
+			return
+		}
+	}
 	switch d.Kind {
 	case opencode.KindMessage:
 		s := h.sess(d.SessionID)
@@ -1545,6 +1558,7 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 			break // the conversation that started the subagent stays busy on its own
 		}
 		s := h.sess(d.SessionID)
+		s.idleReported = ev.Type == "session.status" && !d.Busy
 		changed := s.busy != d.Busy || s.retry != d.Retry
 		if d.Busy && !s.busy {
 			s.shared = true // a turn nobody began from here
