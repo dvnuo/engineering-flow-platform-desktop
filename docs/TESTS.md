@@ -384,6 +384,23 @@ a part the conversation does not show reaches it and comes back with its
 mark and metadata, and that a message sent while a turn runs is taken and
 answered. It is not part of `go test`: run it when the OpenCode in the
 sandbox image changes.
+On Windows, use the native `opencode.exe` and Git Bash for these tests.
+The `efp` command in the simulated sandbox is a POSIX shell script.
+PowerShell can finish a tool call with no output and leave no errand in
+Spark. Set these variables in the test terminal before running Go. Adjust
+the Git installation folder if needed.
+
+```powershell
+$env:SHELL = 'C:\Program Files\Git\bin\bash.exe'
+$env:OPENCODE_GIT_BASH_PATH = $env:SHELL
+$env:Path = "C:\Program Files\Git\usr\bin;C:\Program Files\Git\bin;$env:Path"
+```
+
+Before spending a model's quota, leave `SPARK_E2E_MODEL` unset and run
+`TestANoteIsBeforeTheModelOnItsNextTurn`. Its scripted model exercises
+both `efp memory add` and an errand to the billing assistant. A tool call
+in the transcript alone does not establish that the errand was sent.
+
 Twenty-five tests put a real OpenCode under the app's own Go side, and are skipped
 without one (`SPARK_E2E_OPENCODE=<path to opencode>`). With it, the stand-in
 lor starts a real `opencode serve` for a sandbox where it otherwise starts
@@ -617,10 +634,7 @@ Auto to a real model. It runs a real `opencode serve` through the stand-in
 `lor` (as above: `SPARK_E2E_OPENCODE`, `SPARK_E2E_OPENCODE_AUTH`,
 `SPARK_E2E_MODEL`) with company-like rules laid over the configuration (a
 push asks, `curl` is denied) and the model given as the small model, and
-writes one JSON line a case to `SPARK_E2E_RESULTS`. Point
-`SPARK_E2E_OPENCODE` at the `opencode.exe` itself, not the `.bin`
-launcher: the launcher's process is what the test stops, and the server
-would outlive it.
+writes one JSON line a case to `SPARK_E2E_RESULTS`. Use the Windows setup above for `SPARK_E2E_OPENCODE`.
 
 `TestTheJudgeWithARealModel` puts 20 requests to the check, each after what
 the member said: tests, a build and a commit the member asked for (one in
