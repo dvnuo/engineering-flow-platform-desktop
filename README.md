@@ -160,6 +160,9 @@ flowchart LR
 - **[Conversations](docs/USING.md#conversations)**: streaming replies, tool
   cards, permissions and questions, attachments, slash commands, a
   conversation in a window of its own.
+- **[Permission levels and plans](docs/PERMISSION-LEVELS.md)**: Plan, Ask,
+  Accept edits, Auto and Bypass for each conversation, under the company's
+  rules, and plans reviewed beside the conversation.
 - **[Connectors](docs/CONNECTORS.md)**: the sandbox's MCP servers, and the
   Portal's connectors, whose tools run on this PC with the member's
   credentials.
@@ -212,6 +215,7 @@ in [Tests](docs/TESTS.md). Without Lorica, the app offers a demo
 | Document | What it covers |
 | --- | --- |
 | [Using Spark](docs/USING.md) | who it is for, the window, conversations, questions, slash commands, closing the window, languages |
+| [Permission levels and plans](docs/PERMISSION-LEVELS.md) | the five levels, the company's rules, Spark's check at Auto, Always, plans and Plan Review |
 | [Connectors and tools on this PC](docs/CONNECTORS.md) | MCP servers, the Portal's connectors, signing in, how an agent calls a tool, credentials, network, the logs of a tool that fails |
 | [Instructions and skills](docs/INSTRUCTIONS-AND-SKILLS.md) | a folder on this computer or an assistant type of the Portal, and how an agent gets them |
 | [The main assistant](docs/MAIN-ASSISTANT.md) | its one conversation, errands, its note and model, what it keeps, its connectors, whose turn it is |

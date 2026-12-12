@@ -1908,7 +1908,7 @@ func playTalk(t *testing.T, tk talk, model string, over map[string]any, patience
 		began := time.Now()
 		cut := 0
 		for n, words := range pastTalk(pastOf(tk), tk.ago) {
-			if err := a.SendMessage("lead", session, words, fakemodel.Model, ""); err != nil {
+			if err := a.SendMessage("lead", session, words, fakemodel.Model, "", ""); err != nil {
 				t.Fatal(err)
 			}
 			if stand := quiet(hub, session, patience); stand.Busy || stand.Error != "" {

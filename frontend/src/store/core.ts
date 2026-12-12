@@ -42,6 +42,8 @@ export interface Queued {
 }
 
 export interface Chat {
+  /** The permission level picked here that the conversation has not said back yet (levelOf). */
+  level?: import('../api').Level;
   messages: Message[];
   pending: Pending[];
   queue: Queued[]; // kept by this window alone: what it has not sent yet
@@ -292,9 +294,10 @@ export interface Alongside {
   title: string;
 }
 
-/** What the preview panel is asked to show: a file of a project folder, or a block of a reply. */
+/** What the preview panel is asked to show: a file of a project folder, a plan under review, or a block of a reply. */
 export type PreviewSource =
   | { kind: 'paste'; artifact: import('../pastedText').PastedText; draftKey?: string }
+  | { kind: 'plan'; agent: string; sessionId: string; path: string; fallbackText?: string }
   | { kind: 'file'; agent: string; path: string }
   | { kind: 'block'; lang: 'html' | 'svg' | 'mermaid'; text: string };
 

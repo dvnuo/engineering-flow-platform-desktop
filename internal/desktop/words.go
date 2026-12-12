@@ -1,6 +1,9 @@
 package desktop
 
-import "engineering-flow-platform-spark/internal/share"
+import (
+	"engineering-flow-platform-spark/internal/chat"
+	"engineering-flow-platform-spark/internal/share"
+)
 
 // What Spark itself says outside its page: the icon in the notification area
 // and the system's notifications, of scheduled conversations and of replies
@@ -34,6 +37,8 @@ type words struct {
 	errandMemberStop                string // what it reads of one stopped as Spark started, since the member had stopped its assistant: with the assistant
 	errandWaitingTitle              string // the notification of an errand whose assistant asks the member something: with the assistant
 	errandWaitingBody               string // with the errand's title
+	refusal                         string // what an assistant is told of an action Spark's check stopped: with the check's reason
+	language                        string // the language's name, as Spark's check is told to write its reason in
 }
 
 var wordsOf = map[string]words{
@@ -72,6 +77,8 @@ var wordsOf = map[string]words{
 		errandMemberStop:   "It was stopped because the member had stopped %s, and Spark does not start an assistant the member stopped: tell the member that it was stopped, and send it again only if they ask.",
 		errandWaitingTitle: "%s is waiting for you",
 		errandWaitingBody:  "It asks something before it goes on with “%s”. Click to open the conversation.",
+		refusal:            chat.RefusalWords,
+		language:           "English",
 	},
 	"zh-Hans": {
 		trayTip:            "Spark – 在后台运行",
@@ -108,6 +115,8 @@ var wordsOf = map[string]words{
 		errandMemberStop:   "它被停止，是因为成员之前停止了 %s，而 Spark 不会启动成员停止的助手：请告诉成员它被停止了，只有成员要求时才重新交办。",
 		errandWaitingTitle: "%s 在等你",
 		errandWaitingBody:  "它要先问你一件事，才能继续做「%s」。点这里打开对话。",
+		refusal:            "Spark 的权限检查拦下了这个操作：%s 不要换一个命令绕过它。请换一种做法继续，或者告诉成员你需要什么、为什么需要。",
+		language:           "Simplified Chinese",
 	},
 	"zh-Hant-HK": {
 		trayTip:            "Spark – 在背景執行",
@@ -144,6 +153,8 @@ var wordsOf = map[string]words{
 		errandMemberStop:   "它被停止，是因為成員之前停止了 %s，而 Spark 不會啟動成員停止的助手：請告訴成員它被停止了，只有成員要求時才重新交辦。",
 		errandWaitingTitle: "%s 正在等你",
 		errandWaitingBody:  "它要先問你一件事，才能繼續做「%s」。按這裏打開對話。",
+		refusal:            "Spark 的權限檢查攔下了這個操作：%s 不要換一個指令繞過它。請換一種做法繼續，或者告訴成員你需要甚麼、為甚麼需要。",
+		language:           "Traditional Chinese as written in Hong Kong",
 	},
 }
 

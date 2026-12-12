@@ -17,6 +17,7 @@ import (
 	"engineering-flow-platform-spark/internal/chat"
 	"engineering-flow-platform-spark/internal/hosttools"
 	"engineering-flow-platform-spark/internal/lorica"
+	"engineering-flow-platform-spark/internal/opencode"
 	"engineering-flow-platform-spark/internal/store"
 )
 
@@ -79,6 +80,18 @@ func (a *App) hub(name string) (*chat.Hub, error) {
 	// An errand's conversation has rules of its own, and what the member
 	// allows there is allowed that once (errandsConversation).
 	h.Once = func(session string) bool { return errandsConversation(st, agent.Name, session) }
+	// The main assistant's conversation has rules of its own after its
+	// permission level's (mainRules).
+	h.Extra = func(session string) []opencode.Rule {
+		if info, ok := st.Agent(agent.Name); ok && info.Main && info.MainSession == session {
+			return mainRules()
+		}
+		return nil
+	}
+	// What an assistant is told of an action Spark's check stopped, in the
+	// language the member reads Spark in.
+	h.Refusal = func(reason string) string { return fmt.Sprintf(a.words().refusal, reason) }
+	h.Language = func() string { return a.words().language }
 	a.hubs[name] = h
 	return h, nil
 }

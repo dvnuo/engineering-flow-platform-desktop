@@ -361,7 +361,10 @@ people know:
   instead.
 - **What the agent waits for.** A permission request or a question comes
   right after the step that asks it and takes the keys: `Enter` answers with
-  the button that has them, `Esc` refuses a permission. When a turn ends or
+  the button that has them, `Esc` refuses a permission. Which requests come
+  depends on the conversation's permission level, picked beside the model
+  under the message box (`Shift+Tab` goes to the next one): see
+  [Permission levels and plans](PERMISSION-LEVELS.md). When a turn ends or
   asks something while the window is in the background, the taskbar button
   flashes.
 - **Pictures and GitHub Copilot.** The company has switched pictures off for

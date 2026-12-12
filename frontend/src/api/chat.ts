@@ -9,7 +9,15 @@ export interface Session {
   updated: number;
   /** Set while the conversation is rolled back: the first message that is undone. */
   revert?: string;
+  /** The conversation's permission level, as Spark keeps it; absent when none was set. */
+  level?: string;
 }
+
+/** How much an assistant does in a conversation before it asks. */
+export type Level = 'plan' | 'ask' | 'edits' | 'auto' | 'bypass';
+/** The levels in the picker's order, which Shift+Tab goes through too: Auto, the default, first, as in Claude Code. */
+export const LEVELS: Level[] = ['auto', 'ask', 'edits', 'plan', 'bypass'];
+export const DEFAULT_LEVEL: Level = 'auto';
 
 export interface SessionList {
   sessions: Session[];
@@ -78,6 +86,8 @@ export interface Message {
   id: string;
   sessionId: string;
   role: string;
+  /** OpenCode primary agent, distinct from Spark's sandbox name. */
+  agent?: string;
   created: number;
   completed: number;
   model?: string;
@@ -101,8 +111,14 @@ export interface Permission {
   /** The change to a file the agent asks to make, when it says. */
   diff?: string;
   callId?: string;
-  /** An answer holds for this request alone: "always" is not offered (an errand's conversation). */
+  /** An answer holds for this request alone: "always" is not offered (an errand's conversation, a request the company's settings ask for). */
   once?: boolean;
+  /** The assistant's own rules, the company's settings, ask for this: no level lets it through. */
+  byBase?: boolean;
+  /** What Spark's check said when it left the request to the member (auto level). */
+  note?: string;
+  /** What Spark's check decided of a request it left to the member: it was unsure (ask), would stop it (block), or could not decide (error). */
+  verdict?: 'ask' | 'block' | 'error';
 }
 
 export interface QuestionOption {

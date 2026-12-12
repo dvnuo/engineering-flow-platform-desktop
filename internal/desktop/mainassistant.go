@@ -251,12 +251,6 @@ func mainRules() []opencode.Rule {
 	return []opencode.Rule{{Permission: "task", Pattern: "*", Action: "deny"}}
 }
 
-// mainRulesBack gives a conversation that was the main assistant's what
-// mainRules took from it.
-func mainRulesBack() []opencode.Rule {
-	return []opencode.Rule{{Permission: "task", Pattern: "*", Action: "allow"}}
-}
-
 // settleMainRules brings the rules of conversations in line with who the main
 // assistant is: its one conversation has them, also one it had before it was
 // made the main assistant, and a conversation that was a main assistant's has
@@ -287,9 +281,10 @@ func (a *App) settleMainRules() {
 		var refused *opencode.HTTPError
 		if agent.MainRuled != "" {
 			// OpenCode adds to a conversation's rules and takes none away,
-			// and the last rule that fits decides: so the rule is answered
-			// by its opposite.
-			if _, err := h.SetRules(agent.MainRuled, mainRulesBack()); err != nil && !errors.As(err, &refused) {
+			// and the last rule that fits decides: so the conversation is
+			// given its permission level's rules again, which Extra no
+			// longer follows with mainRules.
+			if err := h.Reapply(agent.MainRuled); err != nil && !errors.As(err, &refused) {
 				continue
 			}
 		}

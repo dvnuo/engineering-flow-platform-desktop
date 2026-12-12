@@ -13,6 +13,16 @@ version, and for the main assistant with real models.
 
 ## By feature
 
+Permission levels and plans (0.66.0) ran in the Go tests against the
+stand-in OpenCode (levels kept in the session's metadata, the company's
+asks held at every level, Spark's check allowing, refusing and leaving
+requests to the member, Always kept in one conversation, a change of level
+answering what waits, OpenCode's own switch of agent followed), in the
+browser stand-in (the picker, Shift+Tab, the plan panel answering the
+plan's own conversation), and against OpenCode 1.19.6 with real models
+(see [Tests](TESTS.md#permission-levels-with-real-models)). Not tried: the
+company's real managed configuration, a Mac.
+
 The terminal (0.20.0) ran in the built app against the demo's stand-in
 shell only. Not tried on a real sandbox: whether `lor exec` passes what is
 typed on at once (the app's other uses of it send their input in one

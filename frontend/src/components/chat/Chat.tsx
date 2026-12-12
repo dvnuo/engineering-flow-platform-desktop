@@ -3,14 +3,15 @@ import { api, type AgentView, type Attachment, type Command, type Errand, type M
 import {
   abort, againOf, agentOf, asSent, asTyped, asWritten, chatOf, clearFind, connect, dropPending, effortLabel, fail, forkChat, getState, loadTranscript, mainShown,
   openDialog, openErrand, openWindow, redoChat, rejectQuestion,
-  replyPermission, replyQuestion, resend, resendFrom, sessionTitle, shownMessages, shownOf, splitAttachments, togglePanel, useStore, useT, viewAlongside,
+  replyPermission, replyQuestion, resend, resendFrom, sessionTitle, showPreview, shownMessages, shownOf, splitAttachments, togglePanel, useStore, useT, viewAlongside,
   type Chat,
   type Pending,
 } from '../../store';
 import {
-  IconAlert, IconArrowDown, IconCheck, IconChevron, IconCopy, IconEdit, IconFiles, IconFolder, IconFork, IconHelp, IconPlus, IconRefresh, IconShare,
+  IconAlert, IconArrowDown, IconCheck, IconChevron, IconCopy, IconEdit, IconEye, IconFiles, IconFolder, IconFork, IconHelp, IconPlus, IconRefresh, IconShare,
   IconShield, IconGlobe, IconGrid, IconPhone, IconSparkles, IconTerminal, IconWindow,
 } from '../../icons';
+import { planArtifactOfTurn } from '../../chatMode';
 import { Mark, type MarkState } from '../../brand';
 import { isMac } from '../../platform';
 import { useChatLook } from '../../chatlook';
@@ -436,6 +437,28 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   const turns = turnsOf(shown);
   // What came of errands, sent by Spark, is drawn as events, those that come one after another under one heading.
   const runs = errandRuns(turns.map((turn) => ({ event: !!errandEvent(turn.user), replies: turn.replies.length })));
+  const latestTurn = turns[turns.length - 1];
+  const latestPlan = latestTurn ? planArtifactOfTurn(latestTurn.user, latestTurn.replies, session, chat.questions) : null;
+  // A plan that comes while the conversation is open opens beside it; one it
+  // had when it was opened does not. Until its messages are read, which plan
+  // it had is not known (null).
+  const openedPlanKey = useRef<string | null>(chat.loaded ? latestPlan?.key ?? '' : null);
+  useEffect(() => {
+    if (!chat.loaded) return;
+    if (openedPlanKey.current === null) {
+      openedPlanKey.current = latestPlan?.key ?? '';
+      return;
+    }
+    if (!latestPlan || latestPlan.key === openedPlanKey.current) return;
+    openedPlanKey.current = latestPlan.key;
+    void showPreview({
+      kind: 'plan',
+      agent: agent.name,
+      sessionId: session,
+      path: latestPlan.path,
+      fallbackText: latestPlan.fallbackText,
+    });
+  }, [agent.name, session, latestPlan?.key, chat.loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   // A schedule proposed here that ended is a row at the time it ended, among the turns; a scheduled run's message is
   // an event, and a watch's checks that found it still waiting fold into one row.
   const plan = planTurns(turns, chat.loaded ? proposals : [], schedules?.filter((s) => s.agent === agent.name));
@@ -582,7 +605,7 @@ function Presence(props: { chat: Chat; lastPart: Part | undefined; agent: AgentV
     <footer className={`presence${chat.busy || celebrating ? ' working' : ''}`}>
       <Mark size={20} state={state} still={!chat.busy && !celebrating} />
       {/* While the reply is being written the text itself shows the work. */}
-      {chat.busy && !props.quiet && <span>{label}</span>}
+      {chat.busy && !props.quiet && <span className="presence-label">{label}</span>}
     </footer>
   );
 }
@@ -888,6 +911,8 @@ function Reply(props: { user?: Message; replies: Message[]; live: boolean; again
   const models = useStore((s) => s.models[s.agent]);
   const [copied, setCopied] = useState(false);
   const pieces = piecesOf(replies);
+  // The plan's conversation is the one its messages are in, whichever the window shows.
+  const plan = planArtifactOfTurn(user, replies, replies[0].sessionId);
   const lastMessage = replies[replies.length - 1];
   const running = live && !lastMessage.completed;
   const text = replies.map((m) => textOf(m, '\n\n')).filter(Boolean).join('\n\n');
@@ -950,6 +975,28 @@ function Reply(props: { user?: Message; replies: Message[]; live: boolean; again
         }
         return null;
       })}
+      {plan && (
+        <div className="plan-card" data-plan={plan.path}>
+          <div className="plan-card-info">
+            <span className="plan-badge">{t('levelPlan')}</span>
+            <b>{plan.title || t('levelPlan')}</b>
+            {plan.lines > 0 && <span className="muted">{t('pastedLineCount', { count: String(plan.lines) })}</span>}
+          </div>
+          <button
+            type="button" className="btn small" data-action="open-plan-review"
+            onClick={() => void showPreview({
+              kind: 'plan',
+              agent: getState().agent,
+              sessionId: replies[0].sessionId,
+              path: plan.path,
+              fallbackText: plan.fallbackText,
+            })}
+          >
+            <IconEye size={14} />
+            <span>{t('planOpenReview')}</span>
+          </button>
+        </div>
+      )}
       {!live && (text || again || forkAt !== null) && (
         <div className="msg-foot">
           {text && (
@@ -1253,6 +1300,8 @@ function PermissionCard({ permission }: { permission: Permission }) {
         <span className="permission-tool">{permission.tool}</span>
       </div>
       <div className="permission-text">{t('permBody')}</div>
+      {permission.byBase && <div className="permission-note" data-note="company">{t('permCompany')}</div>}
+      {permission.note && <div className="permission-note" data-note="judge">{t(permission.verdict === 'block' ? 'permJudgeBlock' : permission.verdict === 'error' ? 'permJudgeError' : 'permJudge', { note: permission.note })}</div>}
       <PermissionAsked permission={permission} />
       <div
         className="permission-actions"

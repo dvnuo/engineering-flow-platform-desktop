@@ -1,8 +1,8 @@
 // Conversations: their lists and messages, what is sent, and the find bar's requests.
 
 import {
-  api, errorText, type Attachment, type Message, type MessageUpdate, type Part, type SearchHit, type SearchIndexed,
-  type Session, type SessionStatus, type Transcript,
+  DEFAULT_LEVEL, LEVELS, api, errorText, type Attachment, type Level, type Message, type MessageUpdate, type Part, type SearchHit,
+  type SearchIndexed, type Session, type SessionStatus, type Transcript,
 } from '../api';
 import { joinPastes } from '../pastedText';
 import { mergeQuotes } from '../quotes';
@@ -16,6 +16,31 @@ import { queueAtTurnEnd, queueBack, turnStopping } from './queue';
 import { errandEvent } from '../errandEvents';
 
 let findNonce = 0;
+
+/**
+ * A conversation's permission level: the one picked here that the
+ * conversation has not said back yet, else the one it keeps, else the
+ * default. A new conversation takes the level picked in its draft.
+ */
+export function levelOf(agent: string, session: string): Level {
+  const picked = chatOf(state, agent, session).level;
+  if (picked) return picked;
+  const kept = state.sessions[agent]?.list.find((s) => s.id === session)?.level;
+  return LEVELS.find((l) => l === kept) ?? DEFAULT_LEVEL;
+}
+
+/** Whether the conversation keeps the rules it began with (an errand's): no level changes them. */
+export function ownRules(agent: string, session: string) {
+  return !!session && state.errands.some((e) => e.agent === agent && e.session === session);
+}
+
+/** Changes a conversation's permission level; it holds from the assistant's next step. */
+export async function setLevel(level: Level, agent = state.agent, session = state.session) {
+  if (ownRules(agent, session)) return;
+  updateChat(agent, session, (c) => ({ ...c, level }));
+  // Not heard: the next message carries the level.
+  if (session) await api.SetLevel(agent, session, level).catch(fail);
+}
 
 /** Opens a conversation a search found, with its find bar on the words, at the message that has them. */
 export function openFound(agent: string, hit: SearchHit, query: string) {
@@ -42,6 +67,10 @@ export async function loadSessions(agent: string) {
 }
 
 export function putSession(agent: string, session: Session, removed = false) {
+  // The level picked here has been said back: the conversation's own decides from now on.
+  if (session.level && chatOf(state, agent, session.id).level === session.level) {
+    updateChat(agent, session.id, (c) => ({ ...c, level: undefined }));
+  }
   const current = state.sessions[agent] ?? { list: [], live: true, loaded: true };
   let list = current.list.filter((s) => s.id !== session.id);
   if (!removed) list = [session, ...list].sort((a, b) => b.updated - a.updated || (a.id < b.id ? 1 : -1));
@@ -286,7 +315,9 @@ export async function sendTo(agent: string, session: string, text: string, attac
       pending: c.pending.map((p) => (p.id === pending.id
         ? { ...p, sent: true, afterId: c.messages.length ? c.messages[c.messages.length - 1].id : '' } : p)),
     }));
-    await api.SendMessage(agent, session, full, agentOf(state, agent)?.model ?? '', effortOf(state, agent));
+    // The level as it is when the message goes, which a conversation that keeps rules of its own has none of.
+    const level = ownRules(agent, session) ? '' : levelOf(agent, session);
+    await api.SendMessage(agent, session, full, agentOf(state, agent)?.model ?? '', effortOf(state, agent), level);
     const at = holding(agent, pending.id, session);
     updateChat(agent, at, (c) => ({ ...c, pending: c.pending.map((p) => (p.id === pending.id ? { ...p, kept: true } : p)) }));
     // In doubt, it may have come and its turn ended before its send answered.
@@ -350,7 +381,7 @@ export function dropPending(id: string) {
 
 export async function resend(p: Pending) {
   dropPending(p.id);
-  await send(p.text);
+  await sendTo(state.agent, state.session, p.text, []);
 }
 
 /**

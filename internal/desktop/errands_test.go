@@ -833,7 +833,7 @@ func TestTheDemoMainAssistantHandsWorkOver(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SendMessage("lead", one.ID, "Hand this over: see how the invoices are numbered", "", ""); err != nil {
+	if err := a.SendMessage("lead", one.ID, "Hand this over: see how the invoices are numbered", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(90 * time.Second)
@@ -861,7 +861,7 @@ func TestTheDemoMainAssistantHandsWorkOver(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SendMessage("hand", two.ID, "Delegate this to someone", "", ""); err != nil {
+	if err := a.SendMessage("hand", two.ID, "Delegate this to someone", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	for !strings.Contains(replies(t, a, "hand", two.ID), "could not be handed over") {

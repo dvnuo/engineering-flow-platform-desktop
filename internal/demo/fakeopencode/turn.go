@@ -17,7 +17,8 @@ type run struct {
 	sessionID string
 	msg       *fmessage
 	zh        bool
-	hant      bool // the user wrote Traditional Chinese
+	hant      bool   // the user wrote Traditional Chinese
+	feedback  string // why the last request was refused, when it was told
 }
 
 func (r *run) messageID() string { return r.msg.Info["id"].(string) }
@@ -134,7 +135,11 @@ func (r *run) tool(name string, input obj, title, output string, ask func(callID
 	})
 	if ask != nil && !ask(callID) {
 		r.update(part, func() {
-			part["state"] = obj{"status": "error", "input": input, "error": "The user rejected permission to use this specific tool call.",
+			msg := "The user rejected permission to use this specific tool call."
+			if r.feedback != "" {
+				msg = "The user rejected permission to use this specific tool call with the following feedback: " + r.feedback
+			}
+			part["state"] = obj{"status": "error", "input": input, "error": msg,
 				"time": obj{"start": start, "end": now()}}
 		})
 		return r.ctx.Err() == nil
@@ -199,6 +204,10 @@ func (s *Server) idLocked(prefix string) string {
 // "always" is not asked about again.
 func (r *run) permission(tool, command, callID string) bool {
 	r.s.mu.Lock()
+	if action, ruled := r.s.decides(r.sessionID, tool, command); ruled && action != "ask" {
+		r.s.mu.Unlock()
+		return action == "allow"
+	}
 	for _, pattern := range r.s.always {
 		kind, wild := strings.CutSuffix(pattern, " *")
 		if command == pattern || wild && (command == kind || strings.HasPrefix(command, kind+" ")) {
@@ -221,6 +230,10 @@ func (r *run) permission(tool, command, callID string) bool {
 		r.s.mu.Unlock()
 		return false
 	case reply := <-a.reply:
+		if feedback, ok := strings.CutPrefix(reply, "reject:"); ok {
+			r.feedback = feedback
+			return false
+		}
 		return reply != "reject"
 	}
 }
@@ -381,14 +394,18 @@ type steered struct {
 
 // userMessage records what the user sent. The caller holds the lock.
 func (s *Server) userMessage(sess *fsession, sessionID string, parts []obj, model obj, variant string) *fmessage {
-	if model == nil {
+	agent, _ := model["agent"].(string)
+	if agent == "" {
+		agent = "build"
+	}
+	if model["providerID"] == nil {
 		model = obj{"providerID": "google-vertex", "modelID": "gemini-3.7-flash"}
 	}
 	model = obj{"providerID": model["providerID"], "modelID": model["modelID"]}
 	if variant != "" {
 		model["variant"] = variant
 	}
-	user := &fmessage{Info: obj{"id": s.id("msg"), "sessionID": sessionID, "role": "user", "agent": "build",
+	user := &fmessage{Info: obj{"id": s.id("msg"), "sessionID": sessionID, "role": "user", "agent": agent,
 		"model": model, "time": obj{"created": now()}}}
 	user.Parts = []obj{}
 	for _, p := range parts {

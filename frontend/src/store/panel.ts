@@ -90,7 +90,27 @@ export function closePanel() {
 
 let previewAsked = 0;
 
-const sameSource = (a: PreviewSource | undefined, b: PreviewSource) => JSON.stringify(a) === JSON.stringify(b);
+const sameSource = (a: PreviewSource | undefined, b: PreviewSource) => {
+  if (!a || a.kind !== b.kind) return false;
+  if (a.kind === 'plan' && b.kind === 'plan') return a.agent === b.agent && a.sessionId === b.sessionId && a.path === b.path;
+  return JSON.stringify(a) === JSON.stringify(b);
+};
+
+/** Updates the shown preview after a plan edit was saved to disk. */
+export function putPlanPreview(shown: Preview) {
+  const current = state.preview;
+  if (!current || current.source.kind !== 'plan') return;
+  set({
+    preview: {
+      ...current,
+      source: { ...current.source, path: shown.path || current.source.path, fallbackText: shown.text ?? current.source.fallbackText },
+      shown,
+      error: '',
+      loading: false,
+      stamp: shown.stamp ?? current.stamp,
+    },
+  });
+}
 
 /**
  * Shows a file or a block of a reply in the Preview tab, and brings the tab
@@ -110,6 +130,17 @@ export async function showPreview(source: PreviewSource, reveal = true) {
   try {
     let shown: Preview;
     if (source.kind === 'paste') shown = { kind: 'text', name: source.artifact.name, size: new TextEncoder().encode(source.artifact.content).length, text: source.artifact.content };
+    else if (source.kind === 'plan') {
+      try {
+        shown = await api.PreviewFile(source.agent, source.path);
+      } catch (err) {
+        if (source.fallbackText?.trim()) {
+          shown = await api.SavePlan(source.agent, source.sessionId, source.path, source.fallbackText);
+        } else {
+          throw err;
+        }
+      }
+    }
     else if (source.kind === 'file') shown = await api.PreviewFile(source.agent, source.path);
     else if (source.lang === 'mermaid') shown = { kind: 'diagram', name: 'mermaid', size: source.text.length, text: source.text };
     else shown = await api.PreviewPage(source.lang, source.text);
@@ -120,7 +151,9 @@ export async function showPreview(source: PreviewSource, reveal = true) {
     set({ preview: { source, shown, error: '', loading: false, stamp: shown.stamp ?? '' } });
   } catch (e) {
     // What could not be shown is tried again only once the file changes.
-    const stamp = source.kind === 'file' ? await api.PreviewStamp(source.agent, source.path).catch(() => '') : '';
+    const path = source.kind === 'file' || source.kind === 'plan' ? source.path : '';
+    const agent = source.kind === 'file' || source.kind === 'plan' ? source.agent : '';
+    const stamp = path ? await api.PreviewStamp(agent, path).catch(() => '') : '';
     if (mine === previewAsked) set({ preview: { source, shown: null, error: errorText(e), loading: false, stamp } });
   }
   if (again && before?.shown?.id) void api.PreviewEnd(before.shown.id).catch(() => undefined);

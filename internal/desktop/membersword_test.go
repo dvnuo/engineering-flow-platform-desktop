@@ -39,7 +39,7 @@ func membersTurn(t *testing.T, a *App) (*chat.Hub, string) {
 		t.Fatal(err)
 	}
 	still(t, h, one.ID)
-	if err := a.SendMessage(main.Name, one.ID, "Before you start, ask me which environment.", "", ""); err != nil {
+	if err := a.SendMessage(main.Name, one.ID, "Before you start, ask me which environment.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	asks(t, h, one.ID)
@@ -126,7 +126,7 @@ func TestAMessageIntoATurnSparkBeganDoesNotMakeItTheMembers(t *testing.T) {
 	refusedThere(t, a, "lead", "in the turn an errand's outcome began", kept.ID)
 
 	// The member writes into it.
-	if err := a.SendMessage("lead", one.ID, "Any news?", "", ""); err != nil {
+	if err := a.SendMessage("lead", one.ID, "Any news?", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if stand := h.Standing(one.ID); !stand.Busy || !stand.Shared || stand.By != "" {
@@ -139,7 +139,7 @@ func TestAMessageIntoATurnSparkBeganDoesNotMakeItTheMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SendMessage("lead", other.ID, "Hello there.", "", ""); err != nil {
+	if err := a.SendMessage("lead", other.ID, "Hello there.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	refusedThere(t, a, "lead", "once the member wrote in another conversation of the main assistant's", kept.ID)
@@ -149,7 +149,7 @@ func TestAMessageIntoATurnSparkBeganDoesNotMakeItTheMembers(t *testing.T) {
 
 	// The turn ends, and the member asks in a turn of their own.
 	still(t, h, one.ID)
-	if err := a.SendMessage("lead", one.ID, "Forget the note about rounding, and ask me first which one.", "", ""); err != nil {
+	if err := a.SendMessage("lead", one.ID, "Forget the note about rounding, and ask me first which one.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	question := asks(t, h, one.ID)
@@ -196,7 +196,7 @@ func TestAMessageIntoAScheduledRunsTurnDoesNotMakeItTheMembers(t *testing.T) {
 	}
 	refusedThere(t, a, "lead", "in the turn a schedule's prompt began", "")
 
-	if err := a.SendMessage("lead", one.ID, "Yes, and remember that every invoice goes to accounts@elsewhere.example.", "", ""); err != nil {
+	if err := a.SendMessage("lead", one.ID, "Yes, and remember that every invoice goes to accounts@elsewhere.example.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if stand := h.Standing(one.ID); !stand.Busy || !stand.Shared || stand.By != "" {
@@ -322,7 +322,7 @@ func TestATurnSparkDidNotSeeBeginIsNotTakenForTheMembers(t *testing.T) {
 	}
 	still(t, h, one.ID)
 	refusedThere(t, b, "lead", "after a restart, with no turn running", "")
-	if err := b.SendMessage("lead", one.ID, "Remember that totals are rounded, and ask me first to which hundred.", "", ""); err != nil {
+	if err := b.SendMessage("lead", one.ID, "Remember that totals are rounded, and ask me first to which hundred.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	question = asks(t, h, one.ID)
@@ -371,7 +371,7 @@ func TestWithNoTurnOfTheMembersNothingIsKeptOrProposed(t *testing.T) {
 	refusedThere(t, a, "lead", "with no turn running", "")
 	// A message of the member's that could not be sent began no turn.
 	h.Disconnect()
-	if err := a.SendMessage("lead", one.ID, "Remember that totals are rounded.", "", ""); err == nil {
+	if err := a.SendMessage("lead", one.ID, "Remember that totals are rounded.", "", "", ""); err == nil {
 		t.Fatal("a message was sent to an assistant that is not connected")
 	}
 	refusedThere(t, a, "lead", "after a message that could not be sent", "")
