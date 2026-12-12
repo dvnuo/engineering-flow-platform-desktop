@@ -369,6 +369,8 @@ type session struct {
 	// OpenCode reports the same turn's end as session.status (idle) and
 	// then session.idle. A local send can begin a turn between the two.
 	idleReported bool
+	// The latest reply that finished while a transcript read was in flight.
+	finishedInRead string
 	// pictures says whether the conversation keeps pictures (pictures.go);
 	// pictureEvents counts the parts with pictures that arrived as events.
 	pictures      int8
@@ -1484,6 +1486,9 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 		_, had := s.messages[d.MessageID]
 		m := s.msg(d.SessionID, d.MessageID)
 		opencode.ApplyInfo(&m.Message, d.Info)
+		if s.fetching && m.Role == "assistant" && m.Completed > 0 {
+			s.finishedInRead = m.ID
+		}
 		m.head, s.dirty, s.touched = true, true, now
 		if _, top := h.tops[d.SessionID]; top && !had && m.Role == "user" && (m.Agent == "plan" || m.Agent == "build") {
 			go h.followAgent(d.SessionID, m.Agent)
@@ -1823,7 +1828,7 @@ func (h *Hub) refresh(ctx context.Context, sessionID string) error {
 		h.mu.Unlock()
 		return nil
 	}
-	s.fetching = true
+	s.fetching, s.finishedInRead = true, ""
 	h.mu.Unlock()
 
 	fetch, cancel := context.WithTimeout(ctx, 60*time.Second)
@@ -1832,7 +1837,8 @@ func (h *Hub) refresh(ctx context.Context, sessionID string) error {
 
 	h.mu.Lock()
 	s = h.sess(sessionID)
-	s.fetching = false
+	finishedID := s.finishedInRead
+	s.fetching, s.finishedInRead = false, ""
 	if err != nil {
 		h.mu.Unlock()
 		return err
@@ -1849,10 +1855,22 @@ func (h *Hub) refresh(ctx context.Context, sessionID string) error {
 			newer = append(newer, s.messages[id])
 		}
 	}
+	// The last message may be the same one, still half written in the
+	// fetched copy. Keep its end if it came during this read. A later read,
+	// a finished copy, and the server's usage figures are authoritative.
+	finished := s.messages[finishedID]
 	s.order, s.messages = nil, map[string]*message{}
-	for i := range list {
-		s.order = append(s.order, list[i].ID)
-		s.messages[list[i].ID] = &message{Message: list[i]}
+	for _, m := range list {
+		if m.ID == finishedID && finishedID != "" {
+			if finished == nil {
+				continue // removed while the read was in flight
+			}
+			if m.Completed == 0 && m.Error == "" {
+				m = finished.Message
+			}
+		}
+		s.order = append(s.order, m.ID)
+		s.messages[m.ID] = &message{Message: m}
 	}
 	for _, m := range newer {
 		m.head, m.parts = false, nil
