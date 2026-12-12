@@ -77,6 +77,10 @@ func serveReal(program, name, workspace string, stderr io.Writer) int {
 	if err := os.MkdirAll(ownHome, 0o755); err != nil {
 		return fail(err)
 	}
+	// Its data folder is where a sandbox's is, ~/.local/share: OpenCode
+	// keeps there the plans of a project that is no git repository, and
+	// Spark's rules name that place.
+	data := filepath.Join(ownHome, ".local", "share")
 	// What it downloads, ripgrep and what it runs a model provider with, is
 	// the same for every sandbox. MOCKLOR_OPENCODE_CACHE names a folder for it
 	// that outlasts MOCKLOR_HOME, so that it is downloaded once for many runs.
@@ -85,7 +89,7 @@ func serveReal(program, name, workspace string, stderr io.Writer) int {
 		cache = filepath.Join(home(), "opencode-cache")
 	}
 	if from := os.Getenv("MOCKLOR_OPENCODE_AUTH"); from != "" {
-		if err := signIn(from, filepath.Join(own, "data")); err != nil {
+		if err := signIn(from, data); err != nil {
 			return fail(err)
 		}
 	}
@@ -95,7 +99,7 @@ func serveReal(program, name, workspace string, stderr io.Writer) int {
 		"OPENCODE_CONFIG_CONTENT":       string(config),
 		"OPENCODE_DISABLE_AUTOUPDATE":   "true",
 		"OPENCODE_DISABLE_LSP_DOWNLOAD": "true",
-		"XDG_DATA_HOME":                 filepath.Join(own, "data"),
+		"XDG_DATA_HOME":                 data,
 		"XDG_CONFIG_HOME":               filepath.Join(own, "config"),
 		"XDG_STATE_HOME":                filepath.Join(own, "state"),
 		"XDG_CACHE_HOME":                cache,
