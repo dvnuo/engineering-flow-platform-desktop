@@ -30,6 +30,12 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == mockAppiumArg {
 		os.Exit(mocktool.Appium(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	// A late lor call after t.Setenv has been restored must never start a
+	// second copy of the test suite. Only the test runner passes test flags.
+	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
+		fmt.Fprintln(os.Stderr, "unexpected helper invocation outside a test")
+		os.Exit(2)
+	}
 	os.Exit(m.Run())
 }
 

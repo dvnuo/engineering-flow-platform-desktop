@@ -546,6 +546,16 @@ func (h *Hub) setState(ctx context.Context, state, detail string) {
 // events flowing. It returns when that is done or has failed. Calling it while
 // connected or connecting does nothing.
 func (h *Hub) Connect() error {
+	return h.connect(false)
+}
+
+// ConnectAsync registers the start before returning. An immediate Disconnect
+// can then cancel it even if the worker has not run yet.
+func (h *Hub) ConnectAsync() {
+	_ = h.connect(true)
+}
+
+func (h *Hub) connect(async bool) error {
 	h.mu.Lock()
 	if h.state == StateStarting || h.state == StateReady {
 		h.mu.Unlock()
@@ -563,17 +573,33 @@ func (h *Hub) Connect() error {
 			kept = append(kept, ch)
 		}
 	}
-	h.owned = kept
+	started := make(chan struct{})
+	h.owned = append(kept, started)
 	h.reset()
 	h.mu.Unlock()
 
-	h.emit(EvAgent, AgentStatus{Name: h.name, State: StateStarting, Detail: "sandbox"})
+	run := func() error {
+		defer close(started)
+		return h.startConnection(ctx, cancel)
+	}
+	if async {
+		go func() { _ = run() }()
+		return nil
+	}
+	return run()
+}
+
+func (h *Hub) startConnection(ctx context.Context, cancel context.CancelFunc) error {
+	h.setState(ctx, StateStarting, "sandbox")
 	if err := h.bringUp(ctx); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err() // disconnected while starting
 		}
 		h.setState(ctx, StateError, err.Error())
 		cancel()
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	h.setState(ctx, StateReady, "")

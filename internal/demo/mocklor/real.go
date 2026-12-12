@@ -124,7 +124,9 @@ func serveReal(program, name, workspace string, stderr io.Writer) int {
 	cmd := exec.Command(program, "serve", "--hostname", "127.0.0.1", "--port", strconv.Itoa(port))
 	cmd.Dir, cmd.Env = workspace, env
 	cmd.Stdout, cmd.Stderr = stderr, stderr
-	apart(cmd)
+	if err := apart(cmd); err != nil {
+		return fail(err)
+	}
 	// The thread that starts it is kept: where the server is made to end with
 	// this process, it ends with the thread that started it.
 	runtime.LockOSThread()

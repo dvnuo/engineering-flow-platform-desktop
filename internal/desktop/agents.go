@@ -654,7 +654,7 @@ func (a *App) StartAgent(name string) error {
 	if err != nil {
 		return err
 	}
-	go func() { _ = h.Connect() }()
+	h.ConnectAsync()
 	return nil
 }
 
