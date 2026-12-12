@@ -127,6 +127,28 @@ func TestLongTextIsCutAtAWholeCharacter(t *testing.T) {
 	}
 }
 
+func TestSavePlanWritesIntoOpenCodePlansFolder(t *testing.T) {
+	app, project := attachApp(t)
+	p, err := app.SavePlan("demo", "ses_123", "", "# Plan\n\n1. Step one\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Path != "/workspace/.opencode/plans/ses_123.md" || p.Kind != "markdown" || p.Text != "# Plan\n\n1. Step one\n" {
+		t.Fatalf("saved plan preview = %+v", p)
+	}
+	if data, err := os.ReadFile(filepath.Join(project, ".opencode", ".gitignore")); err != nil || string(data) != "*\n" {
+		t.Fatalf(".opencode/.gitignore = %q, %v", data, err)
+	}
+	// Paths from OpenCode's data directory or relative .opencode/plans map to the shared folder.
+	p2, err := app.SavePlan("demo", "ses_123", "/home/agent/.local/share/opencode/plans/1700-feature.md", "# Updated\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p2.Path != "/workspace/.opencode/plans/1700-feature.md" || p2.Text != "# Updated\n" {
+		t.Fatalf("mapped plan preview = %+v", p2)
+	}
+}
+
 func writeZip(t *testing.T, file string, parts map[string]string) {
 	t.Helper()
 	f, err := os.Create(file)

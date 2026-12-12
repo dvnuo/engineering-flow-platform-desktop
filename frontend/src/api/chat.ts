@@ -78,6 +78,8 @@ export interface Message {
   id: string;
   sessionId: string;
   role: string;
+  /** OpenCode primary agent, distinct from Spark's sandbox name. */
+  agent?: string;
   created: number;
   completed: number;
   model?: string;

@@ -23,6 +23,8 @@ import { IconCopy, IconDownload, IconFile, IconFolder, IconRefresh, IconWindow }
 import { PointMenu, Spinner, type MenuAt, type MenuItem } from '../Common';
 import { Markdown } from '../chat/Tools';
 import { PastedTextEditor, pasteLabel } from '../chat/PastedText';
+import { extractPlanTitle, isPlanFilePath, normalizePlanPath } from '../../chatMode';
+import { PlanReview } from './PlanReview';
 
 /**
  * What a click in a reply asks for beyond following a link: a file of the
@@ -41,7 +43,13 @@ export function previewClick(e: ReactMouseEvent | MouseEvent, agent: string): bo
   const file = target.closest<HTMLElement>('[data-file]');
   if (file?.dataset.file) {
     e.preventDefault();
-    void showPreview({ kind: 'file', agent, path: file.dataset.file });
+    const rawPath = file.dataset.file;
+    if (isPlanFilePath(rawPath)) {
+      const sessionId = getState().session;
+      void showPreview({ kind: 'plan', agent, sessionId, path: normalizePlanPath(rawPath, sessionId) });
+    } else {
+      void showPreview({ kind: 'file', agent, path: rawPath });
+    }
     return true;
   }
   return false;
@@ -59,7 +67,13 @@ export function PreviewTab() {
   const [picked, setPicked] = useState(-1);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const source = preview?.source;
-  const of = !source ? '' : source.kind === 'file' ? `${source.agent}\n${source.path}` : source.kind === 'paste' ? source.artifact.id : `${source.lang}\n${source.text}`;
+  const of = !source
+    ? ''
+    : source.kind === 'file' || source.kind === 'plan'
+      ? `${source.kind}:${source.agent}\n${source.path}`
+      : source.kind === 'paste'
+        ? source.artifact.id
+        : `${source.lang}\n${source.text}`;
   useEffect(() => {
     setPicked(-1);
     setMenu(null);
@@ -109,7 +123,7 @@ interface Taking {
 
 function takingOf(preview: PreviewState, t: Tell, body: RefObject<HTMLDivElement | null>, sheet: number): Taking {
   const { source, shown } = preview;
-  const file: TakenFile | null = source.kind === 'file' ? { agent: source.agent, path: source.path } : null;
+  const file: TakenFile | null = source.kind === 'file' || source.kind === 'plan' ? { agent: source.agent, path: shown?.path || source.path } : null;
   const copies: Way[] = [];
   const saves: Way[] = [];
   const text = (label: string, name: string, words: string, part = false): Way => ({ label, name, run: () => void takeText(words, part) });
@@ -214,7 +228,7 @@ function selectedIn(root: HTMLElement | null): string {
 /** A file shown is read again when it changes in the folder: an assistant wrote it anew. */
 function useWatch(preview: PreviewState | null) {
   const source = preview?.source;
-  const file = source?.kind === 'file' ? source : null;
+  const file = source?.kind === 'file' || source?.kind === 'plan' ? source : null;
   // The version last read, or last tried: one that could not be shown is not read again until it changes.
   const stamp = preview?.stamp ?? '';
   const loading = preview?.loading ?? false;
@@ -238,9 +252,10 @@ function PreviewHead(props: { preview: PreviewState; taking: Taking; onContextMe
   const t = useT();
   const { preview, taking } = props;
   const { source, shown } = preview;
-  const file = source.kind === 'file' ? source : null;
+  const file = source.kind === 'file' || source.kind === 'plan' ? source : null;
   const pasted = source.kind === 'paste' ? pasteLabel(source.artifact.name, t) : '';
-  const name = pasted || (shown?.name ?? (file ? file.path.split('/').pop() : '') ?? '');
+  const planTitle = source.kind === 'plan' ? extractPlanTitle(shown?.text ?? source.fallbackText ?? '') : '';
+  const name = planTitle || pasted || (shown?.name ?? (file ? file.path.split('/').pop() : '') ?? '');
   // Once it is known what the file is: until then Copy would say one thing and then another.
   const known = !!shown || !!preview.error;
   const copy = known ? taking.copies[0] : undefined;
@@ -287,6 +302,15 @@ function PreviewBody({ preview, sheet, pickSheet }: { preview: PreviewState; she
   const t = useT();
   const { shown, error, source } = preview;
   if (source.kind === 'paste') return <PastedTextEditor artifact={source.artifact} draftKey={source.draftKey} />;
+  if (source.kind === 'plan' && (shown || source.fallbackText)) {
+    return (
+      <PlanReview
+        key={`${source.agent}:${source.sessionId}:${source.path}`}
+        agent={source.agent} sessionId={source.sessionId} path={source.path}
+        shown={shown} fallbackText={source.fallbackText}
+      />
+    );
+  }
   if (error) return <div className="preview-note error">{error}</div>;
   if (!shown) return <div className="preview-note"><Spinner /> {t('previewLoading')}</div>;
   const agent = source.kind === 'file' ? source.agent : getState().agent;

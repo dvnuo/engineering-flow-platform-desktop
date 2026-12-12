@@ -27,6 +27,7 @@ type Message struct {
 	ID        string  `json:"id"`
 	SessionID string  `json:"sessionId"`
 	Role      string  `json:"role"`
+	Agent     string  `json:"agent,omitempty"` // OpenCode primary agent, distinct from Spark's sandbox name
 	Created   int64   `json:"created"`
 	Completed int64   `json:"completed"`
 	Model     string  `json:"model,omitempty"`
@@ -290,6 +291,9 @@ func ParseSessions(raw any) []Session {
 
 // ApplyInfo copies a message's header (OpenCode calls it "info") onto msg.
 func ApplyInfo(msg *Message, info obj) {
+	if v := str(info, "agent"); v != "" {
+		msg.Agent = v
+	}
 	if v := str(info, "id"); v != "" {
 		msg.ID = v
 	}

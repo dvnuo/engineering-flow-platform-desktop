@@ -159,7 +159,7 @@ func turn(t *testing.T, a *App, agent, session, words string, within time.Durati
 	if tr, err := a.GetTranscript(agent, session); err == nil {
 		before = len(tr.Messages)
 	}
-	if err := a.SendMessage(agent, session, words, "", ""); err != nil {
+	if err := a.SendMessage(agent, session, words, "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	return settled(t, a, h, agent, session, before, within)
@@ -429,7 +429,7 @@ func TestAnOutcomeThatArrivesDuringATurnIsReadAtItsNextStep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SendMessage("lead", session.ID, "Run your 3 commands.", "", ""); err != nil {
+	if err := a.SendMessage("lead", session.ID, "Run your 3 commands.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(time.Second) // the first of them is running

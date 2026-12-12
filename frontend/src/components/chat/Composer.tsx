@@ -5,12 +5,13 @@ import {
   getState, modelChoices, modelOf, queueMessage, send, sendQueued, setDraft, setEffort, setModel, splitAttachments, undoDraft, useStore, useT, type Chat,
 } from '../../store';
 import { builtInFor, builtIns, type BuiltIn } from '../../commands';
+import { modeOf, setChatMode } from '../../store';
 import { useChatLook } from '../../chatlook';
-import { newPaste, PASTE_THRESHOLD } from '../../pastedText';
+import { newPaste, pastedLines, PASTE_LINE_THRESHOLD, PASTE_THRESHOLD } from '../../pastedText';
 import { mergeQuotes } from '../../quotes';
 import { isMac } from '../../platform';
 import type { Key } from '../../i18n';
-import { IconArrowUp, IconFile, IconFolder, IconPlus, IconQuote, IconStop, IconX } from '../../icons';
+import { IconArrowUp, IconCode, IconFile, IconFolder, IconList, IconPlus, IconQuote, IconStop, IconX } from '../../icons';
 import { Menu, type MenuItem } from '../Common';
 import { ComposerFile } from './Images';
 import { PasteChip, pasteLabel } from './PastedText';
@@ -321,6 +322,11 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
         return;
       }
     }
+    if (e.key === 'Tab' && e.shiftKey && !menuOpen) {
+      e.preventDefault();
+      setChatMode(modeOf(chat) === 'plan' ? 'build' : 'plan');
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       // With Ctrl (⌘ on a Mac) the message does not wait for the turn that runs.
@@ -366,7 +372,8 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
   // spreadsheet) is pasted as text.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     const content = e.clipboardData.getData('text/plain');
-    if (content.trim().length >= PASTE_THRESHOLD) {
+    const trimmed = content.trim();
+    if (trimmed.length >= PASTE_THRESHOLD || pastedLines(trimmed) >= PASTE_LINE_THRESHOLD) {
       e.preventDefault();
       const el = e.currentTarget;
       const before = current();
@@ -545,7 +552,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
           )}
         </div>
       </div>
-      {/* Outside the box, on the right as in Claude Code: the model with its thinking level, and how full the context is. */}
+      {/* Outside the box, on the right as in Claude Code: the model with its thinking level, the mode, and how full the context is. */}
       <div className="composer-foot">
         <span className="grow" />
         {/* The level shows beside the model once one is picked; the model's default goes unsaid. */}
@@ -555,6 +562,22 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
         >
           <span className="model-name">{modelLabel}</span>
           {levels.length > 0 && effort && <span className="model-effort">{effortLabel(effort, t)}</span>}
+        </Menu>
+        <Menu
+          items={(['build', 'plan'] as const).map((mode) => ({
+            label: t(mode === 'plan' ? 'modePlan' : 'modeBuild'),
+            title: t(mode === 'plan' ? 'modePlanHint' : 'modeBuildHint'),
+            icon: mode === 'plan' ? <IconList size={14} /> : <IconCode size={14} />,
+            checked: modeOf(chat) === mode,
+            name: `mode:${mode}`,
+            onSelect: () => setChatMode(mode),
+          }))}
+          className="mode-btn" up align="right"
+          title={`${t('chatMode')}: ${t(modeOf(chat) === 'plan' ? 'modePlan' : 'modeBuild')} — ${t(modeOf(chat) === 'plan' ? 'modePlanHint' : 'modeBuildHint')} (Shift+Tab)`}
+          data={{ 'data-mode': modeOf(chat), 'data-action': 'mode-picker' }}
+        >
+          {modeOf(chat) === 'plan' ? <IconList size={13} /> : <IconCode size={13} />}
+          <span>{t(modeOf(chat) === 'plan' ? 'modePlan' : 'modeBuild')}</span>
         </Menu>
         {session && <ContextGauge agent={agent.name} session={session} busy={chat.busy} />}
       </div>

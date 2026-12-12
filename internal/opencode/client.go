@@ -264,8 +264,11 @@ func (c *Client) Prompt(ctx context.Context, sessionID, text, model, variant str
 
 // PromptParts is Prompt with the message's parts as OpenCode takes them, such
 // as SkillParts.
-func (c *Client) PromptParts(ctx context.Context, sessionID string, parts []map[string]any, model, variant string) error {
+func (c *Client) PromptParts(ctx context.Context, sessionID string, parts []map[string]any, model, variant string, mode ...string) error {
 	body := obj{"parts": parts}
+	if len(mode) > 0 && mode[0] != "" {
+		body["agent"] = mode[0]
+	}
 	if ref := modelRef(model); ref != nil {
 		body["model"] = ref
 	}
@@ -278,8 +281,11 @@ func (c *Client) PromptParts(ctx context.Context, sessionID string, parts []map[
 // Command runs a slash command as OpenCode does: the message is its template
 // with arguments put in. The call returns when the whole turn is over, so the
 // caller runs it in the background with a long deadline.
-func (c *Client) Command(ctx context.Context, sessionID, name, arguments, model, variant string) error {
+func (c *Client) Command(ctx context.Context, sessionID, name, arguments, model, variant string, mode ...string) error {
 	body := obj{"command": name, "arguments": arguments}
+	if len(mode) > 0 && mode[0] != "" {
+		body["agent"] = mode[0]
+	}
 	if model != "" {
 		body["model"] = model
 	}

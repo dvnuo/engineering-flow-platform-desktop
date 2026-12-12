@@ -71,7 +71,7 @@ export interface Api {
   /** An agent's conversations by their titles and by what was said in them, newest first. */
   SearchChats(agent: string, query: string): Promise<SearchResult>;
   /** Model and thinking level are empty for the defaults. */
-  SendMessage(agent: string, sessionId: string, text: string, model: string, effort: string): Promise<void>;
+  SendMessage(agent: string, sessionId: string, text: string, model: string, effort: string, mode: 'plan' | 'build'): Promise<void>;
   Abort(agent: string, sessionId: string): Promise<void>;
   ReplyPermission(agent: string, permissionId: string, response: string): Promise<void>;
   /** One list of answers per question, in the order they were asked. */
@@ -199,6 +199,8 @@ export interface Api {
   PreviewEnd(id: string): Promise<void>;
   /** Which version of a file is in the folder now: changes when it is written anew. */
   PreviewStamp(agent: string, path: string): Promise<string>;
+  /** Writes a plan Markdown file in the assistant's project folder (/workspace/.opencode/plans/...) and returns its preview. */
+  SavePlan(agent: string, sessionId: string, path: string, content: string): Promise<Preview>;
   /** Opens a file of the project folder in the computer's own app for it; only documents and media. */
   OpenFile(agent: string, path: string): Promise<void>;
   /** Shows a file of the project folder in the file manager. */

@@ -14,6 +14,7 @@ import { nameAmong } from '../names';
 
 /** A message the user sent that the server has not echoed back yet. */
 export interface Pending {
+  mode?: 'plan' | 'build';
   id: string;
   text: string;
   afterId: string; // the newest message at the time of sending
@@ -34,6 +35,7 @@ export interface Pending {
 
 /** A message written while a turn runs, which waits for the turn to end. */
 export interface Queued {
+  mode?: 'plan' | 'build';
   id: string;
   text: string;
   files: Attachment[];
@@ -42,6 +44,7 @@ export interface Queued {
 }
 
 export interface Chat {
+  mode?: 'plan' | 'build';
   messages: Message[];
   pending: Pending[];
   queue: Queued[]; // kept by this window alone: what it has not sent yet
@@ -292,9 +295,10 @@ export interface Alongside {
   title: string;
 }
 
-/** What the preview panel is asked to show: a file of a project folder, or a block of a reply. */
+/** What the preview panel is asked to show: a file of a project folder, a plan under review, or a block of a reply. */
 export type PreviewSource =
   | { kind: 'paste'; artifact: import('../pastedText').PastedText; draftKey?: string }
+  | { kind: 'plan'; agent: string; sessionId: string; path: string; fallbackText?: string }
   | { kind: 'file'; agent: string; path: string }
   | { kind: 'block'; lang: 'html' | 'svg' | 'mermaid'; text: string };
 

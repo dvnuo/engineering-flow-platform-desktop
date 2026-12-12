@@ -114,7 +114,7 @@ func TestWhatAnErrandIsAllowedItIsAllowedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SendMessage("hand", own.ID, "Push my branch.", "", ""); err != nil {
+	if err := a.SendMessage("hand", own.ID, "Push my branch.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	id, once = request(own.ID)
@@ -129,7 +129,7 @@ func TestWhatAnErrandIsAllowedItIsAllowedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SendMessage("hand", other.ID, "Push my other branch.", "", ""); err != nil {
+	if err := a.SendMessage("hand", other.ID, "Push my other branch.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(500 * time.Millisecond)

@@ -53,6 +53,16 @@ export function writeDemoReport(final: boolean) {
   versions.set('/workspace/output/report.html', (versions.get('/workspace/output/report.html') ?? 0) + 1);
 }
 
+/** Writes a plan Markdown file in the demo project folder. */
+export function writeDemoPlan(sessionId: string, path: string, content: string): Preview {
+  const clean = path && path.startsWith('/workspace/') && /\.md$/i.test(path)
+    ? path
+    : `/workspace/.opencode/plans/${(sessionId || 'plan').replace(/[^A-Za-z0-9._-]/g, '') || 'plan'}.md`;
+  files.set(clean, { kind: 'markdown', openable: true, text: content });
+  versions.set(clean, (versions.get(clean) ?? 0) + 1);
+  return demoPreviewFile(clean);
+}
+
 export function demoStamp(path: string): string {
   if (!files.has(path)) throw `${path} is not in the project folder (any more)`;
   return `v${versions.get(path) ?? 0}`;

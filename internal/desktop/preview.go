@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"engineering-flow-platform-spark/internal/platform"
@@ -234,6 +236,129 @@ func (a *App) PreviewStamp(agent, guest string) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("%d-%d", st.Size(), st.ModTime().UnixNano()), nil
+}
+
+// SavePlan writes a plan Markdown file in the assistant's project folder (under
+// /workspace/.opencode/plans/ when no project Markdown path is given) so edits
+// made in Spark's Plan Review panel are readable by OpenCode in the sandbox.
+func (a *App) SavePlan(agent, sessionID, guest, content string) (Preview, error) {
+	info, ok := a.data().Agent(agent)
+	if !ok {
+		return Preview{}, fmt.Errorf("no assistant named %q", agent)
+	}
+	guest = normalizePlanGuestPath(sessionID, guest)
+	full, ok := projectPath(info.Workspace, guest)
+	if !ok {
+		return Preview{}, errNotPreviewable
+	}
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		return Preview{}, err
+	}
+	if strings.HasPrefix(guest, "/workspace/.opencode/") {
+		ignore := filepath.Join(info.Workspace, ".opencode", ".gitignore")
+		if _, err := os.Stat(ignore); errors.Is(err, os.ErrNotExist) {
+			_ = os.WriteFile(ignore, []byte("*\n"), 0o644)
+		}
+	}
+	if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+		return Preview{}, err
+	}
+	if strings.HasPrefix(guest, "/workspace/.opencode/plans/") {
+		prunePlans(filepath.Dir(full), full)
+	}
+	return a.PreviewFile(agent, guest)
+}
+
+const (
+	maxKeptPlans = 20
+	maxPlanAge   = 7 * 24 * time.Hour
+)
+
+// prunePlans keeps .opencode/plans/ bounded: plans older than 7 days or beyond
+// the 20 newest are removed, while never removing keepPath.
+func prunePlans(dir, keepPath string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	type item struct {
+		path string
+		mod  time.Time
+	}
+	var list []item
+	cutoff := time.Now().Add(-maxPlanAge)
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".md") {
+			continue
+		}
+		p := filepath.Join(dir, e.Name())
+		if p == keepPath {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		if info.ModTime().Before(cutoff) {
+			_ = os.Remove(p)
+			continue
+		}
+		list = append(list, item{path: p, mod: info.ModTime()})
+	}
+	if len(list) < maxKeptPlans {
+		return
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].mod.After(list[j].mod) })
+	for _, old := range list[maxKeptPlans-1:] {
+		_ = os.Remove(old.path)
+	}
+}
+
+func (a *App) removeSessionPlan(agent, sessionID string) {
+	info, ok := a.data().Agent(agent)
+	if !ok {
+		return
+	}
+	guest := normalizePlanGuestPath(sessionID, "")
+	if full, ok := projectPath(info.Workspace, guest); ok {
+		_ = os.Remove(full)
+		prunePlans(filepath.Dir(full), "")
+	}
+}
+
+func normalizePlanGuestPath(sessionID, guest string) string {
+	guest = strings.TrimSpace(filepath.ToSlash(guest))
+	switch {
+	case strings.Contains(guest, "/.local/share/opencode/plans/") || strings.Contains(guest, "/.opencode/plans/") || strings.HasPrefix(guest, ".opencode/plans/"):
+		guest = "/workspace/.opencode/plans/" + pathBaseSafe(guest)
+	case strings.HasPrefix(guest, "/workspace/") && strings.HasSuffix(strings.ToLower(guest), ".md"):
+		// Keep a valid /workspace/.../*.md path as is.
+	default:
+		name := pathBaseSafe(sessionID)
+		if name == "" {
+			name = "plan"
+		}
+		if !strings.HasSuffix(strings.ToLower(name), ".md") {
+			name += ".md"
+		}
+		guest = "/workspace/.opencode/plans/" + name
+	}
+	return guest
+}
+
+func pathBaseSafe(s string) string {
+	base := filepath.Base(strings.TrimSpace(filepath.ToSlash(s)))
+	var b strings.Builder
+	for _, r := range base {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' {
+			b.WriteRune(r)
+		}
+	}
+	out := strings.Trim(b.String(), ".")
+	if out == "" {
+		return "plan.md"
+	}
+	return out
 }
 
 // OpenFile opens a file of the project folder in the computer's own app for

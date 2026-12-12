@@ -26,7 +26,7 @@ import type {
   Permission, Published, PublishReady, PublishStep, QuestionRequest, SearchHit, SearchResult, Session,
   Settings, ShareScope, ShareState, ToolConnector, ToolsStatus, Transcript, UpdateState, WindowTarget,
 } from '../api';
-import { demoFolder, demoPicture, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoReport } from './files';
+import { demoFolder, demoPicture, demoPreviewFile, demoPreviewPage, demoStamp, endDemoPreview, writeDemoPlan, writeDemoReport } from './files';
 import { demoTerminals } from './terminal';
 import { isMac } from '../platform';
 import { demoBrowser } from './browser';
@@ -443,29 +443,43 @@ function handOver(main: string, to: string, title: string, brief: string): Erran
     const told = `Errand ${errand.id} “${title}” ${c.stop ? `was stopped before ${to} had finished.` : `is done: ${to} has replied.`}\n\n(Sent by Spark for the assistant “${to}”.)`;
     const mark: ErrandMark = { id: errand.id, agent: to, title, state: c.stop ? 'stopped' : 'done' };
     carriedWith.set(told, reply ? { title: `What ${to} replied`, text: reply, errand: mark } : { errand: mark });
-    void mock.SendMessage(main, mainConversation(main).session.id, told, '', '');
+    void mock.SendMessage(main, mainConversation(main).session.id, told, '', '', 'build');
   })();
   return errand;
 }
 
-async function turn(agent: string, c: Conversation, text: string, model: string, effort = '') {
+async function turn(agent: string, c: Conversation, text: string, model: string, effort = '', mode: 'plan' | 'build' = 'build') {
   const sessionId = c.session.id;
   c.busy = true;
   c.stop = false;
   dropReverted(agent, c);
   const first = c.messages.length === 0;
   const variant = effort || undefined; // OpenCode records the level on both messages
-  const user: Message = { id: id('msg'), sessionId, role: 'user', created: Date.now(), completed: 0, variant, parts: userParts(text) };
+  const user: Message = { id: id('msg'), sessionId, role: 'user', agent: mode, created: Date.now(), completed: 0, variant, parts: userParts(text) };
   c.messages.push(user);
   emit('chat:message', { agent, sessionId, message: user, order: user.parts.map((p) => p.id) });
   emit('chat:status', { agent, sessionId, busy: true });
 
-  const newReply = (): Message => ({ id: id('msg'), sessionId, role: 'assistant', created: Date.now(), completed: 0, model: model || models.default, variant, parts: [] });
+  const newReply = (): Message => ({ id: id('msg'), sessionId, role: 'assistant', agent: mode, created: Date.now(), completed: 0, model: model || models.default, variant, parts: [] });
   let reply = newReply();
   c.messages.push(reply);
   const push = (changed: Part[]) =>
     emit('chat:message', { agent, sessionId, message: { ...reply, parts: changed }, order: reply.parts.map((p) => p.id) });
   push([]);
+  if (mode === 'plan') {
+    const planPath = `/workspace/.opencode/plans/${sessionId}.md`;
+    const planText = `# Implementation Plan\n\n## 1. Context & Scope\nInspect the relevant code paths, contracts, and tests before modifying behavior.\n\n## 2. Proposed Changes\n- Update the mode selector and synchronize session state with OpenCode.\n- Render and edit the generated plan in the side panel.\n\n## 3. Verification\n1. Run unit and type checks.\n2. Verify the end-to-end flow in the desktop window.\n`;
+    writeDemoPlan(sessionId, planPath, planText);
+    reply.parts = [
+      { id: id('prt'), type: 'tool', tool: 'write', status: 'completed', title: 'Write plan', summary: planPath, input: JSON.stringify({ filePath: planPath }) },
+      { id: id('prt'), type: 'text', text: planText },
+    ];
+    reply.completed = Date.now();
+    push(reply.parts);
+    c.busy = false;
+    emit('chat:status', { agent, sessionId, busy: false });
+    return;
+  }
   // OpenCode writes each step of a turn (one call of the model) as a message of its own.
   const nextStep = () => {
     reply.completed = Date.now();
@@ -1709,18 +1723,18 @@ const mock: Api = {
     if (agents.find((a) => a.name === agent)?.state === 'ready') notHere.delete(sessionId);
     return { ...transcript(agent, c), live: agents.find((a) => a.name === agent)?.state === 'ready' };
   },
-  async SendMessage(agent, sessionId, text, model, effort) {
+  async SendMessage(agent, sessionId, text, model, effort, mode = 'build') {
     if (agents.find((a) => a.name === agent)?.state !== 'ready') throw 'the assistant is not connected';
     const c = find(agent, sessionId);
     if (c.busy) {
       // As OpenCode does: the message is kept at once and joins the running turn.
-      const user: Message = { id: id('msg'), sessionId, role: 'user', created: Date.now(), completed: 0, variant: effort || undefined, parts: userParts(text) };
+      const user: Message = { id: id('msg'), sessionId, role: 'user', agent: mode, created: Date.now(), completed: 0, variant: effort || undefined, parts: userParts(text) };
       c.messages.push(user);
       emit('chat:message', { agent, sessionId, message: user, order: user.parts.map((p) => p.id) });
       c.steer = [...(c.steer ?? []), text];
       return;
     }
-    void turn(agent, c, text, model, effort);
+    void turn(agent, c, text, model, effort, mode);
   },
   async Abort(agent, sessionId) {
     const c = find(agent, sessionId);
@@ -1916,6 +1930,9 @@ const mock: Api = {
   async PreviewStamp(_agent, path) {
     return demoStamp(path);
   },
+  async SavePlan(_agent, sessionId, path, content) {
+    return writeDemoPlan(sessionId, path, content);
+  },
   async OpenFile(_agent, path) {
     if (/\.(bat|exe|ps1|sh)$/i.test(path)) throw `${path.split('/').pop()} is not opened from Spark: show it in its folder and open it from there if you trust it`;
     console.info(`[mock] opened ${path} in its app`);
@@ -1997,7 +2014,7 @@ const mock: Api = {
       emit('chat:session', { agent, session: find(agent, session.id).session, removed: false });
       return session.id;
     },
-    send: (agent, session, text, model, effort) => mock.SendMessage(agent, session, text, model, effort),
+    send: (agent, session, text, model, effort) => mock.SendMessage(agent, session, text, model, effort, 'build'),
     busy: (agent, session) => find(agent, session).busy,
     has: (agent, session) => conversations(agent).has(session),
     seeded: (agent, title) => [...conversations(agent).values()].find((c) => c.session.title === title)?.session.id,

@@ -266,7 +266,7 @@ func TestTheMembersOwnMessageGoesToTheMainAssistantsModel(t *testing.T) {
 			return models
 		}
 		before := len(mine())
-		if err := a.SendMessage(agent, made.ID, "Say hello.", picked, ""); err != nil {
+		if err := a.SendMessage(agent, made.ID, "Say hello.", picked, "", ""); err != nil {
 			t.Fatal(err)
 		}
 		deadline := time.Now().Add(20 * time.Second)

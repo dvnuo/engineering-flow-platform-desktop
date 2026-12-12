@@ -61,7 +61,7 @@ func TestATurnBegunWhileSparkCouldNotSeeWhichTurnsRunIsNotTheMembers(t *testing.
 					t.Errorf("with only the list of conversations failing, the run's turn and its question were not shown at once: %+v", stand)
 				}
 			}
-			if err := a.SendMessage("lead", one.ID, "Any news?", "", ""); err != nil {
+			if err := a.SendMessage("lead", one.ID, "Any news?", "", "", ""); err != nil {
 				t.Fatal(err)
 			}
 			if stand := h.Standing(one.ID); stand.At("") {
@@ -91,7 +91,7 @@ func TestATurnBegunWhileSparkCouldNotSeeWhichTurnsRunIsNotTheMembers(t *testing.
 				t.Fatal(err)
 			}
 			still(t, h, one.ID)
-			if err := a.SendMessage("lead", one.ID, "Remember that totals are rounded, and ask me first to which hundred.", "", ""); err != nil {
+			if err := a.SendMessage("lead", one.ID, "Remember that totals are rounded, and ask me first to which hundred.", "", "", ""); err != nil {
 				t.Fatal(err)
 			}
 			question = asks(t, h, one.ID)

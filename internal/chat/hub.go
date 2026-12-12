@@ -81,6 +81,15 @@ export PATH="$bin:$PATH"
 # Spark put into the project folder. OpenCode reads the files of the
 # instructions again on every turn, so switching a connector takes effect at
 # once; the skills it reads when it starts.
+mkdir -p /workspace/.opencode/plans ~/.local/share/opencode 2>/dev/null
+[ -f /workspace/.opencode/.gitignore ] || printf '*\n' > /workspace/.opencode/.gitignore 2>/dev/null
+find /workspace/.opencode/plans -maxdepth 1 -type f -name '*.md' -mtime +7 -delete 2>/dev/null || true
+if [ ! -L ~/.local/share/opencode/plans ]; then
+  rm -rf ~/.local/share/opencode/plans 2>/dev/null
+  ln -s /workspace/.opencode/plans ~/.local/share/opencode/plans 2>/dev/null
+fi
+export OPENCODE_EXPERIMENTAL_PLAN_MODE=1
+
 if [ -z "${OPENCODE_CONFIG_CONTENT:-}" ]; then
   export OPENCODE_CONFIG_CONTENT="$(cat "$home/opencode.json")"
 elif [ -z "${OPENCODE_CONFIG:-}" ]; then
@@ -97,7 +106,7 @@ exec opencode serve --hostname 127.0.0.1 --port 4096
 // server is started with. What a server was started with is written down as
 // this and a mark of its configuration, so a server is also replaced when
 // the agent's instructions or skills have changed.
-const serverGen = "3"
+const serverGen = "4"
 
 // desktopNote is the file that tells an agent with instructions from the
 // Portal where those do not fit a member's own computer.
@@ -195,6 +204,21 @@ func configFor(k kit.Summary, textOnly map[string]bool, own []string) []byte {
 		instructions = append(instructions, guestDir+"/"+desktopNote) // last, so that it has the last word
 	}
 	config := map[string]any{"instructions": instructions}
+	// Managed global permissions otherwise override OpenCode's built-in plan
+	// restrictions. In plan mode only the plan Markdown file may be written.
+	config["agent"] = map[string]any{"plan": map[string]any{"permission": map[string]any{
+		"plan_exit": "allow",
+		"edit": map[string]any{
+			"*":                                        "deny",
+			".opencode/plans/*.md":                       "allow",
+			"*/.opencode/plans/*.md":                     "allow",
+			"/workspace/.opencode/plans/*.md":            "allow",
+			"~/.local/share/opencode/plans/*.md":         "allow",
+			"*/.local/share/opencode/plans/*.md":         "allow",
+			"home/agent/.local/share/opencode/plans/*.md":  "allow",
+			"/home/agent/.local/share/opencode/plans/*.md": "allow",
+		},
+	}}}
 	if len(k.Skills) > 0 {
 		paths := []string{base + "/" + kit.SkillsDir}
 		for _, p := range own {
@@ -2200,8 +2224,8 @@ func (h *Hub) Read(sessionID string) error {
 // Send posts the user's message, with the model and thinking level to answer
 // it with (empty for the defaults). A message that starts with the name of a
 // slash command runs that command, which is how an EFP skill is called.
-func (h *Hub) Send(sessionID, text, model, variant string) error {
-	return h.SendFor("", false, sessionID, text, model, variant)
+func (h *Hub) Send(sessionID, text, model, variant string, mode ...string) error {
+	return h.SendFor("", false, sessionID, text, model, variant, mode...)
 }
 
 // SendFor is Send for a message Spark sends: by says at whose word (a
@@ -2209,14 +2233,17 @@ func (h *Hub) Send(sessionID, text, model, variant string) error {
 // own. alone has the message start a turn of its own: while a turn runs in
 // the conversation, or it waits for the member, nothing is sent and the
 // answer is ErrInTurn.
-func (h *Hub) SendFor(by string, alone bool, sessionID, text, model, variant string) error {
+func (h *Hub) SendFor(by string, alone bool, sessionID, text, model, variant string, mode ...string) error {
+	if len(mode) > 0 && mode[0] != "" && mode[0] != "plan" && mode[0] != "build" {
+		return fmt.Errorf("unknown chat mode %q", mode[0])
+	}
 	ctx, cancel, err := h.request()
 	if err != nil {
 		return err
 	}
 	defer cancel()
 	c, args, ok := h.asCommand(ctx, text)
-	return h.sendFor(ctx, by, alone, sessionID, text, model, variant, c, args, ok, nil)
+	return h.sendFor(ctx, by, alone, sessionID, text, model, variant, c, args, ok, nil, mode...)
 }
 
 // SendRun is SendFor for the message of a scheduled run: mark goes with the
@@ -2236,7 +2263,7 @@ func (h *Hub) SendRun(by string, alone bool, sessionID, text, model, variant str
 // sendFor is SendFor once the message was looked up as a command: c and args
 // are what asCommand found, and ok says it found one. mark, when there is
 // one, marks the message as a scheduled run's.
-func (h *Hub) sendFor(ctx context.Context, by string, alone bool, sessionID, text, model, variant string, c opencode.Command, args string, ok bool, mark *opencode.ScheduleMark) error {
+func (h *Hub) sendFor(ctx context.Context, by string, alone bool, sessionID, text, model, variant string, c opencode.Command, args string, ok bool, mark *opencode.ScheduleMark, mode ...string) error {
 	parts := []map[string]any{{"type": "text", "text": text}}
 	if ok {
 		// A skill goes with the message as it was typed, in a part the
@@ -2245,16 +2272,19 @@ func (h *Hub) sendFor(ctx context.Context, by string, alone bool, sessionID, tex
 		// the way for the other commands, and for a skill that runs a shell
 		// command as it is used, which only OpenCode's call does.
 		if c.Source != "skill" || c.Template == "" || opencode.RunsShell(c.Template) {
+			if len(mode) > 0 && mode[0] == "plan" && opencode.RunsShell(c.Template) {
+				return errors.New("commands that run shell templates are unavailable in plan mode")
+			}
 			if err := h.clearPictures(ctx, sessionID, model); err != nil {
 				return err
 			}
 			return h.inBackground(sessionID, by, alone, func(run context.Context) error {
-				return h.oc.Command(run, sessionID, c.Name, args, model, variant)
+				return h.oc.Command(run, sessionID, c.Name, args, model, variant, mode...)
 			})
 		}
 		parts = opencode.SkillParts(c.Name, c.Template, args, strings.TrimSpace(text))
 	}
-	return h.prompt(ctx, sessionID, by, alone, opencode.MarkSchedule(parts, mark), model, variant)
+	return h.prompt(ctx, sessionID, by, alone, opencode.MarkSchedule(parts, mark), model, variant, mode...)
 }
 
 // SendNote posts a message Spark sends that carries somebody's words: shown
@@ -2275,7 +2305,7 @@ func (h *Hub) SendNote(by, sessionID string, mark *opencode.ErrandMark, title, s
 // prompt sends a message's parts. A message sent while a turn runs joins it:
 // OpenCode keeps it at once and the agent reads it when it has finished the
 // step it is on.
-func (h *Hub) prompt(ctx context.Context, sessionID, by string, alone bool, parts []map[string]any, model, variant string) error {
+func (h *Hub) prompt(ctx context.Context, sessionID, by string, alone bool, parts []map[string]any, model, variant string, mode ...string) error {
 	if err := h.clearPictures(ctx, sessionID, model); err != nil {
 		return err
 	}
@@ -2283,7 +2313,7 @@ func (h *Hub) prompt(ctx context.Context, sessionID, by string, alone bool, part
 	if err != nil {
 		return err
 	}
-	if err := h.oc.PromptParts(ctx, sessionID, parts, model, variant); err != nil {
+	if err := h.oc.PromptParts(ctx, sessionID, parts, model, variant, mode...); err != nil {
 		if !running {
 			h.settle(sessionID, turn)
 		}

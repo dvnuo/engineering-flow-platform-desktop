@@ -14,8 +14,19 @@ import { dropFromOrder } from './order';
 import { turnEnded } from './windows';
 import { queueAtTurnEnd, queueBack, turnStopping } from './queue';
 import { errandEvent } from '../errandEvents';
+import { historyMode } from '../chatMode';
 
 let findNonce = 0;
+
+/** The selected mode, or the last primary agent recorded by OpenCode. */
+export function modeOf(chat: import('./core').Chat): 'plan' | 'build' {
+  if (chat.mode) return chat.mode;
+  return historyMode(chat.messages);
+}
+
+export function setChatMode(mode: 'plan' | 'build') {
+  updateChat(state.agent, state.session, (c) => ({ ...c, mode }));
+}
 
 /** Opens a conversation a search found, with its find bar on the words, at the message that has them. */
 export function openFound(agent: string, hit: SearchHit, query: string) {
@@ -64,6 +75,7 @@ export function applyTranscript(tr: Transcript) {
     return {
       ...c,
       messages: tr.messages,
+      ...(c.pending.length === 0 && tr.messages.some((m) => !c.messages.some((old) => old.id === m.id) && (m.agent === 'plan' || m.agent === 'build')) ? { mode: undefined } : {}),
       pending,
       permissions: tr.live ? tr.permissions : [],
       questions: tr.live ? tr.questions ?? [] : [],
@@ -146,7 +158,13 @@ export function onMessage(u: MessageUpdate) {
     } else {
       messages = [...c.messages, merged].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     }
-    return { ...c, messages, pending: settle(c.pending, messages) };
+    // A new primary-agent message from another client (or a native mode
+    // transition) supersedes the old selection. Our own echo leaves a pick
+    // made while sending alone.
+    const transition = merged.parts.some((p) => p.type === 'tool' && p.status === 'completed' &&
+      (p.tool === 'plan_enter' || p.tool === 'plan_exit') && before?.parts.find((old) => old.id === p.id)?.status !== 'completed');
+    const switched = transition || (!before && c.pending.length === 0 && (merged.agent === 'plan' || merged.agent === 'build'));
+    return { ...c, messages, pending: settle(c.pending, messages), ...(switched ? { mode: undefined } : {}) };
   });
 }
 
@@ -242,7 +260,7 @@ export function send(text: string, attachments: Attachment[] = []) {
   return sendTo(state.agent, state.session, text, attachments);
 }
 
-export async function sendTo(agent: string, session: string, text: string, attachments: Attachment[]) {
+export async function sendTo(agent: string, session: string, text: string, attachments: Attachment[], mode = modeOf(chatOf(state, agent, session))) {
   if (!agent || (!text.trim() && attachments.length === 0)) return;
   const full = withAttachments(text, attachments);
   const draft = session;
@@ -251,7 +269,7 @@ export async function sendTo(agent: string, session: string, text: string, attac
   // turn's next step); a send that fails then leaves the turn running.
   const running = chat.busy;
   const pending: Pending = {
-    id: `local-${++localId}`, text: full, error: '',
+    id: `local-${++localId}`, text: full, error: '', mode,
     afterId: chat.messages.length ? chat.messages[chat.messages.length - 1].id : '',
   };
   updateChat(agent, session, (c) => ({ ...c, pending: [...c.pending, pending], busy: true, error: '', loaded: true }));
@@ -286,7 +304,7 @@ export async function sendTo(agent: string, session: string, text: string, attac
       pending: c.pending.map((p) => (p.id === pending.id
         ? { ...p, sent: true, afterId: c.messages.length ? c.messages[c.messages.length - 1].id : '' } : p)),
     }));
-    await api.SendMessage(agent, session, full, agentOf(state, agent)?.model ?? '', effortOf(state, agent));
+    await api.SendMessage(agent, session, full, agentOf(state, agent)?.model ?? '', effortOf(state, agent), mode);
     const at = holding(agent, pending.id, session);
     updateChat(agent, at, (c) => ({ ...c, pending: c.pending.map((p) => (p.id === pending.id ? { ...p, kept: true } : p)) }));
     // In doubt, it may have come and its turn ended before its send answered.
@@ -350,7 +368,7 @@ export function dropPending(id: string) {
 
 export async function resend(p: Pending) {
   dropPending(p.id);
-  await send(p.text);
+  await sendTo(state.agent, state.session, p.text, [], p.mode);
 }
 
 /**
@@ -361,6 +379,8 @@ export async function resend(p: Pending) {
 export async function resendFrom(messageId: string, text: string, files: Attachment[]): Promise<boolean> {
   const { agent, session } = state;
   if (!agent || !session || (!text.trim() && files.length === 0)) return false;
+  const original = chatOf(state, agent, session).messages.find((m) => m.id === messageId)?.agent;
+  const mode = original === 'plan' || original === 'build' ? original : modeOf(chatOf(state, agent, session));
   try {
     await ensureReady(agent);
     await api.RewindSession(agent, session, messageId);
@@ -368,7 +388,7 @@ export async function resendFrom(messageId: string, text: string, files: Attachm
     fail(e);
     return false;
   }
-  if (state.agent === agent && state.session === session) await sendTo(agent, session, text, files);
+  if (state.agent === agent && state.session === session) await sendTo(agent, session, text, files, mode);
   return true;
 }
 
