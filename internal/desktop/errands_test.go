@@ -54,10 +54,32 @@ func mainApp(t *testing.T) (a *App, lead, hand string) {
 	}
 	a = &App{main: st, hubs: map[string]*chat.Hub{}}
 	ctx, cancel := context.WithCancel(context.Background())
-	go a.watchErrands(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		a.watchErrands(ctx)
+	}()
 	t.Cleanup(func() {
 		cancel()
+		<-done
 		a.runGen.Add(1)
+		// A successful send returns before startErrand has even acquired
+		// its hub. Let registered starts finish before disconnecting the
+		// hubs, or a late start can write .spark while TempDir removes it.
+		deadline := time.Now().Add(90 * time.Second)
+		for {
+			a.errandMu.Lock()
+			starting := len(a.errandStarts)
+			a.errandMu.Unlock()
+			if starting == 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Errorf("%d errands still starting during cleanup", starting)
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
 		a.mu.Lock()
 		hubs := a.hubs
 		a.mu.Unlock()

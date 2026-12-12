@@ -125,8 +125,9 @@ func TestAMessageIntoATurnSparkBeganDoesNotMakeItTheMembers(t *testing.T) {
 	}
 	refusedThere(t, a, "lead", "in the turn an errand's outcome began", kept.ID)
 
-	// The member writes into it.
-	if err := a.SendMessage("lead", one.ID, "Any news?", "", "", ""); err != nil {
+	// Keep the joined turn open at a question while the other window starts
+	// a conversation. Opening a session can take longer than a demo reply.
+	if err := a.SendMessage("lead", one.ID, "Any news? Ask me which environment first.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if stand := h.Standing(one.ID); !stand.Busy || !stand.Shared || stand.By != "" {
@@ -148,6 +149,12 @@ func TestAMessageIntoATurnSparkBeganDoesNotMakeItTheMembers(t *testing.T) {
 	}
 
 	// The turn ends, and the member asks in a turn of their own.
+	if err := a.ReplyQuestion("lead", asks(t, h, one.ID), [][]string{{"Staging"}}); err != nil {
+		t.Fatal(err)
+	}
+	// The direct builtin calls below have no shell event to tell two
+	// running conversations apart. Let the other window finish first.
+	still(t, h, other.ID)
 	still(t, h, one.ID)
 	if err := a.SendMessage("lead", one.ID, "Forget the note about rounding, and ask me first which one.", "", "", ""); err != nil {
 		t.Fatal(err)

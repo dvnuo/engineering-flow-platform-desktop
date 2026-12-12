@@ -686,6 +686,10 @@ func TestSandboxCommandEndToEnd(t *testing.T) {
 		t.Skip("no sh on this machine")
 	}
 	g := newRig(t)
+	// Use the production retention window for a real shell. Between
+	// reading the first bytes and checking for exit again, the shell
+	// can start several processes, especially on Windows.
+	g.runner.Linger = 0
 	if err := WriteCommands(g.folder, []Command{{Name: "echo"}, {Name: "off"}}); err != nil {
 		t.Fatal(err)
 	}

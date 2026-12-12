@@ -54,3 +54,67 @@ wc() {
 		})
 	}
 }
+
+// Compare the exact request with the old name lookup. A backslash in the
+// last component can be a separator on Windows or part of a name on Unix.
+func TestEntryNameAndExitStatus(t *testing.T) {
+	sh := findSh()
+	if sh == "" {
+		t.Skip("the sandbox command needs sh")
+	}
+	const fixture = `
+original=$(command basename "$0")
+if [ "$original" != efp ]; then printf '%s\0' "$original" > expected; fi
+for arg in "$@"; do printf '%s\0' "$arg"; done >> expected
+basename() { echo basename >> helpers; command basename "$@"; }
+cat() {
+  if [ "$1" = "$req/exit" ]; then echo cat >> helpers; fi
+  command cat "$@"
+}
+mv() {
+  command mv "$@" || return 1
+  command cat "$req/argv"
+  printf '%s' "$STATUS" > "$req/exit"
+}
+sleep() {
+  if [ -s "$req/exit" ]; then exit 99; fi
+  printf 5 > "$req/exit"
+}
+`
+	for _, tc := range []struct {
+		name, path, status string
+		want               int
+		noHelpers          bool
+	}{
+		{"entry", "/project with spaces/bin/efp", "0", 0, true},
+		{"alias", "C:/project with spaces/bin/probe", "17", 17, true},
+		{"backslashes", `C:\project with spaces\bin\probe`, "42", 42, false},
+		{"relative backslash", `bin\probe`, "0", 0, false},
+		{"empty then ready", "efp", "", 5, false},
+		{"newline", "efp", "3\n", 3, false},
+		{"multiple lines", "efp", "0\n7", -1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			cmd := exec.Command(sh, "-c", fixture+entryScript, tc.path, "tool", "two words", `a\b`)
+			cmd.Dir = root
+			cmd.Env = append(os.Environ(), "STATUS="+tc.status, "EFP_DESKTOP_HOME=./home with spaces")
+			got, err := cmd.Output()
+			if err != nil {
+				if _, ok := err.(*exec.ExitError); !ok {
+					t.Fatal(err)
+				}
+			}
+			code := cmd.ProcessState.ExitCode()
+			if tc.want >= 0 && code != tc.want || tc.want < 0 && (code <= 0 || code == 99) {
+				t.Fatalf("exit %d for %q", code, tc.status)
+			}
+			if want, err := os.ReadFile(filepath.Join(root, "expected")); err != nil || !bytes.Equal(got, want) {
+				t.Fatalf("request %q, want %q (%v)", got, want, err)
+			}
+			if calls, err := os.ReadFile(filepath.Join(root, "helpers")); tc.noHelpers && !os.IsNotExist(err) {
+				t.Errorf("unnecessary helper calls: %s (%v)", calls, err)
+			}
+		})
+	}
+}

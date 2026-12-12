@@ -17,9 +17,9 @@ import (
 // The test binary doubles as the helper in the sandbox: started with this
 // variable set, it speaks the helper's lines and never reaches the tests.
 func TestMain(m *testing.M) {
-	switch os.Getenv("TERMINAL_TEST_HELPER") {
-	case "echo":
-		os.Exit(echoHelper())
+	switch kind := os.Getenv("TERMINAL_TEST_HELPER"); kind {
+	case "echo", "heartbeat":
+		os.Exit(echoHelper(kind == "heartbeat"))
 	case "plain":
 		// A sandbox that is not there: lor says so and fails.
 		fmt.Println("lor: connecting to the sandbox")
@@ -38,10 +38,10 @@ func TestMain(m *testing.M) {
 }
 
 // echoHelper draws back what is typed in upper case, says each new size and
-// each sign that Spark is still there, and ends with the code typed after
-// "exit ", or 129 when Spark closes the terminal. Like the helper under lor,
-// it has no standard input: what is typed comes through its inbox folder.
-func echoHelper() int {
+// ends with the code typed after "exit ", or 129 when Spark closes the
+// terminal. Like the helper under lor, it reads its inbox, not standard input.
+// Only the heartbeat test turns keepalives into visible terminal output.
+func echoHelper(reportBeats bool) int {
 	say := func(text string) {
 		fmt.Printf("o %s\n", base64.StdEncoding.EncodeToString([]byte(text)))
 	}
@@ -83,7 +83,9 @@ func echoHelper() int {
 			case "r":
 				say("size " + rest + "\r\n")
 			case "k":
-				say("still there\r\n")
+				if reportBeats {
+					say("still there\r\n")
+				}
 			case "q":
 				fmt.Println("x 129")
 				return 0
@@ -231,6 +233,10 @@ func TestMessagesInOrder(t *testing.T) {
 	for i := range 200 {
 		text := fmt.Sprintf("<%d>", i)
 		if i == 100 {
+			// A keepalive can arrive between writes, even on a fast test run.
+			if err := s.send(Line('k', nil)); err != nil {
+				t.Fatal(err)
+			}
 			text = strings.Repeat("y", 1<<20)
 		}
 		want.WriteString(strings.ToUpper(text))
@@ -242,7 +248,14 @@ func TestMessagesInOrder(t *testing.T) {
 	if got := r.text(); !strings.HasSuffix(got, want.String()) {
 		t.Fatalf("out of order or cut: %d bytes drawn, want %d at the end", len(got), want.Len())
 	}
-	if parts, _ := filepath.Glob(filepath.Join(inbox, "*.part")); len(parts) > 0 {
+	// Check between writes so a live keepalive cannot look abandoned.
+	s.writeMu.Lock()
+	parts, err := filepath.Glob(filepath.Join(inbox, "*.part"))
+	s.writeMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parts) > 0 {
 		t.Fatalf("left behind: %v", parts)
 	}
 	s.Close()
@@ -256,7 +269,7 @@ func TestStillThere(t *testing.T) {
 	beat = 30 * time.Millisecond
 	t.Cleanup(func() { beat = was })
 	r, events := record()
-	s, _ := start(t, "echo", events)
+	s, _ := start(t, "heartbeat", events)
 	r.waitFor(t, "still there")
 	s.Close()
 	r.waitExit(t)
