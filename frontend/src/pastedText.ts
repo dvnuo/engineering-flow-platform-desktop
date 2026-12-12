@@ -1,7 +1,6 @@
 // Full content travels in the prompt, so history/retries do not depend on UI memory.
 export interface PastedText { id: string; name: string; content: string }
-export const PASTE_THRESHOLD = 3000;
-export const PASTE_LINE_THRESHOLD = 30;
+export const PASTE_THRESHOLD = 10000;
 /** The lines of a text; a line break at its very end starts no line. */
 export function pastedLines(text: string): number {
   const lines = text.split(/\r\n|\r|\n/);

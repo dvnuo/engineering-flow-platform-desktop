@@ -14,7 +14,6 @@ import { nameAmong } from '../names';
 
 /** A message the user sent that the server has not echoed back yet. */
 export interface Pending {
-  mode?: 'plan' | 'build';
   id: string;
   text: string;
   afterId: string; // the newest message at the time of sending
@@ -35,7 +34,6 @@ export interface Pending {
 
 /** A message written while a turn runs, which waits for the turn to end. */
 export interface Queued {
-  mode?: 'plan' | 'build';
   id: string;
   text: string;
   files: Attachment[];
@@ -44,7 +42,8 @@ export interface Queued {
 }
 
 export interface Chat {
-  mode?: 'plan' | 'build';
+  /** The permission level picked here that the conversation has not said back yet (levelOf). */
+  level?: import('../api').Level;
   messages: Message[];
   pending: Pending[];
   queue: Queued[]; // kept by this window alone: what it has not sent yet

@@ -1,8 +1,8 @@
 // Conversations: their lists and messages, what is sent, and the find bar's requests.
 
 import {
-  api, errorText, type Attachment, type Message, type MessageUpdate, type Part, type SearchHit, type SearchIndexed,
-  type Session, type SessionStatus, type Transcript,
+  DEFAULT_LEVEL, LEVELS, api, errorText, type Attachment, type Level, type Message, type MessageUpdate, type Part, type SearchHit,
+  type SearchIndexed, type Session, type SessionStatus, type Transcript,
 } from '../api';
 import { joinPastes } from '../pastedText';
 import { mergeQuotes } from '../quotes';
@@ -14,18 +14,32 @@ import { dropFromOrder } from './order';
 import { turnEnded } from './windows';
 import { queueAtTurnEnd, queueBack, turnStopping } from './queue';
 import { errandEvent } from '../errandEvents';
-import { historyMode } from '../chatMode';
 
 let findNonce = 0;
 
-/** The selected mode, or the last primary agent recorded by OpenCode. */
-export function modeOf(chat: import('./core').Chat): 'plan' | 'build' {
-  if (chat.mode) return chat.mode;
-  return historyMode(chat.messages);
+/**
+ * A conversation's permission level: the one picked here that the
+ * conversation has not said back yet, else the one it keeps, else the
+ * default. A new conversation takes the level picked in its draft.
+ */
+export function levelOf(agent: string, session: string): Level {
+  const picked = chatOf(state, agent, session).level;
+  if (picked) return picked;
+  const kept = state.sessions[agent]?.list.find((s) => s.id === session)?.level;
+  return LEVELS.find((l) => l === kept) ?? DEFAULT_LEVEL;
 }
 
-export function setChatMode(mode: 'plan' | 'build') {
-  updateChat(state.agent, state.session, (c) => ({ ...c, mode }));
+/** Whether the conversation keeps the rules it began with (an errand's): no level changes them. */
+export function ownRules(agent: string, session: string) {
+  return !!session && state.errands.some((e) => e.agent === agent && e.session === session);
+}
+
+/** Changes a conversation's permission level; it holds from the assistant's next step. */
+export async function setLevel(level: Level, agent = state.agent, session = state.session) {
+  if (ownRules(agent, session)) return;
+  updateChat(agent, session, (c) => ({ ...c, level }));
+  // Not heard: the next message carries the level.
+  if (session) await api.SetLevel(agent, session, level).catch(fail);
 }
 
 /** Opens a conversation a search found, with its find bar on the words, at the message that has them. */
@@ -53,6 +67,10 @@ export async function loadSessions(agent: string) {
 }
 
 export function putSession(agent: string, session: Session, removed = false) {
+  // The level picked here has been said back: the conversation's own decides from now on.
+  if (session.level && chatOf(state, agent, session.id).level === session.level) {
+    updateChat(agent, session.id, (c) => ({ ...c, level: undefined }));
+  }
   const current = state.sessions[agent] ?? { list: [], live: true, loaded: true };
   let list = current.list.filter((s) => s.id !== session.id);
   if (!removed) list = [session, ...list].sort((a, b) => b.updated - a.updated || (a.id < b.id ? 1 : -1));
@@ -75,7 +93,6 @@ export function applyTranscript(tr: Transcript) {
     return {
       ...c,
       messages: tr.messages,
-      ...(c.pending.length === 0 && tr.messages.some((m) => !c.messages.some((old) => old.id === m.id) && (m.agent === 'plan' || m.agent === 'build')) ? { mode: undefined } : {}),
       pending,
       permissions: tr.live ? tr.permissions : [],
       questions: tr.live ? tr.questions ?? [] : [],
@@ -158,13 +175,7 @@ export function onMessage(u: MessageUpdate) {
     } else {
       messages = [...c.messages, merged].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     }
-    // A new primary-agent message from another client (or a native mode
-    // transition) supersedes the old selection. Our own echo leaves a pick
-    // made while sending alone.
-    const transition = merged.parts.some((p) => p.type === 'tool' && p.status === 'completed' &&
-      (p.tool === 'plan_enter' || p.tool === 'plan_exit') && before?.parts.find((old) => old.id === p.id)?.status !== 'completed');
-    const switched = transition || (!before && c.pending.length === 0 && (merged.agent === 'plan' || merged.agent === 'build'));
-    return { ...c, messages, pending: settle(c.pending, messages), ...(switched ? { mode: undefined } : {}) };
+    return { ...c, messages, pending: settle(c.pending, messages) };
   });
 }
 
@@ -260,7 +271,7 @@ export function send(text: string, attachments: Attachment[] = []) {
   return sendTo(state.agent, state.session, text, attachments);
 }
 
-export async function sendTo(agent: string, session: string, text: string, attachments: Attachment[], mode = modeOf(chatOf(state, agent, session))) {
+export async function sendTo(agent: string, session: string, text: string, attachments: Attachment[]) {
   if (!agent || (!text.trim() && attachments.length === 0)) return;
   const full = withAttachments(text, attachments);
   const draft = session;
@@ -269,7 +280,7 @@ export async function sendTo(agent: string, session: string, text: string, attac
   // turn's next step); a send that fails then leaves the turn running.
   const running = chat.busy;
   const pending: Pending = {
-    id: `local-${++localId}`, text: full, error: '', mode,
+    id: `local-${++localId}`, text: full, error: '',
     afterId: chat.messages.length ? chat.messages[chat.messages.length - 1].id : '',
   };
   updateChat(agent, session, (c) => ({ ...c, pending: [...c.pending, pending], busy: true, error: '', loaded: true }));
@@ -304,7 +315,9 @@ export async function sendTo(agent: string, session: string, text: string, attac
       pending: c.pending.map((p) => (p.id === pending.id
         ? { ...p, sent: true, afterId: c.messages.length ? c.messages[c.messages.length - 1].id : '' } : p)),
     }));
-    await api.SendMessage(agent, session, full, agentOf(state, agent)?.model ?? '', effortOf(state, agent), mode);
+    // The level as it is when the message goes, which a conversation that keeps rules of its own has none of.
+    const level = ownRules(agent, session) ? '' : levelOf(agent, session);
+    await api.SendMessage(agent, session, full, agentOf(state, agent)?.model ?? '', effortOf(state, agent), level);
     const at = holding(agent, pending.id, session);
     updateChat(agent, at, (c) => ({ ...c, pending: c.pending.map((p) => (p.id === pending.id ? { ...p, kept: true } : p)) }));
     // In doubt, it may have come and its turn ended before its send answered.
@@ -368,7 +381,7 @@ export function dropPending(id: string) {
 
 export async function resend(p: Pending) {
   dropPending(p.id);
-  await sendTo(state.agent, state.session, p.text, [], p.mode);
+  await sendTo(state.agent, state.session, p.text, []);
 }
 
 /**
@@ -379,8 +392,6 @@ export async function resend(p: Pending) {
 export async function resendFrom(messageId: string, text: string, files: Attachment[]): Promise<boolean> {
   const { agent, session } = state;
   if (!agent || !session || (!text.trim() && files.length === 0)) return false;
-  const original = chatOf(state, agent, session).messages.find((m) => m.id === messageId)?.agent;
-  const mode = original === 'plan' || original === 'build' ? original : modeOf(chatOf(state, agent, session));
   try {
     await ensureReady(agent);
     await api.RewindSession(agent, session, messageId);
@@ -388,7 +399,7 @@ export async function resendFrom(messageId: string, text: string, files: Attachm
     fail(e);
     return false;
   }
-  if (state.agent === agent && state.session === session) await sendTo(agent, session, text, files, mode);
+  if (state.agent === agent && state.session === session) await sendTo(agent, session, text, files);
   return true;
 }
 

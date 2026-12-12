@@ -439,8 +439,16 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
   const runs = errandRuns(turns.map((turn) => ({ event: !!errandEvent(turn.user), replies: turn.replies.length })));
   const latestTurn = turns[turns.length - 1];
   const latestPlan = latestTurn ? planArtifactOfTurn(latestTurn.user, latestTurn.replies, session, chat.questions) : null;
-  const openedPlanKey = useRef(latestPlan?.key ?? '');
+  // A plan that comes while the conversation is open opens beside it; one it
+  // had when it was opened does not. Until its messages are read, which plan
+  // it had is not known (null).
+  const openedPlanKey = useRef<string | null>(chat.loaded ? latestPlan?.key ?? '' : null);
   useEffect(() => {
+    if (!chat.loaded) return;
+    if (openedPlanKey.current === null) {
+      openedPlanKey.current = latestPlan?.key ?? '';
+      return;
+    }
     if (!latestPlan || latestPlan.key === openedPlanKey.current) return;
     openedPlanKey.current = latestPlan.key;
     void showPreview({
@@ -450,7 +458,7 @@ function Thread({ chat, agent, revert }: { chat: Chat; agent: AgentView; revert:
       path: latestPlan.path,
       fallbackText: latestPlan.fallbackText,
     });
-  }, [agent.name, session, latestPlan?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [agent.name, session, latestPlan?.key, chat.loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   // A schedule proposed here that ended is a row at the time it ended, among the turns; a scheduled run's message is
   // an event, and a watch's checks that found it still waiting fold into one row.
   const plan = planTurns(turns, chat.loaded ? proposals : [], schedules?.filter((s) => s.agent === agent.name));
@@ -903,7 +911,8 @@ function Reply(props: { user?: Message; replies: Message[]; live: boolean; again
   const models = useStore((s) => s.models[s.agent]);
   const [copied, setCopied] = useState(false);
   const pieces = piecesOf(replies);
-  const plan = planArtifactOfTurn(user, replies, getState().session);
+  // The plan's conversation is the one its messages are in, whichever the window shows.
+  const plan = planArtifactOfTurn(user, replies, replies[0].sessionId);
   const lastMessage = replies[replies.length - 1];
   const running = live && !lastMessage.completed;
   const text = replies.map((m) => textOf(m, '\n\n')).filter(Boolean).join('\n\n');
@@ -969,8 +978,8 @@ function Reply(props: { user?: Message; replies: Message[]; live: boolean; again
       {plan && (
         <div className="plan-card" data-plan={plan.path}>
           <div className="plan-card-info">
-            <span className="plan-badge">{t('modePlan')}</span>
-            <b>{plan.title}</b>
+            <span className="plan-badge">{t('levelPlan')}</span>
+            <b>{plan.title || t('levelPlan')}</b>
             {plan.lines > 0 && <span className="muted">{t('pastedLineCount', { count: String(plan.lines) })}</span>}
           </div>
           <button
@@ -978,7 +987,7 @@ function Reply(props: { user?: Message; replies: Message[]; live: boolean; again
             onClick={() => void showPreview({
               kind: 'plan',
               agent: getState().agent,
-              sessionId: getState().session,
+              sessionId: replies[0].sessionId,
               path: plan.path,
               fallbackText: plan.fallbackText,
             })}
@@ -1291,6 +1300,8 @@ function PermissionCard({ permission }: { permission: Permission }) {
         <span className="permission-tool">{permission.tool}</span>
       </div>
       <div className="permission-text">{t('permBody')}</div>
+      {permission.byBase && <div className="permission-note" data-note="company">{t('permCompany')}</div>}
+      {permission.note && <div className="permission-note" data-note="judge">{t('permJudge', { note: permission.note })}</div>}
       <PermissionAsked permission={permission} />
       <div
         className="permission-actions"

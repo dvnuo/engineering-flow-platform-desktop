@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { api, type Preview, type QuestionRequest } from '../../api';
+import { DEFAULT_LEVEL, api, type Preview, type QuestionRequest } from '../../api';
 import {
   computeCodeProposalDiff, computePlanDiff, diffStatsOf, extractProposedCodeBlocks,
   splitPlanSections, splitSectionCodeProposals, type ProposedCodeBlock,
@@ -7,7 +7,7 @@ import {
 import { IconCheck, IconCode, IconEdit, IconEye, IconPlus, IconTrash, IconX } from '../../icons';
 import { isMac } from '../../platform';
 import { pastedLines } from '../../pastedText';
-import { chatOf, closePanel, fail, putPlanPreview, rejectQuestion, replyQuestion, send, setChatMode, useStore, useT } from '../../store';
+import { chatOf, closePanel, fail, getState, putPlanPreview, rejectQuestion, replyQuestion, sendTo, setLevel, useStore, useT } from '../../store';
 import { copyText, Spinner } from '../Common';
 import { DiffView, Markdown } from '../chat/Tools';
 import { previewClick } from './Preview';
@@ -246,7 +246,8 @@ export function PlanReview(props: {
 
   const applySnippetChange = async (original: string, replacement: string, noteId?: string) => {
     if (!original || !text.includes(original)) return;
-    const next = text.replace(original, replacement);
+    // A function, so that $& and the like in the new words stay as written.
+    const next = text.replace(original, () => replacement);
     setText(next);
     if (noteId) setNotes((prev) => prev.filter((n) => n.id !== noteId));
     setActiveSection(null);
@@ -334,12 +335,15 @@ export function PlanReview(props: {
       const savedPath = dirty || !shown?.path ? await saveNow(text) : effectivePath;
       const notesBlock = formatNotesBlock();
       const planExit = findPlanExitQuestion(chat.questions);
-      setChatMode('build');
+      // The plan's own conversation, whichever the window shows now; it
+      // leaves the plan level for the default one.
+      const at = { agent, session: sessionId || getState().session };
+      await setLevel(DEFAULT_LEVEL, at.agent, at.session);
 
       if (planExit && !notesBlock && !editedOnDisk.current) {
-        await replyQuestion(planExit.id, [['Yes']]);
+        await replyQuestion(planExit.id, [['Yes']], at);
       } else {
-        if (planExit) await rejectQuestion(planExit.id);
+        if (planExit) await rejectQuestion(planExit.id, at);
         const parts = [
           `The plan at \`${savedPath}\` has been reviewed and approved${editedOnDisk.current ? ' (including direct edits saved to the file)' : ''}.`,
           'Please read the latest version of that plan file and implement it.',
@@ -347,7 +351,7 @@ export function PlanReview(props: {
         if (notesBlock) {
           parts.push('', '### Implementation Notes', notesBlock);
         }
-        await send(parts.join('\n'));
+        await sendTo(at.agent, at.session, parts.join('\n'), []);
       }
       setNotes([]);
       setOverallFeedback('');
@@ -366,8 +370,9 @@ export function PlanReview(props: {
     try {
       const savedPath = dirty || !shown?.path ? await saveNow(text) : effectivePath;
       const planExit = findPlanExitQuestion(chat.questions);
-      setChatMode('plan');
-      if (planExit) await rejectQuestion(planExit.id);
+      const at = { agent, session: sessionId || getState().session };
+      await setLevel('plan', at.agent, at.session);
+      if (planExit) await rejectQuestion(planExit.id, at);
 
       const parts = [
         `Please revise the plan at \`${savedPath}\`${editedOnDisk.current ? ' (I also edited the file directly; read the latest file first)' : ''}.`,
@@ -375,7 +380,7 @@ export function PlanReview(props: {
       if (notesBlock) {
         parts.push('', '### Requested Changes', notesBlock);
       }
-      await send(parts.join('\n'));
+      await sendTo(at.agent, at.session, parts.join('\n'), []);
       setNotes([]);
       setOverallFeedback('');
       editedOnDisk.current = false;

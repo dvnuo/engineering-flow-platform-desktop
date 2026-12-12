@@ -9,9 +9,9 @@
 import type { Attachment } from '../api';
 import { joinPastes, type PastedText } from '../pastedText';
 import { mergeQuotes } from '../quotes';
-import { modeOf, sendTo } from './chats';
+import { sendTo } from './chats';
 import { asSent, focusComposer, setDraft } from './composer';
-import { chatKey, chatOf, emptyDraft, state, updateChat, type Queued } from './core';
+import { chatKey, emptyDraft, state, updateChat, type Queued } from './core';
 import { mine } from './windows';
 
 let queuedId = 0;
@@ -20,7 +20,7 @@ let queuedId = 0;
 export function queueMessage(text: string, files: Attachment[], pastes: PastedText[], quotes: string[]) {
   const { agent, session } = state;
   if (!agent || (!text.trim() && files.length === 0 && pastes.length === 0 && quotes.length === 0)) return;
-  updateChat(agent, session, (c) => ({ ...c, queue: [...c.queue, { id: `queued-${++queuedId}`, text, files, pastes, quotes, mode: modeOf(chatOf(state, agent, session)) }] }));
+  updateChat(agent, session, (c) => ({ ...c, queue: [...c.queue, { id: `queued-${++queuedId}`, text, files, pastes, quotes }] }));
 }
 
 /** Takes one of the open conversation's waiting messages out of the line, and gives it back. */
@@ -39,7 +39,7 @@ export function dropQueued(id: string) {
 export function sendQueued(id: string) {
   const { agent, session } = state;
   const q = take(id);
-  if (q) void sendTo(agent, session, asSent(q.text, q.quotes, q.pastes), q.files, q.mode);
+  if (q) void sendTo(agent, session, asSent(q.text, q.quotes, q.pastes), q.files);
 }
 
 /** Puts a waiting message back into the message box, to be changed. */
@@ -99,5 +99,5 @@ export function queueAtTurnEnd(agent: string, session: string) {
   }
   const next = chat.queue[0];
   updateChat(agent, session, (c) => ({ ...c, queue: c.queue.filter((q) => q.id !== next.id) }));
-  void sendTo(agent, session, asSent(next.text, next.quotes, next.pastes), next.files, next.mode);
+  void sendTo(agent, session, asSent(next.text, next.quotes, next.pastes), next.files);
 }

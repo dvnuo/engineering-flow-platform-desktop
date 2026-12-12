@@ -81,12 +81,20 @@ export PATH="$bin:$PATH"
 # Spark put into the project folder. OpenCode reads the files of the
 # instructions again on every turn, so switching a connector takes effect at
 # once; the skills it reads when it starts.
+# Plans are kept in the project, where Spark's preview reads them: OpenCode
+# writes a plan in its data folder when the project is no git repository, so
+# that folder is a link to the project's; plans it held already move there.
+# Git ignores the plans folder. Spark's own plan files (ses_*.md) go after a
+# week; OpenCode's are the member's.
 mkdir -p /workspace/.opencode/plans ~/.local/share/opencode 2>/dev/null
-[ -f /workspace/.opencode/.gitignore ] || printf '*\n' > /workspace/.opencode/.gitignore 2>/dev/null
-find /workspace/.opencode/plans -maxdepth 1 -type f -name '*.md' -mtime +7 -delete 2>/dev/null || true
+[ -f /workspace/.opencode/plans/.gitignore ] || printf '*\n' > /workspace/.opencode/plans/.gitignore 2>/dev/null
+find /workspace/.opencode/plans -maxdepth 1 -type f -name 'ses_*.md' -mtime +7 -delete 2>/dev/null || true
 if [ ! -L ~/.local/share/opencode/plans ]; then
-  rm -rf ~/.local/share/opencode/plans 2>/dev/null
-  ln -s /workspace/.opencode/plans ~/.local/share/opencode/plans 2>/dev/null
+  if [ -d ~/.local/share/opencode/plans ]; then
+    mv -n ~/.local/share/opencode/plans/* /workspace/.opencode/plans/ 2>/dev/null
+    rmdir ~/.local/share/opencode/plans 2>/dev/null
+  fi
+  [ -e ~/.local/share/opencode/plans ] || ln -s /workspace/.opencode/plans ~/.local/share/opencode/plans 2>/dev/null
 fi
 export OPENCODE_EXPERIMENTAL_PLAN_MODE=1
 

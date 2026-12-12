@@ -1,6 +1,5 @@
 import type { Message, QuestionRequest } from './api/chat';
 
-export type ChatMode = 'plan' | 'build';
 
 export interface PlanArtifact {
   /** Identifies the turn or file version so auto-open triggers once per plan update. */
@@ -39,21 +38,6 @@ export interface ProposedCodeBlock {
 export type SectionSegment =
   | { kind: 'markdown'; text: string }
   | { kind: 'proposal'; proposal: ProposedCodeBlock };
-
-/** Recover the primary agent from history, including native tool transitions. */
-export function historyMode(messages: Message[]): ChatMode {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i];
-    for (let j = m.parts.length - 1; j >= 0; j--) {
-      const p = m.parts[j];
-      if (p.type !== 'tool' || p.status !== 'completed') continue;
-      if (p.tool === 'plan_exit') return 'build';
-      if (p.tool === 'plan_enter') return 'plan';
-    }
-    if (m.agent === 'plan' || m.agent === 'build') return m.agent;
-  }
-  return 'build';
-}
 
 function safePlanBase(raw: string): string {
   const base = raw.trim().replace(/\\/g, '/').split('/').pop() ?? '';
@@ -109,7 +93,7 @@ export function extractPlanTitle(text: string): string {
     const m = /^#{1,3}\s+(.+?)\s*$/.exec(line.trim());
     if (m?.[1]) return m[1].replace(/[`*_~]/g, '').trim();
   }
-  return 'Implementation Plan';
+  return '';
 }
 
 function looksLikeStructuredPlan(text: string): boolean {
@@ -175,8 +159,11 @@ export function planArtifactOfTurn(
   const turnCompleted = !!last && last.completed > 0 && !last.error;
   const askingClarification = questions.length > 0 && !hasPlanExit;
 
+  // A plan with no file of its own is kept in a file of its turn's: a later
+  // plan of the conversation does not show an earlier one.
+  const turnFile = sessionId ? `${sessionId}-${user?.id || last.id}` : user?.id || last.id;
   if (filePath || hasPlanExit) {
-    const path = normalizePlanPath(filePath, sessionId || last.id);
+    const path = normalizePlanPath(filePath, turnFile);
     const seed = toolContent || replyText;
     const lines = seed ? seed.split(/\r?\n/).length : 0;
     return {
@@ -190,7 +177,7 @@ export function planArtifactOfTurn(
   }
 
   if (isPlanTurn && turnCompleted && !askingClarification && looksLikeStructuredPlan(replyText)) {
-    const path = normalizePlanPath('', sessionId || user?.id || last.id);
+    const path = normalizePlanPath('', turnFile);
     const lines = replyText.split(/\r?\n/).length;
     return {
       key: `${last.id}:reply`,

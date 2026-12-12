@@ -3,25 +3,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   computeCodeProposalDiff, computePlanDiff, diffStatsOf, extractProposedCodeBlocks,
-  historyMode, isPlanFilePath, normalizePlanPath, planArtifactOfTurn, splitPlanSections,
+  isPlanFilePath, normalizePlanPath, planArtifactOfTurn, splitPlanSections,
 } from '../../frontend/src/chatMode.ts';
 
 const message = (agent, parts = [], extra = {}) => ({ id: 'msg_1', sessionId: 'ses_1', role: 'assistant', created: 1, completed: 2, agent, parts, ...extra });
-
-test('legacy history defaults to build; the newest primary agent wins', () => {
-  assert.equal(historyMode([]), 'build');
-  assert.equal(historyMode([message(undefined)]), 'build');
-  assert.equal(historyMode([message('build'), message('plan'), message('explore')]), 'plan');
-  assert.equal(historyMode([message('plan'), message('build')]), 'build');
-});
-
-test('native transitions apply only after successful completion', () => {
-  const exit = (status) => ({ id: 'p1', type: 'tool', tool: 'plan_exit', status });
-  for (const status of ['running', 'error']) assert.equal(historyMode([message('plan', [exit(status)])]), 'plan');
-  assert.equal(historyMode([message('plan', [exit('completed')])]), 'build');
-  assert.equal(historyMode([message('build', [{ id: 'p2', type: 'tool', tool: 'plan_enter', status: 'completed' }])]), 'plan');
-  assert.equal(historyMode([message('plan', [exit('completed')]), message('plan')]), 'plan');
-});
 
 test('plan paths normalize to shared /workspace/.opencode/plans/*.md', () => {
   assert.equal(isPlanFilePath('.opencode/plans/1700-refactor.md'), true);
@@ -47,8 +32,15 @@ test('planArtifactOfTurn detects both file-backed and reply-backed plans', () =>
   ]);
   const fromInline = planArtifactOfTurn(user, [inlineReply], 'ses_1');
   assert.equal(fromInline?.fromFile, false);
-  assert.equal(fromInline?.path, '/workspace/.opencode/plans/ses_1.md');
+  assert.equal(fromInline?.path, '/workspace/.opencode/plans/ses_1-u1.md');
   assert.equal(fromInline?.title, 'Inline Plan');
+
+  // A later plan of the same conversation has a file of its own turn.
+  const later = planArtifactOfTurn({ ...user, id: 'u2' }, [{ ...inlineReply, id: 'msg_2' }], 'ses_1');
+  assert.equal(later?.path, '/workspace/.opencode/plans/ses_1-u2.md');
+  // With no heading, the title is left to the page's own words.
+  const untitled = planArtifactOfTurn(user, [message('plan', [{ id: 'tx3', type: 'text', text: '1. First step with enough detail to be a real plan.\n2. Second step to verify everything works end to end.\n3. A third.' }])], 'ses_1');
+  assert.equal(untitled?.title ?? '', '');
 });
 
 test('splitPlanSections splits headings while keeping code fences intact', () => {

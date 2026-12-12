@@ -5,13 +5,14 @@ import {
   getState, modelChoices, modelOf, queueMessage, send, sendQueued, setDraft, setEffort, setModel, splitAttachments, undoDraft, useStore, useT, type Chat,
 } from '../../store';
 import { builtInFor, builtIns, type BuiltIn } from '../../commands';
-import { modeOf, setChatMode } from '../../store';
+import { levelOf, ownRules, setLevel } from '../../store';
 import { useChatLook } from '../../chatlook';
-import { newPaste, pastedLines, PASTE_LINE_THRESHOLD, PASTE_THRESHOLD } from '../../pastedText';
+import { newPaste, PASTE_THRESHOLD } from '../../pastedText';
 import { mergeQuotes } from '../../quotes';
 import { isMac } from '../../platform';
 import type { Key } from '../../i18n';
-import { IconArrowUp, IconCode, IconFile, IconFolder, IconList, IconPlus, IconQuote, IconStop, IconX } from '../../icons';
+import { LEVELS, type Level } from '../../api';
+import { IconArrowUp, IconEdit, IconFile, IconFolder, IconList, IconPlus, IconQuote, IconRocket, IconShield, IconSparkles, IconStop, IconX } from '../../icons';
 import { Menu, type MenuItem } from '../Common';
 import { ComposerFile } from './Images';
 import { PasteChip, pasteLabel } from './PastedText';
@@ -92,9 +93,30 @@ function ContextGauge({ agent, session, busy }: { agent: string; session: string
  * the window or pasted. What is sent while a turn runs waits above the box
  * for the turn to end, where it can be changed, sent at once or taken off.
  */
+/** Each level's name and what it does. */
+const levelWords: Record<Level, [Key, Key]> = {
+  plan: ['levelPlan', 'levelPlanHint'],
+  ask: ['levelAsk', 'levelAskHint'],
+  edits: ['levelEdits', 'levelEditsHint'],
+  auto: ['levelAuto', 'levelAutoHint'],
+  bypass: ['levelBypass', 'levelBypassHint'],
+};
+
+function levelIcon(level: Level, size: number) {
+  switch (level) {
+    case 'plan': return <IconList size={size} />;
+    case 'ask': return <IconShield size={size} />;
+    case 'edits': return <IconEdit size={size} />;
+    case 'auto': return <IconSparkles size={size} />;
+    default: return <IconRocket size={size} />;
+  }
+}
+
 export function Composer({ agent, chat, session }: { agent: AgentView; chat: Chat; session: string }) {
   const t = useT();
   const key = chatKey(agent.name, session);
+  const level = useStore(() => levelOf(agent.name, session));
+  const own = useStore(() => ownRules(agent.name, session));
   const draft = useStore((s) => s.drafts[key]) ?? emptyDraft;
   const { text, files } = draft;
   const pastes = draft.pastes ?? [];
@@ -322,9 +344,10 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
         return;
       }
     }
-    if (e.key === 'Tab' && e.shiftKey && !menuOpen) {
+    if (e.key === 'Tab' && e.shiftKey && !menuOpen && !own) {
       e.preventDefault();
-      setChatMode(modeOf(chat) === 'plan' ? 'build' : 'plan');
+      // Shift+Tab goes through the levels in turn, as in Claude Code.
+      setLevel(LEVELS[(LEVELS.indexOf(level) + 1) % LEVELS.length], agent.name, session);
       return;
     }
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -372,8 +395,7 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
   // spreadsheet) is pasted as text.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     const content = e.clipboardData.getData('text/plain');
-    const trimmed = content.trim();
-    if (trimmed.length >= PASTE_THRESHOLD || pastedLines(trimmed) >= PASTE_LINE_THRESHOLD) {
+    if (content.trim().length >= PASTE_THRESHOLD) {
       e.preventDefault();
       const el = e.currentTarget;
       const before = current();
@@ -563,22 +585,25 @@ export function Composer({ agent, chat, session }: { agent: AgentView; chat: Cha
           <span className="model-name">{modelLabel}</span>
           {levels.length > 0 && effort && <span className="model-effort">{effortLabel(effort, t)}</span>}
         </Menu>
-        <Menu
-          items={(['build', 'plan'] as const).map((mode) => ({
-            label: t(mode === 'plan' ? 'modePlan' : 'modeBuild'),
-            title: t(mode === 'plan' ? 'modePlanHint' : 'modeBuildHint'),
-            icon: mode === 'plan' ? <IconList size={14} /> : <IconCode size={14} />,
-            checked: modeOf(chat) === mode,
-            name: `mode:${mode}`,
-            onSelect: () => setChatMode(mode),
-          }))}
-          className="mode-btn" up align="right"
-          title={`${t('chatMode')}: ${t(modeOf(chat) === 'plan' ? 'modePlan' : 'modeBuild')} — ${t(modeOf(chat) === 'plan' ? 'modePlanHint' : 'modeBuildHint')} (Shift+Tab)`}
-          data={{ 'data-mode': modeOf(chat), 'data-action': 'mode-picker' }}
-        >
-          {modeOf(chat) === 'plan' ? <IconList size={13} /> : <IconCode size={13} />}
-          <span>{t(modeOf(chat) === 'plan' ? 'modePlan' : 'modeBuild')}</span>
-        </Menu>
+        {/* An errand's conversation keeps the rules it began with: it has no level. */}
+        {!own && (
+          <Menu
+            items={LEVELS.map((l) => ({
+              label: t(levelWords[l][0]),
+              title: t(levelWords[l][1]),
+              icon: levelIcon(l, 14),
+              checked: level === l,
+              name: `level:${l}`,
+              onSelect: () => setLevel(l, agent.name, session),
+            }))}
+            className="mode-btn" up align="right"
+            title={`${t('permLevel')}: ${t(levelWords[level][0])} — ${t(levelWords[level][1])} (Shift+Tab)`}
+            data={{ 'data-level': level, 'data-action': 'level-picker' }}
+          >
+            {levelIcon(level, 13)}
+            <span>{t(levelWords[level][0])}</span>
+          </Menu>
+        )}
         {session && <ContextGauge agent={agent.name} session={session} busy={chat.busy} />}
       </div>
     </div>

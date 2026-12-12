@@ -71,7 +71,8 @@ export interface Api {
   /** An agent's conversations by their titles and by what was said in them, newest first. */
   SearchChats(agent: string, query: string): Promise<SearchResult>;
   /** Model and thinking level are empty for the defaults. */
-  SendMessage(agent: string, sessionId: string, text: string, model: string, effort: string, mode: 'plan' | 'build'): Promise<void>;
+  SendMessage(agent: string, sessionId: string, text: string, model: string, effort: string, level: string): Promise<void>;
+  SetLevel(agent: string, sessionId: string, level: string): Promise<void>;
   Abort(agent: string, sessionId: string): Promise<void>;
   ReplyPermission(agent: string, permissionId: string, response: string): Promise<void>;
   /** One list of answers per question, in the order they were asked. */

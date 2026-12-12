@@ -254,8 +254,10 @@ func (a *App) SavePlan(agent, sessionID, guest, content string) (Preview, error)
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return Preview{}, err
 	}
-	if strings.HasPrefix(guest, "/workspace/.opencode/") {
-		ignore := filepath.Join(info.Workspace, ".opencode", ".gitignore")
+	if strings.HasPrefix(guest, "/workspace/.opencode/plans/") {
+		// Git ignores the plans folder, and only it: the rest of .opencode
+		// may be the member's own configuration.
+		ignore := filepath.Join(info.Workspace, ".opencode", "plans", ".gitignore")
 		if _, err := os.Stat(ignore); errors.Is(err, os.ErrNotExist) {
 			_ = os.WriteFile(ignore, []byte("*\n"), 0o644)
 		}
@@ -274,8 +276,10 @@ const (
 	maxPlanAge   = 7 * 24 * time.Hour
 )
 
-// prunePlans keeps .opencode/plans/ bounded: plans older than 7 days or beyond
-// the 20 newest are removed, while never removing keepPath.
+// prunePlans keeps Spark's own plan files in .opencode/plans/ bounded: those
+// older than 7 days or beyond the 20 newest are removed, never keepPath. They
+// are the files named for a conversation (ses_*.md); OpenCode's own plans
+// are the member's and stay.
 func prunePlans(dir, keepPath string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -288,7 +292,7 @@ func prunePlans(dir, keepPath string) {
 	var list []item
 	cutoff := time.Now().Add(-maxPlanAge)
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".md") {
+		if e.IsDir() || !strings.HasPrefix(e.Name(), "ses_") || !strings.HasSuffix(strings.ToLower(e.Name()), ".md") {
 			continue
 		}
 		p := filepath.Join(dir, e.Name())
@@ -319,9 +323,14 @@ func (a *App) removeSessionPlan(agent, sessionID string) {
 	if !ok {
 		return
 	}
+	// The conversation's plan file, and those of its turns (ses_<id>-<message>.md).
 	guest := normalizePlanGuestPath(sessionID, "")
 	if full, ok := projectPath(info.Workspace, guest); ok {
 		_ = os.Remove(full)
+		turns, _ := filepath.Glob(filepath.Join(filepath.Dir(full), pathBaseSafe(sessionID)+"-*.md"))
+		for _, f := range turns {
+			_ = os.Remove(f)
+		}
 		prunePlans(filepath.Dir(full), "")
 	}
 }

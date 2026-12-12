@@ -443,7 +443,7 @@ function handOver(main: string, to: string, title: string, brief: string): Erran
     const told = `Errand ${errand.id} “${title}” ${c.stop ? `was stopped before ${to} had finished.` : `is done: ${to} has replied.`}\n\n(Sent by Spark for the assistant “${to}”.)`;
     const mark: ErrandMark = { id: errand.id, agent: to, title, state: c.stop ? 'stopped' : 'done' };
     carriedWith.set(told, reply ? { title: `What ${to} replied`, text: reply, errand: mark } : { errand: mark });
-    void mock.SendMessage(main, mainConversation(main).session.id, told, '', '', 'build');
+    void mock.SendMessage(main, mainConversation(main).session.id, told, '', '', '');
   })();
   return errand;
 }
@@ -1723,9 +1723,14 @@ const mock: Api = {
     if (agents.find((a) => a.name === agent)?.state === 'ready') notHere.delete(sessionId);
     return { ...transcript(agent, c), live: agents.find((a) => a.name === agent)?.state === 'ready' };
   },
-  async SendMessage(agent, sessionId, text, model, effort, mode = 'build') {
+  async SendMessage(agent, sessionId, text, model, effort, level = '') {
     if (agents.find((a) => a.name === agent)?.state !== 'ready') throw 'the assistant is not connected';
     const c = find(agent, sessionId);
+    if (level && c.session.level !== level) {
+      c.session = { ...c.session, level };
+      emit('chat:session', { agent, session: c.session, removed: false });
+    }
+    const mode = (c.session.level ?? 'auto') === 'plan' ? 'plan' : 'build';
     if (c.busy) {
       // As OpenCode does: the message is kept at once and joins the running turn.
       const user: Message = { id: id('msg'), sessionId, role: 'user', agent: mode, created: Date.now(), completed: 0, variant: effort || undefined, parts: userParts(text) };
@@ -1735,6 +1740,12 @@ const mock: Api = {
       return;
     }
     void turn(agent, c, text, model, effort, mode);
+  },
+  async SetLevel(agent, sessionId, level) {
+    if (!['plan', 'ask', 'edits', 'auto', 'bypass'].includes(level)) throw `unknown permission level "${level}"`;
+    const c = find(agent, sessionId);
+    c.session = { ...c.session, level };
+    emit('chat:session', { agent, session: c.session, removed: false });
   },
   async Abort(agent, sessionId) {
     const c = find(agent, sessionId);
@@ -2014,7 +2025,7 @@ const mock: Api = {
       emit('chat:session', { agent, session: find(agent, session.id).session, removed: false });
       return session.id;
     },
-    send: (agent, session, text, model, effort) => mock.SendMessage(agent, session, text, model, effort, 'build'),
+    send: (agent, session, text, model, effort) => mock.SendMessage(agent, session, text, model, effort, ''),
     busy: (agent, session) => find(agent, session).busy,
     has: (agent, session) => conversations(agent).has(session),
     seeded: (agent, title) => [...conversations(agent).values()].find((c) => c.session.title === title)?.session.id,
