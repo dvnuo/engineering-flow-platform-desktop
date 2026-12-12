@@ -63,6 +63,7 @@ export const en: typeof hans = {
   optional: 'optional',
   collapse: 'Hide sidebar',
   expand: 'Show sidebar',
+  paneResize: 'Drag to resize the sidebar or double-click to reset',
   today: 'Today',
   yesterday: 'Yesterday',
   last7: 'Last 7 days',

@@ -50,8 +50,8 @@ function putPinned(pinned: Record<string, string[]>) {
 }
 
 /**
- * Folds a part of an agent's list, or unfolds it: 'list' for all of it, or
- * one of its headings (pinnedChats, today, yesterday, last7, earlier).
+ * Toggles a part of an agent's list relative to its default. The 'errands.'
+ * entries are independent of the same agent's conversation headings.
  */
 export function toggleFold(agent: string, part: string) {
   const parts = state.folded[agent] ?? [];

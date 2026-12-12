@@ -63,6 +63,7 @@ export const hans = {
   optional: '可选',
   collapse: '收起侧栏',
   expand: '展开侧栏',
+  paneResize: '拖动调整侧栏宽度，双击恢复默认宽度',
   today: '今天',
   yesterday: '昨天',
   last7: '近 7 天',

@@ -215,9 +215,15 @@ line on the page ("The model service is busy, retrying: …") is as it was: it
 follows OpenCode's reports one by one, and is gone while a call is made
 again.
 
-The list column of the main assistant's conversation shows the errands,
-those under way first: each opens the conversation it is, where the member
-reads what was done. On hover, the row of an errand whose model is being
+The main assistant's list shows errands under way first. **Ended** counts
+the finished, failed and stopped errands Spark still keeps. They appear
+most recently finished first, under **Today**, **Yesterday**, **Last 7 days**
+and **Earlier**. Only **Today** starts open. Each group shows five rows
+at first, with up to ten more per click. Click **Ended** or a date heading
+to fold or unfold it. Spark remembers these choices on this computer.
+
+Click an errand to open its conversation and read what was done.
+On hover, the row of an errand whose model is being
 retried says so, in the words its conversation shows. An assistant that needs a permission or an answer asks
 the member, as it always does, and the main assistant is told never to
 answer for them. While an errand waits, the main assistant's conversation
