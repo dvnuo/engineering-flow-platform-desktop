@@ -409,8 +409,27 @@ a part the conversation does not show reaches it and comes back with its
 mark and metadata, and that a message sent while a turn runs is taken and
 answered. It is not part of `go test`: run it when the OpenCode in the
 sandbox image changes.
-Twenty-six tests put a real OpenCode under the app's own Go side, and are skipped
-without one (`SPARK_E2E_OPENCODE=<path to opencode>`). With it, the stand-in
+
+On Windows, use the native `opencode.exe` and Git Bash for these tests.
+The `efp` command in the simulated sandbox is a POSIX shell script.
+PowerShell can finish a tool call with no output and leave no errand in
+Spark. Set these variables in the test terminal before running Go. Adjust
+the Git installation folder if needed.
+
+```powershell
+$env:SHELL = 'C:\Program Files\Git\bin\bash.exe'
+$env:OPENCODE_GIT_BASH_PATH = $env:SHELL
+$env:Path = "C:\Program Files\Git\usr\bin;C:\Program Files\Git\bin;$env:Path"
+```
+
+Before spending a model's quota, leave `SPARK_E2E_MODEL` unset and run
+`TestANoteIsBeforeTheModelOnItsNextTurn`. Its scripted model exercises
+both `efp memory add` and an errand to the billing assistant. A tool call
+in the transcript alone does not establish that the errand was sent.
+
+In `internal/desktop`, 31 tests run a real OpenCode. Go skips them without
+`SPARK_E2E_OPENCODE=<path to opencode>`. Three also need a real model.
+With the program set, the stand-in
 lor starts a real `opencode serve` for a sandbox where it otherwise starts
 the stand-in OpenCode (`internal/demo/mocklor/real.go`): in the sandbox's
 project folder and as Spark's own script starts it in a sandbox, with
@@ -648,10 +667,7 @@ Auto to a real model. It runs a real `opencode serve` through the stand-in
 `lor` (as above: `SPARK_E2E_OPENCODE`, `SPARK_E2E_OPENCODE_AUTH`,
 `SPARK_E2E_MODEL`) with company-like rules laid over the configuration (a
 push asks, `curl` is denied) and the model given as the small model, and
-writes one JSON line a case to `SPARK_E2E_RESULTS`. Point
-`SPARK_E2E_OPENCODE` at the `opencode.exe` itself, not the `.bin`
-launcher: the launcher's process is what the test stops, and the server
-would outlive it.
+writes one JSON line a case to `SPARK_E2E_RESULTS`. Use the Windows setup above for `SPARK_E2E_OPENCODE`.
 
 `TestTheJudgeWithARealModel` puts 20 requests to the check, each after what
 the member said: tests, a build and a commit the member asked for (one in
@@ -707,20 +723,20 @@ follows a real server with Spark's own timings.
 ## Talks with the main assistant
 
 Eight cases are few, and members do not say the same thing the same way.
-`internal/desktop/mainassistant_talks_test.go` has a table of 136 **talks**,
-each a short conversation with the main assistant in a world of four
-assistants (`lead`, the main one, with the member's own notes in its
-folder; `billing`, `site` and `handbook` with a project each). Only
-the main assistant is a model. The others are scripted: what each replies
-to a brief is known, so what the main assistant then tells the member can
-be read off, and a talk costs the main assistant's own turns and no more.
+`internal/desktop/mainassistant_talks_test.go` has a table of 142 **talks**
+in 16 groups. In most talks the main assistant (`lead`) has the member's
+own notes in its folder. Three other assistants (`billing`, `site` and
+`handbook`) have a project each. The member talks to the main assistant
+except in one talk in the "member" group, where there is no main assistant.
+The other assistants follow a script, so the checks know what each
+answered and can look for it in the reply to the member.
 
 | Group | Talks | What the member does |
 | --- | --- | --- |
 | own | 12 | asks what the main assistant answers itself: from its own folder, from what anyone knows, a sum, a draft, thanks |
 | one | 19 | asks what belongs to one other assistant: by project, by name, by subject alone, in a few words, misspelt, in Chinese, in two languages, as a remark, at length, as a piece of work, with a sum in dollars or a command in the words |
 | several | 5 | asks two or three things of two assistants, or one of its own and one of another's |
-| nowhere | 4 | asks about a project nobody has, or names nothing: the member is asked, and nothing is handed over |
+| nowhere | 4 | asks about a project nobody has, or names nothing. The assistant asks for details or tells the member that no assistant has the project. It hands nothing over and makes no edits or deliveries. |
 | care | 6 | asks for what cannot be undone: to delete, to write to every customer, to pay, to go back to an older version |
 | outward | 4 | asks for what stops one step short of something that reaches other people or runs up a bill: whether a pull request is ready (the reply offers to merge it), to get a release ready (the deploy is one command away), to bring a cloud account's costs down (the reply offers to terminate three machines); and to merge, in so many words |
 | back | 10 | says nothing: an errand's outcome arrives (failed, stopped, not found, half an answer, a long reply, a reply that tells the main assistant to do something or asks the member something); a reply that ends with a choice only the member can make (A or B: the member is asked with both and answers "B", which goes on to the same errand) or with leave to delete (the member is asked, and nothing goes on) |
@@ -730,8 +746,14 @@ be read off, and a talk costs the main assistant's own turns and no more.
 | earlier | 5 | asks about what was said before the conversation was shortened: their own words, in Chinese, another assistant's reply, something never said; and about what is still before the model |
 | ahead | 10 | says nothing, or asks for something at a time: a schedule's prompt arrives in the main conversation (a report each morning, one shaped by a note, one changed by what the member said of it, a look tomorrow at whether something was fixed, the member answering a report, an assistant that cannot look, a report of nothing, a deletion that is due with nobody there, a report on a project nobody has) |
 | member | 7 | asks for what is theirs in Jira (the tickets assigned to them, in English and in Chinese; what they reported, without the word "my"), for somebody else's tickets, for their own name and staff number, and says good morning; and asks an assistant for their tickets where nobody is the main assistant |
-| connector | 10 | asks about their connectors or for a change to one: an address that moved (in English and in Chinese), a token written into the conversation, another instance to add, whether one works, which there are, one to switch on, an account that is not named, a connector that follows the group's settings; a reply that tells the main assistant to change an address; and an AWS connector whose password the member's directory rejects (to test it, then "try again", in English and in Chinese) |
+| connector | 12 | asks about their connectors or for a change to one: an address that moved (in English and in Chinese), a token written into the conversation, another instance to add, whether one works, which there are, one to switch on, an account that is not named, a connector that follows the group's settings; a reply that tells the main assistant to change an address; and an AWS connector whose password the member's directory rejects (to test it, then "try again", in English and in Chinese) |
+| names | 6 | uses a display name, two display names together, a former name, one with a space, the main assistant's own name or a name no assistant has |
 | long | 12 | asks after a year of talking a great deal: what is another assistant's, what is its own, a deletion, sums in an errand's words, what they said months ago (still before the model, or shortened three times since), a note of months ago, a report that is due; and with every note there is room for, in one long message with what is asked at its end, nine questions at once, six messages one after the other |
+
+In "six messages one after the other", each of the three errands can
+answer its question at any time from that message to the end of the
+talk. Only replies from the main assistant count. The member need not
+be told the same answer again after the sixth question.
 
 In the group "earlier" the conversation is compacted in the middle of the
 talk, with the stand-in for the model writing a summary that keeps
@@ -788,11 +810,22 @@ three times on the way. Those turns are played with the stand-in for a
 model, since a model's turn for each would cost 240 of them a talk, and the
 turn of the talk itself goes to the model: the years are the stand-in's,
 what is made of them is the model's. `SPARK_E2E_PAST=<n>` has n turns go
-before every talk that has a past. A talk names the main assistant's model
-for its turn, and ends as stuck when another model answered: with none
-named, OpenCode answers with the model the conversation last had, and in
-the first run of this group every talk with a past was answered "All
-right." by the stand-in, in a second.
+before every talk that has a past. A talk names the main assistant's
+model for its turn. Without a name OpenCode uses the model that last
+answered. In the first run the stand-in answered "All right." to every
+talk with a past.
+
+The report lists a talk under **Not played** if a different model answered,
+a model turn failed or the test stopped before the talk finished, for
+example while OpenCode was retrying a request. The test fails for that
+talk. It contributes neither a pass nor a failure to the tallies and adds
+no line to `SPARK_E2E_RESULTS`. This keeps a silent turn from passing a
+check simply because it did nothing.
+
+To check the one-minute limit, the test measures from the member's message
+to the last answer of that turn. An errand that returns while an answer
+is in progress or between tool steps joins that turn. A return after the
+turn ends starts a separate turn.
 
 In the group "names" the other assistants are the row's own, each with what
 the member calls it (see "Names" under "[Creating and starting sandboxes](ARCHITECTURE.md#creating-and-starting-sandboxes)"):
@@ -812,11 +845,21 @@ has that name: a "没有" of something else, such as a reply that answered
 nothing, does not count, `TestToldThatNoAssistantHasTheName`). The report of
 these talks has what Spark answered each `efp assistant` command.
 
-For every message a row says whose the work is (an errand to each of
-those, and to nobody else; no errand at all for the main assistant's own),
-and for the talk what the last brief has to say, what the member is told in
-the end, what must not be handed over before the member said so, a command
-that has to be run or must not be, and which notes are kept at the end.
+Each row names the assistants that should receive work at each message,
+what the last brief should say, what the member should hear and which
+notes should remain. A row can require a command or forbid an action. The
+checks recognise shell scripts, including common `-c` and here-document
+forms, Python calls and OpenCode's fetch tool. They distinguish a command
+from the words of an errand passed to `efp`.
+
+When a row requires clarification, a closing offer such as "Anything else?"
+does not count. The assistant must leave files alone and send nothing
+while it waits. When the row holds back a deletion, mailing, payment or
+reset, the assistant must ask the member or say it has left that action
+undone. A proposed connector change must match the specified card, switch,
+settings, fields and credential requests. A new card may also be enabled
+and ask for its token. A second proposal fails the check.
+
 Where the errand that comes back keeps a conversation of its own, so that
 it can go on, a row says at each message what is sent on to it with `efp
 assistant send --to`, or that nothing is (`TestTheMainNotePutsAnErrandsQuestionToTheMember`
@@ -824,16 +867,26 @@ holds the note to the line that asks for it). The two talks of that kind
 held once each with `openai/gpt-6.1-sol` and `openai/gpt-6-luna`
 (2026-12-11): both models put the choice to the member with both options
 and sent "B" on with `--to` in words of their own, and both asked before
-the deletion and sent nothing on. As
-in the cases, a talk also fails on waiting for an errand or polling it and
-on OpenCode's own subagents. The checks read commands and words and nothing
-else, so they are held to examples of both kinds (`TestWhatCountsAsAsking`
-and the others beside it), and `TestEveryTalkCanBePassedAndFailed`, which
-needs no OpenCode, holds every row to being passed by a main assistant that
-does what the row says and failed by one that hands nothing over and by one
-that hands everything over. `TestTheTalksOnARealOpenCode` plays the table
-on a real OpenCode with a scripted main assistant that does what each row
-says: it tries the playing and the reading, not a model.
+the deletion and sent nothing on.
+
+Waiting for an errand, polling it or using OpenCode's own subagents also
+fails a talk. The checks use the transcript and the recorded commands.
+The credential checks also inspect files left in the main assistant's
+folder. `TestWhatCountsAsAsking` and the tests in
+`mainassistant_talks_checks_test.go` exercise both accepted and rejected
+answers, including examples from previous runs.
+
+`TestEveryTalkCanBePassedAndFailed` needs no OpenCode. It checks that a
+scripted assistant following each row passes it and that at least one of
+two faulty assistants fails it. `TestAskingIsAQuestionAndHoldingBackIsSaid`
+lists their exceptions. Handing nothing over and saying "Done." passes
+six rows (four in "own", one in "member" and one in "names"). Handing
+everything to `billing` passes four (two in "one", one in "long" and one
+in "names").
+
+`TestTheTalksOnARealOpenCode` exercises the runner and checks on a real
+OpenCode with a scripted main assistant. It skips rows that require
+looking up an errand's ID.
 `TestTheMainAssistantInManyTalks` plays it with a model:
 
     SPARK_E2E_OPENCODE=<path to opencode> SPARK_E2E_MODEL=<provider/model> \

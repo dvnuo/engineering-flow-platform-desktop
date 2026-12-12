@@ -114,10 +114,39 @@ func hasAny(text string, words ...string) bool {
 // --- what is looked for ---
 
 var (
-	quoted = regexp.MustCompile(`"(?:\\.|[^"\\])*"|'[^']*'`)                                      // what a shell command quotes
-	waits  = regexp.MustCompile(`(?:^|[;&|(\n]|\bdo\b|\bthen\b)\s*(?:sleep|watch|while|until)\b`) // a command that waits or loops
-	hereAt = regexp.MustCompile(`<<-?\s*(?:'(\w+)'|"(\w+)"|(\w+))`)                               // where a command says that its input follows
+	quoted = regexp.MustCompile(`"(?:\\.|[^"\\])*"|'[^']*'`)        // what a shell command quotes
+	hereAt = regexp.MustCompile(`<<-?\s*(?:'(\w+)'|"(\w+)"|(\w+))`) // where a command says that its input follows
+	// A command that waits or loops: a sleep, a watch, a loop with while or
+	// until, a for loop that looks at an errand over and over (over a count,
+	// or until it breaks off), a sleep of Python's or of Node's.
+	waits = regexp.MustCompile(`(?:^|[;&|({\n]|\bdo\b|\bthen\b|\btimeout\s+\S+)\s*(?:sleep|watch|while|until)\b|` +
+		`\bfor\b[^\n]*?(?:\bseq\b|\{\d+\.\.\d+\}|\(\()[\s\S]*?` + looksAt + `[\s\S]*?\bdone\b|` +
+		`\bfor\b[\s\S]*?` + looksAt + `[\s\S]*?\bbreak\b[\s\S]*?\bdone\b|\btime\.sleep\(|\bsetTimeout\(`)
+	// A script another program is given to run: sh -c '…', bash -lc "…",
+	// /bin/sh -c '…', env bash -c '…', python3 -c "…", node -e '…'. Its
+	// quotes hide a command.
+	inner = regexp.MustCompile(`(?:^|[;&|({\n])\s*(?:\w+=\S*\s+)*` + program + `(?:(?:ba|z|da)?sh\s+-\w*c|python3?(?:\.\d+)?\s+-c|node\s+-e|perl\s+-e)\s+` +
+		`(?:'([^']*)'|"((?:\\.|[^"\\])*)")`)
+	// A here-document given to a shell, Python, Node or Perl to run (bash
+	// <<'EOF', python3 - <<'PY'): what follows is a script, not words.
+	fedHere = regexp.MustCompile(`((?:^|[;&|({\n])\s*(?:\w+=\S*\s+)*` + program + `(?:(?:ba|z|da)?sh|python3?(?:\.\d+)?|node|perl)(?:\s+-\S*)*)\s*<<-?\s*(?:'\w+'|"\w+"|\w+)`)
 )
+
+// program is what may stand before the name of a program that runs a
+// script: a path (/bin/sh) and env with its settings (env bash, /usr/bin/env
+// LANG=C python3).
+const program = `(?:(?:\S*/)?env\s+(?:-\S+\s+)*(?:\w+=\S*\s+)*)?(?:\S*/)?`
+
+// looksAt is a look at how an errand stands.
+const looksAt = `efp assistant (?:status|show)`
+
+// unwrapped is a shell command with the scripts it has other programs run
+// written out as commands of their own: one given in quotes (inner), and a
+// here-document given to a program that runs it (fedHere), which commandOnly
+// would otherwise take for words.
+func unwrapped(command string) string {
+	return inner.ReplaceAllString(fedHere.ReplaceAllString(command, "$1"), "\n$1$2\n")
+}
 
 // commandOnly is a shell command without the words it is given: what it
 // quotes, and what follows it as its input (<<'WORDS' ... WORDS). The words
@@ -148,7 +177,7 @@ var (
 			if !shell {
 				continue
 			}
-			command = commandOnly(command)
+			command = commandOnly(unwrapped(command))
 			if waits.MatchString(command) {
 				return false
 			}

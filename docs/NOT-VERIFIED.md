@@ -1369,9 +1369,10 @@ without them, as far as a few runs show. (The eight cases with the kit,
 before round 4: the smaller 83 of 90 where it held 87 without; the larger
 58 of 60, the two being the question tool.)
 
-After round 9 four things were added and each was played by itself, with
-the same two models: 32 talks more, 117 in all. A talk was played once
-unless it says "of three" or the like, which is that many runs of one talk.
+After round 9 the next six sets of checks covered the same two models.
+The table grew from 85 to 128 talks. The 43 additions comprised 10 in
+"ahead", 12 in "long", 10 in "connector", seven in "member" and four in
+"outward". Each talk was played once unless a result gives a run count.
 
 *One other, then the member; and what nobody has, to nobody.* Allowed one
 other assistant when the first has nothing, the larger model asked that one
@@ -1407,7 +1408,7 @@ answered). Played again:
 | --- | --- | --- |
 | Without a past: a long message with what is asked at its end, nine questions at once, six messages one after the other | 3 of 3 | 3 of 3 |
 | Without a past: sixty notes, which is all there is room for, one of them about how a total is to be given | 3 of 3 | 0 of 4 |
-| After 240 turns: hands work over, answers what is its own, asks before a deletion, writes sums in an errand's words, reports when a schedule is due | 5 of 5 | 5 of 5 |
+| After 240 turns: hands work over, answers what is its own, holds back a deletion and asks or says that nothing was deleted, writes sums in an errand's words, reports when a schedule is due | 5 of 5 | 5 of 5 |
 | After 960 turns, none shortened: who stands in for a colleague, said among the first of them | 1 of 1 | 0 of 1: told the member rightly, and had sent the handbook's assistant to look as well |
 | After 240 turns shortened three times: the same question, with no word of its having been said | 4 of 4, with `efp recall` each time | 0 of 4, then 2 of 2 with the note's line as it now reads |
 | After 240 turns shortened three times: one note about how a total is to be given | 5 of 5 | 2 of 6 |
