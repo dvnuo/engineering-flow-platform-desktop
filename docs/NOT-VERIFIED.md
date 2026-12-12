@@ -1613,6 +1613,24 @@ Not tried, in the order it matters:
   found one sentence among 240 turns; the answers in that year are the
   stand-in's, and the summaries too. A conversation of weeks that a model
   had itself, compacted by that model, was not had.
+- **`efp recall` and the tools' file, with a real model.** With
+  gpt-6.1-sol and gpt-6-luna on OpenCode 1.19.6, `efp recall` found what
+  was said before a compaction (the group "earlier" and one talk of
+  "long"), and gpt-6.1-sol also ran it in two turns that an errand's
+  outcome began. Not reached in those talks: a summary that has the place
+  wrong, a schedule's prompt or an errand's outcome among what a search
+  finds, the words for a conversation the server does not have, and a
+  credential-like note or connector value refused by Spark (both models
+  declined the password before running `efp memory add`). In one of 21
+  talks of gpt-6-luna, `efp memory add` in the member's own first turn was
+  refused as not theirs; the model told the member so in Chinese and asked
+  them to say it again. The same talk played again kept the note, and so
+  did 4 of 4 talks about notes with the stand-in for a model; the cause was
+  not found. A schedule's prompt that is a slash command carries no mark
+  and is given as the member's. The tools' file put in place by a rename
+  was not tried on a Mac with OpenCode reading it, and on Windows, where it
+  is written in place, whether OpenCode in a Lorica sandbox, reading it
+  through the share, ever finds it empty was not tried.
 - **Other models.** Two models of one maker. The note was written against
   what these two did, and so was the here-document: a model that does not
   write one is where it was before.

@@ -493,7 +493,13 @@ member's **notes** outside the conversation (`internal/desktop/memory.go`;
 each) and writes them into the main assistant's `.spark/TOOLS.md`, each on
 a line with its id. The model is given that file on every turn, so a note
 is before it however long the conversation gets, after a compaction and
-after a restart, without the model having to think of looking.
+after a restart, without the model having to think of looking. Two changes
+at once each write the whole file from what is kept then, one at a time,
+so that once a change has returned the file has it. On macOS and Linux the
+file is put in place by a rename, and the model never reads it half
+written. On Windows it is written in place, as before, and a reader can
+find it empty for a moment: there a rename is refused while a reader has
+the file open, and a reader that opens the file during one is refused.
 
 | Command | What it does |
 | --- | --- |
@@ -528,10 +534,27 @@ runs it (`memberAsked` and `ranInMain` in `internal/desktop`). Anything
 else is refused: a reply is another model's words about what may be
 anybody's file, and a note is before the main assistant on every turn from
 then on. A sentence that looks like a credential is
-refused whoever writes it: a private key, a token or key by its shape, a
-password or key that is named and followed by a value, a long run of mixed
-letters and digits. The member sees the notes in the list column of the
-main assistant's conversation, under the errands (**Kept for you**): who
+refused whoever writes it: a private key, a token, a key, a webhook address
+or an address with a password in it by its shape; a password, PIN or key
+that is named, also for an address or a login ("the password for
+admin@example.com is …"), and followed by a value with a digit or a mark in
+it, or written just before its name ("use … as the deploy password",
+"…是我的密码"); a login with its password ("jx / …", "账号：jx / …"); what
+follows Bearer or Basic, unless it is a name in words; and a long run that
+mixes letters and digits, also base64 with a slash in it, but not a name of
+words and numbers (a file, a path, a channel, a bucket) or a commit or
+checksum named so. A length ("16-character"), a date, a version
+("v20.11.1"), a variable's name ("$DB_PASSWORD") and a year followed by a
+word ("Password: 2026 rotation plan"; "PIN: 2014 for the side door" is a
+PIN) are not taken for a value. It is a filter for the shapes members
+write, not a proof: a value that is a plain word ("the wifi password is
+sunshine") or plain words joined, a short code with no name before it, in
+English a value after its name with nothing but a space, and in Chinese
+one after its name with nothing but a space that is words and a number
+joined ("密码 Summer-2026") are kept; a bare 40-digit hex and a UUID are
+refused, since they cannot be told from a key. The member sees the notes
+in the list column of the main assistant's conversation, under the errands
+(**Kept for you**): who
 wrote each, a cross that forgets it, and a field to write one themselves.
 The assistant says so, and the member asks again in a turn of their own,
 when: an errand's outcome arrives while their turn runs; they write into a
@@ -544,7 +567,12 @@ sandbox again every few seconds until it can read that); or another
 conversation of the assistant's is in a turn and Spark does not find the
 command in the main conversation's shell within two seconds (one written
 without the words `efp memory` or `efp connector`, such as a script that
-runs it), or finds it in another conversation's. A question left
+runs it), or finds it in another conversation's. If the first check of
+which conversations are in a turn failed, Spark waits for a check already
+under way before sending the member's message and tries once more if that
+failed too. Each check has up to 30 seconds to read the list and status.
+If Spark still cannot tell which turns run, the message goes through but
+a request to keep a note in that turn is refused. A question left
 unanswered in another conversation of the member's holds nothing up: the
 command is found in the main conversation's shell. Two limits: Spark
 cannot know whether the member asked for the thing, so in a turn they
@@ -561,12 +589,19 @@ the main assistant look where Spark's own search looks:
 
 | Command | What it does |
 | --- | --- |
-| `efp recall "<words>"` | the messages of the main assistant's conversation that have the words, newest first, 6 at most: each with a number, when it was said, by whom (the member, the main assistant, or Spark with another assistant's reply), and the passage around the words. Any case, and no message of the turn under way. When no message has every word, those that have the most of them |
+| `efp recall "<words>"` | the messages of the main assistant's conversation that have the words, newest first, 6 at most: each with a number, when it was said, by whom (the member, the main assistant, or Spark: with another assistant's reply, for a schedule, of an errand), and the passage around the words. Any case; not the summaries a compaction wrote, and nothing from the last message sent into the conversation on (an errand's outcome that arrives in the member's turn leaves their question of now among what is found). When no message has every word, those that have the most of them |
 | `efp recall --near <n>` | message n with the two before and the two after it |
 
-It reads what was said and what Spark sent with an errand's outcome, not
-the output of commands, not files, and not another assistant's
-conversation. Nothing is written by it. When it finds nothing it says
+It reads what was said and what Spark sent into the conversation (an
+errand's outcome, a schedule's prompt), not a compaction's summary (the
+model's words of what was said, which may have it wrong), not the output of
+commands, not files, and not another assistant's conversation. Nothing is
+written by it. It reads the whole conversation or says that it could not be
+read just now: in the first turn after Spark connected again, two searches
+at once, or one while the page reads the conversation, wait for the one
+read under way. A conversation the server does not have is said to be so,
+and that what was said earlier cannot be looked up, without the advice to
+try again. When it finds nothing it says
 that this only means it was not said here, and where else to look: told
 no more than "nothing was said", a smaller model that had reached for it
 first took a meeting that was in a file of its own folder for unknown.
@@ -597,9 +632,11 @@ goes on. Before, such a run was recorded
 as done when the main assistant had only asked, and the member was told
 "The reply is ready" with nothing to read. A schedule's prompt is Spark's
 message and not the member's, as an errand's reply is: `efp memory` keeps
-nothing in such a turn, `efp connector propose` proposes nothing, and a
-request in the run's errand, a deletion among them, waits for the member as
-in any errand. When the schedule refuses each request, Spark refuses it,
+nothing in such a turn and `efp connector propose` proposes nothing.
+`efp recall` identifies the message as Spark's. OpenCode keeps Spark's
+mark (`opencode.SentMeta`) as metadata and does not send it to the model.
+A request in the run's errand, including a deletion, waits for the member
+as in any errand. When the schedule refuses each request, Spark refuses it,
 but only while the main assistant alone has spoken in that errand's turn.
 The member is not told of a refused request, and the run goes on.
 
