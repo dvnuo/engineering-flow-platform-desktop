@@ -405,7 +405,7 @@ type Hub struct {
 	streaming   bool            // an event has arrived on this connection
 	listed      bool            // tops holds the server's list, read on this connection
 	blind       bool            // which conversations are in a turn has not been read on this connection (lookAtTurns)
-	looking     bool            // the reconcile loop's look at which conversations are in a turn runs (lookAtTurns)
+	looking     chan struct{}   // closed when the current look at which conversations are in a turn ends
 	fetching    bool            // conversations are being fetched for the search
 	unfetched   map[string]bool // conversations the server would not give for the search
 
@@ -453,6 +453,7 @@ func (h *Hub) reset() {
 	h.commands, h.haveCmds = nil, false
 	h.streaming, h.listed = false, false
 	h.blind = true
+	h.looking = nil
 	h.unfetched = map[string]bool{}
 }
 
@@ -1166,6 +1167,32 @@ func (h *Hub) lookAtTurns(ctx context.Context, tell bool) {
 			}
 		}
 	}
+}
+
+// lookAgain retries the first look at the sandbox if it did not answer.
+// A message and the reconcile loop can need the same look at once. Share it
+// so a late answer cannot overwrite what a second look found.
+func (h *Hub) lookAgain() <-chan struct{} {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.blind || h.state != StateReady {
+		return nil
+	}
+	if h.looking != nil {
+		return h.looking
+	}
+	ctx, done := h.ctx, make(chan struct{})
+	h.looking = done
+	go func() {
+		h.lookAtTurns(ctx, true)
+		h.mu.Lock()
+		if h.looking == done {
+			h.looking = nil
+		}
+		close(done)
+		h.mu.Unlock()
+	}()
+	return done
 }
 
 // wake makes sure the sandbox runs and answers. A stopped one is started the
@@ -1926,22 +1953,9 @@ func (h *Hub) reconcileLoop(ctx context.Context) {
 		// few seconds and one look at a time, beside the loop, which may be
 		// the only thing following a turn while the look waits for a sandbox
 		// that does not answer.
-		h.mu.Lock()
-		look := h.blind && !h.looking && time.Since(looked) >= lookEvery
-		if look {
-			h.looking = true
-		}
-		h.mu.Unlock()
-		if look {
+		if time.Since(looked) >= lookEvery {
 			looked = time.Now()
-			go func() {
-				defer func() {
-					h.mu.Lock()
-					h.looking = false
-					h.mu.Unlock()
-				}()
-				h.lookAtTurns(ctx, true)
-			}()
+			h.lookAgain()
 		}
 		h.mu.Lock()
 		// Not one event so far means the stream is not getting through, and
@@ -2259,6 +2273,20 @@ func (h *Hub) SendFor(by string, alone bool, sessionID, text, model, variant str
 		return err
 	}
 	defer cancel()
+	// If the sandbox answers again, find out before the member writes
+	// whether a turn runs already. Waiting for the next periodic look can
+	// leave their whole first turn shared. If the look fails or takes too
+	// long, begin still treats the turn as shared while the hub is blind.
+	if by == "" {
+		if done := h.lookAgain(); done != nil {
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+	}
 	c, args, ok := h.asCommand(ctx, text)
 	return h.sendFor(ctx, by, alone, sessionID, text, model, variant, c, args, ok)
 }

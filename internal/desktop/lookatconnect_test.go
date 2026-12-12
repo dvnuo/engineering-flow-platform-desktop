@@ -9,6 +9,39 @@ import (
 	"engineering-flow-platform-spark/internal/schedule"
 )
 
+// The first look at the sandbox failed, but it answers again by the time
+// the member starts the main conversation. The next periodic look may come
+// after the message. The note is asked for in the member's own turn.
+func TestANoteInTheFirstTurnAfterTheSandboxAnswersAgain(t *testing.T) {
+	for _, failing := range []string{"GET /session/status", "GET /session"} {
+		t.Run(failing, func(t *testing.T) {
+			a, _, _ := mainApp(t)
+			if _, err := a.SetMainAssistant("lead", ""); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("MOCKLOR_CURL_FAILS", failing)
+			h := connected(t, a, "lead")
+			one, err := a.mainConversation(h, "lead")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("MOCKLOR_CURL_FAILS", "")
+			const note = "我的分支名都以 jx/ 开头。"
+			// The stand-in's question keeps the turn open for efp memory.
+			if err := a.SendMessage("lead", one.ID, "记住："+note+"然后问我。", "", ""); err != nil {
+				t.Fatal(err)
+			}
+			asks(t, h, one.ID)
+			if out, errs, code := runMemory(t, a, "lead", "add", note); code != 0 || !strings.Contains(out, "Kept as note ") {
+				t.Fatalf("note refused: %d %q %q, standing %+v, working %d", code, out, errs, h.Standing(one.ID), h.Working())
+			}
+			if notes := a.ListNotes(); len(notes) != 1 || notes[0].Text != note {
+				t.Errorf("notes: %+v", notes)
+			}
+		})
+	}
+}
+
 // When Spark connects to an assistant it asks the sandbox which conversations
 // it has and which are in a turn. If it cannot tell, a turn it begins may join
 // one that already runs: such a turn is not taken for the member's, and a
@@ -16,8 +49,19 @@ import (
 // found running is known for what it is, and the member's next turn of their
 // own is theirs again.
 func TestATurnBegunWhileSparkCouldNotSeeWhichTurnsRunIsNotTheMembers(t *testing.T) {
-	for _, failing := range []string{"GET /session/status", "GET /session"} {
-		t.Run(failing, func(t *testing.T) {
+	for _, tc := range []struct {
+		failing           string
+		answersBeforeSend bool
+	}{
+		{"GET /session/status", false},
+		{"GET /session", false},
+		{"GET /session/status", true},
+	} {
+		name := tc.failing
+		if tc.answersBeforeSend {
+			name += " restored before the member writes"
+		}
+		t.Run(name, func(t *testing.T) {
 			a, _, _ := mainApp(t)
 			withPortal(t, a)
 			a.away.tell = func(string, string, string) {}
@@ -45,11 +89,11 @@ func TestATurnBegunWhileSparkCouldNotSeeWhichTurnsRunIsNotTheMembers(t *testing.
 
 			// The connection is made anew while the sandbox does not answer
 			// one of the two looks; the run's turn goes on there.
-			t.Setenv("MOCKLOR_CURL_FAILS", failing)
+			t.Setenv("MOCKLOR_CURL_FAILS", tc.failing)
 			a.runGen.Add(1)
 			h.Disconnect()
 			h = connected(t, a, "lead")
-			switch stand := h.Standing(one.ID); failing {
+			switch stand := h.Standing(one.ID); tc.failing {
 			case "GET /session/status":
 				if stand.Busy {
 					t.Fatalf("the look did not fail, so this shows nothing: %+v", stand)
@@ -60,6 +104,10 @@ func TestATurnBegunWhileSparkCouldNotSeeWhichTurnsRunIsNotTheMembers(t *testing.
 				if !stand.Busy || !stand.Shared || len(stand.Questions) != 1 {
 					t.Errorf("with only the list of conversations failing, the run's turn and its question were not shown at once: %+v", stand)
 				}
+			}
+			if tc.answersBeforeSend {
+				// The retry finds the schedule's turn. The message joins it.
+				t.Setenv("MOCKLOR_CURL_FAILS", "")
 			}
 			if err := a.SendMessage("lead", one.ID, "Any news?", "", ""); err != nil {
 				t.Fatal(err)

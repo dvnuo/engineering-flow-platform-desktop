@@ -252,7 +252,8 @@ that began before its assistant was made the main one is in a turn in
 another conversation, for a command Spark does not see in the main
 conversation's shell, and with the main conversation at rest. It does them
 again once the member's own message begins a turn: after the sandbox
-answers again, and beside a question left unanswered in another
+answers again (including a note in Chinese in the first turn before the
+next periodic check), and beside a question left unanswered in another
 conversation of the member's, before and after a restart; and the refusal
 says nothing untrue of a turn the member began. Two schedules of one
 conversation each get a turn; the

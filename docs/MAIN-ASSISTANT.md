@@ -507,7 +507,11 @@ sandbox again every few seconds until it can read that); or another
 conversation of the assistant's is in a turn and Spark does not find the
 command in the main conversation's shell within two seconds (one written
 without the words `efp memory` or `efp connector`, such as a script that
-runs it), or finds it in another conversation's. A question left
+runs it), or finds it in another conversation's. If that first check of
+which conversations are in a turn failed, Spark tries again before sending
+the member's message. It waits up to two seconds for the check, so the
+member can start a turn of their own as soon as the sandbox answers again.
+A question left
 unanswered in another conversation of the member's holds nothing up: the
 command is found in the main conversation's shell. Two limits: Spark
 cannot know whether the member asked for the thing, so in a turn they
