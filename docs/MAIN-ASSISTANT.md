@@ -621,15 +621,24 @@ then the run is shown as running; the computer is kept awake while another
 assistant works for it, and may sleep while all that is left is an errand
 that waits for the member's answer; and the time the errands work counts
 against the schedule's limit as a turn's does: past it they are stopped,
-the run with them, and the member is told. Before, such a run was recorded
+the run with them, and the member is told. An errand the run's turn went on
+with (`efp assistant send --to`) is the run's as well, though it was first
+handed over before the run began. If an assistant that the run's errands
+need has been stopped for 15 seconds, the run fails, and its error names
+that assistant and the errand; if the main assistant itself stopped, the
+run fails as it does when its own turn's assistant stops. The errands are
+left as they are. An assistant connected anew is back sooner, and the run
+goes on. Before, such a run was recorded
 as done when the main assistant had only asked, and the member was told
 "The reply is ready" with nothing to read. A schedule's prompt is Spark's
 message and not the member's, as an errand's reply is: `efp memory` keeps
-nothing in such a turn, `efp connector propose` proposes nothing, `efp
-recall` gives it as Spark's (Spark marks what it sends at a word other than
-the member's, `opencode.SentMeta`, metadata OpenCode keeps with the message
-and does not send the model), and a deletion in an errand waits for the
-member as in any errand.
+nothing in such a turn and `efp connector propose` proposes nothing.
+`efp recall` identifies the message as Spark's. OpenCode keeps Spark's
+mark (`opencode.SentMeta`) as metadata and does not send it to the model.
+A request in the run's errand, including a deletion, waits for the member
+as in any errand. When the schedule refuses each request, Spark refuses it,
+but only while the main assistant alone has spoken in that errand's turn.
+The member is not told of a refused request, and the run goes on.
 
 ## Connectors
 
@@ -738,7 +747,7 @@ outcome, or the main assistant's brief; and whether the turn that runs is
 at one word alone (`Shared`: the member spoke into a run's turn, an
 errand's outcome arrived in theirs, the turn was running when Spark
 connected, or it began before Spark could read from the sandbox which
-conversations are in a turn). Four things hang on it.
+conversations are in a turn). Five things hang on it.
 
 - *A note and a change to a connector* are for a turn at the member's word
   alone that this Spark saw begin, and for a command run from it (above).
@@ -747,7 +756,8 @@ conversations are in a turn). Four things hang on it.
 - *A scheduled run's messages start turns of their own* (see **Replies
   in**), in the main assistant's one conversation as in any other.
 - *A run knows its own errands.* An errand is written down with the run
-  whose turn handed it over (`store.Errand.Run`; an outcome that comes back
+  whose turn handed it over, or went on with it by `efp assistant send --to`
+  (`store.Errand.Run`; an outcome that comes back
   carries the run's word, so what that turn hands over is the run's too). A
   run of the main assistant waits for those, counts their work against its
   limit and stops them there. What the member has the main assistant hand
@@ -761,6 +771,16 @@ conversations are in a turn). Four things hang on it.
   talk in. While a turn of theirs runs or waits there, nothing is sent:
   the errand fails with the reason, and the main assistant sends it again
   later or hands the work over anew.
+- *A run's turn ends where the next begins.* The hub keeps, for each turn
+  begun from Spark, how the turn before it ended (`chat.Standing.Before`: at
+  whose word it was, whether it was shared, its reply, its error). A run
+  that looks every two seconds and finds the conversation in a turn at
+  another word, not shared with it, takes its own turn as over. It reads its
+  end from there and does not follow, refuse or stop the next turn, the
+  member's or another schedule's. Nor does it tell of it: while the window
+  is in the notification area, that turn is told of as in any conversation,
+  before the run has looked. Before, a run that started on the same tick as
+  another followed the other's turn and showed as waiting on its request.
 
 What this leaves: an errand's outcome that arrives in the member's turn, a
 message of theirs that goes into a turn Spark began, and a turn of theirs
@@ -770,7 +790,11 @@ turn of their own; a run whose turn the member spoke into, or whose prompt
 was sent before Spark could read which turns run, is recorded as stopped
 at its limit while the turn goes on, and what that turn asks waits for the
 member; and a run of the main assistant ends, as done, when its own
-errands are back, though a turn it shared may have handed over more.
+errands are back, though a turn it shared may have handed over more;
+and when the member spoke last into a run's turn and the next turn began
+before the run looked, the run has no reply of its own to read, so it is
+over with none and a watch counts that check as not over (a run that
+looks first reads the reply of the turn the member spoke into).
 
 **What it does not do.** The main assistant knows of the work it handed
 over, not of what the member does with another assistant directly. It does

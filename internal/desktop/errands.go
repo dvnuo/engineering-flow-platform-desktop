@@ -1156,6 +1156,16 @@ func (a *App) followErrand(st *store.Store, e store.Errand) bool {
 	}
 	switch {
 	case stand.Waiting():
+		if a.refusedFor(e, stand) {
+			a.refuseErrand(e.ID, func() {
+				// The member may have spoken into the turn since the look.
+				// Answer only the requests of that look, never a later turn's.
+				if now := h.Standing(e.Session); now.Connected && now.Waiting() && a.refusedFor(e, now) {
+					refuse(h, stand)
+				}
+			})
+			return false
+		}
 		if e.State == store.ErrandWaiting {
 			return false
 		}
@@ -1201,6 +1211,25 @@ func (a *App) followErrand(st *store.Store, e store.Errand) bool {
 		return set(store.ErrandFailed, "the assistant stopped before the reply was done", reply)
 	}
 	return set(store.ErrandDone, "", reply)
+}
+
+// refuseErrand sends the answers outside errandMu, one set at a time for
+// each errand. While the sandbox is answering, another look still sees the
+// same requests waiting. The caller holds errandMu.
+func (a *App) refuseErrand(id string, answer func()) {
+	if a.errandRefuse[id] {
+		return
+	}
+	if a.errandRefuse == nil {
+		a.errandRefuse = map[string]bool{}
+	}
+	a.errandRefuse[id] = true
+	go func() {
+		answer()
+		a.errandMu.Lock()
+		delete(a.errandRefuse, id)
+		a.errandMu.Unlock()
+	}()
 }
 
 // errandAssistantStopped is why an errand left under way was stopped when

@@ -478,7 +478,9 @@ conversations, open apps, terminals and the browser beside a conversation.
   notifications of a reply that is ready and of an assistant that asks for an
   answer or a permission, titled with the conversation's name; a click opens
   that conversation. Not of a conversation shown in a window of its own, nor
-  of one a scheduled run follows, which tells of itself.
+  of a turn a scheduled run follows, which tells of itself. A turn begun at
+  another word after the run's, the member's next message or another
+  schedule's prompt, is not the run's, and is told of.
 - **The icon's mark.** A notification is on the screen for a few seconds,
   and Windows shows none while the member presents or has asked not to be
   disturbed. So from the first thing the member is told of while the window

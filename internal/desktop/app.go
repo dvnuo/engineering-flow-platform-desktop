@@ -62,6 +62,7 @@ type App struct {
 	errandMu     sync.Mutex      // one look at the errands at a time; see errands.go
 	errandStarts map[string]bool // the errands being sent now, by id (under errandMu)
 	errandRead   map[string]bool // the errands whose conversation is being read to see how it stands (under errandMu)
+	errandRefuse map[string]bool // the errands whose requests Spark is answering (under errandMu)
 	// errandLive are the errands this run of Spark follows, by id, with the
 	// runGen each was taken up in (under errandMu).
 	errandLive map[string]int64

@@ -1638,6 +1638,13 @@ Not tried, in the order it matters:
   assistants themselves, how long an errand takes with a sandbox to start,
   and how often they open an errand's conversation because the main
   assistant's account of it was not enough.
+- **A scheduled run's turn.** A run's end read from the turn before
+  (`chat.Standing.Before`) was seen with the stand-in OpenCode, and with
+  OpenCode 1.19.6 under a stand-in model, gpt-6.1-sol and gpt-6-luna, once
+  each: a watch's check that a real model streamed was whole there. Not seen
+  with a real model: a run's own turn that runs tools before it replies, a
+  run whose next turn is another schedule's, and a run failing because an
+  assistant stopped, with a real sandbox's stop and reconnect times.
 - **Links and pipes a real sandbox makes.** The tests make the links, the
   junctions, the pipes and the swaps on this machine, in the folders the
   stand-ins use. On Windows 10, Go's `os.Root` refused each junction out of

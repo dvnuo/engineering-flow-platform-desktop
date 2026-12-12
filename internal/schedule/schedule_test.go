@@ -211,6 +211,30 @@ func TestRunsKeepTheNewest(t *testing.T) {
 	}
 }
 
+func TestSkippedTimesKeepTheUnfinishedRun(t *testing.T) {
+	s := Schedule{}
+	s.Add(Run{ID: "going", Outcome: Running})
+	s.Add(Run{ID: "skip", Outcome: Skipped, Why: WhyBusy})
+	if !s.Busy() {
+		t.Error("the skip hid the run")
+	}
+	s.Change("going", func(r *Run) { r.Outcome = Waiting })
+	// A member may take longer to answer than the usual run history spans.
+	for i := range KeepRuns + 2 {
+		s.Add(Run{ID: string(rune('a' + i)), Outcome: Skipped, Why: WhyBusy})
+	}
+	if len(s.Runs) != KeepRuns || s.Runs[0].ID != string(rune('a'+KeepRuns+1)) || !s.Busy() {
+		t.Fatalf("after more skips: %d runs, busy %v", len(s.Runs), s.Busy())
+	}
+	if !s.Change("going", func(r *Run) { r.Outcome = Done }) || s.Busy() {
+		t.Fatal("the old run cannot finish")
+	}
+	s.Add(Run{ID: "next", Outcome: Running})
+	if s.Change("going", func(*Run) {}) {
+		t.Fatal("an ended run was kept past the history limit")
+	}
+}
+
 func TestVerdictReadsTheLastMark(t *testing.T) {
 	for _, c := range []struct {
 		reply string
