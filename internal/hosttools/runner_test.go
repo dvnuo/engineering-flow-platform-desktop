@@ -769,3 +769,66 @@ func findSh() string {
 	}
 	return ""
 }
+
+// A .spark folder, or a request folder in it, that the sandbox made a link
+// or a junction is not written through: no commands are written there, and
+// nothing is removed, read or answered where it leads. The error names no
+// path of this computer's.
+func TestALinkedSparkFolderIsNotWrittenThrough(t *testing.T) {
+	link := func(target, at string) {
+		t.Helper()
+		if runtime.GOOS == "windows" {
+			if out, err := exec.Command("cmd", "/c", "mklink", "/J", at, target).CombinedOutput(); err != nil {
+				t.Fatalf("no junction: %v %s", err, out)
+			}
+			return
+		}
+		if err := os.Symlink(target, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	look := func(dir string) []string {
+		var found []string
+		_ = filepath.WalkDir(dir, func(path string, _ os.DirEntry, err error) error {
+			if err == nil && path != dir {
+				rel, _ := filepath.Rel(dir, path)
+				found = append(found, filepath.ToSlash(rel))
+			}
+			return nil
+		})
+		return found
+	}
+	for _, at := range []string{"", RequestsDir} {
+		project, elsewhere := t.TempDir(), t.TempDir()
+		spark := filepath.Join(project, ".spark")
+		target := elsewhere
+		if at != "" {
+			if err := os.MkdirAll(spark, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			target = filepath.Join(elsewhere, "inner")
+		}
+		// What the member keeps there, and a request the sandbox wrote.
+		for _, file := range []string{filepath.Join(target, RequestsDir, "abcdef-123", "args.json"), filepath.Join(target, "abcdef-456", "args.json")} {
+			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(`["efp","assistant","list"]`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before := look(elsewhere)
+		link(target, filepath.Join(spark, at))
+		err := WriteCommands(spark, nil, "a note")
+		if err == nil || !strings.Contains(err.Error(), "is a link or a junction") || strings.Contains(err.Error(), elsewhere) {
+			t.Fatalf("%q: commands written through a link: %v", at, err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		(&Runner{Agent: "hand", Folder: spark, Workspace: project, Poll: 20 * time.Millisecond}).Run(ctx)
+		cancel()
+		if after := look(elsewhere); !slices.Equal(after, before) {
+			t.Fatalf("%q: what the link leads to was changed: %v, was %v", at, after, before)
+		}
+	}
+}

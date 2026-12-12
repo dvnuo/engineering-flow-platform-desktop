@@ -22,7 +22,7 @@ func TestRecallsAtOnceAfterAReconnectReadTheWholeConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, text := range []string{"The offsite is in Lisbon, 12 to 14 May.", "Thanks, that is all for now."} {
-		if err := a.SendMessage("lead", one.ID, text, "", ""); err != nil {
+		if err := a.SendMessage("lead", one.ID, text, "", "", ""); err != nil {
 			t.Fatal(err)
 		}
 		still(t, h, one.ID)

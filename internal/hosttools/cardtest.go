@@ -138,6 +138,9 @@ type CardTest struct {
 	// Message and Hint say why it failed, as the tool puts it.
 	Message string `json:"message,omitempty"`
 	Hint    string `json:"hint,omitempty"`
+	// LogID names the log of the run of a test that failed, which RunLog
+	// reads (runlog.go); "" when there is none.
+	LogID string `json:"logId,omitempty"`
 	// Rejected: the tool said the sign-in itself was rejected (aws-auth's
 	// auth_failed), or Spark did not run the test for an assistant because
 	// one was rejected before (signin.go). The password is the same for every
@@ -229,6 +232,13 @@ func (m *Manager) testCard(ctx context.Context, connector, name string, forAssis
 		return CardTest{}, err
 	}
 	answer := testAnswer(test.tool, limit, ran)
+	if !answer.OK {
+		// A Test that fails always has its log, also one whose tool answered well.
+		answer.LogID = ran.logID
+		if answer.LogID == "" && ran.keepFailed != nil {
+			answer.LogID = ran.keepFailed("The Test said: " + answer.Message)
+		}
+	}
 	if test.signsIn && launch.SignIns != nil {
 		end := readSignIn(asked, ran.Out)
 		answer.Rejected = len(end.rejected) > 0

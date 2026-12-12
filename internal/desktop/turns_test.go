@@ -84,7 +84,7 @@ func TestATurnSparkBeganKeepsNoNoteAndProposesNoChange(t *testing.T) {
 	}
 
 	// The member has work handed over: that turn is theirs.
-	if err := a.SendMessage("lead", one.ID, "Hand this over: see how the invoices are numbered", "", ""); err != nil {
+	if err := a.SendMessage("lead", one.ID, "Hand this over: see how the invoices are numbered", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.memberAsked("efp memory"); err != nil {
@@ -123,7 +123,7 @@ func TestATurnSparkBeganKeepsNoNoteAndProposesNoChange(t *testing.T) {
 	}
 
 	// The member speaks.
-	if err := a.SendMessage("lead", one.ID, "Thanks. Forget the note about rounding.", "", ""); err != nil {
+	if err := a.SendMessage("lead", one.ID, "Thanks. Forget the note about rounding.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, errs, code := runMemory(t, a, "lead", "forget", kept.ID); code != 0 {
@@ -240,7 +240,7 @@ func TestAScheduledRunLeavesTheMembersErrandsAlone(t *testing.T) {
 	one := a.MainAssistant().Session
 	// While the run's errand is out, the member has something of their own
 	// handed over, which asks them a question and so stays out.
-	if err := a.SendMessage("lead", one, "Hand this over: write the release notes, and ask me which environment first.", "", ""); err != nil {
+	if err := a.SendMessage("lead", one, "Hand this over: write the release notes, and ask me which environment first.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	var theirs store.Errand
@@ -311,7 +311,7 @@ func TestAMessageThatComesFirstHasItsTurnFirst(t *testing.T) {
 	var once sync.Once
 	hook := func(session string) {
 		once.Do(func() {
-			if err := a.SendMessage("demo", session, "Before anything else: which reviews are open?", "", ""); err != nil {
+			if err := a.SendMessage("demo", session, "Before anything else: which reviews are open?", "", "", ""); err != nil {
 				t.Error(err)
 			}
 		})
@@ -383,7 +383,7 @@ func TestAWatchsCheckWaitsForTheMembersTurn(t *testing.T) {
 		t.Fatalf("the watch replies in %q, not in %q", first.Session, s.ID)
 	}
 	// The member asks for something there, and the assistant asks them back.
-	if err := a.SendMessage("demo", s.ID, "Start the rollout, and ask me which environment first.", "", ""); err != nil {
+	if err := a.SendMessage("demo", s.ID, "Start the rollout, and ask me which environment first.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(90 * time.Second)
@@ -455,7 +455,7 @@ func TestARunDoesNotAnswerForTheMemberInATurnTheySpokeInto(t *testing.T) {
 	if stand := h.Standing(s.ID); !stand.At(byRun(run.ID)) {
 		t.Fatalf("the run's turn stands at %+v", stand)
 	}
-	if err := a.SendMessage("demo", s.ID, "And keep it short.", "", ""); err != nil {
+	if err := a.SendMessage("demo", s.ID, "And keep it short.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if stand := h.Standing(s.ID); !stand.Shared {
@@ -517,7 +517,7 @@ func TestAnErrandDoesNotGoOnIntoATurnOfTheMembers(t *testing.T) {
 	// The member opens the errand's conversation and asks for something
 	// there; the assistant asks them back, and the turn waits.
 	hand := connected(t, a, "hand")
-	if err := a.SendMessage("hand", e.Session, "Renumber them, and ask me which year first.", "", ""); err != nil {
+	if err := a.SendMessage("hand", e.Session, "Renumber them, and ask me which year first.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(90 * time.Second)

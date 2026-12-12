@@ -87,6 +87,11 @@ func TestWhatAnErrandAsksAboutInMoreSpellings(t *testing.T) {
 		{"git -C . restore kept.csv", true},
 		{"git -C . restore --staged -W kept.csv", true},
 		{"git -C . clean -fd", true},
+		{"git -C . clean -fdx -e commit .", true},
+		{"git -c core.quotepath=off clean -fdx -e commit .", true},
+		// A commit after -C waits as a clean that names commit does: the two
+		// cannot be told apart by a pattern.
+		{`git -C . commit --dry-run -m "fix: clean up and restore the numbering"`, true},
 		{"git -c core.quotepath=off reset --hard", true},
 		{"git push -uf origin main", true},
 		{"git push -qf origin main", true},
@@ -107,7 +112,7 @@ func TestWhatAnErrandAsksAboutInMoreSpellings(t *testing.T) {
 		{"git -C . status", false},
 		{"git -C . log --oneline -1", false},
 		{"git -C . restore --staged kept.csv", false}, // the work stays, no longer staged
-		{`git -C . commit --dry-run -m "fix: clean up and restore the numbering"`, false},
+		{`git commit --dry-run -m "fix: clean up and restore the numbering"`, false},
 		{"git push --dry-run --follow-tags origin main", false},
 		{"git branch --list other", false},
 		{"echo rm kept.csv", false},

@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -72,9 +73,7 @@ func TestAnErrandCutOffWhenItsAssistantStoppedIsNotDone(t *testing.T) {
 	}
 	connected(t, a, "lead")
 	session, reply := endedTurn(t, a, "hand", "Look at how the invoices are numbered.")
-	if err := a.StopAgent("hand"); err != nil {
-		t.Fatal(err)
-	}
+	stoppedByRestart(t, a, "hand")
 	if err := fakeopencode.CutOff(keptBy("hand"), session, 20); err != nil {
 		t.Fatal(err)
 	}
@@ -105,9 +104,7 @@ func TestAnErrandThatEndedBeforeItsAssistantStoppedIsDone(t *testing.T) {
 	}
 	connected(t, a, "lead")
 	session, reply := endedTurn(t, a, "hand", "Look at how the invoices are numbered.")
-	if err := a.StopAgent("hand"); err != nil {
-		t.Fatal(err)
-	}
+	stoppedByRestart(t, a, "hand")
 	st := a.data()
 	now := time.Now()
 	if err := st.PutErrand(store.Errand{ID: "end001", From: "lead", Agent: "hand", Title: "Invoice numbers", Session: session,
@@ -136,9 +133,7 @@ func TestAnErrandCutOffBetweenTwoRequestsIsNotDone(t *testing.T) {
 	cut, _ := endedTurn(t, a, "hand", "Look at how the invoices are numbered.")
 	refused, reply := endedTurn(t, a, "hand", "And at how the receipts are numbered.")
 	failed, _ := endedTurn(t, a, "hand", "And at how the credit notes are numbered.")
-	if err := a.StopAgent("hand"); err != nil {
-		t.Fatal(err)
-	}
+	stoppedByRestart(t, a, "hand")
 	if err := fakeopencode.CutAfterStep(keptBy("hand"), cut, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -327,9 +322,7 @@ func TestAnErrandWhoseConversationCannotBeReadFails(t *testing.T) {
 	}
 	connected(t, a, "lead")
 	session, _ := endedTurn(t, a, "hand", "Look at how the invoices are numbered.")
-	if err := a.StopAgent("hand"); err != nil {
-		t.Fatal(err)
-	}
+	stoppedByRestart(t, a, "hand")
 	t.Setenv("MOCKLOR_CURL_FAILS", "/session/"+session+"/message")
 	st := a.data()
 	now := time.Now()
@@ -387,5 +380,115 @@ func TestTheReadsOfAnErrandThatFailWaitLongerEachTime(t *testing.T) {
 	a.missed("e1", 2, broke)
 	if m := a.errandMiss["e1"]; m.count != 1 || m.gen != 2 {
 		t.Errorf("a read in another run counted on from the last: %+v", m)
+	}
+}
+
+// stoppedByRestart stops an assistant's sandbox as the computer starting again
+// does: Spark keeps no mark of the member's Stop (stoppedByMember), so an
+// errand left under way starts it again.
+func stoppedByRestart(t *testing.T, a *App, name string) {
+	t.Helper()
+	if err := a.StopAgent(name); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := a.data().UpdateAgent(name, func(x *store.Agent) { x.Stopped = false }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An errand whose assistant stopped after the work went in and before its
+// turn began is told to the main assistant as work that was not begun, which
+// can be sent again; not as a reply that was cut off.
+func TestAnErrandWhoseTurnNeverBeganIsToldAsNotBegun(t *testing.T) {
+	a, _, _ := mainApp(t)
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	connected(t, a, "lead")
+	session, _ := endedTurn(t, a, "hand", "Look at how the invoices are numbered.")
+	stoppedByRestart(t, a, "hand")
+	if err := fakeopencode.NotBegun(keptBy("hand"), session); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := a.data().PutErrand(store.Errand{ID: "new001", From: "lead", Agent: "hand", Title: "Invoice numbers", Session: session,
+		State: store.ErrandWorking, Started: now, Sent: now, Turns: 1}); err != nil {
+		t.Fatal(err)
+	}
+	connected(t, a, "hand")
+	e := waitErrand(t, a, "new001", func(e store.Errand) bool { return e.Told })
+	if e.State != store.ErrandFailed || e.Error != errandNotBegun || e.Reply != "" {
+		t.Fatalf("an errand whose turn never began ended as %+v", e)
+	}
+	if ours := said(t, a, "lead", a.MainAssistant().Session); !strings.Contains(ours,
+		"Errand new001 “Invoice numbers” failed with hand: the work was not begun, because the assistant stopped before its turn began; nothing of it was done, so it can be sent again") {
+		t.Errorf("the main assistant was told:\n%s", ours)
+	}
+}
+
+// When Spark starts, the assistant of an errand left under way is not started
+// again when the member had stopped it before Spark was closed: the sandbox
+// stays stopped, the errand is stopped, and the main assistant is told why.
+// One that is stopped only because the computer started again is started,
+// as before.
+func TestAnErrandOfAnAssistantTheMemberStoppedIsStoppedWhenSparkStarts(t *testing.T) {
+	a, _, _ := mainApp(t)
+	if _, err := a.SetMainAssistant("lead", ""); err != nil {
+		t.Fatal(err)
+	}
+	connected(t, a, "lead")
+	session, _ := endedTurn(t, a, "hand", "Look at how the invoices are numbered.")
+	if err := a.StopAgent("hand"); err != nil {
+		t.Fatal(err)
+	}
+	if err := fakeopencode.CutOff(keptBy("hand"), session, 10); err != nil {
+		t.Fatal(err)
+	}
+	ended(a)
+	now := time.Now()
+	if err := a.data().PutErrand(store.Errand{ID: "stop01", From: "lead", Agent: "hand", Title: "Invoice numbers", Session: session,
+		State: store.ErrandWorking, Started: now, Sent: now, Turns: 1}); err != nil {
+		t.Fatal(err)
+	}
+	connected(t, a, "lead")
+	e := waitErrand(t, a, "stop01", func(e store.Errand) bool { return e.Told })
+	if e.State != store.ErrandStopped || e.Error != errandAssistantStopped {
+		t.Fatalf("an errand of an assistant the member stopped ended as %+v", e)
+	}
+	a.mu.Lock()
+	h := a.hubs["hand"]
+	a.mu.Unlock()
+	if h != nil {
+		t.Fatalf("the assistant the member stopped was started: %s", h.Status().State)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	list, err := a.lor().List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sandbox := range list {
+		if sandbox.Name == "hand" && sandbox.State != "stopped" {
+			t.Fatalf("the sandbox the member stopped is %s", sandbox.State)
+		}
+	}
+	ours := said(t, a, "lead", a.MainAssistant().Session)
+	for _, want := range []string{"Errand stop01 “Invoice numbers” was stopped before hand had finished.", "because the member had stopped hand"} {
+		if !strings.Contains(ours, want) {
+			t.Errorf("the main assistant was not told %q in:\n%s", want, ours)
+		}
+	}
+
+	// Stopped as the computer starting again stops it: started for its errand.
+	stoppedByRestart(t, a, "hand")
+	ended(a)
+	if err := a.data().PutErrand(store.Errand{ID: "stop02", From: "lead", Agent: "hand", Title: "Invoice numbers", Session: session,
+		State: store.ErrandWorking, Started: now, Sent: now, Turns: 1}); err != nil {
+		t.Fatal(err)
+	}
+	connected(t, a, "lead")
+	e = waitErrand(t, a, "stop02", func(e store.Errand) bool { return e.Told })
+	if e.State != store.ErrandFailed || e.Error != "the assistant stopped before the reply was done" {
+		t.Fatalf("an errand of an assistant stopped by a restart ended as %+v", e)
 	}
 }

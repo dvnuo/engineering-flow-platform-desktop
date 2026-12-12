@@ -171,7 +171,12 @@ type Schedule struct {
 	Proposed bool `json:"proposed"`
 	// Replaces is a schedule of the same assistant the proposal takes the
 	// place of: it is removed when the member confirms.
-	Replaces string    `json:"replaces"`
+	Replaces string `json:"replaces"`
+	// Ended is when Spark switched the schedule off because it is over, and
+	// EndedWhy why: EndedDone, EndedOnce or EndedLimit. Both are empty while
+	// it is on, paused or proposed, and are cleared when it is switched on.
+	Ended    time.Time `json:"ended,omitzero"`
+	EndedWhy string    `json:"endedWhy,omitempty"`
 	Created  time.Time `json:"created"`
 	// Last is the latest time the rule came due that was dealt with (run,
 	// skipped or let go), or when the rule was last saved: it is due next at
@@ -209,6 +214,23 @@ func (s *Schedule) Add(r Run) {
 	if len(s.Runs) > KeepRuns {
 		s.Runs = s.Runs[:KeepRuns]
 	}
+}
+
+// Why a schedule ended: Spark switched it off because nothing is to come.
+const (
+	EndedDone  = "done"  // a watch's check said it is over ([DONE])
+	EndedOnce  = "once"  // its one time came and was dealt with
+	EndedLimit = "limit" // a watch's hours ran out before it was over
+)
+
+// End switches the schedule off because it is over.
+func (s *Schedule) End(why string, at time.Time) {
+	s.On, s.Ended, s.EndedWhy = false, at, why
+}
+
+// Unend forgets that the schedule ended: it is switched on, or proposed again.
+func (s *Schedule) Unend() {
+	s.Ended, s.EndedWhy = time.Time{}, ""
 }
 
 // Change applies a change to the run with that id, if it is still kept.

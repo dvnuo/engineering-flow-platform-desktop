@@ -78,6 +78,41 @@ type ErrandMark struct {
 	Error string `json:"error,omitempty"`
 }
 
+// ScheduleMeta is the key of the metadata that marks the message Spark sends
+// for a scheduled run, its prompt or a watch's next check: the conversation
+// draws that message as an event, not as words of the member's. The model
+// reads the message's text, not its metadata.
+const ScheduleMeta = "sparkSchedule"
+
+// ScheduleMark says which schedule, and which of its runs, sent a message.
+type ScheduleMark struct {
+	ID   string `json:"id"`
+	Run  string `json:"run"`
+	Name string `json:"name"`
+}
+
+// MarkSchedule puts mark on the text a message shows: its last text part
+// that is not synthetic. No text changes.
+func MarkSchedule(parts []map[string]any, mark *ScheduleMark) []map[string]any {
+	if mark == nil {
+		return parts
+	}
+	for i := len(parts) - 1; i >= 0; i-- {
+		p := parts[i]
+		if synthetic, _ := p["synthetic"].(bool); p["type"] != "text" || synthetic {
+			continue
+		}
+		meta, _ := p["metadata"].(map[string]any)
+		if meta == nil {
+			meta = map[string]any{}
+		}
+		meta[ScheduleMeta] = map[string]any{"id": mark.ID, "run": mark.Run, "name": mark.Name}
+		p["metadata"] = meta
+		break
+	}
+	return parts
+}
+
 // NoteParts is a message Spark sends that carries somebody's words: shown is
 // the message as the conversation shows it, and body goes with it in a
 // synthetic part, which the model reads and the conversation shows folded

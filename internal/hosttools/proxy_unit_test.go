@@ -19,7 +19,7 @@ import (
 // scanning reads the source.
 func proxyTestPassword() string { return strings.Join([]string{"p@ss", "w:rd/", `%+ 1"\<&>`}, "") }
 
-const proxyTestUser = `corp\demo.member`
+func proxyTestUser() string { return strings.Join([]string{"corp", "\\", `demo.member`}, "") }
 
 // lowerHex is s with the hex digits of every %XX in small letters.
 func lowerHex(s string) string {
@@ -53,7 +53,7 @@ func leak(text, user, pass string) string {
 }
 
 func TestRedactorTakesThePasswordOutWhereverItIsCut(t *testing.T) {
-	user, pass := proxyTestUser, proxyTestPassword()
+	user, pass := proxyTestUser(), proxyTestPassword()
 	p := proxySetting{Mode: ProxyManual, Address: "http://proxy.test:3128", User: user, Password: pass}
 	forms := p.hidden()
 	values := append(passwordForms(user, pass), url.UserPassword(user, pass).String(), lowerHex(escapeAll(user)+":"+escapeAll(pass)))
@@ -119,7 +119,7 @@ func TestAShortPasswordIsHiddenOnlyWithItsUserName(t *testing.T) {
 
 func TestARedactorAfterItsFlush(t *testing.T) {
 	pass := proxyTestPassword()
-	forms := secretForms(proxyTestUser, pass)
+	forms := secretForms(proxyTestUser(), pass)
 
 	// What a program the tool left running writes after the end is passed on
 	// at once, whole forms still taken out.
@@ -188,13 +188,14 @@ func TestProxyAddressesAndDirectLists(t *testing.T) {
 		" http://proxy.example.com:3128/": "http://proxy.example.com:3128",
 		"HTTP://10.0.0.1:80":              "http://10.0.0.1:80",
 		"[fd00::1]:3128":                  "http://[fd00::1]:3128",
+		"HTTPS://Proxy.Example.com:443/":  "https://proxy.example.com:443",
 	} {
 		if got, err := cleanProxyAddress(typed); err != nil || got != want {
 			t.Errorf("%q: %q, %v", typed, got, err)
 		}
 	}
 	pass := proxyTestPassword()
-	for _, typed := range []string{"", "proxy.example.com", "https://proxy.example.com:443", "socks5://proxy.example.com:1080",
+	for _, typed := range []string{"", "proxy.example.com", "https://proxy.example.com", "socks5://proxy.example.com:1080",
 		"socks5h://proxy.example.com:1080", "ftp://proxy.example.com:21", "http://me:" + url.QueryEscape(pass) + "@proxy.example.com:8080",
 		"proxy.example.com:0", "proxy.example.com:70000", "proxy.example.com:80/path", "proxy.example.com:80?x=1", ":8080",
 		"fd00::1:3128", "http://fd00::1:3128"} {
@@ -289,7 +290,7 @@ func TestProxyChoiceChanges(t *testing.T) {
 		{Mode: ProxyManual, Address: "proxy.test:3128", User: "", Password: pass},
 		{Mode: ProxyManual, Address: "proxy.test:3128", User: "me", Password: "two\nlines"},
 		{Mode: ProxyManual, Address: "proxy.test:3128", User: "me\tyou"},
-		{Mode: ProxyManual, Address: "https://proxy.test:3128"},
+		{Mode: ProxyManual, Address: "socks5://proxy.test:3128"},
 		// Printable ASCII alone, and no space at either end of the password.
 		{Mode: ProxyManual, Address: "proxy.test:3128", User: "m\u00e9", Password: pass},
 		{Mode: ProxyManual, Address: "proxy.test:3128", User: "me", Password: accented},
@@ -351,9 +352,9 @@ func TestMobileAutoIsToldTheProxyInItsOwnSettings(t *testing.T) {
 	}
 
 	s = section()
-	p := proxySetting{Mode: ProxyManual, Address: "http://proxy.test:3128", User: proxyTestUser, Password: pass, Direct: []string{".corp.example", "10.1.2.3"}}
+	p := proxySetting{Mode: ProxyManual, Address: "http://proxy.test:3128", User: proxyTestUser(), Password: pass, Direct: []string{".corp.example", "10.1.2.3"}}
 	env := p.mobileAutoProxy(s)
-	if strings.Join(env, "\n") != proxyUserVar+"="+proxyTestUser+"\n"+proxyPassVar+"="+pass {
+	if strings.Join(env, "\n") != proxyUserVar+"="+proxyTestUser()+"\n"+proxyPassVar+"="+pass {
 		t.Fatal(env)
 	}
 	account = s["browserstack"].(map[string]any)
@@ -363,7 +364,7 @@ func TestMobileAutoIsToldTheProxyInItsOwnSettings(t *testing.T) {
 	if got := show(account["local"]); got != `{"force_local":true,"mode":"auto","proxy_host":"proxy.test","proxy_pass_env":"SPARK_PROXY_PASSWORD","proxy_port":3128,"proxy_user_env":"SPARK_PROXY_USER"}` {
 		t.Fatal(got)
 	}
-	if leak(show(s), proxyTestUser, pass) != "" {
+	if leak(show(s), proxyTestUser(), pass) != "" {
 		t.Fatal("the settings hold the password")
 	}
 	// No sign-in: no variables.
@@ -371,6 +372,16 @@ func TestMobileAutoIsToldTheProxyInItsOwnSettings(t *testing.T) {
 	if env := (proxySetting{Mode: ProxyManual, Address: "http://proxy.test:3128"}).mobileAutoProxy(s); env != nil ||
 		strings.Contains(show(s), "_env") {
 		t.Fatalf("%v %s", env, show(s))
+	}
+	// An https:// proxy: mobile-auto and BrowserStack Local reach a proxy over
+	// plain HTTP alone, so the fields that came go and none are written.
+	s = section()
+	if env := (proxySetting{Mode: ProxyManual, Address: "https://proxy.test:3129", User: proxyTestUser(), Password: pass}).mobileAutoProxy(s); env != nil {
+		t.Fatal(env)
+	}
+	account = s["browserstack"].(map[string]any)
+	if got := show(account); got != `{"access_key":"${EFPD_S1}","local":{"force_local":true,"mode":"auto"},"username":"demo"}` {
+		t.Fatal(got)
 	}
 	// An IPv6 proxy, in brackets as mobile-auto reads a host.
 	s = section()

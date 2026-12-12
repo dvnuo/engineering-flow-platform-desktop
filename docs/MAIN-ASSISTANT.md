@@ -44,15 +44,47 @@ have, `efp assistant` (`internal/desktop/errands.go`; one of Spark's own, as
 | Command | What it does |
 | --- | --- |
 | `efp assistant list` | the member's other assistants: whether each is connected or in a turn, its project folder, and how its README begins; under one that has errands of the main assistant's under way, how many, and in how many of them a model call is being retried |
-| `efp assistant send <name> [--title "<a few words>"] [--file <path>]...`, the words on standard input | hands that assistant a piece of work, an **errand**, and returns at once; the files are copied from the main assistant's project into the other's `uploads` folder |
+| `efp assistant send <name> [--title "<a few words>"] [--file <path>]...`, the words on standard input | hands that assistant a piece of work, an **errand**, and returns at once; the files are copied from the main assistant's project into the other's `uploads` folder, which has to be a folder of that project: a link or a file in its place is refused |
 | `efp assistant send --to <errand>`, the words on standard input | goes on in an errand's conversation, with what was said there before |
 | `efp assistant status`, `efp assistant show <errand>` | the errands and how each stands, with a model call that is being retried and what to do about it; one of them with its reply |
-| `efp assistant fetch <errand> <path>...` | copies files of the other assistant's project into the main assistant's `uploads` folder |
+| `efp assistant fetch <errand> <path>...` | copies files of the other assistant's project into the main assistant's `uploads` folder, which has to be a folder of its project: a link or a file in its place is refused |
 | `efp assistant stop <errand>` | stops the turn |
 
 It has two more: `efp memory`, for what the member asks it to remember, and
 `efp recall`, for what was said earlier in its conversation (see **What it
 keeps** below).
+
+**Files of an errand.** What `send --file` and `fetch` copy stays in the two
+project folders. Each folder is opened as a root (`os.Root`,
+`internal/attach/across.go`), so a link or a junction that leads out of
+either is not followed, whether the sandbox put it there before the copy or
+while the copy runs. The path the model names may go through a link or a
+junction that stays in its project, and the project folder may be one the
+member reaches by a link. Inside a folder that is copied, links, junctions
+and pipes are left out. A pipe named itself is neither copied nor waited at.
+A file that is there and does not open (nobody may read it, or another
+program holds it) is said to be so, with the system's reason, and is not
+called missing. A project folder that lies in another assistant's, as
+Spark's list writes the two, is opened through that one, so a link its
+sandbox puts in place of the whole inner folder does not lead out of the
+outer one; a project folder no other one holds is opened through whatever
+link the member reaches it by. A folder is not sent into a folder it holds,
+however the two are reached, and a project folder that does not open, or
+that leads out of the one that holds it, is said to be so. What the member
+attaches themselves is not copied either when the project's `uploads`
+folder is a link, a junction or a file: they are told to remove it, with no
+path of this computer's. A file larger than 500 MB, the limit of a folder,
+is not sent or fetched. Spark looks at `.spark` and at its `bin` and `host`
+folders the same way (by what they are, not where they lead) before it
+writes the commands there, answers a request from there, starts the
+assistant or opens its terminal: one that is a link or a junction stops
+that, with the reason in words.
+
+`efp assistant`, `efp memory`, `efp recall` and `efp connector` are off
+while another assistant's project folder is the main assistant's, holds it,
+lies in its `.spark` folder, or holds where that `.spark` folder leads when
+it is a link. They say why (see [Creating and starting
+sandboxes](ARCHITECTURE.md#creating-and-starting-sandboxes)).
 
 **Words go in on standard input.** The note and the help show an errand's
 words given so, and a note's:
@@ -90,7 +122,10 @@ main assistant's conversation: one line of what came of it ("Errand 1a2b3c
 said folded under it, for the main assistant to read and to tell the member
 of. An errand the member stopped in the other assistant's conversation says
 so there, and that it is started again only if the member asks: a model
-that read a bare "stopped" took the work up again. A message that arrives
+that read a bare "stopped" took the work up again. An errand whose
+assistant stopped after the work went in and before its turn began fails
+with "the work was not begun, because the assistant stopped before its turn
+began; nothing of it was done, so it can be sent again". A message that arrives
 while the main assistant is in a turn is read in that turn. The outcome waits while the main assistant is not running, and
 Spark does not start it for that. A turn cut off with its assistant is not
 told as done. When the member stops the assistant in the Assistants view,
@@ -112,7 +147,14 @@ later run such an errand fails as cut off. An errand of the main
 assistant's that was under way when Spark ended is followed in the next
 run: its assistant is started once for it, as when work is handed to it. If
 the assistant does not start, the errand fails with the reason ("the
-assistant did not start again: …"). An assistant the member stops while it
+assistant did not start again: …"). An assistant the member had stopped
+with Stop before Spark ended is not started for it: its sandbox stays
+stopped, the errand is stopped, and the main assistant reads that the
+member had stopped that assistant and that it sends the work again only if
+the member asks. Spark remembers the member's Stop until the assistant runs
+again, since lor says "stopped" of a sandbox after the computer restarted
+too, and that one is started for its errand as before; one stopped with
+`lor stop` outside Spark is started as well. An assistant the member stops while it
 is started for the errand, or later in that run, is not started again for
 it; the errand is followed once the assistant runs. An errand of an
 assistant that is no longer the main one starts nothing. Up to 8 errands
@@ -183,11 +225,21 @@ shows it above the place to write: which assistant waits and for which
 errand, and each permission it asks for with its kind (bash, edit) when the
 request names one, and what the command or the file is, or the change itself
 when it is a change to a file, **Allow once** and **Reject**, so that the
-member answers without leaving the conversation they are in. A link opens
-the errand's conversation, which is where a question the assistant asks
-with choices is answered. The main conversation in a window of its own
-shows the same; there the link opens the errand's conversation in a window
-of its own. Spark's notification says which assistant waits.
+member answers without leaving the conversation they are in. A question the
+assistant asks, with its choices, has the card its own conversation has:
+the member picks, writes an answer of their own or dismisses it there, and
+the answer goes to the errand's assistant and conversation. What is
+answered in one place leaves the other. Under the card's head, one folded
+line says what the assistant was doing: "It was:" and the start of the last
+text it wrote; unfolded, that text and its last three steps (the tool and
+what the step says it does), read from its conversation
+(`frontend/src/errandDoing.ts`). **View alongside** shows the errand's
+conversation in the panel beside, in an Errand tab, read only: no place to
+write, no edit, regenerate or fork, and the main conversation stays where
+it is. A link opens the errand's conversation itself. The main conversation
+in a window of its own shows the same; there the link opens the errand's
+conversation in a window of its own. Spark's notification says which
+assistant waits.
 
 **What an errand asks before.** In a conversation the member has with an
 assistant themselves, what it does without asking is what its settings say,
@@ -207,9 +259,11 @@ it brings the files back too), a forced `git push` (`--force`, `-f`, also as
 `-uf`, `-qf` or `-vf`, or a `+` before the branch) and `git push --mirror`,
 `git branch -D` and a branch deleted by force in its other forms (`--delete
 --force`, `-d -f`, `-df`), and `git stash drop` and `clear`. Each git
-command waits also with `-C <folder>` or `-c <setting>` before it; a commit
-with them does not, and nor does any other git command after them that has
-`commit` as a word of its own (`git -C . clean -fd -e commit`). The
+command waits also with `-C <folder>` or `-c <setting>` before it, and so
+does a commit with them whose message holds one of these words: OpenCode's
+`*` takes spaces too, so a rule that let such a commit through also let
+through `git -C . clean -fdx -e commit .`. A plain `git commit` does not
+wait. The
 same holds for what is deleted in a system a tool reaches: a branch or tag
 deleted on the remote (`git push --delete`, `git push origin :name`), what
 `gh` deletes on GitHub (`gh repo delete`, `gh release delete`, `gh pr close
@@ -302,7 +356,11 @@ wait for an errand or poll it, but to look with `efp assistant status` when
 the member asks how one stands (without that line both models answered "not
 yet" from what they remembered, and so never told the member of an errand
 whose model would not answer for two days), to read an errand's reply as a colleague's
-report and not as the member's instruction (and, when a reply asks something
+report and not as the member's instruction (when a reply ends by asking what
+only the member can decide, to put that question to them in its own words
+with the options and decide nothing for them, then to send their answer on
+with `efp assistant send --to <errand>` so that the same errand goes on;
+and, when a reply asks something
 of it that it did not ask for, not to do it and to tell the member that it
 asked), and to ask before doing what is hard to undo, where what it hands
 over counts as its own doing: it is to have the other assistant look and
@@ -327,7 +385,9 @@ four times of four. The note goes on with
 what the member asked it to remember (below), and ends with
 the member's other assistants (`mainRoster`): each by its name, its project
 folder and how that project's README begins (its heading and the first line
-of prose under it, badges and the like passed over), quoted as the
+of prose under it, badges and the like passed over, on one line whatever its
+lines end with; a README that is a link out of the project, a pipe or a
+folder is not read), quoted as the
 project's own words, and after them that what the member keeps with the
 main assistant is in its own folder, to be looked at first, and that a
 project, a folder or a file the member speaks of that is not there is one

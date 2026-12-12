@@ -28,7 +28,7 @@ func TestANoteInTheFirstTurnAfterTheSandboxAnswersAgain(t *testing.T) {
 			t.Setenv("MOCKLOR_CURL_FAILS", "")
 			const note = "我的分支名都以 jx/ 开头。"
 			// The stand-in's question keeps the turn open for efp memory.
-			if err := a.SendMessage("lead", one.ID, "记住："+note+"然后问我。", "", ""); err != nil {
+			if err := a.SendMessage("lead", one.ID, "记住："+note+"然后问我。", "", "", ""); err != nil {
 				t.Fatal(err)
 			}
 			asks(t, h, one.ID)
@@ -109,7 +109,7 @@ func TestATurnBegunWhileSparkCouldNotSeeWhichTurnsRunIsNotTheMembers(t *testing.
 				// The retry finds the schedule's turn. The message joins it.
 				t.Setenv("MOCKLOR_CURL_FAILS", "")
 			}
-			if err := a.SendMessage("lead", one.ID, "Any news?", "", ""); err != nil {
+			if err := a.SendMessage("lead", one.ID, "Any news?", "", "", ""); err != nil {
 				t.Fatal(err)
 			}
 			if stand := h.Standing(one.ID); stand.At("") {
@@ -139,7 +139,7 @@ func TestATurnBegunWhileSparkCouldNotSeeWhichTurnsRunIsNotTheMembers(t *testing.
 				t.Fatal(err)
 			}
 			still(t, h, one.ID)
-			if err := a.SendMessage("lead", one.ID, "Remember that totals are rounded, and ask me first to which hundred.", "", ""); err != nil {
+			if err := a.SendMessage("lead", one.ID, "Remember that totals are rounded, and ask me first to which hundred.", "", "", ""); err != nil {
 				t.Fatal(err)
 			}
 			question = asks(t, h, one.ID)

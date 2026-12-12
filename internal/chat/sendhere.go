@@ -16,7 +16,11 @@ func (h *Hub) SendHere(by string, alone bool, sessionID, text, model, variant st
 	defer cancel()
 	c, args, ok := h.asCommand(ctx, text)
 	if ok && c.Source != "skill" && c.Source != "mcp" {
-		return h.prompt(ctx, sessionID, by, alone, []map[string]any{{"type": "text", "text": text}}, model, variant)
+		agent, err := h.applyLevel(ctx, sessionID, "")
+		if err != nil {
+			return err
+		}
+		return h.prompt(ctx, sessionID, by, alone, []map[string]any{{"type": "text", "text": text}}, model, variant, agent)
 	}
-	return h.sendFor(ctx, by, alone, sessionID, text, model, variant, c, args, ok)
+	return h.sendFor(ctx, by, alone, sessionID, text, model, variant, c, args, ok, nil, "")
 }

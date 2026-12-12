@@ -96,6 +96,10 @@ export interface ScheduleView extends Required<Omit<ScheduleInput, 'id'>> {
   proposed: boolean;
   /** The schedule a proposal takes the place of once confirmed. */
   replaces: string;
+  /** When Spark switched it off because it is over; missing while it is on, paused or proposed. */
+  ended?: string;
+  /** Why it ended: its watch said it is over, its one time came, or its watch's hours ran out. */
+  endedWhy?: 'done' | 'once' | 'limit';
   created: string;
   last: string;
   /** Newest first, at most 20. */

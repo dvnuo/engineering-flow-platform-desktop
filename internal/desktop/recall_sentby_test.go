@@ -24,7 +24,7 @@ func TestRecallTellsSparksMessagesFromTheMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SendMessage("lead", one.ID, "Billing keeps old invoices for seven years before they are deleted.", "", ""); err != nil {
+	if err := a.SendMessage("lead", one.ID, "Billing keeps old invoices for seven years before they are deleted.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	still(t, h, one.ID)
@@ -60,7 +60,7 @@ func TestRecallTellsSparksMessagesFromTheMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 	still(t, h, one.ID)
-	if err := a.SendMessage("lead", one.ID, "What did we say about deleting in billing?", "", ""); err != nil {
+	if err := a.SendMessage("lead", one.ID, "What did we say about deleting in billing?", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -100,15 +100,21 @@ func TestRecallTellsSparksMessagesFromTheMembers(t *testing.T) {
 	if got := who(out, "Errand 9f3c"); !strings.HasSuffix(got, "  Spark, of an errand") {
 		t.Errorf("an errand's outcome with no reply is said to be from %q:\n%s", got, out)
 	}
-	// The word does not take the place of the errand's mark: the conversation
-	// still draws the message as what came of the errand.
+	// The word does not take the place of the marks the conversation draws
+	// on a schedule's prompt and an errand's outcome.
 	tr, err := a.GetTranscript("lead", one.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := false
+	found, scheduled := false, false
 	for _, m := range tr.Messages {
 		for _, p := range m.Parts {
+			if p.Type == "text" && strings.HasPrefix(p.Text, strings.TrimSpace(prompt)) {
+				scheduled = true
+				if p.By != byRun(run.ID) || p.Schedule == nil || p.Schedule.ID != saved.ID || p.Schedule.Run != run.ID {
+					t.Errorf("the schedule's prompt came back with the word %q and the mark %+v", p.By, p.Schedule)
+				}
+			}
 			if p.Type == "text" && strings.HasPrefix(p.Text, "Errand 9f3c") {
 				found = true
 				if p.By != byErrand || p.Errand == nil || p.Errand.ID != "9f3c" {
@@ -119,6 +125,9 @@ func TestRecallTellsSparksMessagesFromTheMembers(t *testing.T) {
 	}
 	if !found {
 		t.Error("the errand's outcome is not in the conversation")
+	}
+	if !scheduled {
+		t.Error("the schedule's prompt is not in the conversation")
 	}
 	still(t, h, one.ID)
 }

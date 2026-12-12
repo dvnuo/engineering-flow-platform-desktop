@@ -13,7 +13,7 @@ export type {
 export { boot, saveSettings } from './boot';
 export { answerClose } from './closing';
 export { openApp, openConnector, setView, togglePane } from './views';
-export { closePanel, loadBrowserProfiles, openPanel, patchTrial, putBrowser, putBrowserProfiles, setTrial, showPreview, togglePanel } from './panel';
+export { closePanel, loadBrowserProfiles, openPanel, patchTrial, putBrowser, putBrowserProfiles, putPlanPreview, setTrial, showPreview, togglePanel, viewAlongside } from './panel';
 export {
   addToComposer, againOf, asSent, asTyped, asWritten, attachDropped, attachPasted, clearDraft, dropPreview, fillComposer, focusComposer, setDraft, setDragging, splitAttachments,
   undoDraft, withAttachments,
@@ -22,7 +22,7 @@ export { dropQueued, editQueued, queueMessage, sendQueued } from './queue';
 export { addAgent, connect, newChat, openSession, refreshAgents, removeAgent, selectAgent, setAgentTitle, stopAgent } from './agents';
 export { addNote, forgetNote, loadErrands, loadNotes, mainOf, mainShown, openAssistants, openErrand, openMain, setMainAssistant } from './main';
 export { contextUse, effortCommand, effortLabel, effortOf, modelChoices, modelOf, setEffort, setModel } from './models';
-export { abort, clearFind, deleteSession, dropPending, loadSessions, loadTranscript, openFound, rejectQuestion, renameSession, replyPermission, replyQuestion, resend, resendFrom, send } from './chats';
+export { abort, clearFind, deleteSession, dropPending, levelOf, loadSessions, loadTranscript, openFound, ownRules, sendTo, setLevel, rejectQuestion, renameSession, replyPermission, replyQuestion, resend, resendFrom, send } from './chats';
 export { openWindow, windowFocused } from './windows';
 export { inOrder, moveSession, orderByTime, pinSession, splitPinned, toggleFold, unpinSession } from './order';
 export {

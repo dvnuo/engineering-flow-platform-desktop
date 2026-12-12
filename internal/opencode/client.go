@@ -228,6 +228,94 @@ func (c *Client) SetSessionRules(ctx context.Context, id string, rules []Rule) (
 	return len(list) > 0, nil
 }
 
+// SetSparkMeta keeps Spark's notes of a session in its metadata. OpenCode
+// (1.19.6) takes the metadata whole, so what else is in it goes along.
+func (c *Client) SetSparkMeta(ctx context.Context, id string, meta SparkMeta) error {
+	var s obj
+	if err := c.Do(ctx, "GET", "/session/"+id, nil, &s); err != nil {
+		return err
+	}
+	all := asObj(s["metadata"])
+	if all == nil {
+		all = obj{}
+	}
+	all["spark"] = meta
+	return c.Do(ctx, "PATCH", "/session/"+id, obj{"metadata": all}, nil)
+}
+
+// CreateChild starts a session under another one, as a subagent's: OpenCode
+// lists only top-level sessions, so it is not shown among the conversations.
+func (c *Client) CreateChild(ctx context.Context, parentID, title string) (Session, error) {
+	var out obj
+	if err := c.Do(ctx, "POST", "/session", obj{"parentID": parentID, "title": title}, &out); err != nil {
+		return Session{}, err
+	}
+	return ParseSession(out), nil
+}
+
+// SmallModel is the model the server's configuration names for small jobs
+// (small_model), as provider/model; "" when it names none.
+func (c *Client) SmallModel(ctx context.Context) string {
+	cfg, err := c.get(ctx, "/config")
+	if err != nil {
+		return ""
+	}
+	return str(asObj(cfg), "small_model")
+}
+
+// AgentRules are the permission rules of each agent the server has, by name:
+// its configuration's with OpenCode's own, in the order OpenCode reads them.
+func (c *Client) AgentRules(ctx context.Context) (map[string][]Rule, error) {
+	out, err := c.get(ctx, "/agent")
+	if err != nil {
+		return nil, err
+	}
+	items, _ := out.([]any)
+	rules := map[string][]Rule{}
+	for _, item := range items {
+		a := asObj(item)
+		name := str(a, "name")
+		list, _ := a["permission"].([]any)
+		if name == "" || list == nil {
+			continue
+		}
+		var rs []Rule
+		for _, r := range list {
+			o := asObj(r)
+			rs = append(rs, Rule{Permission: str(o, "permission"), Pattern: str(o, "pattern"), Action: str(o, "action")})
+		}
+		rules[name] = rs
+	}
+	return rules, nil
+}
+
+// Ask sends one message to a session and waits for the reply, which it
+// returns as text: for a short exchange with a model, not for a turn of work.
+func (c *Client) Ask(ctx context.Context, sessionID, agent, model, text string) (string, error) {
+	body := obj{"parts": []obj{{"type": "text", "text": text}}}
+	if agent != "" {
+		body["agent"] = agent
+	}
+	if ref := modelRef(model); ref != nil {
+		body["model"] = ref
+	}
+	var out obj
+	if err := c.Do(ctx, "POST", "/session/"+sessionID+"/message", body, &out); err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	parts, _ := out["parts"].([]any)
+	for _, p := range parts {
+		if o := asObj(p); str(o, "type") == "text" {
+			b.WriteString(str(o, "text"))
+		}
+	}
+	if msg := ParseMessage(out); msg.Error != "" && b.Len() == 0 {
+		return "", errors.New(msg.Error)
+	}
+	return b.String(), nil
+}
+
 // RenameSession sets a session's title.
 func (c *Client) RenameSession(ctx context.Context, id, title string) error {
 	return c.Do(ctx, "PATCH", "/session/"+id, obj{"title": title}, nil)
@@ -264,8 +352,11 @@ func (c *Client) Prompt(ctx context.Context, sessionID, text, model, variant str
 
 // PromptParts is Prompt with the message's parts as OpenCode takes them, such
 // as SkillParts.
-func (c *Client) PromptParts(ctx context.Context, sessionID string, parts []map[string]any, model, variant string) error {
+func (c *Client) PromptParts(ctx context.Context, sessionID string, parts []map[string]any, model, variant string, mode ...string) error {
 	body := obj{"parts": parts}
+	if len(mode) > 0 && mode[0] != "" {
+		body["agent"] = mode[0]
+	}
 	if ref := modelRef(model); ref != nil {
 		body["model"] = ref
 	}
@@ -278,8 +369,11 @@ func (c *Client) PromptParts(ctx context.Context, sessionID string, parts []map[
 // Command runs a slash command as OpenCode does: the message is its template
 // with arguments put in. The call returns when the whole turn is over, so the
 // caller runs it in the background with a long deadline.
-func (c *Client) Command(ctx context.Context, sessionID, name, arguments, model, variant string) error {
+func (c *Client) Command(ctx context.Context, sessionID, name, arguments, model, variant string, mode ...string) error {
 	body := obj{"command": name, "arguments": arguments}
+	if len(mode) > 0 && mode[0] != "" {
+		body["agent"] = mode[0]
+	}
 	if model != "" {
 		body["model"] = model
 	}
@@ -339,6 +433,13 @@ func (c *Client) ReplyPermission(ctx context.Context, sessionID, permissionID, r
 		return c.Do(ctx, "POST", "/permission/"+permissionID+"/reply", obj{"reply": response}, nil)
 	}
 	return err
+}
+
+// RefusePermission refuses a waiting request and tells the agent why. OpenCode
+// (1.19.6) gives the agent the reason and lets the turn go on, where a refusal
+// without one ends it.
+func (c *Client) RefusePermission(ctx context.Context, permissionID, reason string) error {
+	return c.Do(ctx, "POST", "/permission/"+permissionID+"/reply", obj{"reply": "reject", "message": reason}, nil)
 }
 
 // PendingPermissions lists requests still waiting for an answer. Older builds

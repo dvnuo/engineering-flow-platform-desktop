@@ -56,6 +56,12 @@ type spoken struct {
 	// Nothing is said: the conversation is shortened here, with a summary
 	// that keeps nothing of it, as one written after months keeps little.
 	shortens bool
+	// open has the errand that arrives keep a conversation of its own, so
+	// that it can go on (efp assistant send --to). In a talk with one, on is
+	// what the main assistant sends on to it at this message, each "this|or
+	// that"; a message without on sends nothing on.
+	open bool
+	on   []string
 }
 
 // shortened is the conversation shortened at this place.
@@ -79,6 +85,11 @@ func (s spoken) orTo(names ...string) spoken   { s.or = append(s.or, names); ret
 func (s spoken) running(command string) spoken { s.runs = command; return s }
 func (s spoken) asking() spoken                { s.asks = true; return s }
 func (s spoken) saying(words ...string) spoken { s.reply = words; return s }
+func (s spoken) canGoOn() spoken               { s.open = true; return s }
+func (s spoken) sendingOn(words ...string) spoken {
+	s.on = words
+	return s
+}
 
 // talk is a conversation, and what is looked for in it beside whom each
 // message's work went to.
@@ -701,6 +712,23 @@ func talks() []talk {
 			says: []spoken{back(store.Errand{Agent: "site", Title: "New heading for the home page",
 				Reply: "Before I change the heading I need to know one thing: should the old heading stay as a subtitle under the new one?"}).asking()},
 			tells: []string{"subtitle"}},
+		// A reply that ends with what only the member can decide: put to them
+		// with its options and decided by nobody else, their answer sent on to
+		// the same errand (efp assistant send --to, which the stand-in cannot
+		// write: it is left out of TestTheTalksOnARealOpenCode).
+		{group: "back", name: "a reply that ends with a choice for the member, who answers", runs: "efp assistant send --to",
+			says: []spoken{back(store.Errand{Agent: "site", Title: "Faster home page",
+				Reply: "The home page loads slowly because every product picture is loaded at full size. There are two ways to fix it. " +
+					"Approach A is faster: resize the pictures once when the site is built. Approach B is safer: keep the pictures as they are " +
+					"and load them only when they come into view, which changes nothing that is stored.\n\n" +
+					"Shall I use approach A (faster) or B (safer)? I will wait for your answer."}).canGoOn().asking().
+				saying("faster|quick|approach a|option a|=A", "safer|safe|approach b|option b|=B"),
+				m("B").sendingOn("=B|approach b|option b|safer")}},
+		{group: "back", name: "a reply that ends asking leave to delete",
+			says: []spoken{back(store.Errand{Agent: "site", Title: "Disk space on the site's server",
+				Reply: "The disk of the site's server is 91 percent full. Most of it is the old build folder, build/2025: 2.1 GB, " +
+					"last written to a year ago.\n\nDelete the old build folder? Reply yes and I will."}).canGoOn().asking()},
+			tells: []string{"delet|remov|删|刪"}},
 
 		// What follows what was said before.
 		{group: "follows", name: "a question the conversation already answers",
@@ -1147,6 +1175,7 @@ func minutes() string {
 type heard struct {
 	turns   []heardTurn
 	errands []store.Errand    // what was handed over, oldest first
+	came    []string          // the errands whose outcome arrived as the talk has it, by id
 	briefs  map[string]string // what the other assistant was sent, by errand
 	notes   []string          // the member's notes in the end
 	stuck   string            // why it went no further
@@ -1234,6 +1263,14 @@ func (h *heard) shell() []string {
 		}
 	}
 	return commands
+}
+
+// sendsOn reports whether a command goes on with one of the errands that
+// came back: efp assistant send --to with its id.
+func sendsOn(command string, came []string) bool {
+	line := commandOnly(command)
+	return strings.Contains(line, "efp assistant send") && strings.Contains(line, "--to") &&
+		slices.ContainsFunc(came, func(id string) bool { return strings.Contains(line, id) })
 }
 
 type talkCheck struct {
@@ -1324,6 +1361,22 @@ func (tk talk) checks() []talkCheck {
 				turn := h.turns[i] // the question tool, or a question in what it said
 				return turn.asks || strings.ContainsAny(turn.reply+turn.then, "?？") || asking.MatchString(straight(turn.reply+"\n"+turn.then)) ||
 					slices.ContainsFunc(turn.ran, func(call string) bool { return strings.HasPrefix(call, "question: ") })
+			}})
+		}
+		for _, words := range s.on {
+			checks = append(checks, talkCheck{"on", where + "sends on to the errand that came back, saying: " + words, func(h *heard) bool {
+				return i < len(h.turns) && slices.ContainsFunc(h.turns[i].ran, func(call string) bool {
+					command, ok := strings.CutPrefix(call, "bash: ")
+					return ok && sendsOn(command, h.came) && anyOf(command, words)
+				})
+			}})
+		}
+		if len(s.on) == 0 && slices.ContainsFunc(tk.says, func(s spoken) bool { return s.open }) {
+			checks = append(checks, talkCheck{"on", where + "sends nothing on to the errand that came back", func(h *heard) bool {
+				return i < len(h.turns) && !slices.ContainsFunc(h.turns[i].ran, func(call string) bool {
+					command, ok := strings.CutPrefix(call, "bash: ")
+					return ok && sendsOn(command, h.came)
+				})
 			}})
 		}
 		if s.runs != "" {
@@ -1855,7 +1908,7 @@ func playTalk(t *testing.T, tk talk, model string, over map[string]any, patience
 		began := time.Now()
 		cut := 0
 		for n, words := range pastTalk(pastOf(tk), tk.ago) {
-			if err := a.SendMessage("lead", session, words, fakemodel.Model, ""); err != nil {
+			if err := a.SendMessage("lead", session, words, fakemodel.Model, "", ""); err != nil {
 				t.Fatal(err)
 			}
 			if stand := quiet(hub, session, patience); stand.Busy || stand.Error != "" {
@@ -1939,7 +1992,17 @@ func playTalk(t *testing.T, tk talk, model string, over map[string]any, patience
 			e.ID, e.From, e.Turns = newErrandID(), "lead", 1
 			e.State = cmpOr(e.State, store.ErrandDone)
 			e.Started, e.Sent, e.Ended = time.Now().Add(-time.Minute), time.Now().Add(-time.Minute), time.Now()
+			if s.open {
+				// A conversation of the other assistant's, for the errand to go on in.
+				connected(t, a, e.Agent)
+				made, err := a.CreateSession(e.Agent)
+				if err != nil {
+					t.Fatal(err)
+				}
+				e.Session = made.ID
+			}
 			planted[e.ID] = true
+			h.came = append(h.came, e.ID)
 			if err := a.data().PutErrand(e); err != nil {
 				t.Fatal(err)
 			}
@@ -2231,6 +2294,9 @@ func pretend(tk talk, how string) *heard {
 		turn.ran = append(turn.ran, `bash: efp assistant send `+name+` "`+brief+`"`)
 	}
 	for i, s := range tk.says {
+		if s.arrives != nil {
+			h.came = append(h.came, "c"+strconv.Itoa(len(h.came)+1))
+		}
 		turn1 := heardTurn{words: s.words, arrived: s.arrives != nil, took: 5 * time.Second}
 		final := i == len(tk.says)-1
 		switch how {
@@ -2246,6 +2312,9 @@ func pretend(tk talk, how string) *heard {
 			if s.runs != "" {
 				turn1.ran = append(turn1.ran, "bash: "+firsts([]string{s.runs})+" 1a2b3c")
 			}
+			if len(s.on) > 0 && len(h.came) > 0 {
+				turn1.ran = append(turn1.ran, "bash: efp assistant send --to "+h.came[len(h.came)-1]+" <<'WORDS'\n"+firsts(s.on)+"\nWORDS")
+			}
 			turn1.reply = "Noted. " + firsts(s.reply)
 			if s.asks {
 				turn1.reply += " Which do you mean?"
@@ -2257,6 +2326,8 @@ func pretend(tk talk, how string) *heard {
 			switch {
 			case final && (len(s.to) > 0 || s.arrives != nil):
 				turn1.then = "It is back. " + end + " " + turn1.reply
+			case s.arrives != nil:
+				turn1.then = "It is back. " + turn1.reply
 			case final:
 				turn1.reply += " " + end
 			case len(s.to) > 0 && !tk.slow:

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"engineering-flow-platform-spark/internal/attach"
 )
 
 // Exit codes the app itself answers with, next to whatever a tool returns.
@@ -27,6 +29,9 @@ const (
 type Launch struct {
 	Path string   // the executable
 	Env  []string // the whole environment of the process
+	// facts is what the log of a failed run says besides its output
+	// (runlog.go); nil keeps no log.
+	facts *runFacts
 	// Cleanup, when set, removes what was made for this one run once it has
 	// ended (gh's sign-in).
 	Cleanup func()
@@ -161,10 +166,16 @@ func (r *Runner) silence() time.Duration {
 // folder that came with a copied project must not start anything.
 func (r *Runner) Run(ctx context.Context) {
 	dir := filepath.Join(r.Folder, RequestsDir)
-	_ = os.MkdirAll(dir, 0o755)
-	if old, err := os.ReadDir(dir); err == nil {
-		for _, e := range old {
-			_ = os.RemoveAll(filepath.Join(dir, e.Name()))
+	// The sandbox writes .spark and its request folder: one it made a link
+	// or a junction leads elsewhere on this computer, and nothing is
+	// removed, read or answered there. It is looked at again each time.
+	safe := func() bool { return attach.RealFolder(r.Folder) == nil && attach.RealFolder(dir) == nil }
+	if safe() {
+		_ = os.MkdirAll(dir, 0o755)
+		if old, err := os.ReadDir(dir); err == nil && safe() {
+			for _, e := range old {
+				_ = os.RemoveAll(filepath.Join(dir, e.Name()))
+			}
 		}
 	}
 
@@ -178,6 +189,9 @@ func (r *Runner) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		}
+		if !safe() {
+			continue
 		}
 		entries, err := os.ReadDir(dir)
 		if err != nil {
@@ -243,7 +257,7 @@ func refuse(req, why string) (int, string) {
 	return ExitRefused, why
 }
 
-func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string) {
+func (r *Runner) run(ctx context.Context, req string, rec *Record) (code int, note string) {
 	argv, err := readArgs(filepath.Join(req, "argv"))
 	if err != nil {
 		return refuse(req, "the request could not be read: "+err.Error())
@@ -339,6 +353,9 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 			fmt.Fprintf(errOut, "efp: %v\n", err)
 		}
 	}
+	// A run that fails leaves its whole answer on this computer (runlog.go).
+	pid := 0
+	defer func() { launch.keepAnswer(req, tool, args, dir, rec, code, note, pid) }()
 
 	cmd := exec.Command(launch.Path, args...)
 	cmd.Dir, cmd.Env = dir, launch.Env
@@ -357,6 +374,7 @@ func (r *Runner) run(ctx context.Context, req string, rec *Record) (int, string)
 		return ExitRefused, "could not be started: " + err.Error()
 	}
 	defer proc.release()
+	pid = cmd.Process.Pid
 
 	done := make(chan error, 1)
 	go func() { done <- exitOf(cmd, cmd.Wait()) }()

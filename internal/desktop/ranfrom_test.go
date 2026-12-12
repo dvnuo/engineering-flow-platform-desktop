@@ -44,7 +44,7 @@ func TestAQuestionLeftInAnotherConversationDoesNotStopTheMembersAsk(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SendMessage("lead", old.ID, "Before you start, ask me which environment.", "", ""); err != nil {
+	if err := a.SendMessage("lead", old.ID, "Before you start, ask me which environment.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	asks(t, h, old.ID)
@@ -58,7 +58,7 @@ func TestAQuestionLeftInAnotherConversationDoesNotStopTheMembersAsk(t *testing.T
 	}
 	ask := func(a *App, h *chat.Hub, address, when string) {
 		t.Helper()
-		if err := a.SendMessage("lead", one.ID, "My Jira moved: change my Jira connector to "+address+".", "", ""); err != nil {
+		if err := a.SendMessage("lead", one.ID, "My Jira moved: change my Jira connector to "+address+".", "", "", ""); err != nil {
 			t.Fatal(err)
 		}
 		stand := still(t, h, one.ID)

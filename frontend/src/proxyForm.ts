@@ -4,11 +4,11 @@
 import type { ProxyInput, ProxyView } from './api';
 import type { Key } from './i18n';
 
-/** A proxy's address as Spark keeps it (http://host:port), for comparing two. */
+/** A proxy's host and port, for comparing two: http:// and https:// of the same proxy are one. */
 export function proxyAddressKey(typed: string): string {
-  let address = typed.trim().toLowerCase();
-  if (!address.includes('://')) address = `http://${address}`;
-  return address.replace(/\/+$/, '');
+  const address = typed.trim().toLowerCase();
+  const at = address.indexOf('://');
+  return (at >= 0 ? address.slice(at + 3) : address).replace(/\/+$/, '');
 }
 
 /**

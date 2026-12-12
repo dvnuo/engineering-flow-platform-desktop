@@ -82,8 +82,8 @@ func (a *App) memoryBuiltin(agent string) hosttools.Builtin {
 }
 
 func (a *App) memoryCommand(agent string, args []string, stdin io.Reader) (string, error) {
-	if !a.isMain(agent) {
-		return "", errors.New("only the member's main assistant keeps their notes")
+	if err := a.mainOnly(agent, "only the member's main assistant keeps their notes"); err != nil {
+		return "", err
 	}
 	sub, rest := "list", args
 	if len(args) > 0 {

@@ -304,6 +304,7 @@ func (a *App) heard(event string, payload any) {
 		// connected (titles.go).
 		if event == chat.EvAgent && p.State == chat.StateReady {
 			a.retitleOnConnect(p.Name)
+			a.startedAgain(p.Name)
 		}
 	}
 }

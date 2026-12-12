@@ -93,8 +93,8 @@ type recalled struct {
 }
 
 func (a *App) recallCommand(agent string, args []string) (string, error) {
-	if !a.isMain(agent) {
-		return "", errors.New("only the member's main assistant has one conversation to look back in")
+	if err := a.mainOnly(agent, "only the member's main assistant has one conversation to look back in"); err != nil {
+		return "", err
 	}
 	info, _ := a.data().Agent(agent)
 	if info.MainSession == "" {

@@ -768,6 +768,7 @@ func (m *Manager) Lookup(tool string) (Launch, error) {
 				return Launch{}, fmt.Errorf("%s is not on this PC yet. The member can switch the %s connector off and on in Spark to fetch it", tool, c.Title)
 			}
 			launch := Launch{Path: m.paths[tool], Env: m.environmentLocked(c, t)}
+			m.factsLocked(c, t, &launch) // for the log of a run that fails (runlog.go)
 			switch tool {
 			case ghTool:
 				if err := m.ghLocked(c, &launch); err != nil {
@@ -784,6 +785,7 @@ func (m *Manager) Lookup(tool string) (Launch, error) {
 			case awsAuthTool:
 				launch.SignIns = m.signInsLocked(c)
 			}
+			launch.withToolLogs()
 			if m.Stand != "" {
 				launch.Path = m.Stand
 				if m.StandEnv != nil {
@@ -866,12 +868,14 @@ func (m *Manager) environmentLocked(c Connector, t Tool) []string {
 }
 
 // Log appends one line to the record of what was run. The proxy's password
-// is taken out of it first: the one the run was handed, and the one set now.
+// is taken out of it first: the one the run was handed, and the one set now;
+// so is every credential of the member's connectors (runlog.go).
 func (m *Manager) Log(rec Record) {
 	m.mu.Lock()
 	now := m.proxy.hidden()
+	credentials := m.credentialFormsLocked()
 	m.mu.Unlock()
-	clean := func(text string) string { return hide(hide(text, rec.hide), now) }
+	clean := func(text string) string { return hideForms(hide(hide(text, rec.hide), now), credentials) }
 	rec.Note = clean(rec.Note)
 	if len(rec.Args) > 0 {
 		args := make([]string, len(rec.Args))
