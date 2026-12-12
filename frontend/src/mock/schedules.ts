@@ -11,6 +11,7 @@
 import type {
   AppCard, PresenceView, ScheduleApp, ScheduleInput, ScheduleList, ScheduleRule, ScheduleRun, ScheduledAppView, ScheduleView, WakeView,
 } from '../api';
+import { activeRun } from '../scheduleNotes';
 import { emit, id, query, sleep } from './core';
 
 /** What a run needs of the rest of the stand-in. */
@@ -172,8 +173,6 @@ export function scheduledCall(session: string, method: string, params: Record<st
   else return undefined;
   return {};
 }
-
-const going = (s: ScheduleView) => s.runs[0]?.outcome === 'running' || s.runs[0]?.outcome === 'waiting';
 
 const blank = { model: '', effort: '', files: [], app: '', task: '', wake: false, session: '', origin: '', chat: false, proposed: false, replaces: '' };
 
@@ -356,7 +355,7 @@ export function demoSchedules(host: ScheduleHost) {
 
   function start(s: ScheduleView) {
     if (s.proposed) throw 'the assistant proposed it and you have not confirmed it yet: confirm it first';
-    if (going(s)) throw 'its run before is still going';
+    if (activeRun(s)) throw 'its run before is still going';
     if (s.rule.kind === 'watch') s.on = true;
     const run: ScheduleRun = { id: id('run'), started: iso(Date.now()), outcome: 'running' };
     s.runs = [run, ...s.runs].slice(0, 20);
@@ -421,7 +420,7 @@ export function demoSchedules(host: ScheduleHost) {
           delete s.endedWhy;
         }
         if (moved && s.on && s.rule.kind !== 'watch' && !nextOf(s.rule, Date.now())) throw 'that time has passed';
-        startWatch = s.rule.kind === 'watch' && s.on && !going(old);
+        startWatch = s.rule.kind === 'watch' && s.on && !activeRun(old);
         schedules = schedules.map((x) => (x.id === s.id ? s : x)).filter((x) => !(old.proposed && x.id === old.replaces));
       }
       if (startWatch) start(s);

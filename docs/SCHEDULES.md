@@ -206,11 +206,13 @@ chat but *Until done* and *When the assistant asks*.
 
 ## Runs, notices and the background
 
-A run due while the schedule's run before still goes on is skipped. **Run
-now** starts one at once, whatever the condition, to try a schedule out. The
-last 20 runs are kept with each schedule (`schedules.json` beside the agent
-list; the demo mode keeps its own), with how each ended and why, and open
-their conversations.
+While a run is working or waiting for the member, Spark skips later due
+times of that schedule and disables **Run now**. Once the run ends, **Run
+now** starts a new run at once, whatever the condition. The history keeps
+up to 20 runs per schedule, dropping the oldest finished run first. It shows
+how each run ended and why, and lets the member open its conversation.
+Spark saves the history in `schedules.json` beside the list of agents.
+Demo mode keeps its own copy.
 
 The member hears through the system's notifications (a toast on Windows; a
 Mac asks once for permission) and the taskbar's flash, and a click on one

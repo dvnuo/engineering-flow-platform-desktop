@@ -335,8 +335,13 @@ func (a *App) awayTitle(agent, session string) (string, bool) {
 	}
 	st := a.data()
 	for _, s := range st.Schedules() {
-		if s.Agent == agent && s.Busy() && s.Runs[0].Session == session && !a.turnPassed(agent, session, s.Runs[0].ID) {
-			return "", false
+		if s.Agent != agent {
+			continue
+		}
+		for _, run := range s.Runs {
+			if !run.Over() && run.Session == session && !a.turnPassed(agent, session, run.ID) {
+				return "", false
+			}
 		}
 	}
 	a.away.mu.Lock()

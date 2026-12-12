@@ -40,8 +40,10 @@ func wakeAt(list []ScheduleView, now time.Time) time.Time {
 			continue
 		}
 		due := v.Next
-		if s.Rule.Kind == schedule.Watch && s.Busy() {
-			due = s.Runs[0].NextCheck
+		if s.Rule.Kind == schedule.Watch {
+			if run, ok := s.ActiveRun(); ok {
+				due = run.NextCheck
+			}
 		}
 		if due.IsZero() || !due.After(now) {
 			continue

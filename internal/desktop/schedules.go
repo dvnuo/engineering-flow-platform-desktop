@@ -245,7 +245,7 @@ func (a *App) RemoveSchedule(id string) error {
 
 // RunScheduleNow starts a run at once, whatever the condition says: to try
 // a schedule out, or to start a watch (which switches it on). It refuses
-// while the schedule's last run goes on.
+// while a run of that schedule goes on.
 func (a *App) RunScheduleNow(id string) error {
 	st := a.data()
 	a.closeLeftRuns(st)
@@ -338,7 +338,7 @@ func (a *App) isLive(run string) bool {
 func (a *App) closeLeftRuns(st *store.Store) {
 	now := time.Now()
 	for _, s := range st.Schedules() {
-		if !s.Busy() || a.isLive(s.Runs[0].ID) {
+		if !slices.ContainsFunc(s.Runs, func(r schedule.Run) bool { return !r.Over() && !a.isLive(r.ID) }) {
 			continue
 		}
 		_, _, _ = st.UpdateSchedule(s.ID, func(s *schedule.Schedule) bool {
