@@ -105,7 +105,7 @@ func TestARefusingRunLeavesTheMembersRequestInItsErrandToThem(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if err := a.SendMessage("hand", e.Session, "And keep it short.", "", ""); err != nil {
+	if err := a.SendMessage("hand", e.Session, "And keep it short.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if stand := hand.Standing(e.Session); !stand.Shared {

@@ -29,7 +29,7 @@ func speakAfter(t *testing.T, a *App, h *chat.Hub, agent, session, text string) 
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
-	if err := a.SendMessage(agent, session, text, "", ""); err != nil {
+	if err := a.SendMessage(agent, session, text, "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -345,7 +345,7 @@ func TestARequestInTheTurnAfterARunsIsToldInTheTray(t *testing.T) {
 	if x := wait(a.words().runDone); x.told {
 		t.Errorf("the end of the run's own turn was told of as the conversation's")
 	}
-	if err := a.SendMessage("demo", s.ID, "Commit and push this.", "", ""); err != nil {
+	if err := a.SendMessage("demo", s.ID, "Commit and push this.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if x := wait(a.words().runWaiting); !x.told {
