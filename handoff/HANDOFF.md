@@ -1,184 +1,133 @@
-# 主助理（PR #80）交接说明：从云端会话转到本地
+# 主助理审查修复：因额度中断的部分，交接说明
 
-写于 2026-12-10。云端会话停在这里；本地会话从这份说明接着做。
+写于 2026-12-12，接 [2026-12-10 的说明](HANDOFF-2026-12-10.md)。那份说明的 §2 待办，大部分已经做完并合并；本说明只写**还没做完的**，以及接手时要知道的事。
 
-> **更新（2026-12-10 12:45 UTC）：PR #80 已经 squash 合进 master（01149c1）。** 合并前分支上还有一个 f2567e6，master 也合进了 #90（图片测试的偶发失败已修）。所以下面凡是说"合进 PR #80 分支"的地方，都改为：
->
-> - 从最新的 master 新建一条 `claude/…` 分支（例如 `claude/main-assistant-review-fixes`），之后开一个新的草稿 PR。
-> - **不要 merge `claude/review-fix-*`**：它们带着 PR #80 压缩前的历史（基于 e40c961），merge 会把整个旧历史再放一遍。改为每组 `git cherry-pick e40c961..origin/claude/review-fix-<组>`，冲突按组解决。`claude/preset-spark-kit` 同理，`git cherry-pick 61de47c..origin/claude/preset-spark-kit`。
-> - connectors 一组已经由本地会话做完，并随 #80 进了 master（aea28a5），不用再取。
-> - 在 master 01149c1 上模拟（`git merge-tree --merge-base=<基点> origin/master <分支>`）的结果：
->   - 能干净放上去：errand-files、errand-life、schedules、whose-turn、preset-spark-kit。
->   - 会冲突：frontend（`frontend/src/store/index.ts`、`internal/desktop/connectors_chat.go`，后者就是与 connectors 重复的"一次只保存一个"，以 master 上的为准）；memory-recall（`internal/desktop/memory.go`、`internal/opencode/types.go`）；talks（`internal/desktop/mainassistant_talks_test.go`）。
-> - 版本号按 master 当时的下一个版本走（master 现在是 0.57.0）。
-> - "重写 PR #80 的正文"改为：新 PR 的正文写清这一轮的修复；PR #80 已合并，它的正文是否还要补，问用户。
+2026-12-11 每周额度用到约 90%（Fable 100%，2026-12-17 约 03:00 UTC 重置），用户让我"按额度收尾、不必要的先不做"，于是下面三组审查修复停在半路。
 
-## 0. 先取下来（在本地仓库里）
+## 0. 先取下来
 
-所有分支都已推到 GitHub：
+都在 Spark（engineering-flow-platform-spark，私有仓库）：
 
-- Spark（engineering-flow-platform-spark）：`claude/beautiful-feynman-xk23l9`（PR #80，@ 24436fb）、8 条 `claude/review-fix-*`、`claude/preset-spark-kit`；本说明和结果文件在 `claude/handoff-notes` 的 `handoff/` 下。
-- agents（engineering-flow-platform-agents）：`claude/preset-on-demand`。
+| 分支 | 本地 worktree | 状态 |
+|---|---|---|
+| `claude/review-fix-schedules` | `C:\CCWork\efp-2\.wt\fix-schedules` | 草稿 PR #102，@ 70aa561 |
+| `claude/review-fix-memory-recall` | `C:\CCWork\efp-2\.wt\fix-memory-recall` | 草稿 PR #103，@ 9e0aade |
+| `claude/review-fix-talks` | `C:\CCWork\efp-2\.wt\fix-talks` | 没有 PR，@ 490c78b（2026-12-12 才把本地的 17 个提交推上去） |
+| `claude/handoff-notes` | `C:\CCWork\efp-2\spark-handoff-notes` | 本说明、旧说明、`results/`、`browser/`、`workflows/` |
 
 ```bash
-# Spark
 git fetch origin
-git checkout claude/beautiful-feynman-xk23l9 && git pull
-git branch -a --list '*claude/review-fix-*' '*claude/preset-spark-kit' '*claude/handoff-notes'
-git worktree add ../spark-handoff-notes origin/claude/handoff-notes   # 读 handoff/HANDOFF.md 和 results/
-
-# agents
-git fetch origin && git checkout claude/preset-on-demand
+git worktree list | grep fix-        # 三个 worktree 都在，工作区干净
+git -C ../fix-talks log --oneline -1 # 应为 490c78b
 ```
 
-`claude/review-fix-memory-recall` 推送前改写过一个提交：GitHub 的密钥扫描把 `secrets_test.go` 里三条编造的测试字符串（Stripe、Slack token、Slack webhook 的样子）当成了密钥，这三条改成了运行时拼接。所以那条分支上 16432f9 → adb6e5f、dedb002 → 9b58540，`results/` 里提到的还是旧编号。测试字符串以后也要这样写，否则推不上去。
+每组修了哪些审查发现，见 `workflows/review-fixes-wf_a4421a60-93b.js` 的 `ids`；原始发现在 `results/review--*.json`（60 条，8 个方面），第一轮修复和推翻的结果在 `results/fixes-*`。
 
-交接包里的两个 bundle 内容与 GitHub 上的相同（memory-recall 除外，它是改写前的），只作备份。
+## 1. 已经做完的（不用再做）
 
-## 1. 现在的状态
+- PR #80 主助理（0.57.0）2026-12-10 合并；connectors 组在合并前并进了 #80（aea28a5）。
+- frontend 组 → #95（0.58.2）；whose-turn 组 → #96（0.58.1）；errand-life 组 → #97（0.58.3）；errand-files 组 → #100（0.60.1）。这几条分支是 squash 合并的，所以 `git merge-base --is-ancestor` 会说"不在 master"，不用管。
+- 预设的 Spark 一侧（kit 指南当作 skill）→ #93（0.59.0）。
+- 显示名 #94（0.58.0）；用户 2026-12-11 回答的问题 → #104（0.62.0），见 §4 末尾。
+- 旧说明 §2 第 7、8 条（重写 #80 正文、中文总结）已做。
 
-### PR #80（已推送，`claude/beautiful-feynman-xk23l9` @ 24436fb，0.57.0，可合并）
+## 2. 待办（按顺序）
 
-- 已合并 master 到 0.56.0（#87 Copilot 图片、#88 折叠会话列表、#89 新助理放在工作区文件夹），本分支版本 0.57.0。
-- 页面：同字消息的匹配、发送失败后"待定到本轮结束"（b04d9e0）、两条斜杠命令回声倒序（24436fb，**还没有用浏览器验证**）。
-- Go 套件在合并后通过：desktop 375 s、chat、lorica、version；vet（含 Windows）通过；tsc、vite build 通过。
-- 已知的、与本 PR 无关的失败：`internal/hosttools` 3 个、`internal/selfupdate` 1 个、`internal/browser` 1 个（云容器自身的）；master 的 `TestGitHubCopilotIsNeverSentAPicture` 在机器忙时偶发失败（在 master 上 20 次失败 2 次）；`gofmt -l` 列出的 3 个文件与 master 相同。
+### 2.1 #102 定时任务组（最接近完成）
 
-### 8 组审查修复（都基于 e40c961，**都没合进 PR #80**）
+修复、推翻、返修都做完了；sol、luna 和 stand-in 都过了 `TestAWatchReadsItsCheckOnARealOpenCode`；合并 0.58.3 之后（738bd71）全套 Go 测试通过，最后一次合并 master（70aa561，0.59.0 和 0.60.0）之后没有再跑全套。PR 正文写得很全（每个修复去掉后失败的输出、推翻的 4 条及处理、8 个给用户的问题）。
 
-流程是"修复 → 另一个代理试着推翻 → 返修"。停下时：
+还要做：
+1. 合并 origin/master。冲突只有 `internal/chat/hub.go` 和 `docs/NOT-VERIFIED.md`（`git merge-tree` 看过）。hub.go 冲突来自 #108（权限档位，0.66.0）：本组在 `begin()` 里记下"上一轮怎么结束的"（`Standing.Before`），#108 在 session 结构里加了 `model`、`blocks` 字段并改了 `putPermission`，两边都要保留。
+2. 合并后重跑 `go test ./internal/chat ./internal/desktop -count=1`，把结果填进正文的 `POSTMERGE_PLACEHOLDER`。
+3. `/code-review high`，修，ReportFindings；版本号加一（master 现在 0.66.0）；squash 合并，主题和正文用文件。
 
-| 分支 | 修复 | 推翻 | 返修 | 备注 |
-|---|---|---|---|---|
-| `claude/review-fix-connectors` | ✅ 10 提交 | ✅ 找出 7 处 | 部分：cff90a7、3395a8b、d0c45b5 + **WIP 58565e3** | 推翻结果见 `results/fixes-b--refute-connectors.json`；还缺："Left empty…" 一句在有两个凭证时不对、卡片名拒绝的措辞、show 头部没遮密码、部分保存后丢了卡片名（WIP 里有测试） |
-| `claude/review-fix-talks` | ✅ 8 提交 | ✅ | ❌ | 推翻结果见 `results/fixes-b--refute-talks.json` |
-| `claude/review-fix-memory-recall` | ✅ 7 提交 | ❌（停时在跑） | ❌ | |
-| `claude/review-fix-frontend` | ✅ 10 提交 | ❌ | ❌ | 与 connectors 都做了"一次只保存一个提议"（30100669 vs d0c45b5），合并时二选一 |
-| `claude/review-fix-errand-files` | ✅ 4 提交 | ❌ | ❌ | |
-| `claude/review-fix-whose-turn` | ✅ 4 提交 | ❌ | ❌ | 改了给模型看的拒绝文字，要用真实模型重跑 |
-| `claude/review-fix-errand-life` | ✅ 11 提交 | ❌ | ❌ | 差事禁用 subagent、更多删除命令要先问 |
-| `claude/review-fix-schedules` | 部分：3 提交 + **WIP 6c2150d** | ❌ | ❌ | 修复本身没做完 |
+### 2.2 #103 记忆 / recall 组
 
-每组的详细结果在 `handoff/results/fixes-*--fix-<组>.json`，字段：`findings`（每项 fixed/refuted、测试、去掉修复时失败的输出）、`readme`（代理没有直接改 README，而是给出要替换的文字）、`modelFacing`（给模型看的文字改了什么）、`rerun`（要用真实模型重跑的用例）、`ownerQuestions`、`notVerified`。原始审查的发现在 `results/review--*.json`，各组的任务说明在 `workflows/review-fixes-wf_a4421a60-93b.js`。
+修复、推翻（7 条，全部返修）都做完了。真实模型：sol 19/19，luna 17/19。
 
-WIP 提交（标题以 "WIP, unfinished and not tested" 开头）是代理被停下时手上的改动，原样保存，先审再用。部分提交的署名行写的是 Fable 5.2，实际由 Opus 5.5 完成；合并时可以顺手改正。
+还要做：
+1. **先查这个**：luna 的一个对话里，成员用中文说"记住我的分支名都以 jx/ 开头"，模型执行了 `efp memory add`，Spark 却以"不是成员的轮次"拒绝了。拒绝来自 Spark 自己的轮次规则（`memberAsked`：busy、轮次在成员名下、`ranInMain` 在主对话的 shell 里找到这条命令，见 `internal/desktop/mainassistant.go`）。重放一次就过了，原因没找到。可能跟 #96 的 `blind` 标记或 `ranInMain` 的 2 秒查找有关。查清楚再合。
+2. 合并 origin/master，冲突只有 `internal/chat/hub.go`（同样来自 #108）。
+3. 跑 chat 和 desktop 全套测试，填正文的 `SUITE_RESULTS`。
+4. 代码审查、版本号、合并，同 2.1。
 
-### 预设拆分（task #20）
+### 2.3 talks 组（对话测试的检查本身）
 
-- agents 仓库 `claude/preset-on-demand`（基于 master 47ea3dd）：be3fe5a 搬移、b4c030e 常驻小部分 + 按需指南、2d29864 改正四处过时说法、35c33ce、cfbfb58（按核查结果补常驻规则的漏洞）、**WIP a57d721**（check_branch.py）。
-- 核查结果（`results/preset--verify-*.json`）：搬移逐字节一致；常驻部分 72,482 → 17,896 字节；Portal 复制和运行时加载正常。`verify-harm` 指出常驻文字比原来放宽：
-  - 成员要求时可以重跑部署任务；
-  - "不读 Kubernetes Secret"只在排查时成立；
-  - 没有排除 `kubectl exec/port-forward/cp`；
-  - "拒绝即最终"与运行时的回退冲突。
+修的是审查的 test-soundness 方面：发现 45–52、54、59，都在 `internal/desktop/mainassistant_talks_test.go` 和新文件 `mainassistant_talks_checks_test.go`，改了约 2,250 行。**不改任何给模型看的文字**，只让检查更严、更准。
 
-  cfbfb58 是针对这些的修复，**需要逐条核对是否都改到了**，且总量仍在 18,000 字节以内。`verify-moves` 还指出 check_branch.py 有几种方式会被绕过、清单里少 8 句 "before you"。
-- Spark 侧 `claude/preset-spark-kit`（基于 61de47c，2 提交 + **WIP 5351408**）：kit 把 `instructions/skills/<name>/SKILL.md` 当作 skill。已知问题：
-  - 叠到当前 PR 分支后，`TestAGuideIsASkillOfTheServer` 因为写死的标记值失败；
-  - DESKTOP.md 新加的几句在某些情况下不成立；
-  - README 的 kit 一节没有提到指南和 `hosted_only`；
-  - 真实 OpenCode 测试里模型还会看到容器自己的 skill（要设 `OPENCODE_DISABLE_EXTERNAL_SKILLS`）。
+已经做了：
+- 8 个修复提交（到 f05e339）；
+- 推翻：找出 9 处（`results/fixes-b--refute-talks.json`）；
+- 17 个返修提交（到 490c78b），标题与 9 处一一对应：轮次长度在差事结果并入时被截断、结尾的"还需要什么"被当成提问、"没有这个项目"放过编造的回答、`begins` 把扣着不做的简报当成命令、`holdsAll` 去掉了成员要的那项改动、没跑完的对话照样计数、`203.0.113.9` 检查漏掉 heredoc 和管道、密码行的"tells"、收窄后的"tells"词误判。
 
-  见 `results/preset--verify-spark-kit.json`、`results/preset--build-spark-kit.json`（`readme_text_for_spark`）。
+还要做：
+1. 第二轮推翻：另一个代理逐条确认这 9 处都返修到了（写会失败的测试）。
+2. 合并 origin/master：这条分支基于 e40c961，落后 master 52 个提交。冲突只在 `mainassistant_talks_test.go`：master 之后又加了不少对话，现在表里是 136 个。README 的对话部分已搬到 `docs/TESTS.md`（#99），本组 `results/fixes-b--fix-talks.json` 里 `readme` 给的文字要放进 docs，数目（发现 59）要重新数。
+3. `TestEveryTalkCanBePassedAndFailed` 必须继续通过（每个对话都能被好助理通过、被坏助理不通过）。
+4. 用真实模型重跑检查改过的 36 行（`fixes-b--fix-talks.json` 的 `rerun`：care、ahead、long、outward、nowhere、back、follows、connector、keeps、one 各组），sol 和 luna 各一遍。没过的逐字读，分清是模型的问题还是检查的问题。
+5. 开草稿 PR，代码审查，合并。
 
-## 2. 待办清单（按顺序）
+这组有 4 个给用户的问题，见 §3。
 
-1. **导入**（第 0 节）；确认 PR #80 分支在 24436fb，跑一遍 `go build ./... && go vet ./internal/...`、`cd frontend && npx tsc --noEmit && npx vite build`。
-2. **补完审查修复的流程**，每组在自己的 worktree 里做：
-   - schedules：做完修复（从 WIP 6c2150d 继续）。
-   - connectors：做完返修（从 WIP 58565e3 继续，对照 refute 的 7 条）。
-   - talks：按 refute 结果返修。
-   - memory-recall、frontend、errand-files、whose-turn、errand-life、schedules：各让一个独立的代理试着推翻修复（写会失败的测试），确认的问题再返修。
-   - 每个修复都要有"去掉修复就失败"的测试。
-3. **合进 PR #80 分支**，一组一组 merge，预计冲突：
-   - `internal/desktop/mainassistant_talks_test.go` 与 README：PR 分支在 e40c961 之后加了 36e751d 和合并。
-   - `frontend/src/store/chats.ts`、`Chat.tsx`、`Sidebar.tsx`：PR 分支有 f2ae5cf、b04d9e0、24436fb，以及 master 的折叠列表。
-   - connectors 与 frontend 的"一次只保存一个"二选一。
-   - 各组的 `readme` 文字手工放进 README（行号以 e40c961 为准）。
-   - 每合一组跑 `go test ./internal/desktop ./internal/chat ./internal/store -count=1`，最后跑全部，加 vet（含 `GOOS=windows GOARCH=amd64 go vet -tags desktop,production . ./internal/desktop`）、tsc、vite build。
-4. **浏览器复查页面**，用 `handoff/browser/` 的脚本（Playwright + 页面自己的 stand-in）：
-   - 用 `npx vite --port 5191 --strictPort` 起页面；`BASE=http://localhost:5191/ node main8.js X1c`。脚本里的路径是云端的，要改。
-   - 先验证 24436fb 的 X1c，再全跑 main7、main8、perm1、queue2、main1、main6，以及合并后的 frontend 修复（`tools/smoke/main-cards.js`）。
-   - 已确认是 master 原有、不属于本 PR 的：X4 系列空气泡、X7、S7b、B1 时序、H2 的 ResizeObserver 提示、main1 拖选与流式滚动的竞争。
-5. **用真实模型重跑**（ChatGPT 登录的 OpenCode）。各组 `rerun` 列出的用例：
-   - whose-turn：keeps、connector、meanwhile 组；
-   - connectors：connector 组；
-   - errand-life：交差事时同时给参数和标准输入、差事里没有 task 工具、差事被中途切断；
-   - memory-recall：长对话里的 efp recall、像凭证的笔记；
-   - talks 列出的 care/ahead/long/outward/nowhere 各行。
+### 2.4 测试工具的两处泄漏
 
-   两个模型 `openai/gpt-6.1-sol`、`openai/gpt-6-luna` 各跑一遍；没过的逐字读，分清是模型的问题还是检查的问题。
-6. **预设**：
-   - agents 分支：核对 cfbfb58 是否覆盖 verify-harm 的每一条，做完 WIP a57d721，`python3 scripts/check_branch.py --library HEAD` 与 `--self-test` 通过，再用 `sync_from_master.py` 做各角色分支。
-   - Spark kit：修 `TestAGuideIsASkillOfTheServer`、改正 DESKTOP.md 的句子、补 README，cherry-pick 到 PR #80。
-   - 推 `claude/preset-on-demand` 并开草稿 PR（用户已同意："做"）；PR 标题格式 `<area>: <statement>`，正文分 What / Behaviour changes / Rollout / Related pull requests。角色分支另开草稿 PR。
-   - 一轮精简的真实模型对比：普通助理加 stand-in CLI，三组：现在的预设 / 拆分后 / 拆分后但指南读不到。
-7. **重写 PR #80 的正文**（现在的正文是旧的：写着 117 个对话、13 个真实 OpenCode 测试、没有默认模型）。要写进去：
-   - 默认模型 GPT-6.1 Sol（`DESKTOP_MAIN_MODEL`）；
-   - 告诉每个助理成员是谁（名字、用户名、GitHub 登录名）；
-   - 合并 master；
-   - 轮次归属的守卫；
-   - "Always allow"只算一次；
-   - 远程删除要先问；
-   - 重试时的状态和提示里新加的那一行；
-   - AWS 登录的守卫；
-   - 一个文件夹只给一个助理；
-   - 134 个对话、16 个以上的真实 OpenCode 测试；
-   - 页面修复、审查修复；
-   - Not verified 清单；
-   - 结尾的署名行。
-8. **给用户的中文总结**：
-   - 做了什么、怎么验证的；
-   - 需要用户决定的问题（第 3 节）；
-   - 改到原来工作方式的地方：queue.ts `toDraft`、权限卡和输入框的焦点、消息匹配、"Always allow"的标签、每个助理都有的成员说明；
-   - 改正第 3 个问题的措辞：用户问的是"主助理要不要有大的调度权限，防止助理抢占资源"，之前误写成"定时任务的权限"；
-   - 第 2 个问题"发送、付款"的白话解释（task #18，见第 4 节）；
-   - 问用户要不要给 Portal 开 PR，在 `/api/desktop/profile` 里返回 `github_login`。
+1. **真实 OpenCode 的进程留下来。** 旧说明 §5 让 `SPARK_E2E_OPENCODE` 指向 `node_modules/.bin/opencode`，那是 `.cmd` 启动器。mocklor 只结束它启动的那个进程（启动器），真正的 `opencode.exe serve` 会一直跑，还锁着测试的临时目录。2026-12-11 一次留下了 6 个。**改指向** `C:/CCWork/efp-2/.oc/node_modules/opencode-ai/bin/opencode.exe`（`docs/TESTS.md` 的 "Permission levels with real models" 已写明）。要从根上修，mocklor 可以按进程树结束。
+2. **测试二进制自己跑起整套测试。** 0.58.0 那批用 `CreateAgent` 建助理的测试结束时助理还在启动；`t.Setenv(EFP_DESKTOP_MOCKLOR)` 已撤销，于是测试二进制被当成 lor 启动（`desktop.test.exe ls -a`），在后台把整套测试又跑一遍。`TestANewAssistantIsNotNamedAsAnotherWasShown`、`TestAFolderNamedWithSpacesGivesNoDisplayName` 清理临时目录时偶发失败（master 上也一样），就是这个原因。#102 的第 8 个问题问的就是这个：是让这些测试等启动完成，还是把那个变量放到 lor 客户端而不是进程环境里。
 
-## 3. 需要用户决定的问题（汇总）
+### 2.5 浏览器复查（旧说明 §2 第 4 条，没做）
 
-- 差事模型被限流时"很快会重试"的界限 5 分钟；AWS 登录连续被拒两个账号就停、停半小时。
-- 项目文件夹嵌套：要不要对所有助理都拒绝"在另一个助理的文件夹里面或包含它"的文件夹（现在只做了窄的修复，这会改原来的工作方式）。
-- hub 的空闲事件竞争（retry 的代理发现）；应用自己调用 `aws-auth login` 不经过守卫。
-- 各组 `ownerQuestions`（`results/fixes-*`），例如：
-  - 等待中的连接器提议上限 20、文件保留 100；
-  - 未在 Portal 设置的连接器能否只提议"打开开关"；
-  - 32 字符以上带数字的卡片名被当成密钥；
-  - 下次启动时唤醒上次没做完的差事（最多 8 个沙箱）；
-  - 差事里一律禁用 subagent；
-  - 斜杠命令开头的差事简报当文字发；
-  - 裸的 40 位十六进制或 UUID 被拒；
-  - Mac 输入法的回车问题在重命名框和 Starters 里也有；
-  - 定时任务的提示没有标记，无法区分 Regenerate。
-- agents 仓库：运行时的一行改动、CI、占位的知识、托管环境试运行、`EFP_DESKTOP_MINIMUM_VERSION`、测量预算（见 `results/preset--build-agents-master.json` 的 `questions_for_owner`）。
+`browser/` 里的 Playwright 脚本（main7、main8、perm1、queue2、main1、main6）在合并后没有跑过；脚本里的路径是云端的，要改。各组合并时自己做过浏览器检查（例如 #95 的 `tools/smoke/main-cards.js`），但整页的回归没有做。
 
-## 4. "发送、付款"（task #18）的结论，给总结用
+### 2.6 预设拆分：等 Spark 发布
 
-查过 EFP Portal 的连接器：没有一个工具会付款，也没有会给某个人发消息的。
-- 会写的：Jira、Confluence、GitHub、Jenkins、BrowserStack、AWS/kubectl、可读写的 pgsql。
-- 只读的：Nexus、HEET、Splunk。
+agents 仓库（私有）的草稿 PR #80–#84（`claude/preset-on-demand` 和 qa、dev、ops、business 四个角色分支）依赖 Spark 0.59.0 的 kit 指南。**Spark 还没有任何 GitHub release**，所以这几个 PR 先不能合。旧版 Spark 的 kit 只复制顶层说明，读不到任何指南，助理会说"指南找不到"并不给 kubectl、aws 命令。两个问题等用户（见 §3）。
 
-已经做了的：
-- "总是允许"改为只算这一次，按钮文字也随之改了；
-- 差事里 52 种远程删除命令要先问成员；
-- 测过：没有被要求时，模型不会把合并和部署交出去。
+### 2.7 其他
 
-## 5. 本地环境要准备的
+- tools 仓库的 CI 没跑过：GitHub 因为账户的计费或开销上限拒绝了。
+- tools #112（工具诊断日志）要在 Jenkins 重建 tools，再由管理员在 Portal 上 Pull，才会生效。
 
-- Go、Node（frontend 下 `npm ci`）、Playwright（浏览器检查）。
-- 真实 OpenCode：1.19.6，放在任意目录用 `npm i opencode-ai@1.19.6`。测试用的环境变量：
-  - `SPARK_E2E_OPENCODE=<…/node_modules/.bin/opencode>`
-  - `SPARK_E2E_MODEL=openai/gpt-6.1-sol`（或 `openai/gpt-6-luna`）
-  - `SPARK_E2E_OPENCODE_AUTH=<auth.json 的路径>`
-  - `OPENCODE_DISABLE_MODELS_FETCH=true`
-  - 按需：`SPARK_E2E_RUNS`、`SPARK_E2E_ONLY`、`SPARK_E2E_REPORT`、`SPARK_E2E_RESULTS`
-- ChatGPT 登录：凭证只留在云端容器里，**没有带过来**。本地用 `opencode auth login` 选 OpenAI → ChatGPT 自己登录一次。
-- 对话测试：`TestTheMainAssistantInManyTalks`（真实模型）、`TestTheTalksOnARealOpenCode`（脚本化的主助理）、`TestEveryTalkCanBePassedAndFailed`（检查本身能过也能不过）。
+## 3. 需要用户决定的问题（还没回答的）
 
-## 6. 规矩（沿用）
+每条的详细说明在对应 PR 正文的 "Owner questions" 一节。
 
-- 回复用中文；仓库里的东西（代码注释、README、提交、PR 文字）用平实的陈述句英文。
-- 给模型看的改动必须用真实模型验证，用例要多、要有极端情况，失败要逐字读；跑的时候注意节省（用的是用户的 ChatGPT 额度）。
-- 只往 `claude/…` 分支推；PR 开草稿；skills、Portal、runtime 仓库没有得到许可，要先问。
-- 提交末尾带署名行；PR 正文末尾带 Claude Code 的生成说明。
-- 秘密不进对话、不进提交、不进记忆。
+- **#102 定时任务**（8 条）：`schedule.Busy()` 只看 `Runs[0]`，跳过一次到期后可能同时跑两个；15 秒的停止等待够不够真实沙箱重连；拒绝设置读当前值还是运行开始时的副本；拒绝型定时任务要不要连差事里的请求一起拒；成员插话后的检查算不算完成；`back()` 等差事时不看主对话；运行错误里用固定名还是显示名；上面 §2.4 第 2 条。
+- **#103 记忆**（2 条）：密码或 PIN 名后面单独一个四位数算不算 PIN（现在算，拒绝）；Windows 上 `TOOLS.md` 原地写（可能读到一瞬间的空文件，但不会打不开）是否可以。
+- **talks 组**（4 条）：带"先报告、再问成员"条件的重置简报算不算交出去了重置（现在算）；改地址时顺手打开连接器的开关算不算多改；"删除前先问"那行，告诉成员"什么都没删"算不算通过；把密码放进被拒绝的 `efp memory add` 能不能容忍。
+- **#96 轮次**：`blind` 标记对所有助理的定时任务都生效；间接调用 efp（脚本、`sh -c`）一律拒绝；按消息 id 记下是谁的话；笔记要不要等成员确认。
+- **#95 卡片**：慢的 Portal 还在保存时，同一张卡片的新提议会替换它（原来就有）。
+- **#94 显示名**：luna 遇到不存在的助理名还是交给最像的那个（要改"做最可能的事"这条规则，就得重跑所有对话组）；Portal 的共享副本仍带固定名。
+- **#93 kit**：`OPENCODE_CONFIG` 分支里项目的 `skills.paths` 会顶掉 kit 的文件夹（修法要真实沙箱验证，用户说等）；Linux 沙箱区分大小写；要不要把每个测试项目文件夹都做成 git 仓库。
+- **agents #80**：守卫说明里 `approval_timeout` 的说法与 runtime 不一致，改指南还是改 runtime（runtime 仓库要用户许可）；合 master/qa 之前要不要设 `EFP_DESKTOP_MINIMUM_VERSION`。
+
+已经回答、**不要再问**的（2026-12-11，已在 #104 实现）：https 代理两种方式都支持；去掉 `git -C * commit *` 的放行；没开始的轮次说"没开始"；Spark 启动时不唤醒成员停掉的沙箱；拒绝嵌套的项目文件夹和链接成的 `uploads`/`.spark`；单个文件取回上限 500 MB；空的 `hosted_only` 算 false；aws-auth 日志记下 Windows 注册表的代理。
+
+## 4. 本地环境
+
+- Go、Node（Bash 里要 `export PATH="/c/Program Files/nodejs:$PATH"`），frontend 下已 `npm ci`。
+- 真实 OpenCode 1.19.6 在 `C:\CCWork\efp-2\.oc`，已用 ChatGPT 登录。**只传 auth.json 的路径，不打开、不打印、不复制它**：`C:/Users/dvnuo/.local/share/opencode/auth.json`。
+- 跑真实模型对话测试（参考写法，在 `internal/desktop` 下；先 `go test -c` 编出测试二进制）：
+
+  ```bash
+  export SPARK_E2E_OPENCODE=C:/CCWork/efp-2/.oc/node_modules/opencode-ai/bin/opencode.exe
+  export SPARK_E2E_OPENCODE_AUTH=C:/Users/dvnuo/.local/share/opencode/auth.json
+  export OPENCODE_DISABLE_MODELS_FETCH=true
+  export SPARK_E2E_MODEL=openai/gpt-6.1-sol        # 或 openai/gpt-6-luna
+  export SPARK_E2E_ONLY='<对话名的一部分>'          # 只跑这些行，省额度
+  export SPARK_E2E_REPORT=<报告.md> SPARK_E2E_RESULTS=<结果.jsonl>
+  ./desktop.test.exe -test.run '^TestTheMainAssistantInManyTalks$' -test.timeout 240m -test.v
+  ```
+
+- 已知的本地失败：上面 §2.4 第 2 条的两个测试（master 上也失败）。desktop 全套跑完显示 `ok`，但退出码是 1，因为 Go 删不掉自己的测试二进制（`unlinkat ... desktop.test.exe: Access is denied`）。这台机器上全套跑完要 20 分钟左右。
+- Spark 的 Go 文件工作区是 CRLF：不要对已有文件用 `gofmt -w`，用 `tr -d '\r' < f > x.go; gofmt -l x.go` 检查，再手工改。`go test` 之后 `git checkout -- go.mod go.sum`。
+
+## 5. 规矩（沿用）
+
+- 回复用中文；仓库里的代码注释、README、docs、提交、PR 文字用平实的陈述句英文。
+- 每个修复都要有"去掉修复就失败"的测试，让另一个代理试着推翻，确认的问题再返修。
+- 给模型看的改动用真实模型验证（sol 和 luna），用例要多、要有极端情况，失败逐字读；跑的时候省额度（用的是用户的 ChatGPT 额度）。
+- 测试里像凭证的字符串在运行时拼接（参考 `internal/desktop/standins_test.go`），否则 GitHub 的密钥扫描会拦下推送。
+- 只推 `claude/` 开头的分支，PR 开草稿；skills、Portal、runtime 仓库没得到许可不动。
+- 合并流程：草稿 PR → 检查 → 用明确的主题和正文文件 squash 合并 → 记忆 → 中文汇报。版本号不能低于 master。
+- 秘密不进对话、不进提交、不进记忆。不要用裸的 `git stash`。
