@@ -344,6 +344,7 @@ type session struct {
 	order    []string // message ids, oldest first
 	messages map[string]*message
 	busy     bool
+	posting  int // prompt_async requests that have not returned yet
 	retry    string
 	// retried is what OpenCode last said of a retry in the turn that runs,
 	// and retryAt when it makes the call again (milliseconds since 1970, 0
@@ -1254,6 +1255,36 @@ func (h *Hub) lookAgain() <-chan struct{} {
 	return done
 }
 
+// beforeMemberTurn gives a member's message a look at the sandbox before
+// begin decides whose turn it is. A look already in flight may have failed
+// before the sandbox recovered. Wait for it, then start or join one fresh
+// look if still blind. Each look has its own timeout in lookAtTurns. The
+// request to send the message gets its full time after that.
+func (h *Hub) beforeMemberTurn(sessionID string) error {
+	h.mu.Lock()
+	if s := h.sessions[sessionID]; !h.blind || h.state != StateReady || (s != nil && s.busy) {
+		h.mu.Unlock()
+		return nil
+	}
+	ctx, pending := h.ctx, h.looking
+	h.mu.Unlock()
+	if pending != nil {
+		select {
+		case <-pending:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if done := h.lookAgain(); done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return ctx.Err()
+}
+
 // wake makes sure the sandbox runs and answers. A stopped one is started the
 // way lor documents it, `lor run <name>`, in a console of the app's own, so
 // nobody has to do that in a terminal first; either step can take minutes.
@@ -2046,7 +2077,7 @@ func (h *Hub) reconcileLoop(ctx context.Context) {
 		quiet := map[string]int{}
 		if time.Since(last) >= pace {
 			for id, s := range h.sessions {
-				if s.busy && time.Since(s.touched) > quietAfter {
+				if s.busy && s.posting == 0 && time.Since(s.touched) > quietAfter {
 					quiet[id] = s.turn
 				}
 			}
@@ -2359,25 +2390,16 @@ func (h *Hub) SendFor(by string, alone bool, sessionID, text, model, variant str
 			return ErrOwnRules
 		}
 	}
+	if by == "" {
+		if err := h.beforeMemberTurn(sessionID); err != nil {
+			return err
+		}
+	}
 	ctx, cancel, err := h.request()
 	if err != nil {
 		return err
 	}
 	defer cancel()
-	// If the sandbox answers again, find out before the member writes
-	// whether a turn runs already. Waiting for the next periodic look can
-	// leave their whole first turn shared. If the look fails or takes too
-	// long, begin still treats the turn as shared while the hub is blind.
-	if by == "" {
-		if done := h.lookAgain(); done != nil {
-			select {
-			case <-done:
-			case <-time.After(2 * time.Second):
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
-	}
 	c, args, ok := h.asCommand(ctx, text)
 	return h.sendFor(ctx, by, alone, sessionID, text, model, variant, c, args, ok, nil, l)
 }
@@ -2464,6 +2486,18 @@ func (h *Hub) prompt(ctx context.Context, sessionID, by string, alone bool, part
 	if err := h.clearPictures(ctx, sessionID, model); err != nil {
 		return err
 	}
+	// Until the server has the prompt, its status can still be idle. Keep
+	// the reconcile loop from ending the turn in that gap. Several messages
+	// can be on their way at once, and a new connection has its own session.
+	h.mu.Lock()
+	s := h.sess(sessionID)
+	s.posting++
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		s.posting--
+		h.mu.Unlock()
+	}()
 	turn, running, err := h.begin(sessionID, by, alone)
 	if err != nil {
 		return err

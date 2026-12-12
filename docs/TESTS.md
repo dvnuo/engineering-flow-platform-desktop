@@ -385,6 +385,9 @@ could not see which turns run taken for the member's, every command
 refused while another conversation is in a turn, a command taken for the
 main conversation's whatever another conversation runs, the check that a
 turn runs in the main conversation left out, and the refusal's old words.
+A controlled clock in `internal/chat/hub_test.go` covers a slow first
+answer, an old failed check followed by a fresh one, and a poll that would
+find the conversation idle before the message reached the server.
 How a conversation stands after its server ended
 (`internal/chat/cutoff_test.go`): a reply cut off in the middle, or between
 two of the model's requests, has not ended, also when a tool of the request

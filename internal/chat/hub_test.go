@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"engineering-flow-platform-spark/internal/demo/mocklor"
@@ -674,6 +675,108 @@ func TestWorksWithoutLiveEvents(t *testing.T) {
 	if len(tr.Messages) != 2 || !strings.Contains(text(tr.Messages[1]), "Pushed") || tr.Busy {
 		t.Fatalf("transcript: busy=%v %+v", tr.Busy, tr.Messages)
 	}
+}
+
+// A member writes while the background check is still in flight. The clock
+// passes the former two-second cutoff before the sandbox answers. In the
+// second case the old check fails and another has started when Send wakes.
+func TestMemberTurnWaitsForTheSandboxToAnswer(t *testing.T) {
+	for _, retry := range []bool{false, true} {
+		name := "slow answer"
+		if retry {
+			name = "old failure then a fresh answer"
+		}
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			synctest.Test(t, func(t *testing.T) {
+				// Stop at the write of the request body, after begin recorded
+				// whose turn it is. No server or process is needed.
+				h := New("lead", dir, nil, nil, func(string, any) {})
+				h.ctx, h.state = t.Context(), StateReady
+				h.Once = func(string) bool { return true }
+				h.looking = make(chan struct{})
+				sent := make(chan error, 1)
+				go func() { sent <- h.Send("main", "记住：我的分支名都以 jx/ 开头。", "stub/model", "") }()
+				synctest.Wait()
+				if retry {
+					h.mu.Lock()
+					close(h.looking)
+					h.looking = make(chan struct{})
+					h.mu.Unlock()
+				}
+				time.Sleep(4 * time.Second)
+				h.mu.Lock()
+				h.blind = false
+				close(h.looking)
+				h.looking = nil
+				h.mu.Unlock()
+				if err := <-sent; !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("expected the missing request folder, got %v", err)
+				}
+				if st := h.Standing("main"); !st.At("") {
+					t.Fatalf("the member wrote before the check finished: %+v", st)
+				}
+			})
+		})
+	}
+}
+
+// The server still reports idle between begin and prompt_async reaching it.
+// A poll then could settle the turn and take the busy event that follows
+// for a turn that Spark did not see begin.
+func TestAPromptInTransitIsNotPolledForItsEnd(t *testing.T) {
+	dir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		began, release := make(chan struct{}), make(chan struct{})
+		holdFirst := sync.OnceFunc(func() {
+			close(began)
+			<-release
+		})
+		h := New("lead", dir, nil, nil, func(event string, payload any) {
+			if event == EvStatus && payload.(SessionStatus).Busy {
+				holdFirst()
+			}
+		})
+		h.ctx, h.state, h.blind = ctx, StateReady, false
+		h.Once = func(string) bool { return true }
+		polled := false
+		h.oc.Run = func(ctx context.Context, args ...string) *exec.Cmd {
+			if strings.HasSuffix(args[len(args)-1], "/session/status") {
+				polled = true
+			}
+			// No server is needed. Record the poll without running a command.
+			stopped, stop := context.WithCancel(ctx)
+			stop()
+			return exec.CommandContext(stopped, filepath.Join(dir, "unused"))
+		}
+		sent := make(chan error, 1)
+		go func() { sent <- h.Send("main", "记住：我的分支名都以 jx/ 开头。", "stub/model", "") }()
+		<-began
+		go h.reconcileLoop(ctx)
+		time.Sleep(4 * time.Second)
+		synctest.Wait()
+		if polled {
+			t.Error("Spark polled for the turn's end before the prompt was sent")
+		}
+		close(release)
+		if err := <-sent; !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expected the missing request folder, got %v", err)
+		}
+		if h.Standing("main").Busy {
+			t.Error("the failed send left the conversation busy")
+		}
+		// A later turn is followed as usual.
+		if _, _, err := h.begin("main", "", true); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(4 * time.Second)
+		synctest.Wait()
+		if !polled {
+			t.Error("the next turn was never polled")
+		}
+	})
 }
 
 // While the list of conversations gets no answer, the connection stays blind
