@@ -4,11 +4,45 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"engineering-flow-platform-spark/internal/schedule"
 	"engineering-flow-platform-spark/internal/store"
 )
+
+// A slow refusal spans several looks at the same errand. Each look still
+// sees its request waiting until the sandbox answers.
+func TestAnErrandSendsOneRefusalAtATime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := &App{}
+		finish := make(chan struct{})
+		sent := make(chan string, 4)
+		look := func(id string) {
+			a.errandMu.Lock()
+			defer a.errandMu.Unlock()
+			a.refuseErrand(id, func() {
+				sent <- id
+				<-finish
+			})
+		}
+		look("first")
+		synctest.Wait()
+		look("first")
+		look("second")
+		synctest.Wait()
+		close(finish)
+		synctest.Wait()
+		if len(sent) != 2 || <-sent != "first" || <-sent != "second" {
+			t.Fatal("repeated a refusal in flight or held up a different errand")
+		}
+		look("first") // a failed request may be tried again
+		synctest.Wait()
+		if len(sent) != 1 || <-sent != "first" {
+			t.Error("the errand could not retry after its answer returned")
+		}
+	})
+}
 
 // A schedule of the main assistant set to refuse each request refuses what
 // its errand asks, as it refuses what its own turn asks: nobody is asked or
@@ -166,8 +200,8 @@ func TestARefusingRunRefusesWhatItsErrandAsksAfterADueTimeIsSkipped(t *testing.T
 		for _, e := range a.data().Errands() {
 			if e.State == store.ErrandWaiting {
 				mu.Lock()
+				defer mu.Unlock()
 				t.Fatalf("the run's errand waits for the member: %+v; told %q", e, told)
-				mu.Unlock()
 			}
 		}
 		s, _ := a.data().Schedule(saved.ID)
