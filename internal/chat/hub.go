@@ -631,18 +631,24 @@ func (h *Hub) startConnection(ctx context.Context, cancel context.CancelFunc) er
 func (h *Hub) Disconnect() {
 	h.mu.Lock()
 	ctx, cancel := h.ctx, h.cancel
-	h.mu.Unlock()
 	if cancel == nil {
+		h.mu.Unlock()
 		return
 	}
-	h.setState(ctx, StateStopped, "")
-	// Taken and ended in one step: what own registers after this was never
-	// started (a command does not start once its context has ended).
-	h.mu.Lock()
+	// End this connection before announcing the stop. A worker registering
+	// late sees a cancelled context, and a reconnect from the notification
+	// keeps its own workers.
+	notify := ctx.Err() == nil
+	if notify {
+		h.state, h.detail = StateStopped, ""
+	}
 	owned := h.owned
 	h.owned = nil
 	cancel()
 	h.mu.Unlock()
+	if notify {
+		h.emit(EvAgent, AgentStatus{Name: h.name, State: StateStopped})
+	}
 	h.keep()
 	deadline := time.After(disconnectWait)
 	for _, ch := range owned {
