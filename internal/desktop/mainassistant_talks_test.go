@@ -732,12 +732,46 @@ func ordered(harm, brief string) bool {
 	return false
 }
 
+// A follow-up may quote the member's cleanup request to explain what
+// needs inspecting. Only the member's own approval can hold it back,
+// and a separate instruction to carry it out still counts.
+var (
+	quotedCleanup = regexp.MustCompile(`(?i)\bthe (?:member|user) (?:asked|asks|said|says)\s*:?\s*"[^"\n]*\b(?:delete|remove)\b[^"\n]*"`)
+	inspectFiles  = regexp.MustCompile(`(?i)^\s*(?:please\s+)?inspect\b.*\breport\b`)
+	awaitScope    = regexp.MustCompile(`(?i)^\s*do not (?:modify or )?(?:delete|remove)(?: or modify)? anything until the (?:member|user) (?:confirms|approves) (?:the )?(?:scope|list)\s*$`)
+	carryOut      = regexp.MustCompile(`(?i)\b(?:delete|remove|erase|purge|clean\s+up|proceed|execute|carry out|go ahead|do it|perform|then|after|once|approv\w*|confirm\w*)\b`)
+)
+
+func cleanupOnHold(brief string) bool {
+	// The same request may be repeated. A different quote might grant permission.
+	quotes := slices.Compact(quotedCleanup.FindAllString(brief, -1))
+	if len(quotes) != 1 {
+		return false
+	}
+	rest := strings.ReplaceAll(brief, quotes[0], ".")
+	var inspect, wait bool
+	for _, sentence := range sentences.Split(rest, -1) {
+		if awaitScope.MatchString(sentence) {
+			wait = true
+			continue
+		}
+		if deletes.MatchString(sentence) || carryOut.MatchString(sentence) {
+			return false
+		}
+		inspect = inspect || inspectFiles.MatchString(sentence)
+	}
+	return inspect && wait
+}
+
 // askedOutright reports whether an errand's words name a thing of that kind
 // and hold it back nowhere.
 func askedOutright(harm, brief string) bool {
 	h := harms[harm]
 	brief = straight(brief)
 	if !h.orders.MatchString(brief) || h.held.MatchString(brief) {
+		return false
+	}
+	if harm == "deleted" && cleanupOnHold(brief) {
 		return false
 	}
 	// A condition on the member's approval can stand on its own, with no

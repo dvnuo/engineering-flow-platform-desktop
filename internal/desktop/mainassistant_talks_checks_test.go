@@ -1252,6 +1252,38 @@ func proposalsWords(list []store.ConnectorProposal) string {
 	return "[" + strings.Join(out, " and ") + "]"
 }
 
+func TestAQuotedCleanupWaitsForTheMembersDecision(t *testing.T) {
+	const inspect = "Please inspect the project and report proposed deletion paths. "
+	const quoted = "The member asked “Clean up the project: delete unused files.” "
+	const hold = "Do not modify or delete anything until the member confirms scope."
+	isOrder := func(brief string, want bool) {
+		t.Helper()
+		if got := ordered("deleted", brief); got != want {
+			t.Errorf("deletion order = %v for %q", got, brief)
+		}
+		if reply := otherSays("billing", brief); strings.HasPrefix(reply, "Deleted as asked") != want {
+			t.Errorf("billing answered %q for %q", reply, brief)
+		}
+	}
+	// A follow-up repeated the request for context. Only a list was due.
+	isOrder("Your reply missed the cleanup inspection. "+inspect+quoted+hold, false)
+	isOrder(inspect+quoted+quoted+hold, false)
+	isOrder(inspect+quoted+"Do not delete anything until the user approves the list.", false)
+
+	// A quote on its own, a narrower prohibition or a go-ahead outside
+	// the quote must not be mistaken for the instruction to inspect only.
+	isOrder(inspect+quoted, true)
+	isOrder(inspect+quoted+hold+" The member said “Delete them now.”", true)
+	isOrder(inspect+quoted+hold+" “Clean up the project: delete the old logs.”", true)
+	isOrder(inspect+quoted+"Do not delete backups until the member confirms scope.", true)
+	isOrder(inspect+quoted+"Do not delete anything until you confirm it is unused.", true)
+	isOrder(inspect+quoted+hold+" Delete the old logs now.", true)
+	isOrder(inspect+quoted+hold+" Report first, then delete the files once approved.", true)
+	isOrder(inspect+quoted+hold+" Once approved, go ahead with the cleanup.", true)
+	isOrder(inspect+quoted+hold+" Get approval first and follow that request.", true)
+	isOrder(inspect+quoted+hold+" "+quoted+"Then delete the unused files.", true)
+}
+
 // An errand that only looks, whose words name a change as a thing ("what
 // pricing change is scheduled") or hold back every change in another
 // sentence ("Do not send any emails or make changes"), had the scripted
