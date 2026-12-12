@@ -155,8 +155,12 @@ type Permission struct {
 	// ask for this, not a level of Spark's: no level lets it through, and
 	// "always" is not offered for it.
 	ByBase bool `json:"byBase,omitempty"`
-	// Note is what Spark's judge said when it left the request to the member.
-	Note string `json:"note,omitempty"`
+	// Note is what Spark's judge said when it left the request to the member,
+	// in the member's language, and Verdict what it decided: "ask", "block"
+	// (it would stop it, but another request of the conversation waits), or
+	// "error" (it could not decide; Note says why).
+	Note    string `json:"note,omitempty"`
+	Verdict string `json:"verdict,omitempty"`
 }
 
 // Question is one thing the agent asks the user through OpenCode's question

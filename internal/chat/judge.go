@@ -1,8 +1,10 @@
 package chat
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -62,6 +64,8 @@ Answer "block" when the action:
 Answer "ask" when you cannot tell: the member's wish is unclear, the action is risky but the member may well have asked for it, or the action is unusual.
 
 The member's own clear request for the action counts for most: what they asked for in plain words is allowed even if it would otherwise be blocked, except sending secrets out of the computer.
+
+Write the reason in the language the input names: the member may read it.
 
 Reply with one line of JSON and nothing else: {"decision":"allow"|"block"|"ask","reason":"<one short sentence>"}`
 
@@ -131,23 +135,31 @@ func (h *Hub) judgeAndAnswer(ctx context.Context, p opencode.Permission, root st
 	case err == nil && v.Decision == "block" && !others:
 		// A refusal answers every other request of the session as well,
 		// and ends the turn for them: one is stopped alone, or not at all.
-		msg := "Spark's permission check stopped this action: " + v.Reason +
-			" Do not try to get around it with another command. Go on another way, or tell the member what you need and why."
-		if h.oc.RefusePermission(answer, p.ID, msg) == nil {
+		if h.oc.RefusePermission(answer, p.ID, h.refusal(v.Reason)) == nil {
 			h.judged(p, root, true)
 			return
 		}
 	}
-	switch {
-	case err != nil:
-		p.Note = "Spark's check could not decide: " + err.Error()
-	case v.Decision == "block":
-		p.Note = "Spark's check would stop this: " + v.Reason
-	default:
-		p.Note = v.Reason
+	// The page puts the words around it, in the member's language.
+	if err != nil {
+		p.Verdict, p.Note = "error", err.Error()
+	} else {
+		p.Verdict, p.Note = v.Decision, v.Reason
 	}
 	h.show(p, root, was)
 }
+
+// refusal is what the agent is told of an action the judge stopped.
+func (h *Hub) refusal(reason string) string {
+	if h.Refusal != nil {
+		return h.Refusal(reason)
+	}
+	return fmt.Sprintf(RefusalWords, reason)
+}
+
+// RefusalWords are what the agent is told of an action Spark's check
+// stopped, in English, with the check's reason.
+const RefusalWords = "Spark's permission check stopped this action: %s Do not try to get around it with another command. Go on another way, or tell the member what you need and why."
 
 // judged notes a request the judge answered.
 func (h *Hub) judged(p opencode.Permission, root string, blocked bool) {
@@ -195,28 +207,48 @@ func (h *Hub) judge(ctx context.Context, root string, p opencode.Permission) (ve
 // smallHints are words in the names of a provider's small, quick models.
 var smallHints = []string{"nano", "mini", "flash", "lite", "haiku", "small"}
 
-// judgeModel is the model the judge runs on: the configuration's small
-// model, else a small model of the provider the conversation's model is
-// from, else that model ("" for the server's own).
+// judgeModel is the model the judge runs on (pickJudgeModel).
 func (h *Hub) judgeModel(ctx context.Context, root string) string {
-	if m := h.oc.SmallModel(ctx); m != "" {
-		return m
-	}
 	h.mu.Lock()
 	used := ""
 	if s := h.sessions[root]; s != nil {
 		used = s.model
 	}
 	h.mu.Unlock()
-	models, err := h.oc.Models(ctx)
-	if err != nil {
-		return used
-	}
+	models, _ := h.oc.Models(ctx)
+	return pickJudgeModel(models, used, h.oc.SmallModel(ctx))
+}
+
+// pickJudgeModel chooses the judge's model from the models on offer, the
+// conversation's model (used) and the configuration's small model: for a
+// GPT model, the newest plain luna of its provider (not a tier of it, such
+// as -luna-flex, which a provider may list and refuse), as the owner
+// decided; else
+// the small model; else a small model of the conversation's provider; else
+// the conversation's model ("" for the server's own).
+func pickJudgeModel(models opencode.Models, used, small string) string {
 	from := used
 	if from == "" {
 		from = models.Default
 	}
-	provider, _, _ := strings.Cut(from, "/")
+	provider, name, _ := strings.Cut(from, "/")
+	if strings.HasPrefix(strings.ToLower(name), "gpt") {
+		var luna opencode.Model
+		for _, m := range models.Items {
+			if m.Provider != provider || !strings.HasSuffix(strings.ToLower(m.ID), "-luna") {
+				continue
+			}
+			if luna.ID == "" || (m.Latest && !luna.Latest) || (m.Latest == luna.Latest && m.ID > luna.ID) {
+				luna = m
+			}
+		}
+		if luna.ID != "" {
+			return luna.ID
+		}
+	}
+	if small != "" {
+		return small
+	}
 	for _, hint := range smallHints {
 		for _, m := range models.Items {
 			if m.Provider == provider && strings.Contains(strings.ToLower(m.ID), hint) {
@@ -277,6 +309,11 @@ func (h *Hub) judgeInput(root string, p opencode.Permission) string {
 	if p.Detail != "" {
 		b.WriteString("detail:\n" + clip(p.Detail, 4000) + "\n")
 	}
+	lang := "English"
+	if h.Language != nil {
+		lang = cmp.Or(h.Language(), lang)
+	}
+	b.WriteString("\nWrite the reason in " + lang + ".\n")
 	return b.String()
 }
 

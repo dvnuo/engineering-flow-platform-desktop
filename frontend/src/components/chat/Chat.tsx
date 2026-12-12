@@ -1301,7 +1301,7 @@ function PermissionCard({ permission }: { permission: Permission }) {
       </div>
       <div className="permission-text">{t('permBody')}</div>
       {permission.byBase && <div className="permission-note" data-note="company">{t('permCompany')}</div>}
-      {permission.note && <div className="permission-note" data-note="judge">{t('permJudge', { note: permission.note })}</div>}
+      {permission.note && <div className="permission-note" data-note="judge">{t(permission.verdict === 'block' ? 'permJudgeBlock' : permission.verdict === 'error' ? 'permJudgeError' : 'permJudge', { note: permission.note })}</div>}
       <PermissionAsked permission={permission} />
       <div
         className="permission-actions"

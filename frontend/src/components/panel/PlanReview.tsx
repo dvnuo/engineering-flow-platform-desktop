@@ -315,15 +315,15 @@ export function PlanReview(props: {
     for (const n of notes) {
       if (n.kind === 'replace' && n.original !== undefined && n.replacement !== undefined) {
         const diff = computePlanDiff(n.original, n.replacement, 1);
-        lines.push(`- **Replace ${n.target}**${n.comment ? `: ${n.comment}` : ''}\n\`\`\`diff\n${diff}\n\`\`\``);
+        lines.push(`- **${t('planNoteReplace', { target: n.target })}**${n.comment ? `: ${n.comment}` : ''}\n\`\`\`diff\n${diff}\n\`\`\``);
       } else if (n.kind === 'delete' && n.original) {
-        lines.push(`- **Remove ${n.target}**${n.comment ? `: ${n.comment}` : ''}`);
+        lines.push(`- **${t('planNoteRemove', { target: n.target })}**${n.comment ? `: ${n.comment}` : ''}`);
       } else {
         lines.push(`- **[${n.target}]**: ${n.comment}`);
       }
     }
     if (overallFeedback.trim()) {
-      lines.push(`- **Overall**: ${overallFeedback.trim()}`);
+      lines.push(`- **${t('planNoteOverall')}**: ${overallFeedback.trim()}`);
     }
     return lines.join('\n');
   };
@@ -344,12 +344,10 @@ export function PlanReview(props: {
         await replyQuestion(planExit.id, [['Yes']], at);
       } else {
         if (planExit) await rejectQuestion(planExit.id, at);
-        const parts = [
-          `The plan at \`${savedPath}\` has been reviewed and approved${editedOnDisk.current ? ' (including direct edits saved to the file)' : ''}.`,
-          'Please read the latest version of that plan file and implement it.',
-        ];
+        // In the language the member reads Spark in: the message is theirs.
+        const parts = [t(editedOnDisk.current ? 'planApprovedEditedPrompt' : 'planApprovedPrompt', { path: savedPath })];
         if (notesBlock) {
-          parts.push('', '### Implementation Notes', notesBlock);
+          parts.push('', `### ${t('planNotesHeading')}`, notesBlock);
         }
         await sendTo(at.agent, at.session, parts.join('\n'), []);
       }
@@ -374,11 +372,9 @@ export function PlanReview(props: {
       await setLevel('plan', at.agent, at.session);
       if (planExit) await rejectQuestion(planExit.id, at);
 
-      const parts = [
-        `Please revise the plan at \`${savedPath}\`${editedOnDisk.current ? ' (I also edited the file directly; read the latest file first)' : ''}.`,
-      ];
+      const parts = [t(editedOnDisk.current ? 'planReviseEditedPrompt' : 'planRevisePrompt', { path: savedPath })];
       if (notesBlock) {
-        parts.push('', '### Requested Changes', notesBlock);
+        parts.push('', `### ${t('planChangesHeading')}`, notesBlock);
       }
       await sendTo(at.agent, at.session, parts.join('\n'), []);
       setNotes([]);

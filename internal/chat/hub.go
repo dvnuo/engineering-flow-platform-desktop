@@ -417,6 +417,16 @@ type Hub struct {
 	// assistant's, levelhub.go). It is called without the hub's lock.
 	Extra func(sessionID string) []opencode.Rule
 
+	// Refusal, when set before Connect, gives what the agent is told of an
+	// action Spark's check stopped, in the member's language, with the check's
+	// reason; English without it. It is called without the hub's lock.
+	Refusal func(reason string) string
+
+	// Language, when set before Connect, names the language the member reads
+	// Spark in, which Spark's check writes its reason in; English without it.
+	// It is called without the hub's lock.
+	Language func() string
+
 	// Usage, when set before Connect, hears what each model request used
 	// once it has ended: from the events, and from every conversation the hub
 	// loads, so the same request comes more than once. It is called without

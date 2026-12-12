@@ -65,11 +65,22 @@ the agent to do something cannot talk it into it. It has 45 seconds; a check
 that fails or does not answer leaves the request to the member, and so does
 every request after three refused in a row, until the member answers one.
 
+The check writes its reason in the language the member reads Spark in
+(English, Simplified Chinese, or Traditional Chinese as written in Hong
+Kong), and what the agent is told of a refusal is in that language too: the
+member sees the reason on the request, and the agent's next words follow
+it.
+
 The check runs as OpenCode's hidden agent `spark-judge`, with no tools, in a
-session under the conversation's that is removed afterwards. It runs on the
-configuration's `small_model`, else on a small model (`nano`, `mini`,
-`flash`, `lite`, `haiku`, `small` in its name) of the provider of the
-conversation's model, else on the conversation's model.
+session under the conversation's that is removed afterwards. Its model:
+
+1. For a GPT model, the provider's newest plain luna (`gpt-6-luna`, not a
+   tier of it such as `gpt-6-luna-flex`, which a provider may list and
+   refuse).
+2. Else the configuration's `small_model`.
+3. Else a small model (`nano`, `mini`, `flash`, `lite`, `haiku`, `small` in
+   its name) of the provider of the conversation's model.
+4. Else the conversation's model.
 
 ## Always
 

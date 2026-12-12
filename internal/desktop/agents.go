@@ -88,6 +88,10 @@ func (a *App) hub(name string) (*chat.Hub, error) {
 		}
 		return nil
 	}
+	// What an assistant is told of an action Spark's check stopped, in the
+	// language the member reads Spark in.
+	h.Refusal = func(reason string) string { return fmt.Sprintf(a.words().refusal, reason) }
+	h.Language = func() string { return a.words().language }
 	a.hubs[name] = h
 	return h, nil
 }

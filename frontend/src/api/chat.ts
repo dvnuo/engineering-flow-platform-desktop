@@ -117,6 +117,8 @@ export interface Permission {
   byBase?: boolean;
   /** What Spark's check said when it left the request to the member (auto level). */
   note?: string;
+  /** What Spark's check decided of a request it left to the member: it was unsure (ask), would stop it (block), or could not decide (error). */
+  verdict?: 'ask' | 'block' | 'error';
 }
 
 export interface QuestionOption {

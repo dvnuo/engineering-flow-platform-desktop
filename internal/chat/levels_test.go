@@ -267,18 +267,20 @@ func TestTheJudgeAnswersAtAuto(t *testing.T) {
 		t.Fatalf("judged: %v, %v", judged, err)
 	}
 	if in := judged[0]; !strings.Contains(in, "please push this judge-says-allow") || !strings.Contains(in, "git push origin HEAD") ||
+		!strings.Contains(in, "Write the reason in English.") ||
 		strings.Contains(in, "src/server.go") {
 		t.Errorf("the judge read: %s", in)
 	}
 
 	shown, last = waitTurn(t, f, s.ID, "please push this judge-says-block", "")
-	if p := pushPart(last); shown != nil || p.Status != "error" || !strings.Contains(p.Output, "the fake judge read block") {
+	if p := pushPart(last); shown != nil || p.Status != "error" || !strings.Contains(p.Output, "the fake judge read block") ||
+		!strings.Contains(p.Output, "Spark's permission check stopped this action") {
 		t.Fatalf("stopped: shown %+v, push %+v", shown, p)
 	}
 
 	for word, note := range map[string]string{"ask": "the fake judge read ask", "nothing": "no clear answer"} {
 		shown, _ = waitTurn(t, f, s.ID, "please push this judge-says-"+word, "")
-		if shown == nil || !strings.Contains(shown.Permission.Note, note) || shown.Permission.Once {
+		if shown == nil || !strings.Contains(shown.Permission.Note, note) || shown.Permission.Verdict != "ask" || shown.Permission.Once {
 			t.Fatalf("%s: shown %+v", word, shown)
 		}
 		before := f.rec.count()
@@ -391,5 +393,38 @@ func TestTheLevelFollowsOpenCodesOwnSwitch(t *testing.T) {
 			return name == EvSession && ok && u.Session.ID == s.ID && u.Session.Level == string(c.want)
 		})
 		f.rec.wait(t, from, "the turn to end", idle(s.ID))
+	}
+}
+
+func TestTheJudgesModel(t *testing.T) {
+	offer := func(ids ...string) opencode.Models {
+		var m opencode.Models
+		for _, id := range ids {
+			provider, _, _ := strings.Cut(id, "/")
+			m.Items = append(m.Items, opencode.Model{ID: id, Provider: provider})
+		}
+		return m
+	}
+	openai := offer("openai/gpt-6.1-sol", "openai/gpt-5-luna", "openai/gpt-6-luna", "openai/gpt-6-luna-flex", "openai/gpt-6-mini", "google/gemini-3.7-flash", "copilot/gpt-6-luna")
+	marked := offer("openai/gpt-6.1-sol", "openai/gpt-9-luna", "openai/gpt-10-luna")
+	marked.Items[2].Latest = true
+	for _, c := range []struct {
+		name              string
+		models            opencode.Models
+		used, small, want string
+	}{
+		{"a GPT conversation is checked on its provider's newest luna", openai, "openai/gpt-6.1-sol", "", "openai/gpt-6-luna"},
+		{"before the configuration's small model", openai, "openai/gpt-6.1-sol", "openai/gpt-6-mini", "openai/gpt-6-luna"},
+		{"the newest OpenCode marks, whatever its name sorts as", marked, "openai/gpt-6.1-sol", "", "openai/gpt-10-luna"},
+		{"luna of the conversation's own provider", openai, "copilot/gpt-5.5", "", "copilot/gpt-6-luna"},
+		{"the server's default model counts when the conversation has none", opencode.Models{Default: "openai/gpt-6.1-sol", Items: openai.Items}, "", "", "openai/gpt-6-luna"},
+		{"a GPT provider with no luna: the small model", offer("azure/gpt-6.1-sol", "azure/gpt-6-nano"), "azure/gpt-6.1-sol", "azure/gpt-6-nano", "azure/gpt-6-nano"},
+		{"another model: the small model", openai, "google/gemini-3.7-pro", "openai/gpt-6-mini", "openai/gpt-6-mini"},
+		{"another model, no small model: a small one of its provider", openai, "google/gemini-3.7-pro", "", "google/gemini-3.7-flash"},
+		{"nothing smaller: the conversation's own", offer("anthropic/x-large"), "anthropic/x-large", "", "anthropic/x-large"},
+	} {
+		if got := pickJudgeModel(c.models, c.used, c.small); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
 	}
 }
