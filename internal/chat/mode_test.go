@@ -18,14 +18,20 @@ func TestPlanPermissionsOverrideGlobalWriteAccess(t *testing.T) {
 		t.Fatalf("plan_exit = %v", permissions["plan_exit"])
 	}
 	edit := permissions["edit"].(map[string]any)
-	if edit["*"] != "deny" || edit[".opencode/plans/*.md"] != "allow" || edit["/workspace/.opencode/plans/*.md"] != "allow" {
+	if edit["*"] != "deny" || edit[".opencode/plans/*.md"] != "allow" || edit["*/.local/share/opencode/plans/*.md"] != "allow" {
 		t.Fatalf("plan edit permissions = %v", edit)
+	}
+	judge := config["agent"].(map[string]any)[JudgeAgent].(map[string]any)
+	if judge["hidden"] != true || judge["permission"].(map[string]any)["*"] != "deny" || judge["prompt"] == "" {
+		t.Fatalf("the judge's agent = %v", judge)
 	}
 }
 
 func TestUnknownModeIsRejectedBeforeSending(t *testing.T) {
 	h := &Hub{}
-	if err := h.Send("ses_1", "hello", "", "", "execute"); err == nil {
-		t.Fatal("invalid mode accepted")
+	for _, level := range []string{"execute", "build"} {
+		if err := h.Send("ses_1", "hello", "", "", level); err == nil {
+			t.Fatalf("level %q accepted", level)
+		}
 	}
 }

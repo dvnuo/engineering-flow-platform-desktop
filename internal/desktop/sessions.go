@@ -113,7 +113,7 @@ func (a *App) GetTranscript(agent, id string) (chat.Transcript, error) {
 // thinking level (empty for the defaults); the reply arrives as events. With
 // no model named, the main assistant's goes to the one named for it
 // (modelFor): the page sends what the member picked, and they picked none.
-func (a *App) SendMessage(agent, sessionID, text, model, effort, mode string) error {
+func (a *App) SendMessage(agent, sessionID, text, model, effort, level string) error {
 	if strings.TrimSpace(text) == "" {
 		return errors.New("the message is empty")
 	}
@@ -126,7 +126,17 @@ func (a *App) SendMessage(agent, sessionID, text, model, effort, mode string) er
 			model = a.modelFor(info)
 		}
 	}
-	return h.Send(sessionID, text, model, effort, mode)
+	return h.Send(sessionID, text, model, effort, level)
+}
+
+// SetLevel changes a conversation's permission level (chat.Level): plan,
+// ask, edits, auto or bypass. It holds from the assistant's next step.
+func (a *App) SetLevel(agent, sessionID, level string) error {
+	h, err := a.hub(agent)
+	if err != nil {
+		return err
+	}
+	return h.SetLevel(sessionID, level)
 }
 
 // Abort stops the running turn.

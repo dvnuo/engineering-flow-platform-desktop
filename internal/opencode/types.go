@@ -20,6 +20,20 @@ type Session struct {
 	// Revert is set while the conversation is rolled back: the first message
 	// that is undone. That message and everything after it are hidden.
 	Revert string `json:"revert,omitempty"`
+	// Level is the conversation's permission level (chat.Level), as Spark
+	// keeps it in the session's metadata; empty when none was set.
+	Level string `json:"level,omitempty"`
+	// Always are the rules the member allowed for this conversation alone,
+	// kept beside Level; RulesMark names the rules Spark gave it last.
+	Always    []Rule `json:"-"`
+	RulesMark string `json:"-"`
+}
+
+// SparkMeta is what Spark keeps in a session's metadata, under "spark".
+type SparkMeta struct {
+	Level  string `json:"level,omitempty"`
+	Always []Rule `json:"always,omitempty"`
+	Rules  string `json:"rules,omitempty"`
 }
 
 // Message is one user or assistant turn with its visible parts.
@@ -132,8 +146,17 @@ type Permission struct {
 	CallID string `json:"callId,omitempty"`
 	// Once says an answer to this request holds for the request alone, so
 	// "always" is not offered. OpenCode does not say this; Spark does, for the
-	// conversations it names (chat.Hub.Once).
+	// conversations it names (chat.Hub.Once), and for a request the
+	// assistant's own rules ask for (ByBase).
 	Once bool `json:"once,omitempty"`
+	// Always are the patterns OpenCode offers to allow from now on.
+	Always []string `json:"always,omitempty"`
+	// ByBase says the assistant's own rules (the sandbox's configuration)
+	// ask for this, not a level of Spark's: no level lets it through, and
+	// "always" is not offered for it.
+	ByBase bool `json:"byBase,omitempty"`
+	// Note is what Spark's judge said when it left the request to the member.
+	Note string `json:"note,omitempty"`
 }
 
 // Question is one thing the agent asks the user through OpenCode's question
@@ -259,7 +282,7 @@ func truncate(s string, max int) string {
 // ParseSession reads a session object.
 func ParseSession(m obj) Session {
 	t := asObj(m["time"])
-	return Session{
+	s := Session{
 		ID:       str(m, "id"),
 		Title:    str(m, "title"),
 		ParentID: str(m, "parentID", "parentId"),
@@ -267,6 +290,13 @@ func ParseSession(m obj) Session {
 		Updated:  int64(num(t, "updated")),
 		Revert:   str(asObj(m["revert"]), "messageID"),
 	}
+	if spark := asObj(asObj(m["metadata"])["spark"]); spark != nil {
+		var meta SparkMeta
+		if b, err := json.Marshal(spark); err == nil && json.Unmarshal(b, &meta) == nil {
+			s.Level, s.Always, s.RulesMark = meta.Level, meta.Always, meta.Rules
+		}
+	}
+	return s
 }
 
 // ParseSessions reads GET /session and keeps top-level sessions, newest first.
@@ -591,6 +621,13 @@ func ParsePermission(p obj) Permission {
 	}
 	if tool := asObj(p["tool"]); tool != nil && perm.CallID == "" {
 		perm.CallID = str(tool, "callID", "callId")
+	}
+	if v, ok := p["always"].([]any); ok {
+		for _, item := range v {
+			if s, ok := item.(string); ok && s != "" {
+				perm.Always = append(perm.Always, s)
+			}
+		}
 	}
 	if meta := asObj(p["metadata"]); len(meta) > 0 {
 		if cmd := str(meta, "command"); cmd != "" {
