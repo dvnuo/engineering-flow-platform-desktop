@@ -363,3 +363,32 @@ func TestAlwaysHoldsInTheConversationAlone(t *testing.T) {
 		t.Errorf("after bypass: %+v", p)
 	}
 }
+
+// OpenCode's plan_exit, approved, sends the next message to the build agent
+// by itself: the conversation leaves the plan level. A switch to the plan
+// agent made elsewhere takes it to the plan level.
+func TestTheLevelFollowsOpenCodesOwnSwitch(t *testing.T) {
+	f := setup(t)
+	s, _ := f.hub.CreateSession()
+	if _, last := waitTurn(t, f, s.ID, "hello there", "plan"); last.ID == "" {
+		t.Fatal("no reply")
+	}
+	if got := f.hub.LevelOf(s.ID); got != LevelPlan {
+		t.Fatalf("Spark's own message at plan changed the level to %s", got)
+	}
+	ctx := context.Background()
+	for _, c := range []struct {
+		agent string
+		want  Level
+	}{{"build", DefaultLevel}, {"plan", LevelPlan}} {
+		from := f.rec.count()
+		if err := f.hub.oc.PromptParts(ctx, s.ID, []map[string]any{{"type": "text", "text": "hello again"}}, "", "", c.agent); err != nil {
+			t.Fatal(err)
+		}
+		f.rec.wait(t, from, "the level to follow "+c.agent, func(name string, p any) bool {
+			u, ok := p.(SessionUpdate)
+			return name == EvSession && ok && u.Session.ID == s.ID && u.Session.Level == string(c.want)
+		})
+		f.rec.wait(t, from, "the turn to end", idle(s.ID))
+	}
+}

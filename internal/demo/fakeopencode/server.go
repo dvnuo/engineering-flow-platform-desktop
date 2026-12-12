@@ -756,6 +756,9 @@ func (s *Server) prompt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	model, _ := body["model"].(obj)
+	if agent, _ := body["agent"].(string); agent != "" {
+		model = withAgent(model, agent)
+	}
 	variant, _ := body["variant"].(string)
 	go s.turn(r.PathValue("id"), parts, text, model, variant)
 	w.WriteHeader(204)
@@ -795,6 +798,9 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 	}
 	if text = strings.TrimSpace(text); text == "" {
 		text = "/" + name + " " + args
+	}
+	if agent, _ := body["agent"].(string); agent != "" {
+		model = withAgent(model, agent)
 	}
 	s.turn(r.PathValue("id"), []obj{{"type": "text", "text": text}}, "/"+name+" "+args, model, variant)
 	writeJSON(w, 200, obj{})

@@ -235,3 +235,21 @@ func (h *Hub) allowAlways(ctx context.Context, p pending) error {
 	}
 	return h.giveRules(ctx, info, l, base, always)
 }
+
+// followAgent changes a conversation's level when OpenCode switched its
+// agent by itself: the plan agent's plan_exit, approved, sends the next
+// message to the build agent, and the conversation goes to DefaultLevel; a
+// switch to the plan agent (plan_enter, another client) takes it to
+// LevelPlan. Spark's own messages go to the agent of the level they were
+// sent at, which changes nothing.
+func (h *Hub) followAgent(sessionID, agent string) {
+	if h.once(sessionID) {
+		return
+	}
+	switch l := h.LevelOf(sessionID); {
+	case agent == "build" && l == LevelPlan:
+		_ = h.SetLevel(sessionID, string(DefaultLevel))
+	case agent == "plan" && l != LevelPlan:
+		_ = h.SetLevel(sessionID, string(LevelPlan))
+	}
+}

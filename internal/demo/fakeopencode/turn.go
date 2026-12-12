@@ -394,14 +394,18 @@ type steered struct {
 
 // userMessage records what the user sent. The caller holds the lock.
 func (s *Server) userMessage(sess *fsession, sessionID string, parts []obj, model obj, variant string) *fmessage {
-	if model == nil {
+	agent, _ := model["agent"].(string)
+	if agent == "" {
+		agent = "build"
+	}
+	if model["providerID"] == nil {
 		model = obj{"providerID": "google-vertex", "modelID": "gemini-3.7-flash"}
 	}
 	model = obj{"providerID": model["providerID"], "modelID": model["modelID"]}
 	if variant != "" {
 		model["variant"] = variant
 	}
-	user := &fmessage{Info: obj{"id": s.id("msg"), "sessionID": sessionID, "role": "user", "agent": "build",
+	user := &fmessage{Info: obj{"id": s.id("msg"), "sessionID": sessionID, "role": "user", "agent": agent,
 		"model": model, "time": obj{"created": now()}}}
 	user.Parts = []obj{}
 	for _, p := range parts {

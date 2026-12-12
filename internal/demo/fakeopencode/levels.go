@@ -147,3 +147,13 @@ func wildcard(s, pattern string) bool {
 	re, err := regexp.Compile("(?si)^" + expr + "$")
 	return err == nil && re.MatchString(s)
 }
+
+// withAgent carries the agent a message was sent to along with its model, to
+// the user message the turn records.
+func withAgent(model obj, agent string) obj {
+	out := obj{"agent": agent}
+	for k, v := range model {
+		out[k] = v
+	}
+	return out
+}

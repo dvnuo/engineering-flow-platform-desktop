@@ -1415,9 +1415,13 @@ func (h *Hub) handle(ctx context.Context, ev opencode.Event) {
 	switch d.Kind {
 	case opencode.KindMessage:
 		s := h.sess(d.SessionID)
+		_, had := s.messages[d.MessageID]
 		m := s.msg(d.SessionID, d.MessageID)
 		opencode.ApplyInfo(&m.Message, d.Info)
 		m.head, s.dirty, s.touched = true, true, now
+		if _, top := h.tops[d.SessionID]; top && !had && m.Role == "user" && (m.Agent == "plan" || m.Agent == "build") {
+			go h.followAgent(d.SessionID, m.Agent)
+		}
 		if used := h.usedLocked(d.SessionID, m.Message); len(used) > 0 {
 			h.mu.Unlock()
 			h.report(used)
