@@ -22,6 +22,18 @@ go vet -tags desktop,production . ./internal/desktop
 cd frontend && npm run typecheck
 ```
 
+The permission level tests (`internal/chat/levels_test.go`) check
+OpenCode's wildcard as Spark has it, what each level allows, asks for and
+denies under rules like a company's, that a level set later decides over
+any earlier one, that no level and no Always lets through what the
+company's rules ask for or deny, and, against the stand-in OpenCode, the
+level kept in the session's metadata, Spark's check at Auto (allowed,
+refused with its reason told to the agent, left to the member with its
+note, and the member asked after three refusals in a row), the company's
+questions going to the member with no Always and no check, Always held in
+one conversation only, a change of level answering a request that waits,
+and OpenCode's own switch of agent followed by the level.
+
 The chat tests run a whole conversation (streaming, a permission request, a
 skill, stopping, a failed turn, a turn whose model is retried (how the
 conversation stands says why and when the next try is, from the first try
