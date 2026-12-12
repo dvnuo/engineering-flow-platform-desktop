@@ -102,6 +102,9 @@ func serveReal(program, name, workspace string, stderr io.Writer) int {
 		"HOME":                          ownHome,
 		"USERPROFILE":                   ownHome,
 	}
+	// As a sandbox's server is started (internal/chat/hub.go): OpenCode's
+	// plan agent has its plan_exit.
+	set["OPENCODE_EXPERIMENTAL_PLAN_MODE"] = "1"
 	// OpenCode also offers the skills of .claude/skills and .agents/skills in
 	// every folder from the project folder up to the top of its git
 	// repository, or of the file system in a folder that is in none. Above a

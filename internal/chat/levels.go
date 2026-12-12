@@ -37,9 +37,9 @@ const (
 // DefaultLevel is the level of a conversation nobody has set one for.
 const DefaultLevel = LevelAuto
 
-// Levels are the levels from the one that does least alone to the one that
-// does most, the order the member's picker shows them in.
-var Levels = []Level{LevelPlan, LevelAsk, LevelEdits, LevelAuto, LevelBypass}
+// Levels are the levels in the order the member's picker shows them and
+// Shift+Tab goes through them: Auto, the default, first, as in Claude Code.
+var Levels = []Level{LevelAuto, LevelAsk, LevelEdits, LevelPlan, LevelBypass}
 
 // ParseLevel reads a level's name; "" is no level named.
 func ParseLevel(s string) (Level, error) {
@@ -114,6 +114,9 @@ func levelRules(l Level) []opencode.Rule {
 		add("webfetch", "*", "ask")
 		add("websearch", "*", "ask")
 		add("external_directory", "*", "ask")
+		// OpenCode keeps a plan in its data folder when the project is no
+		// git repository: the plan agent goes there unasked.
+		add("external_directory", "*/.local/share/opencode/plans/*", "allow")
 		add("task", "*", "deny")
 	case LevelAsk, LevelEdits:
 		if l == LevelAsk {

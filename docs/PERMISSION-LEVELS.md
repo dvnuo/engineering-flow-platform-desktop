@@ -3,14 +3,15 @@
 Each conversation has a permission level: how much its assistant does before
 it asks the member, as in Claude Code. The picker beside the model under the
 message box shows it; `Shift+Tab` goes to the next one. A new conversation
-starts at **Auto**.
+starts at **Auto**. The picker lists the levels in the order below, Auto
+first, and `Shift+Tab` goes through them in that order.
 
 | Level | Changes to files | Commands | Web, folders outside the project | Subagents |
 | --- | --- | --- | --- | --- |
-| Plan | the plan file only (OpenCode's plan agent) | read-only ones run; the rest ask | ask | no |
+| Auto | run | read-only ones run; Spark's check decides the rest | web runs; folders ask, Spark's check decides | no |
 | Ask | ask | read-only ones run; the rest ask | ask | no |
 | Accept edits | run | read-only ones run; the rest ask | ask | no |
-| Auto | run | read-only ones run; Spark's check decides the rest | web runs; folders ask, Spark's check decides | no |
+| Plan | the plan file only (OpenCode's plan agent) | read-only ones run; the rest ask | ask | no |
 | Bypass | run | run | run | yes |
 
 Read-only commands are `ls`, `pwd`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`,

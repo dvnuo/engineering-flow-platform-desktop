@@ -54,6 +54,7 @@ func TestEachLevelDoesWhatItSays(t *testing.T) {
 			{"edit", "src/a.go", "deny"}, {"edit", ".opencode/plans/p.md", "allow"},
 			{"bash", "ls -la", "allow"}, {"bash", "git status", "allow"}, {"bash", "npm test", "ask"},
 			{"bash", "cat a > b", "ask"}, {"bash", "find . -delete", "ask"}, {"task", "general", "deny"}, {"webfetch", "https://x", "ask"},
+			{"external_directory", "/home/agent/.local/share/opencode/plans/*", "allow"}, {"external_directory", "/etc/*", "ask"},
 		}},
 		{LevelAsk, []check{
 			{"edit", "src/a.go", "ask"}, {"bash", "git diff", "allow"}, {"bash", "npm test", "ask"},

@@ -13,9 +13,10 @@ export interface Session {
   level?: string;
 }
 
-/** How much an assistant does in a conversation before it asks, from least to most. */
+/** How much an assistant does in a conversation before it asks. */
 export type Level = 'plan' | 'ask' | 'edits' | 'auto' | 'bypass';
-export const LEVELS: Level[] = ['plan', 'ask', 'edits', 'auto', 'bypass'];
+/** The levels in the picker's order, which Shift+Tab goes through too: Auto, the default, first, as in Claude Code. */
+export const LEVELS: Level[] = ['auto', 'ask', 'edits', 'plan', 'bypass'];
 export const DEFAULT_LEVEL: Level = 'auto';
 
 export interface SessionList {
